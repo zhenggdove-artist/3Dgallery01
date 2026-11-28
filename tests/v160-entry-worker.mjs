@@ -11,10 +11,12 @@ try{
  const initial=await checked(call('/api/entry-settings'));assert.equal(initial.loadingOpacity,100);assert.equal(initial.loginOpacity,100);
  const gm=await checked(call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'}));assert.equal(gm.self.profile.admin,true);
  const guest=await checked(call('/api/join',{mode:'guest',name:'Visitor',color:'#abcdee'}));assert.equal(guest.self.profile.admin,false);
- const patch={guide:'New instructions\n<plain text>',loadingSize:{desktop:{width:620,height:210},mobile:{width:280,height:0}},loadingOpacity:52,loginOpacity:76};
+ const patch={guide:'中文操作說明\n<純文字>',guideEn:'New instructions\n<plain text>',loadingSize:{desktop:{width:620,height:210},mobile:{width:280,height:0}},loadingOpacity:52,loginOpacity:76};
  assert.equal((await call('/api/gm/entry-settings',patch)).status,401);
  assert.equal((await call('/api/gm/entry-settings',patch,guest.token)).status,403);
- const saved=await checked(call('/api/gm/entry-settings',patch,gm.token));assert.equal(saved.guide,patch.guide);assert.deepEqual(saved.loadingSize,patch.loadingSize);assert.equal(saved.loadingOpacity,52);assert.equal(saved.loginOpacity,76);
+ const saved=await checked(call('/api/gm/entry-settings',patch,gm.token));assert.equal(saved.guide,patch.guide);assert.equal(saved.guideEn,patch.guideEn);assert.deepEqual(saved.loadingSize,patch.loadingSize);assert.equal(saved.loadingOpacity,52);assert.equal(saved.loginOpacity,76);
+ const {guideEn,...legacy}=patch;const legacySaved=await checked(call('/api/gm/entry-settings',legacy,gm.token));assert.equal(legacySaved.guideEn,guideEn);assert.equal((await call('/api/gm/entry-settings',{...patch,guideEn:''},gm.token)).status,400);
+ const large=await checked(call('/api/gm/entry-settings',{...patch,guide:'中'.repeat(4000),guideEn:'英'.repeat(4000)},gm.token));assert.equal(large.guideEn.length,4000);await checked(call('/api/gm/entry-settings',patch,gm.token));
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=','base64');
  assert.equal((await call('/api/gm/entry-background?device=mobile',png,guest.token,'image/png')).status,403);
  assert.equal((await call('/api/gm/entry-background?device=mobile',Buffer.alloc(20),gm.token,'image/png')).status,400);
@@ -24,8 +26,8 @@ try{
  const media=await call('/api/entry-background/'+mobileId);assert.equal(media.status,200);assert.equal(media.headers.get('content-type'),'image/png');assert.deepEqual(Buffer.from(await media.arrayBuffer()),png);
  const changed=await checked(call('/api/gm/entry-background?device=desktop',png,gm.token,'image/png'));assert.notEqual(changed.loadingBackground.desktop,desktopId);assert.equal(changed.loadingBackground.mobile,mobileId);assert.equal((await call('/api/entry-background/'+desktopId)).status,404);
  await checked(call('/api/wanted',{action:'settings',label:'Wanted List',zalgo:{speed:91,marks:7,color:'#aabbcc'}},gm.token));
- const live=await checked(call('/api/entry-settings'));assert.equal(live.zalgo.speed,91);assert.equal(live.zalgo.marks,7);assert.equal(live.zalgo.color,'#aabbcc');assert.equal(live.guide,patch.guide);
- const world=await checked(call('/api/world',undefined,guest.token));assert.equal(world.world.entrySettings.guide,patch.guide);assert.equal(world.world.entrySettings.loadingBackground.mobile,mobileId);
+ const live=await checked(call('/api/entry-settings'));assert.equal(live.zalgo.speed,91);assert.equal(live.zalgo.marks,7);assert.equal(live.zalgo.color,'#aabbcc');assert.equal(live.guide,patch.guide);assert.equal(live.guideEn,patch.guideEn);
+ const world=await checked(call('/api/world',undefined,guest.token));assert.equal(world.world.entrySettings.guide,patch.guide);assert.equal(world.world.entrySettings.guideEn,patch.guideEn);assert.equal(world.world.entrySettings.loadingBackground.mobile,mobileId);
  const cleared=await checked(call('/api/gm/entry-background?device=mobile&clear=1',{},gm.token));assert.equal(cleared.loadingBackground.mobile,null);assert.equal(cleared.loadingBackground.desktop,changed.loadingBackground.desktop);assert.equal((await call('/api/entry-background/'+mobileId)).status,404);
  console.log('V160 isolated Worker verified: GM writes, guest denial, public metadata, independent image upload/replace/clear, guide sync and shared Wanted parameters.');
 }finally{await mf.dispose();}

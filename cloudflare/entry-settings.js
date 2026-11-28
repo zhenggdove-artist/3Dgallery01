@@ -31,7 +31,7 @@ export async function entrySettingsApi(room,request,session,url){
    }
   }else{
    const reader=request.body?.getReader();if(!reader)throw Error('Empty settings');
-   const chunks=[];let size=0;for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>20000){await reader.cancel();return json({error:'Settings too large'},413);}chunks.push(value);}
+   const chunks=[];let size=0;for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>64000){await reader.cancel();return json({error:'Settings too large'},413);}chunks.push(value);}
    const raw=new Uint8Array(size);let offset=0;for(const c of chunks){raw.set(c,offset);offset+=c.length;}patch=JSON.parse(new TextDecoder().decode(raw));
   }
   // Re-read after asynchronous body reads. Never replace intervening gameplay or a newer image.

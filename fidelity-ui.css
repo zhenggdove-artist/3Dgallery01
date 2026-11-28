@@ -1248,3 +1248,8 @@ body.panel-open #panel.terrain-style-floating{width:min(300px,calc(100vw - 16px)
 #panel .entry-login-preview{display:grid;place-items:center;padding:16px;min-height:150px;background:#008080 center/cover no-repeat}
 #panel .entry-login-preview[data-device=mobile]{width:min(100%,240px);aspect-ratio:9/16;justify-self:center;box-sizing:border-box}
 #panel .entry-login-preview .entry-login-sample{width:min(100%,340px);box-sizing:border-box}
+
+/* Compact language switch, scoped to the existing guide only. */
+#panel.gallery-guide-floating .gallery-guide-language-row{display:flex;justify-content:flex-end;align-items:center;margin:0 3px;min-height:20px}
+#panel.gallery-guide-floating button.gallery-guide-language{width:auto;min-width:0;min-height:20px;height:20px;padding:1px 6px;border:1px solid #b6a0c6;border-radius:4px;background:#f5ecfa;color:#573c67;font:600 10px/1.2 Arial,sans-serif;letter-spacing:0;white-space:nowrap;box-shadow:none;flex:none;touch-action:manipulation}
+#panel.gallery-guide-floating button.gallery-guide-language[aria-pressed=true]{background:#ded1ec}

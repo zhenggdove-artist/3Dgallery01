@@ -26,7 +26,7 @@ export function startEntryPresentation(){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  fetch(backend+'/api/entry-settings',{cache:'no-store',signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Entry settings unavailable');return r.json();}).then(s=>applyEntryPresentation(s,backend,s.zalgo)).catch(()=>{}).finally(()=>clearTimeout(timer));
 }
-export function galleryGuideCopy(value){return normalizeEntrySettings(value).guide||ENTRY_GUIDE_DEFAULT;}
+export function galleryGuideCopy(value,language='zh'){const settings=normalizeEntrySettings(value);return language==='en'?settings.guideEn:settings.guide||ENTRY_GUIDE_DEFAULT;}
 export function bindEntrySettings(ui,network){
  ui.addEventListener('entry-settings-open',()=>{
   if(!ui.self?.profile?.admin)return;
@@ -40,11 +40,11 @@ export function bindEntrySettings(ui,network){
    <button type="button" data-auto-height>恢復自動高度</button>
    <label>Loading 視窗不透明度 <output data-value="loadingOpacity"></output><input name="loadingOpacity" type="range" min="10" max="100" step="1"></label>
    <h3>登入視窗</h3><label>不透明度 <output data-value="loginOpacity"></output><input name="loginOpacity" type="range" min="10" max="100" step="1"></label><div class="entry-login-preview"><div class="entry-login-sample"><div>GGTEMPLE — Sign In</div><p>GGTEMPLE</p><button type="button" disabled>Choose Google Account</button></div></div><small>藍色亂碼邊帶同步使用 Wanted List 設定。</small>
-   <h3>右上燈泡操作說明</h3><textarea name="guide" rows="10" maxlength="4000" required></textarea><button type="submit">儲存全服設定</button><small data-entry-status role="status"></small></form>`;
+   <h3>右上燈泡操作說明</h3><label>中文（中）<textarea name="guide" lang="zh-Hant" rows="10" maxlength="4000" required></textarea></label><label>English (EN)<textarea name="guideEn" lang="en" rows="10" maxlength="4000" required></textarea></label><button type="submit">儲存全服設定</button><small data-entry-status role="status"></small></form>`;
   const form=ui.content.querySelector('[data-entry-settings]'),f=form.elements,stage=form.querySelector('.entry-preview-stage'),sample=stage.querySelector('.loading-window'),login=form.querySelector('.entry-login-sample'),status=form.querySelector('[data-entry-status]'),backgrounds=form.querySelector('[data-entry-backgrounds]');
-  f.guide.value=draft.guide;f.loadingOpacity.value=draft.loadingOpacity;f.loginOpacity.value=draft.loginOpacity;
+  f.guide.value=draft.guide;f.guideEn.value=draft.guideEn;f.loadingOpacity.value=draft.loadingOpacity;f.loginOpacity.value=draft.loginOpacity;
   const setBusy=v=>{busy=v;for(const el of form.querySelectorAll('button,input,textarea,select'))if(!el.closest('.entry-login-sample'))el.disabled=v;};
-  const read=()=>{draft.guide=f.guide.value;draft.loadingOpacity=+f.loadingOpacity.value;draft.loginOpacity=+f.loginOpacity.value;};
+  const read=()=>{draft.guide=f.guide.value;draft.guideEn=f.guideEn.value;draft.loadingOpacity=+f.loadingOpacity.value;draft.loginOpacity=+f.loginOpacity.value;};
   const logicalWidth=()=>device==='mobile'?375:1280;
   const paint=()=>{stage.dataset.device=device;const size=draft.loadingSize[device],scale=Math.min(1,stage.clientWidth/logicalWidth())||1;stage.style.backgroundImage=cssImage(imageUrl(network.base,draft.loadingBackground[device]));sample.style.width=Math.min(size.width,logicalWidth()-36)+'px';sample.style.height=size.height?Math.min(size.height,(device==='mobile'?628:720)-36)+'px':'auto';sample.style.transform='scale('+scale+')';sample.style.opacity=String(draft.loadingOpacity/100);login.parentElement.dataset.device=device;login.parentElement.style.backgroundImage=stage.style.backgroundImage;login.style.opacity=String(draft.loginOpacity/100);for(const key of ['width','height','loadingOpacity','loginOpacity'])form.querySelector('[data-value="'+key+'"]').textContent=key==='width'?size.width+' px':key==='height'?(size.height?size.height+' px':'Auto'):draft[key]+'%';};
   const loadSize=()=>{f.width.value=draft.loadingSize[device].width;f.height.value=draft.loadingSize[device].height||180;paint();};
@@ -56,7 +56,7 @@ export function bindEntrySettings(ui,network){
   handle.onpointerdown=e=>{if(busy||e.button!==0)return;e.preventDefault();const r=sample.getBoundingClientRect();drag={id:e.pointerId,x:e.clientX,y:e.clientY,w:draft.loadingSize[device].width,h:draft.loadingSize[device].height||sample.offsetHeight,scale:r.width/Math.max(1,sample.offsetWidth)};handle.setPointerCapture(e.pointerId);};
   handle.onpointermove=e=>{if(!drag||drag.id!==e.pointerId)return;const s=Math.max(.01,drag.scale);draft.loadingSize[device]={width:Math.max(160,Math.min(1000,Math.round(drag.w+2*(e.clientX-drag.x)/s))),height:Math.max(100,Math.min(700,Math.round(drag.h+2*(e.clientY-drag.y)/s)))};loadSize();};
   handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=()=>{drag=null;};
-  form.onsubmit=async e=>{e.preventDefault();if(busy)return;read();setBusy(true);status.textContent='儲存中…';try{const data=await network.request('/api/gm/entry-settings',{method:'POST',body:{guide:draft.guide,loadingSize:draft.loadingSize,loadingOpacity:draft.loadingOpacity,loginOpacity:draft.loginOpacity},timeoutMs:15000});applyEntryPresentation(data,network.base);if(active()){draft=normalizeEntrySettings(data);status.textContent='已儲存全服設定';loadSize();}}catch(error){if(active())status.textContent=error.message;}finally{if(active())setBusy(false);}};
+  form.onsubmit=async e=>{e.preventDefault();if(busy)return;read();setBusy(true);status.textContent='儲存中…';try{const data=await network.request('/api/gm/entry-settings',{method:'POST',body:{guide:draft.guide,guideEn:draft.guideEn,loadingSize:draft.loadingSize,loadingOpacity:draft.loadingOpacity,loginOpacity:draft.loginOpacity},timeoutMs:15000});applyEntryPresentation(data,network.base);if(active()){draft=normalizeEntrySettings(data);status.textContent='已儲存全服設定';loadSize();}}catch(error){if(active())status.textContent=error.message;}finally{if(active())setBusy(false);}};
   renderBackgrounds();loadSize();
  });
 }

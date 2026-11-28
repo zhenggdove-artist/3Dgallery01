@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {normalizeEntrySettings,updateEntrySettings,ENTRY_GUIDE_DEFAULT,entryImageType} from '../src/shared/entry-settings.js';
+import {normalizeEntrySettings,updateEntrySettings,ENTRY_GUIDE_DEFAULT,ENTRY_GUIDE_EN_DEFAULT,entryImageType} from '../src/shared/entry-settings.js';
 import {publicEntrySettings,entrySettingsApi} from '../cloudflare/entry-settings.js';
 import {createInitialWorld,worldView} from '../src/shared/temple-rules.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
@@ -29,4 +29,17 @@ test('loading and login share device-specific image variables without changing o
  assert.match(css,/#entry \.temple-entry-card\{opacity:var\(--entry-login-opacity,1\)\}/);
  assert.match(entry,/login\.parentElement\.style\.backgroundImage=stage\.style\.backgroundImage/);
  assert.ok(entry.includes('上傳後同時套用於 Loading 與登入畫面'));
+});
+
+test('bilingual guide migration preserves existing Chinese and old-client writes preserve English',()=>{
+ const prior=normalizeEntrySettings({guide:'原本中文'});assert.equal(prior.guide,'原本中文');assert.equal(prior.guideEn,ENTRY_GUIDE_EN_DEFAULT);
+ const next=updateEntrySettings(prior,{...prior,guide:'新中文',guideEn:'English\r\n<plain>'});assert.equal(next.guideEn,'English\n<plain>');assert.equal(next.guide,'新中文');
+ const {guideEn,...legacy}=next;const oldClient=updateEntrySettings(next,{...legacy,guide:'修改中文'});assert.equal(oldClient.guideEn,guideEn);
+ for(const bad of ['',null,5,'x'.repeat(4001)])assert.throws(()=>updateEntrySettings(next,{...next,guideEn:bad}));
+ const w=createInitialWorld(1);w.entrySettings=next;assert.equal(worldView(w,null).entrySettings.guideEn,guideEn);assert.equal(publicEntrySettings(w).guideEn,guideEn);
+});
+test('guide language toggle is scoped and safe; GM edits both text fields independently',()=>{
+ const ui=read('src/ui.js'),entry=read('src/entry-presentation.js'),css=read('fidelity-ui.css');
+ assert.match(ui,/button\.textContent='中 \/ EN'/);assert.match(ui,/this\.galleryGuideLanguage=this\.galleryGuideLanguage==='en'\?'zh':'en'/);assert.match(ui,/p\.textContent=galleryGuideCopy\(this\.world\?\.entrySettings,this\.galleryGuideLanguage\)/);
+ assert.match(entry,/language==='en'\?settings\.guideEn/);assert.match(entry,/textarea name="guide" lang="zh-Hant"/);assert.match(entry,/textarea name="guideEn" lang="en"/);assert.match(entry,/guide:draft\.guide,guideEn:draft\.guideEn/);assert.match(css,/#panel\.gallery-guide-floating button\.gallery-guide-language/);
 });
