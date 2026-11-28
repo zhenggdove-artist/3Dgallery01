@@ -1222,3 +1222,24 @@ body.panel-open #panel.terrain-style-floating{width:min(300px,calc(100vw - 16px)
 #panel .gm-player-controls .gm-recipient{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;min-height:44px;background:#f4edf9;overflow-wrap:anywhere}
 #panel .gm-player-controls .gm-recipient span{font-size:11px;font-weight:400;text-align:right}
 #panel .gm-player-controls .gm-recipient[aria-pressed="true"]{background:#305db7;color:white;border-color:#173977}
+
+/* V160: public entry settings, independent of the game HUD. */
+#loading{background-image:var(--entry-loading-bg-desktop,none)!important;background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important}
+#loading .loading-window{width:min(var(--entry-loading-width-desktop,480px),calc(100vw - 36px));height:var(--entry-loading-height-desktop,auto);max-height:calc(100dvh - 36px);overflow:auto;opacity:var(--entry-loading-opacity,1)}
+#entry .temple-entry-card{opacity:var(--entry-login-opacity,1)}
+@media(max-width:720px),(pointer:coarse){#loading{background-image:var(--entry-loading-bg-mobile,var(--entry-loading-bg-desktop,none))!important}#loading .loading-window{width:min(var(--entry-loading-width-mobile,480px),calc(100vw - 36px));height:var(--entry-loading-height-mobile,auto)}}
+#panel .gallery-guide-copy{white-space:pre-wrap}
+#panel .entry-settings-form{display:grid;gap:9px;min-width:0}
+#panel .entry-settings-form label{display:grid;gap:4px;font-weight:700;font-size:12px}
+#panel .entry-settings-form input[type=range]{width:100%;touch-action:pan-x}
+#panel .entry-settings-form textarea{width:100%;min-height:150px;white-space:pre-wrap;resize:vertical}
+#panel .entry-background-row{display:grid;gap:5px;margin:5px 0;padding:6px;border:1px solid #c5b6d2;min-width:0}
+#panel .entry-background-row input{max-width:100%}
+#panel .entry-background-thumb{height:80px;background:#008080 center/cover no-repeat}
+#panel .entry-preview-stage{position:relative;display:grid;place-items:center;overflow:hidden;width:100%;aspect-ratio:16/9;background:#008080 center/cover no-repeat}
+#panel .entry-preview-stage[data-device=mobile]{max-width:240px;aspect-ratio:9/16;justify-self:center}
+#panel .entry-loading-sample{position:absolute;max-width:none;transform-origin:center;overflow:visible;color:#111}
+#panel .entry-loading-sample [data-size-handle]{position:absolute;right:0;bottom:0;min-width:28px;min-height:28px;cursor:nwse-resize;touch-action:none}
+#panel .entry-login-sample{background:#c0c0c0;border:2px outset #eee;padding:3px;color:#111;text-align:center}
+#panel .entry-login-sample>div{background:#000080;color:white;text-align:left;padding:6px}
+#panel .entry-login-sample>p{font:bold 24px Tahoma,sans-serif;color:#000080;margin:12px}

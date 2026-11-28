@@ -103,3 +103,11 @@
 #hud.functions-open #dock #shop-button{--menu-row:1;display:grid!important;place-items:center!important;position:fixed!important;inset:auto!important;right:136px!important;top:226px!important;width:108px!important;height:48px!important;box-sizing:border-box!important;margin:0!important;padding:0!important;transform:none!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;z-index:110!important;border-radius:8px;background:#f9e6f1ed;color:#493350;font:13px sans-serif;cursor:pointer}
 #hud.functions-open #dock #shop-button>span{display:block!important;visibility:visible!important;opacity:1!important;color:inherit!important;font:inherit!important}
 @media(max-width:640px){#hud.functions-open #dock #shop-button{top:160px!important}}
+
+/* Same Wanted perimeter renderer and edge dimensions on the login shell. */
+#entry .entry-zalgo-window{--wanted-edge:18px;position:relative;display:flex;flex-direction:column;overflow:hidden;background:#000080;padding:0 var(--wanted-edge) var(--wanted-edge)}
+#entry .entry-zalgo-window .temple-win98-titlebar{position:relative;flex:none;min-height:34px;background:#000080;padding:2px 4px;overflow:hidden}
+#entry .entry-zalgo-window .temple-win98-titlebar>*{position:relative;z-index:4;background:#000080}
+#entry .entry-zalgo-window .temple-win98-content{position:relative;min-height:0;overflow-y:auto;overscroll-behavior:contain;background:#c0c0c0;touch-action:pan-y}
+#entry .entry-zalgo-window .wanted-perimeter{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+@media(max-width:640px){#entry .entry-zalgo-window{--wanted-edge:13px}}

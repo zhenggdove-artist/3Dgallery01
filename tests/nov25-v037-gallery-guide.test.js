@@ -14,7 +14,6 @@ test('guide attention is persisted separately for each player and stops on rende
  assert.match(ui,/localStorage\.setItem\(key,'1'\)/);
  assert.match(ui,/classList\.remove\('guide-unread'\)/);
  assert.match(ui,/this\.self=data\.self;this\.refreshGalleryGuideAttention\(\)/);
- assert.match(ui,/Ａ鍵：攻擊／長按蓄氣／拿起／投擲物品<\/p>`;this\.markGalleryGuideRead\(\)/);
- assert.ok(ui.includes('贊助GGdove NT$30'));
- assert.ok(ui.includes('其他人的作品盜賣'));
+ assert.match(ui,/p\.textContent=galleryGuideCopy\(this\.world\?\.entrySettings\);this\.content\.replaceChildren\(p\);this\.markGalleryGuideRead\(\)/);
+ const defaults=read('src/shared/entry-settings.js');assert.ok(defaults.includes('贊助GGdove NT$30'));assert.ok(defaults.includes('其他人的作品盜賣'));
 });

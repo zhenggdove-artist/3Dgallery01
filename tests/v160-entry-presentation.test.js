@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {normalizeEntrySettings,updateEntrySettings,ENTRY_GUIDE_DEFAULT,entryImageType} from '../src/shared/entry-settings.js';
+import {publicEntrySettings,entrySettingsApi} from '../cloudflare/entry-settings.js';
+import {createInitialWorld,worldView} from '../src/shared/temple-rules.js';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+test('entry defaults retain original guide and Win98 dimensions; independent device size and opacity persist',()=>{
+ const d=normalizeEntrySettings();assert.equal(d.guide,ENTRY_GUIDE_DEFAULT);assert.equal(d.loadingSize.desktop.width,480);assert.equal(d.loadingSize.mobile.height,0);assert.equal(d.loginOpacity,100);
+ const old={...d,loadingBackground:{desktop:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',mobile:null}};
+ const s=updateEntrySettings(old,{guide:'new\n<test>',loadingSize:{desktop:{width:600,height:200},mobile:{width:300,height:0}},loadingOpacity:45,loginOpacity:70});
+ assert.equal(s.guide,'new\n<test>');assert.deepEqual(s.loadingBackground,old.loadingBackground);assert.equal(s.loadingSize.mobile.width,300);assert.equal(s.loadingOpacity,45);assert.equal(s.loginOpacity,70);assert.equal(s.revision,1);
+ assert.throws(()=>updateEntrySettings(s,{...s,loadingOpacity:0}));assert.throws(()=>updateEntrySettings(s,{...s,guide:' '.repeat(4001)}));assert.throws(()=>updateEntrySettings(s,{...s,loadingSize:{...s.loadingSize,mobile:{width:300,height:50}}}));
+ const w=createInitialWorld(1);w.entrySettings=s;w.wantedSettings={zalgo:{speed:77,color:'#ff0000'}};assert.deepEqual(worldView(w,null).entrySettings,s);assert.equal(publicEntrySettings(w).zalgo.speed,77);assert.equal(publicEntrySettings(w).zalgo.color,'#ff0000');
+});
+test('image magic is checked and unauthorized writes are rejected before reading body',async()=>{
+ assert.equal(entryImageType('image/png',new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,0])),true);assert.equal(entryImageType('image/png',new Uint8Array(20)),false);
+ const room={readWorld:()=>({profiles:{p:{admin:false}}})};const res=await entrySettingsApi(room,new Request('https://example.org/api/gm/entry-settings',{method:'POST',body:'{}'}),{profile_key:'p'},new URL('https://example.org/api/gm/entry-settings'));assert.equal(res.status,403);
+});
+test('public entry metadata loads before main without blocking it; shared perimeter and safe guide rendering',()=>{
+ const h=read('index.html'),ui=read('src/ui.js'),entry=read('src/entry-presentation.js'),worker=read('cloudflare/worker.js');
+ assert.ok(h.includes('"src/shared/entry-settings.js"'));assert.match(h,/startEntryPresentation/);assert.match(entry,/mountWantedFrame\(card,zalgo\)/);assert.match(entry,/stopWantedFrame\(card\)/);assert.match(ui,/p\.textContent=galleryGuideCopy/);assert.ok(worker.indexOf("path==='/api/entry-settings'")<worker.indexOf('const token=this.token(request,url),session=this.session(token)'));
+});

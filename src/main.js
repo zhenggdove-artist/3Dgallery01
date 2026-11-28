@@ -1,3 +1,4 @@
+import {applyEntryPresentation,bindEntrySettings} from './entry-presentation.js';
 import {viewWidth,viewHeight,gmMobilePreviewActive} from './gm-mobile-preview.js';
 import {useStablePaintPixels} from './paint-texture-source.js';
 import {PickupScheduler} from './auto-pickup.js';
@@ -363,6 +364,7 @@ ui.addEventListener('firebase-login',async()=>{
     ui.setFirebaseLoginStatus(true,message);
   }
 });
+bindEntrySettings(ui,network);
 bindWantedList(ui,network,async destination=>{if(!controller||!destination?.position)throw Error('Artwork navigation unavailable');controller.setFollowTarget(null);controller.artworkEditTarget=null;controller.teleport(destination.position);controller.root.rotation.y=destination.rotation;controller.yaw=destination.rotation+Math.PI;controller.pitch=.2;controller.target.copy(controller.root.position);const exhibit=arena.artworks.get(destination.id);const bounds=new THREE.Box3();if(exhibit){exhibit.updateMatrixWorld(true);bounds.setFromObject(exhibit);}if(bounds.isEmpty()){const p=new THREE.Vector3(...destination.lookAt);bounds.set(p.clone().addScalar(-2),p.clone().addScalar(2));}controller.frameWantedArtwork(bounds,destination.rotation);controller.updateCamera(1,true);network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();network.lastStateAt=0;if(self?.role==='fighter')network.sendState(controller.state());},(action,data)=>sendAction(action,data,{throwOnError:true}));
 ui.addEventListener('join',async event=>{
    if(event.detail?.mode==='guest'&&ui.googleAuthenticated)
@@ -1016,6 +1018,7 @@ function syncWorld(){if(!world)return;
  arena.sync(world,players);
  wallPainter.sync3D(world);
  if(!previous||world.collector!==previous.collector)collectorView.sync(world.collector);
+ if(!previous||world.entrySettings!==previous.entrySettings||world.wantedSettings!==previous.wantedSettings)applyEntryPresentation(world.entrySettings,network.base,world.wantedSettings?.zalgo);
  syncWantedButton(world.wantedSettings,network.base);ui.setWorld(world);ui.showCollectorSale(world.collectorSale,self?.key);ui.showKillEvents(world.killEvents);
   // Monster deaths use the SAME purely visual golden burst as thrown artwork.
   // Server-issued IDs prevent repeats on sync/reconnect; no attack collider.

@@ -1,0 +1,62 @@
+import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,normalizeEntrySettings} from './shared/entry-settings.js';
+import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
+import {normalizeZalgo} from './shared/wanted-style.js';
+let current=normalizeEntrySettings(),zalgo=normalizeZalgo(),base='',signature='',observer=null;
+const imageUrl=(base,id)=>id?base+'/api/entry-background/'+encodeURIComponent(id):'';
+const cssImage=url=>url?'url('+JSON.stringify(url)+')':'none';
+function syncLoginFrame(){
+ const entry=document.getElementById('entry'),card=entry?.querySelector('.temple-entry-card');if(!card)return;
+ if(!entry.hidden&&document.body.classList.contains('ready'))mountWantedFrame(card,zalgo);else stopWantedFrame(card);
+}
+export function applyEntryPresentation(value,backend,style){
+ const next=normalizeEntrySettings(value),z=normalizeZalgo(style??value?.zalgo),key=JSON.stringify([next,z,backend]);
+ if(backend===base&&next.revision<current.revision)return;
+ if(key===signature)return;signature=key;current=next;zalgo=z;base=backend;
+ const root=document.documentElement.style;
+ for(const d of ENTRY_DEVICES){const size=next.loadingSize[d];root.setProperty('--entry-loading-bg-'+d,cssImage(imageUrl(base,next.loadingBackground[d])));root.setProperty('--entry-loading-width-'+d,size.width+'px');root.setProperty('--entry-loading-height-'+d,size.height?'min('+size.height+'px, calc(100dvh - 36px))':'auto');}
+ root.setProperty('--entry-loading-opacity',String(next.loadingOpacity/100));root.setProperty('--entry-login-opacity',String(next.loginOpacity/100));
+ syncLoginFrame();
+}
+export function startEntryPresentation(){
+ const backend=String(window.TEMPLE_CONFIG?.backendUrl||'').replace(/\/$/,'');
+ if(!observer){observer=new MutationObserver(syncLoginFrame);observer.observe(document.body,{attributes:true,attributeFilter:['class']});const entry=document.getElementById('entry');if(entry)observer.observe(entry,{attributes:true,attributeFilter:['hidden']});}
+ // Public metadata is fetched once, concurrently with startup; failure retains
+ // the original green screen and never blocks login or changes loading progress.
+ applyEntryPresentation(current,backend,zalgo);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+ fetch(backend+'/api/entry-settings',{cache:'no-store',signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Entry settings unavailable');return r.json();}).then(s=>applyEntryPresentation(s,backend,s.zalgo)).catch(()=>{}).finally(()=>clearTimeout(timer));
+}
+export function galleryGuideCopy(value){return normalizeEntrySettings(value).guide||ENTRY_GUIDE_DEFAULT;}
+export function bindEntrySettings(ui,network){
+ ui.addEventListener('entry-settings-open',()=>{
+  if(!ui.self?.profile?.admin)return;
+  let draft=normalizeEntrySettings(ui.world?.entrySettings),device='desktop',busy=false;
+  const active=()=>ui.panelName==='entry-settings'&&form.isConnected;
+  ui.content.innerHTML=`<form data-entry-settings class="entry-settings-form"><h3>Loading 背景</h3><p>JPG / PNG / WebP，每張最大 5 MB。電腦版建議 1920 × 1080（16:9）；手機版建議 1080 × 1920（直式 9:16）。畫面等比例填滿，邊緣可能裁切。</p>
+   <div data-entry-backgrounds></div><h3>Loading 進度視窗</h3>
+   <label>預覽裝置<select name="device"><option value="desktop">電腦版</option><option value="mobile">手機版</option></select></label>
+   <div class="entry-preview-stage"><section class="loading-window entry-loading-sample"><header class="win98-titlebar"><span>GGTemple</span><span>▁ ▣ ×</span></header><div class="loading-body"><p>Loading GGTemple…</p><div class="loading-track"><i style="width:65%"></i></div><output>65%</output><small>Preparing arena</small></div><button type="button" data-size-handle aria-label="拖曳改變視窗尺寸">↘</button></section></div>
+   <label>寬度 <output data-value="width"></output><input name="width" type="range" min="160" max="1000" step="1"></label><label>高度 <output data-value="height"></output><input name="height" type="range" min="100" max="700" step="1"></label>
+   <button type="button" data-auto-height>恢復自動高度</button>
+   <label>Loading 視窗不透明度 <output data-value="loadingOpacity"></output><input name="loadingOpacity" type="range" min="10" max="100" step="1"></label>
+   <h3>登入視窗</h3><label>不透明度 <output data-value="loginOpacity"></output><input name="loginOpacity" type="range" min="10" max="100" step="1"></label><div class="entry-login-sample"><div>GGTEMPLE — Sign In</div><p>GGTEMPLE</p><button type="button" disabled>Choose Google Account</button></div><small>藍色亂碼邊帶同步使用 Wanted List 設定。</small>
+   <h3>右上燈泡操作說明</h3><textarea name="guide" rows="10" maxlength="4000" required></textarea><button type="submit">儲存全服設定</button><small data-entry-status role="status"></small></form>`;
+  const form=ui.content.querySelector('[data-entry-settings]'),f=form.elements,stage=form.querySelector('.entry-preview-stage'),sample=stage.querySelector('.loading-window'),login=form.querySelector('.entry-login-sample'),status=form.querySelector('[data-entry-status]'),backgrounds=form.querySelector('[data-entry-backgrounds]');
+  f.guide.value=draft.guide;f.loadingOpacity.value=draft.loadingOpacity;f.loginOpacity.value=draft.loginOpacity;
+  const setBusy=v=>{busy=v;for(const el of form.querySelectorAll('button,input,textarea,select'))if(!el.closest('.entry-login-sample'))el.disabled=v;};
+  const read=()=>{draft.guide=f.guide.value;draft.loadingOpacity=+f.loadingOpacity.value;draft.loginOpacity=+f.loginOpacity.value;};
+  const logicalWidth=()=>device==='mobile'?375:1280;
+  const paint=()=>{stage.dataset.device=device;const size=draft.loadingSize[device],scale=Math.min(1,stage.clientWidth/logicalWidth())||1;stage.style.backgroundImage=cssImage(imageUrl(network.base,draft.loadingBackground[device]));sample.style.width=Math.min(size.width,logicalWidth()-36)+'px';sample.style.height=size.height?Math.min(size.height,(device==='mobile'?628:720)-36)+'px':'auto';sample.style.transform='scale('+scale+')';sample.style.opacity=String(draft.loadingOpacity/100);login.style.opacity=String(draft.loginOpacity/100);for(const key of ['width','height','loadingOpacity','loginOpacity'])form.querySelector('[data-value="'+key+'"]').textContent=key==='width'?size.width+' px':key==='height'?(size.height?size.height+' px':'Auto'):draft[key]+'%';};
+  const loadSize=()=>{f.width.value=draft.loadingSize[device].width;f.height.value=draft.loadingSize[device].height||180;paint();};
+  const renderBackgrounds=()=>{backgrounds.replaceChildren();for(const d of ENTRY_DEVICES){const row=document.createElement('div');row.className='entry-background-row';const title=document.createElement('strong');title.textContent=d==='desktop'?'電腦版 1920 × 1080':'手機版 1080 × 1920';const thumbnail=document.createElement('div');thumbnail.className='entry-background-thumb';thumbnail.style.backgroundImage=cssImage(imageUrl(network.base,draft.loadingBackground[d]));const input=document.createElement('input');input.type='file';input.accept='image/png,image/jpeg,image/webp';input.setAttribute('aria-label',title.textContent);const clear=document.createElement('button');clear.type='button';clear.textContent='恢復綠色背景';const upload=async file=>{if(busy)return;if(file&&(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>ENTRY_IMAGE_MAX)){status.textContent='僅接受 JPG / PNG / WebP，最大 5 MB';return;}setBusy(true);status.textContent='儲存背景…';try{const res=await fetch(network.base+'/api/gm/entry-background?device='+d+(file?'':'&clear=1'),{method:'POST',headers:{Authorization:'Bearer '+network.token,...(file?{'Content-Type':file.type}:{})},body:file||undefined});const data=await res.json();if(!res.ok)throw Error(data.error);draft.loadingBackground=normalizeEntrySettings(data).loadingBackground;applyEntryPresentation(data,network.base);if(active()){status.textContent='背景已更新';renderBackgrounds();paint();}}catch(error){if(active())status.textContent=error.message;}finally{if(active())setBusy(false);}};input.onchange=()=>{if(input.files[0])void upload(input.files[0]);};clear.onclick=()=>void upload(null);row.append(title,thumbnail,input,clear);backgrounds.append(row);}};
+  f.device.onchange=()=>{device=f.device.value;loadSize();};
+  form.addEventListener('input',e=>{read();if(e.target===f.width||e.target===f.height)draft.loadingSize[device][e.target.name]=+e.target.value;paint();});
+  form.querySelector('[data-auto-height]').onclick=()=>{draft.loadingSize[device].height=0;loadSize();};
+  const handle=form.querySelector('[data-size-handle]');let drag=null;
+  handle.onpointerdown=e=>{if(busy||e.button!==0)return;e.preventDefault();const r=sample.getBoundingClientRect();drag={id:e.pointerId,x:e.clientX,y:e.clientY,w:draft.loadingSize[device].width,h:draft.loadingSize[device].height||sample.offsetHeight,scale:r.width/Math.max(1,sample.offsetWidth)};handle.setPointerCapture(e.pointerId);};
+  handle.onpointermove=e=>{if(!drag||drag.id!==e.pointerId)return;const s=Math.max(.01,drag.scale);draft.loadingSize[device]={width:Math.max(160,Math.min(1000,Math.round(drag.w+2*(e.clientX-drag.x)/s))),height:Math.max(100,Math.min(700,Math.round(drag.h+2*(e.clientY-drag.y)/s)))};loadSize();};
+  handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=()=>{drag=null;};
+  form.onsubmit=async e=>{e.preventDefault();if(busy)return;read();setBusy(true);status.textContent='儲存中…';try{const data=await network.request('/api/gm/entry-settings',{method:'POST',body:{guide:draft.guide,loadingSize:draft.loadingSize,loadingOpacity:draft.loadingOpacity,loginOpacity:draft.loginOpacity},timeoutMs:15000});applyEntryPresentation(data,network.base);if(active()){draft=normalizeEntrySettings(data);status.textContent='已儲存全服設定';loadSize();}}catch(error){if(active())status.textContent=error.message;}finally{if(active())setBusy(false);}};
+  renderBackgrounds();loadSize();
+ });
+}
