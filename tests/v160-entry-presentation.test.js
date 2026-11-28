@@ -21,3 +21,12 @@ test('public entry metadata loads before main without blocking it; shared perime
  const h=read('index.html'),ui=read('src/ui.js'),entry=read('src/entry-presentation.js'),worker=read('cloudflare/worker.js');
  assert.ok(h.includes('"src/shared/entry-settings.js"'));assert.match(h,/startEntryPresentation/);assert.match(entry,/mountWantedFrame\(card,zalgo\)/);assert.match(entry,/stopWantedFrame\(card\)/);assert.match(ui,/p\.textContent=galleryGuideCopy/);assert.ok(worker.indexOf("path==='/api/entry-settings'")<worker.indexOf('const token=this.token(request,url),session=this.session(token)'));
 });
+
+test('loading and login share device-specific image variables without changing opacity or fallback',()=>{
+ const css=read('fidelity-ui.css'),entry=read('src/entry-presentation.js');
+ assert.match(css,/#loading,#entry\{background-image:var\(--entry-loading-bg-desktop,none\)!important;background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important\}/);
+ assert.match(css,/@media\(max-width:720px\),\(pointer:coarse\)\{#loading,#entry\{background-image:var\(--entry-loading-bg-mobile,var\(--entry-loading-bg-desktop,none\)\)!important\}/);
+ assert.match(css,/#entry \.temple-entry-card\{opacity:var\(--entry-login-opacity,1\)\}/);
+ assert.match(entry,/login\.parentElement\.style\.backgroundImage=stage\.style\.backgroundImage/);
+ assert.ok(entry.includes('上傳後同時套用於 Loading 與登入畫面'));
+});
