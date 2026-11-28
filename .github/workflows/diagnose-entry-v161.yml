@@ -1,23 +1,36 @@
-name: Diagnose public entry endpoints
+name: Verify deployed entry settings
 on:
   push:
     branches: [diagnose-entry-v161]
 permissions:
   contents: read
 jobs:
-  probe:
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 7
     steps:
-      - name: Read only production entry endpoints
+      - name: Verify live front end and Durable Object after deferred rollout
         run: |
           node --input-type=module <<'NODE'
           const base='https://temple-arena.zhenggdove-artist.workers.dev';
-          for(const path of ['/health','/api/shop-assets','/api/entry-settings','/api/entry-settings?verify=v161']) {
+          const origin='https://zhenggdove-artist.github.io';
+          const request=(path,opts={})=>fetch(base+path,{cache:'no-store',headers:{Origin:origin,Accept:'application/json',...opts.headers},signal:AbortSignal.timeout(10000),...opts});
+          let verified=false;
+          for(let attempt=1;attempt<=65;attempt++){
             try {
-              const r=await fetch(base+path,{headers:{Accept:'application/json',Origin:'https://zhenggdove-artist.github.io'},cache:'no-store',signal:AbortSignal.timeout(10000)});
-              const raw=await r.text();let v;try{v=JSON.parse(raw);}catch{v={nonJson:raw.slice(0,100)}}
-              console.log(JSON.stringify({path,status:r.status,keys:Object.keys(v),error:v.error,entryFeature:v.features?.entryPresentationV160,entryFields:{guide:typeof v.guide,loadingSize:v.loadingSize,loginOpacity:v.loginOpacity,hasZalgo:!!v.zalgo,hasBackground:!!v.loadingBackground}}));
-            } catch(e) {console.error(path,e.message)}
+              const response=await request('/api/entry-settings'),data=await response.json();
+              if(!response.ok||typeof data.guide!=='string'||!data.loadingSize?.desktop||!data.loadingSize?.mobile||!data.loadingBackground||!data.zalgo||!Number.isInteger(data.loginOpacity))throw Error('Entry endpoint HTTP '+response.status+' '+(data.error||Object.keys(data).join(',')));
+              const deny=await request('/api/gm/entry-settings',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
+              if(deny.status!==401)throw Error('Unauthorized write status '+deny.status);
+              const health=await request('/health'),h=await health.json();
+              if(!health.ok||h.features?.entryPresentationV160!==true)throw Error('Worker release marker missing');
+              const front=await fetch(origin+'/3Dgallery01/?verify=v161',{cache:'no-store',signal:AbortSignal.timeout(10000)}),html=await front.text();
+              if(!front.ok||!html.includes('20261129-v161-entry-presentation-guard-r258'))throw Error('Frontend V161 release marker missing');
+              const paint=await request('/api/space-paint-status'),p=await paint.json();
+              if(!paint.ok||p.suspended!==true||['strokes','surfaces','archiveRows','checkpoints','checkpointParts'].some(k=>p[k]!==0))throw Error('3D paint suspension regression');
+              console.log('PRODUCTION VERIFIED: V161 Pages, Worker health, public entry metadata HTTP 200, unauthenticated write HTTP 401, 3D paint suspension preserved.');
+              verified=true;break;
+            } catch(error){console.log('Attempt '+attempt+': '+error.message);if(attempt<65)await new Promise(r=>setTimeout(r,5000));}
           }
+          if(!verified)process.exitCode=1;
           NODE
