@@ -657,6 +657,7 @@ export function applyAction(world,actor,body,context={}){
   if(body.action==='recover-misplaced-artwork')return recoverMisplacedArtworkPosition(world,profile.admin,body.platformId,now);
   if(body.action==='gm-sky-color')return setSkyBaseColor(world,profile.admin&&actor.admin===true,body.color);
   if(body.action==='gm-terrain-style')return setTerrainStyle(world,profile.admin&&actor.admin===true,body.terrain);
+  if(body.action==='delete-own-artwork')return removeOwnArtwork(world,actor,body.id);
   if(body.action==='gm-remove-artworks')return removeSelectedArtworks(world,profile.admin&&actor.admin===true,body.ids);
   if(body.action==='reset-player-artworks')return resetPlayerArtworks(world,profile.admin,now);
    if(body.action==='gm-audio-setting'){
@@ -3013,4 +3014,12 @@ export function removeSelectedArtworks(world,isGM,ids){
  world.pendingArtworkFlights=(world.pendingArtworkFlights||[]).filter(f=>!selected.has(f.event?.platformId));
  world.revision=(world.revision||0)+1;
  return {notice:selected.size+' artwork(s) removed',removedArtworks:selected.size,removedArtworkIds:[...selected],removedArtworkMediaIds:media};
+}
+
+export function removeOwnArtwork(world,actor,id){
+ if(actor.role!=='fighter'||typeof id!=='string')return {error:'Join as a fighter to delete your artwork'};
+ const record=(world.customArtworks||[]).find(a=>a.id===id&&a.owner===actor.key);
+ if(!record)return {error:'You can only delete your own uploaded artwork'};
+ if(world.artworks?.[id]?.holder||(world.pendingArtworkFlights||[]).some(f=>f.event?.platformId===id))return {error:'Wait until the artwork is no longer held or in flight'};
+ return removeSelectedArtworks(world,true,[id]);
 }

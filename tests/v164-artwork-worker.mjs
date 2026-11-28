@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {fileURLToPath} from 'node:url';
+import WebSocket from 'ws';
+import {PLAYER_SPAWNS} from '../src/shared/arena.js';
+import {build} from 'esbuild';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+const bundle=await build({entryPoints:[fileURLToPath(new URL('../cloudflare/worker.js',import.meta.url))],bundle:true,write:false,format:'esm',target:'es2022',external:['cloudflare:workers'],logLevel:'error'});
+const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'v164-artwork-fixture',modules:[{type:'ESModule',path:'worker.mjs',contents:bundle.outputFiles[0].text}],compatibilityDate:'2026-10-13',bindings:{TEMPLE_ADMIN_KEY:'local-fixture-only',SPACE_PAINT_SUSPENDED:'true'},durableObjects:{TEMPLE_ROOM:{className:'TempleRoom',useSQLite:true}}}],host:'127.0.0.1',port:0}));
+let socket;
+try{
+ const base=await mf.ready;
+ const call=(path,body,token,type='application/json')=>fetch(new URL(path,base),{method:body===undefined?'GET':'POST',headers:{'Content-Type':type,...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body,signal:AbortSignal.timeout(15000)});
+ const checked=async r=>{const res=await r,data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;};
+ const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.gif.maxBytes,2097152);
+ const gm=await checked(call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'})),guest=await checked(call('/api/join',{mode:'guest',name:'Visitor',color:'#abcdee'}));
+ const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('patch','2');url.searchParams.set('token',gm.token);
+ socket=new WebSocket(url);const wire=[];socket.on('message',raw=>wire.push(JSON.parse(String(raw))));
+ await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
+ const until=async fn=>{const deadline=Date.now()+5000;while(!fn()){if(Date.now()>deadline)throw Error('Socket state timed out');await new Promise(r=>setTimeout(r,10));}};
+ await until(()=>wire.some(m=>m.type==='welcome'));
+ socket.send(JSON.stringify({type:'state',data:{position:PLAYER_SPAWNS[gm.seat],rotation:0,animation:'idle',visible:true,seq:1}}));
+ await until(()=>wire.some(m=>m.type==='state-ack'&&m.data.seq===1));
+ const gif=Uint8Array.from([71,73,70,56,57,97,1,0,1,0,128,0,0,255,0,0,0,0,255,44,0,0,0,0,1,0,1,0,0,2,2,68,1,0,59]);
+ assert.equal((await call('/api/art-media',new Uint8Array(20),gm.token,'image/gif')).status,400);
+ const uploaded=await checked(call('/api/art-media',gif,gm.token,'image/gif'));assert.equal(uploaded.type,'image/gif');
+ const media=await call('/api/art-media/'+uploaded.id);assert.equal(media.status,200);assert.deepEqual(new Uint8Array(await media.arrayBuffer()),gif);
+ const action=(token,data)=>call('/api/action',{requestId:crypto.randomUUID(),...data},token);
+ const add=await checked(action(gm.token,{action:'add-artwork',artwork:{mediaId:uploaded.id,title:'Fixture GIF',position:[75,2,0]}}));assert.equal(add.artwork.mime,'image/gif');
+ assert.equal((await action(guest.token,{action:'delete-own-artwork',id:add.artwork.id})).status,400);
+ const removed=await checked(action(gm.token,{action:'delete-own-artwork',id:add.artwork.id}));assert.equal(removed.removedArtworks,1);assert.ok(!removed.world.customArtworks.some(a=>a.id===add.artwork.id));assert.equal((await call('/api/art-media/'+uploaded.id)).status,404);
+ console.log('V164 Worker verified: GIF validation, exact bytes, ownership denial, removal and media reclamation.');
+}finally{socket?.terminate();await mf.dispose();}

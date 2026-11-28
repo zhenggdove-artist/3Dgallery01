@@ -1,3 +1,4 @@
+import {GIF_ROOM_LIMIT} from './artwork-gif.js';
 import {PLATFORMS,ARENA_RADIUS} from './arena.js';
 export const LABEL_STYLE_DEFAULTS=Object.freeze({labelBackground:'#000000',labelColor:'#ffffff',labelFontSize:44,labelWidth:3.5,labelHeight:.492,labelOffsetX:0,labelOffsetY:0,labelRevealDistance:12,labelNearFadeDistance:3,labelNearMinOpacity:0});
 export const LABEL_STYLE_BATCH_FIELDS=Object.freeze(['labelBackground','labelColor','labelFontSize','labelWidth','labelHeight']);
@@ -46,7 +47,8 @@ export function isArtwork22(record){
 export function artworkDefinitions(world){return [...PLATFORMS.filter(p=>!(world?.removedArtworkIds||[]).includes(p.id)),...(world?.customArtworks||[]).map((a,index)=>({id:a.id,index:PLATFORMS.length+index,artPosition:a.position,position:[a.position[0],0,a.position[2]],artYaw:0,size:[4,4,4]}))];}
 export function addArtwork(world,profile,actor,body,now){
  if(!profile.admin)return {error:'GM only'};const record=body.artwork,media=body.verifiedArtMedia;
- if(!record||!media||!['image/png','image/jpeg','image/webp','video/mp4','video/webm','model/gltf-binary'].includes(media.type))return {error:'Validated artwork upload required'};
+ if(!record||!media||!['image/png','image/jpeg','image/webp','image/gif','video/mp4','video/webm','model/gltf-binary'].includes(media.type))return {error:'Validated artwork upload required'};
+ if(media.type==='image/gif'&&(world.customArtworks||[]).filter(a=>a.mime==='image/gif').length>=GIF_ROOM_LIMIT)return {error:'Room GIF artwork limit reached (8)'};
  if((world.customArtworks?.length||0)>=64)return {error:'Artwork limit reached (64 uploads)'};
  const p=record.position;if(!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite)||Math.hypot(p[0],p[2])>ARENA_RADIUS||p[1]<0||p[1]>50)return {error:'Invalid artwork position'};
  const appearance=validateAppearance(record.appearance,media);if(!appearance)return {error:'Invalid artwork appearance'};

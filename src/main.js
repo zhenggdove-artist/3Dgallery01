@@ -553,6 +553,7 @@ ui.addEventListener('gm-artwork-select',async event=>{
  if(!root)return ui.toast('作品模型尚未載入：'+id);
  artEditor.select(root);
 });
+ui.addEventListener('own-artwork-delete',async event=>{const {id,button}=event.detail;try{if(!(world?.customArtworks||[]).some(a=>a.id===id&&a.owner===self?.key))return;const result=await sendAction('delete-own-artwork',{id});if(result?.removedArtworks&&ui.panelName==='build'&&ui.buildTab==='manage')ui.renderPanel();}finally{if(button?.isConnected)button.disabled=false;}});
 ui.addEventListener('own-artwork-select',async event=>{if(self?.role!=='fighter'||!controller)return ui.toast('JOIN AS A FIGHTER TO EDIT');const id=event.detail.id;if(!(world?.customArtworks||[]).some(a=>a.id===id&&a.owner===self.key))return;if(artEditor.dirty)return ui.toast('請先儲存或取消目前作品修改');let root=arena.artworks.get(id);if(!root){try{await arena.loadCustomArtworks(world.customArtworks,network.base);}catch(error){return ui.toast(error.message);}root=arena.artworks.get(id);}if(!root)return ui.toast('作品尚未載入');ui.closePanel();artEditor.select(root);});
 ui.addEventListener('art-bomb-resize',event=>sendAction('resize-art-bomb',event.detail));
 

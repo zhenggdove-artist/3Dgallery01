@@ -1,3 +1,4 @@
+import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif,releaseGifArtwork} from './artwork-gif-view.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {farMesh,updateResidency} from './render-residency.js';
@@ -96,7 +97,7 @@ export class TempleArena{
    root.removeFromParent();
   }
   setBuildPreview(kind,position,rotation=0,valid=true,size=1,previewFile=null){if(!this.buildPreview||this.buildPreview.userData.kind!==kind){this.clearBuildPreview();const group=new THREE.Group();group.userData.kind=kind;const material=new THREE.MeshStandardMaterial({color:'#85d9bd',transparent:true,opacity:.34,depthWrite:false,roughness:.5,emissive:'#2c705c',emissiveIntensity:.3});for(const mesh of previewMeshes(kind,material))group.add(mesh);
-   if(kind==='art-bomb'&&previewFile?.type?.startsWith('image/')){
+   if(kind==='art-bomb'&&previewFile?.type?.startsWith('image/')&&previewFile.type!=='image/gif'&&!/\.gif$/i.test(previewFile.name||'')){
     const url=URL.createObjectURL(previewFile);
     new THREE.TextureLoader().load(url,texture=>{
      URL.revokeObjectURL(url);
@@ -111,13 +112,14 @@ export class TempleArena{
     },undefined,()=>URL.revokeObjectURL(url));
    }
    group.name='Build placement preview';this.scene.add(group);this.buildPreview=group;}this.buildPreview.position.fromArray(position);this.buildPreview.rotation.y=rotation;this.buildPreview.scale.setScalar(kind==='art-bomb'?Math.max(1,Math.min(3,size)):1);for(const child of this.buildPreview.children){if(this.buildPreview.userData.actualArtwork)break;child.material?.color?.set(valid?'#85d9bd':'#e7776d');child.material?.emissive?.set(valid?'#2c705c':'#702b28');}this.buildPreview.userData.valid=valid;}
-  clearBuildPreview(){if(!this.buildPreview)return;this.buildPreview.userData.previewTexture?.dispose();disposeChildren(this.buildPreview);this.buildPreview.removeFromParent();this.buildPreview=null;}
+  clearBuildPreview(){if(!this.buildPreview)return;this.buildPreview.userData.gifAbort?.abort();this.buildPreview.userData.previewTexture?.dispose();disposeChildren(this.buildPreview);this.buildPreview.removeFromParent();this.buildPreview=null;}
   async previewUploadedArtwork(upload,base){
    // Read the player's actual PNG/video/GLB from the Temple Worker before PLACE.
    if(!this.buildPreview||this.buildPreview.userData.kind!=='art-bomb')return;
    const group=this.buildPreview,record={id:'pending-upload-'+crypto.randomUUID(),title:upload.title||'Uploaded artwork',mediaId:upload.mediaId,
     type:upload.mediaType?.startsWith('image/')?'image':upload.mediaType?.startsWith('video/')?'video':'model',mime:upload.mediaType,position:[0,0,0],appearance:{labelBackground:upload.labelBackground||'#000000'}};
-   const root=await loadCustomArtwork(this,record,base);
+   const abort=record.mime==='image/gif'?new AbortController():null;if(abort)group.userData.gifAbort=abort;
+   let root;try{root=await loadCustomArtwork(this,record,base,abort?.signal);}catch(error){if(abort?.signal.aborted)return;throw error;}finally{delete group.userData.gifAbort;}
    if(this.buildPreview!==group){disposeArtworkRoot(root);return;}
    group.userData.previewTexture?.dispose();delete group.userData.previewTexture;
    disposeChildren(group);
@@ -223,9 +225,10 @@ export class TempleArena{
     this.scene.add(shell);this.collapsingShells.push(shell);
   }
   async loadCustomArtworks(records,base){
-   this.customLoads??=new Map();
+   this.customLoads??=new Map();this.customGifAborts??=new Map();
    const live=new Set((records||[]).map(record=>record.id));
    this.expectedCustomIds=live;
+   for(const [id,abort] of this.customGifAborts)if(!live.has(id)){abort.abort();this.customGifAborts.delete(id);}
    const defaults=new Set(PLATFORMS.map(p=>p.id));
    // RESET must remove deleted artwork immediately, including cached assets.
    for(const [id,root] of this.artworks){
@@ -244,7 +247,7 @@ export class TempleArena{
      return;
     }
     if(!this.customLoads.has(record.id)){
-     const load=()=>this.expectedCustomIds?.has(record.id)?loadCustomArtwork(this,record,base):null;
+     const load=async()=>{if(!this.expectedCustomIds?.has(record.id))return null;const abort=record.mime==='image/gif'?new AbortController():null;if(abort)this.customGifAborts.set(record.id,abort);try{return await loadCustomArtwork(this,record,base,abort?.signal);}catch(error){if(abort?.signal.aborted||!this.expectedCustomIds?.has(record.id))return null;throw error;}finally{if(this.customGifAborts.get(record.id)===abort)this.customGifAborts.delete(record.id);}};
      const lanes=this.customLoadLanes??=Array.from({length:touch?2:4},()=>Promise.resolve());const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
      const pending=lanes[lane].then(load);lanes[lane]=pending.catch(()=>{});
      const task=pending.then(root=>{
@@ -566,13 +569,16 @@ export class TempleArena{
   buildTextureCount(){return buildTextureCount();}
   updateImageResidency(view,now,manager=null){
    for(const root of this.artworks.values()){
-    const image=artworkImageResidency.get(root),d=root.userData;if(!image)continue;
+    const gif=artworkGifOwners.get(root),d=root.userData;
+    if(gif){const p=d.depthParts;root.updateWorldMatrix(true,true);const visible=root.visible&&p&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateResidency(gif,!visible&&!d.editing,now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif');tickGif(gif,now,visible||!!d.editing);continue;}
+    const image=artworkImageResidency.get(root);if(!image)continue;
     const p=d.depthParts;
     const far=!d.editing&&p&&farMesh(p.front,view)&&farMesh(p.back,view)&&farMesh(p.side,view);
     updateResidency(image,far,now,()=>{image.texture.dispose();},()=>{image.texture.needsUpdate=true;},true,manager,'artwork');
    }
+   for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);}
   }
-  pauseArtworkVideos(){for(const root of this.artworks.values()){const d=root.userData;if(d.video){d.video.pause();d.videoPlaying=false;}}}
+  pauseArtworkVideos(){for(const root of this.artworks.values()){const d=root.userData;if(d.video){d.video.pause();d.videoPlaying=false;}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
   artworkRenderDefinitions(){
    // Only custom artwork definitions and layout affect this render cache.
    // HP, combat, coin and other world revisions do not invalidate it.
@@ -633,7 +639,7 @@ function disposeArtworkRoot(root){
  if(!root)return;
  const video=root.userData.video;
  if(video){video.pause();video.removeAttribute('src');video.load();}
- releaseArtworkAnimation(root);releaseArtworkTitlePixels(root);artworkImageResidency.delete(root);
+ const gifTexture=artworkGifOwners.get(root)?.texture;releaseGifArtwork(root);releaseArtworkAnimation(root);releaseArtworkTitlePixels(root);artworkImageResidency.delete(root);
  const geometries=new Set(),materials=new Set(),textures=new Set();
  root.traverse(obj=>{
   if(obj.isInstancedMesh)obj.dispose();
@@ -647,7 +653,7 @@ function disposeArtworkRoot(root){
  root.removeFromParent();
  for(const g of geometries)g.dispose();
  for(const m of materials)m.dispose();
- const bitmaps=new Set();for(const tex of textures){const image=tex.image;tex.dispose();if(root.userData.model&&typeof ImageBitmap!=='undefined'&&image instanceof ImageBitmap&&!THREE.Cache.enabled)bitmaps.add(image);}
+ const bitmaps=new Set();for(const tex of textures){const image=tex.image;if(tex!==gifTexture)tex.dispose();if(root.userData.model&&typeof ImageBitmap!=='undefined'&&image instanceof ImageBitmap&&!THREE.Cache.enabled)bitmaps.add(image);}
  for(const image of bitmaps)image.close();
 }
 function disposeChildren(group){for(const child of [...group.children]){group.remove(child);disposeArtworkRoot(child);}}

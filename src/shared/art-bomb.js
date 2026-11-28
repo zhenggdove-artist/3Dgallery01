@@ -1,3 +1,4 @@
+import {GIF_ROOM_LIMIT} from './artwork-gif.js';
 import {ARENA_RADIUS} from './arena.js';
 import {validateAppearance} from './artwork-library.js';
 import {artworkPosition} from './artwork-flight.js';
@@ -23,11 +24,12 @@ export function validArtBombSize(value){const n=Number(value);return Number.isFi
 
 export function publishArtBomb(world,profile,actor,body,now=Date.now()){
  const record=body?.artwork,media=body?.verifiedArtMedia,size=validArtBombSize(body?.size);
- if(!media||!record||!['image/png','image/jpeg','image/webp','video/mp4','video/webm','model/gltf-binary'].includes(media.type))return {error:'Upload a validated image, video, or 3D model first'};
+ if(!media||!record||!['image/png','image/jpeg','image/webp','image/gif','video/mp4','video/webm','model/gltf-binary'].includes(media.type))return {error:'Upload a validated image, video, or 3D model first'};
  if(!size)return {error:'Artwork size must be 1–3.0'};
  const p=record.position;
  if(!inside(p)||p[1]<0||p[1]>30||Math.hypot(p[0],p[2])>ARENA_RADIUS-2)return {error:'Invalid artwork position'};
  world.customArtworks??=[];
+ if(media.type==='image/gif'&&world.customArtworks.filter(a=>a.mime==='image/gif').length>=GIF_ROOM_LIMIT)return {error:'Room GIF artwork limit reached (8)'};
  if(world.customArtworks.length>=64||(world.customArtworks.filter(a=>a.bomb).length)>=MAX_ART_BOMBS_GLOBAL)return {error:'Temple artwork-bomb capacity reached'};
  if(world.customArtworks.filter(a=>a.bomb&&a.owner===actor.key).length>=MAX_ART_BOMBS_PER_PLAYER)return {error:'Each player may place up to four art bombs'};
  const appearance=validateAppearance(record.appearance||{},media);if(!appearance)return {error:'Invalid artwork appearance'};

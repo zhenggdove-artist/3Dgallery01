@@ -1,14 +1,19 @@
+import {GIF_MAX_BYTES,parseArtworkGif} from './shared/artwork-gif.js';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
-export const ART_ACCEPT='.png,.jpg,.jpeg,.webp,.mp4,.webm,.glb,.gltf,.fbx,.bin';
+export const ART_ACCEPT='.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.glb,.gltf,.fbx,.bin';
 export async function prepareArtwork(files,{maxBytes=8*1024*1024}={}){
- const file=files.find(f=>/\.(glb|gltf|fbx)$/i.test(f.name))||files.find(f=>/\.(png|jpe?g|webp|mp4|webm)$/i.test(f.name));if(!file)throw Error('Choose PNG / JPEG / WebP, MP4 / WebM, or GLB / glTF / FBX.');
+ const file=files.find(f=>/\.(glb|gltf|fbx)$/i.test(f.name))||files.find(f=>/\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(f.name));if(!file)throw Error('Choose PNG / JPEG / WebP / GIF, MP4 / WebM, or GLB / glTF / FBX.');
  if(files.reduce((n,f)=>n+f.size,0)>64*1024*1024)throw Error('Selected files exceed 64 MB.');
  const ext=file.name.split('.').pop().toLowerCase(),title=file.name.replace(/\.[^.]+$/,'');let blob=file;
- if(['png','jpg','jpeg','webp'].includes(ext)){
+ if(ext==='gif'){
+  if(file.size>Math.min(GIF_MAX_BYTES,maxBytes))throw Error('GIF exceeds 2 MB');
+  parseArtworkGif(await file.arrayBuffer());
+  blob=new Blob([file],{type:'image/gif'});
+ }else if(['png','jpg','jpeg','webp'].includes(ext)){
   const image=await createImageBitmap(file);
   try{
    if(!image.width||!image.height)throw Error('Image has no pixels.');
@@ -55,6 +60,7 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024}={}){
  if(health?.features?.artMediaUpload!==true||health?.features?.artBombPlace!==true)
   throw Error('Cloudflare Worker 後端仍是舊版本，尚未部署作品上傳 API。請在 GitHub Actions 設定 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID，執行 Deploy Temple Worker。');
  const {blob,title}=await prepareArtwork(files,{maxBytes});
+ if(blob.type==='image/gif'&&health?.features?.artworkGifDeleteV164!==true)throw Error('GIF upload requires the V164 backend');
  let response;
  try{response=await fetch(network.base+'/api/art-media',{method:'POST',headers:{Authorization:'Bearer '+network.token,'Content-Type':blob.type},body:blob});}
  catch(error){throw Error('Cloudflare upload could not connect. '+error.message);}
