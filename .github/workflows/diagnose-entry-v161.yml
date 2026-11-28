@@ -1,0 +1,23 @@
+name: Diagnose public entry endpoints
+on:
+  push:
+    branches: [diagnose-entry-v161]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read only production entry endpoints
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://temple-arena.zhenggdove-artist.workers.dev';
+          for(const path of ['/health','/api/shop-assets','/api/entry-settings','/api/entry-settings?verify=v161']) {
+            try {
+              const r=await fetch(base+path,{headers:{Accept:'application/json',Origin:'https://zhenggdove-artist.github.io'},cache:'no-store',signal:AbortSignal.timeout(10000)});
+              const raw=await r.text();let v;try{v=JSON.parse(raw);}catch{v={nonJson:raw.slice(0,100)}}
+              console.log(JSON.stringify({path,status:r.status,keys:Object.keys(v),error:v.error,entryFeature:v.features?.entryPresentationV160,entryFields:{guide:typeof v.guide,loadingSize:v.loadingSize,loginOpacity:v.loginOpacity,hasZalgo:!!v.zalgo,hasBackground:!!v.loadingBackground}}));
+            } catch(e) {console.error(path,e.message)}
+          }
+          NODE
