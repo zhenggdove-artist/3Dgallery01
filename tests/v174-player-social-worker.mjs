@@ -11,7 +11,18 @@ try{
  const call=(path,body,token)=>fetch(new URL(path,base),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
  const checked=async r=>{const res=await r,data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;};
  const join=name=>checked(call('/api/join',{mode:'guest',name,color:'#43b59a'}));
- const a=await join('Alice'),b=await join('Bob'),c=await join('Carol');
+ // Preview credentials are not legacy save codes and must not grant access
+ // through any fallback. Exercise the same explicit guest form contract.
+ const gmBody={mode:'guest',name:'Ely',color:'#43b59a'};
+ const missing=await call('/api/join',gmBody);assert.equal(missing.status,401);assert.match((await missing.json()).error,/Enter the Preview GM key/);
+ for(const memoryCode of ['wrong-key','ABCD']){
+  const wrong=await call('/api/join',{...gmBody,memoryCode});assert.equal(wrong.status,401);assert.equal((await wrong.json()).error,'Incorrect Preview GM key');
+ }
+ const wrongName=await call('/api/join',{...gmBody,name:'Alice',memoryCode:'local-fixture-only'});assert.equal(wrongName.status,400);
+ const gm=await checked(call('/api/join',{...gmBody,memoryCode:'local-fixture-only'}));assert.equal(gm.self.profile.admin,true);
+ const release=await call('/api/preview-release',undefined,gm.token);assert.equal(release.status,503);assert.match((await release.json()).error,/TEMPLE_RELEASE_GITHUB_TOKEN/);
+ await checked(call('/api/disconnect',{},gm.token));
+ const a=await join('Alice'),b=await join('Bob'),c=await join('Carol');assert.equal(a.self.profile.admin,false);
  const social='/api/player-social',get=(p,key)=>checked(call(social+(key?'?key='+encodeURIComponent(key):''),undefined,p.token)),act=(p,action,fields={})=>checked(call(social,{action,...fields},p.token));
  assert.equal((await call(social)).status,401);assert.equal((await call('/api/preview-release',undefined,a.token)).status,403);
  const added=await act(a,'friend-add',{target:b.self.key});assert.equal(added.friends[0].key,b.self.key);assert.equal((await get(b)).friends.length,0);

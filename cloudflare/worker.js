@@ -217,8 +217,25 @@ export class TempleRoom extends DurableObject{
     }
     // Public guests always receive fresh, unprivileged identities. Legacy
     // admin/save-code access remains available only in local no-Firebase tests.
+    // Preview GM authentication is separate from legacy save-code recovery.
+    // Never pass a failed administrator credential into a save-code lookup.
+    const previewGuest=this.env.TEMPLE_PREVIEW==='true'&&!firebaseEnabled&&guestRequested;
+    const previewKey=previewGuest&&typeof body.memoryCode==='string'?body.memoryCode:'';
+    const previewGmAttempt=previewGuest&&(previewKey.length>0||String(body.name||'').trim().toLowerCase()==='ely');
+    let previewAdmin=false;
+    if(previewGmAttempt){
+      if(!this.consumeRate('preview-gm:'+clientKey,12,60_000))
+        return json({error:'Too many Preview GM sign-in attempts'},429);
+      if(body.name!=='Ely')return json({error:'Preview GM character name must be Ely'},400);
+      const expected=String(this.env.TEMPLE_ADMIN_KEY||'');
+      if(!expected)return json({error:'Preview GM key is not configured on the Worker'},503);
+      if(!previewKey)return json({error:'Enter the Preview GM key'},401);
+      previewAdmin=constantTime(previewKey,expected)||constantTime(previewKey.trim(),expected);
+      if(!previewAdmin)return json({error:'Incorrect Preview GM key'},401);
+    }
     const memory=identity||firebaseEnabled?'':String(body.memoryCode||body.saveCode||'').trim();
     const admin=identity?isFirebaseGm(identity,this.env):
+      previewGuest?previewAdmin:
       !firebaseEnabled&&body.name==='Ely'&&memory.length>0&&
       constantTime(memory,String(this.env.TEMPLE_ADMIN_KEY||''));
     const saveCode=identity||admin?'':normalizeCode(memory);
