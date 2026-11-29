@@ -43,7 +43,8 @@ try{
    ui.content.querySelector('[data-wanted-step="-1"]').click();ui.content.querySelector('[data-wanted-step="-1"]').click();const backward=target()===2&&calls.length===beforePicker;
    go.click();go.click();const oneRequest=countJumps()===1&&calls.at(-1)[1].body.id==='third';resolveJump();await new Promise(r=>setTimeout(r,0));
    const receipt=arrivals.length===1&&arrivals[0]==='third'&&current()===2&&target()===0;
-   const pickerOk=pickOpen&&doubleTapSafe&&forward&&backward&&oneRequest&&receipt;
+   go.click();const cooldownSafe=countJumps()===1;
+   const pickerOk=pickOpen&&doubleTapSafe&&forward&&backward&&oneRequest&&receipt&&cooldownSafe;
    ui.panelName='';ui.dispatchEvent(new CustomEvent('panel',{detail:{open:false}}));const stopped=perimeter.dataset.offset;await new Promise(r=>setTimeout(r,80));return {menuOk,hint,live,first,second,third,fourth,fifth,persisted,dragged,draggedUp,centered,noWrites,saved,frameOk,flashPreview,zoomPreview,parity,zalgoLive,pickerOk,stops:stopped===perimeter.dataset.offset};
   },source);
   assert.deepEqual(result,{menuOk:true,hint:true,live:true,first:true,second:true,third:true,fourth:true,fifth:true,persisted:true,dragged:true,draggedUp:true,centered:true,noWrites:true,saved:true,frameOk:true,flashPreview:true,zoomPreview:true,parity:true,zalgoLive:true,pickerOk:true,stops:true},JSON.stringify({viewport,result}));await page.close();

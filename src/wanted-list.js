@@ -73,7 +73,7 @@ export function syncWantedButton(settings,base){
  const b=document.getElementById('wanted-button');if(!b)return;const s=settings||{label:'Wanted List'},revision=Number(s.revision)||0,key=JSON.stringify([s,base]);if(revision<buttonRevision||key===buttonSignature)return;buttonRevision=revision;buttonSignature=key;b.querySelector('span').textContent=s.label||'Wanted List';applyWantedStyle(b,s,s.background?url(base,s.background):'');b.classList.toggle('wanted-custom',!!s.background);const panel=document.getElementById('panel');if(panel?.classList.contains('wanted-window')&&!panel.hidden&&panel.dataset.wantedMode==='public')mountWantedFrame(panel,s.zalgo);
 }
 export function bindWantedList(ui,network,jump,action){
- let page=0,requestId=0,data=null,edit=false,admin=false,objectURL=null,crop={x:50,y:50},artPage=0,previewCount=0,previewPage=0,backgroundPreview=null,backgroundCrop={x:50,y:50},backgroundZoom=1,listSeed=0,saving=false,jumping=false,selection=null,lastArtwork=null;
+ let page=0,requestId=0,data=null,edit=false,admin=false,objectURL=null,crop={x:50,y:50},artPage=0,previewCount=0,previewPage=0,backgroundPreview=null,backgroundCrop={x:50,y:50},backgroundZoom=1,listSeed=0,saving=false,jumping=false,selection=null,lastArtwork=null,lastJumpAt=-Infinity;
  const active=()=>ui.panelName===(admin?'wanted-gm':'wanted');
  const revoke=()=>{if(objectURL)URL.revokeObjectURL(objectURL);objectURL=null;};
  const api=body=>network.request('/api/wanted',{method:'POST',body,timeoutMs:20000});
@@ -159,17 +159,18 @@ export function bindWantedList(ui,network,jump,action){
   if(event.detail>1||performance.now()-s.openedAt<300)return;
   const target=s.target;
   if(!artistIds(key).includes(target)){paintSelection(s);ui.toast('Artwork list changed. Select again.');return;}
-  jumping=true;button.disabled=true;paintSelection(s);
+  const sentAt=performance.now();if(sentAt-lastJumpAt<5000){ui.toast('Wait 5 seconds between jumps');return;}
+  jumping=true;button.disabled=true;paintSelection(s);let arrived=false;
   try{
    const result=await api({action:'jump',key,id:target});
    if(result.destination?.id!==target)throw Error('Selected artwork destination was not confirmed');
-   await jump(result.destination);lastArtwork=target;
+   lastJumpAt=sentAt;await jump(result.destination);lastArtwork=target;arrived=true;
    if(active()&&!admin&&selection===s)wantedPanel?.classList.add('wanted-dimmed');
   }finally{
    jumping=false;button.disabled=false;
    if(selection===s&&s.node.isConnected){
     const ids=artistIds(key),index=ids.indexOf(lastArtwork);
-    if(lastArtwork===target&&index>=0)s.target=ids[(index+1)%ids.length];
+    if(arrived&&index>=0)s.target=ids[(index+1)%ids.length];
     paintSelection(s);
    }
   }
