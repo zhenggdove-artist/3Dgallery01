@@ -371,11 +371,11 @@ ui.addEventListener('join',async event=>{
      return ui.joinError('Google account already selected. Enter with Google instead.');
    if(joined||ui.joining)return;
    if(!assetsReady)return ui.joinError('Temple assets are still loading');audio.unlock(false);ui.joinBusy(true);try{network.setBackend(event.detail.backendUrl);const data=await network.join(event.detail);registerCustomWings(data.world?.customWings);arena.world=data.world;self=data.self;world=data.world;players=data.players||[];
-    // Keep login visible until every existing custom artwork is decoded and mounted.
+    // Keep non-video artwork preloading intact; remote video decoding must not gate entry.
     const enterButton=document.getElementById(ui.pendingLoginMode==='guest'?'guest-enter':'enter-button');enterButton.textContent='Loading gallery…';
-    let snapshot=data.world;for(let pass=0;pass<5;pass++){arena.world=snapshot;await arena.loadCustomArtworks(snapshot.customArtworks||[],network.base);const latest=await network.request('/api/world',{timeoutMs:20000});if(JSON.stringify(latest.world.customArtworks||[])===JSON.stringify(snapshot.customArtworks||[])){data.world=latest.world;data.self=latest.self;data.players=latest.players;break;}if(pass===4)throw Error('Gallery changed during loading; enter again');snapshot=latest.world;}
+    let snapshot=data.world;for(let pass=0;pass<5;pass++){arena.world=snapshot;await arena.loadCustomArtworks(snapshot.customArtworks||[],network.base,{deferVideos:true});const latest=await network.request('/api/world',{timeoutMs:20000});if(JSON.stringify(latest.world.customArtworks||[])===JSON.stringify(snapshot.customArtworks||[])){data.world=latest.world;data.self=latest.self;data.players=latest.players;break;}if(pass===4)throw Error('Gallery changed during loading; enter again');snapshot=latest.world;}
     world=data.world;self=data.self;players=data.players||[];arena.world=world;registerCustomWings(world.customWings||[]);
-    if(world.customArtworks?.length){enterButton.textContent='Preparing artwork textures…';const textures=new Set();for(const art of world.customArtworks){const root=arena.artworks.get(art.id);if(!root)throw Error('Artwork not ready: '+art.title);root.traverse(o=>{for(const material of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const value of Object.values(material))if(value?.isTexture)textures.add(value);});}for(const texture of textures)renderer.initTexture(texture);await renderer.compileAsync(scene,camera);}
+    if(world.customArtworks?.length){enterButton.textContent='Preparing artwork textures…';const textures=new Set();for(const art of world.customArtworks){const root=arena.artworks.get(art.id);if(!root&&art.type==='video')continue;if(!root)throw Error('Artwork not ready: '+art.title);root.traverse(o=>{for(const material of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const value of Object.values(material))if(value?.isTexture)textures.add(value);});}for(const texture of textures)renderer.initTexture(texture);await renderer.compileAsync(scene,camera);}
     joined=true;lastHealVisualAt=0;ui.enter(data);createLocalPlayer(data);syncPlayers();syncWorld();audio.startMusic();
     void resumeWingCheckout(network,ui);
     // Chat starts empty on every login; only post-login realtime messages appear.
@@ -1014,7 +1014,7 @@ function syncWorld(){if(!world)return;
  if(!previous||world.audioSettings!==previous.audioSettings)audio.setVolumes(world.audioSettings||{});
  if(world.musicVersion&&world.musicVersion!==previous?.musicVersion)audio.setUploadedMusic(network.base,world.musicVersion);
  if(!previous||world.customArtworks!==previous.customArtworks)
-  arena.loadCustomArtworks(world.customArtworks,network.base).catch(error=>ui.toast(error.message));
+  arena.loadCustomArtworks(world.customArtworks,network.base,{backgroundVideos:true}).catch(error=>ui.toast(error.message));
  if(!previous||world.damageEvents!==previous.damageEvents)damageNumbers.receive(world.damageEvents);
  arena.sync(world,players);
  wallPainter.sync3D(world);

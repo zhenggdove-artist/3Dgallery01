@@ -224,10 +224,11 @@ export class TempleArena{
     shell.userData.direction=hashText(event.id)%2?1:-1;
     this.scene.add(shell);this.collapsingShells.push(shell);
   }
-  async loadCustomArtworks(records,base){
-   this.customLoads??=new Map();this.customGifAborts??=new Map();
+  async loadCustomArtworks(records,base,{deferVideos=false,backgroundVideos=false}={}){
+   this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedVideoMedia??=new Map();
    const live=new Set((records||[]).map(record=>record.id));
    this.expectedCustomIds=live;
+   for(const id of this.failedVideoMedia.keys())if(!live.has(id))this.failedVideoMedia.delete(id);
    for(const [id,abort] of this.customGifAborts)if(!live.has(id)){abort.abort();this.customGifAborts.delete(id);}
    const defaults=new Set(PLATFORMS.map(p=>p.id));
    // RESET must remove deleted artwork immediately, including cached assets.
@@ -236,6 +237,9 @@ export class TempleArena{
     disposeArtworkRoot(root);this.artworks.delete(id);this.customLoads.delete(id);this.localArtworkFlights.delete(id);
    }
    await Promise.all((records||[]).map(record=>{
+    const video=record.type==='video';
+    if(video&&deferVideos)return;
+    if(video&&backgroundVideos&&this.failedVideoMedia.get(record.id)===record.mediaId)return;
     if(this.artworks.has(record.id)){
      const root=this.artworks.get(record.id);
      if(!root.userData.editing){
@@ -247,16 +251,27 @@ export class TempleArena{
      return;
     }
     if(!this.customLoads.has(record.id)){
-     const load=async()=>{if(!this.expectedCustomIds?.has(record.id))return null;const abort=record.mime==='image/gif'?new AbortController():null;if(abort)this.customGifAborts.set(record.id,abort);try{return await loadCustomArtwork(this,record,base,abort?.signal);}catch(error){if(abort?.signal.aborted||!this.expectedCustomIds?.has(record.id))return null;throw error;}finally{if(this.customGifAborts.get(record.id)===abort)this.customGifAborts.delete(record.id);}};
-     const lanes=this.customLoadLanes??=Array.from({length:touch?2:4},()=>Promise.resolve());const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
-     const pending=lanes[lane].then(load);lanes[lane]=pending.catch(()=>{});
+     const load=async()=>{if(!this.expectedCustomIds?.has(record.id))return null;const abort=video||record.mime==='image/gif'?new AbortController():null;if(abort)this.customGifAborts.set(record.id,abort);try{
+      try{return await loadCustomArtwork(this,record,base,abort?.signal);}catch(error){
+       if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
+       // One bounded retry for a slow first frame; no polling or retry storm.
+       return await loadCustomArtwork(this,record,base,abort.signal);
+      }
+     }catch(error){if(abort?.signal.aborted||!this.expectedCustomIds?.has(record.id))return null;throw error;}finally{if(this.customGifAborts.get(record.id)===abort)this.customGifAborts.delete(record.id);}};
+     // Video decoding has its own bounded queue and never occupies image/GIF/model lanes.
+     const lanes=video?(this.customVideoLanes??=Array.from({length:touch?1:2},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:touch?2:4},()=>Promise.resolve()));
+     const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
+     const pending=lanes[lane].then(load);lanes[lane]=pending.then(()=>{},()=>{});
      const task=pending.then(root=>{
       if(!root)return;
       if(!this.expectedCustomIds?.has(record.id)){disposeArtworkRoot(root);return;}
-      this.scene.add(root);this.artworks.set(record.id,root);
-     }).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
+      this.scene.add(root);this.artworks.set(record.id,root);if(video)this.failedVideoMedia.delete(record.id);
+     }).catch(error=>{if(video&&this.expectedCustomIds?.has(record.id))this.failedVideoMedia.set(record.id,record.mediaId);throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
      this.customLoads.set(record.id,task);
+     // Observe background errors once per task; explicit callers can still await it.
+     if(video&&backgroundVideos)task.catch(error=>console.warn('Gallery video unavailable:',record.title,error));
     }
+    if(video&&backgroundVideos)return;
     return this.customLoads.get(record.id);
    }));
   }

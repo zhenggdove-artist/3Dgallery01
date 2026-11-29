@@ -70,9 +70,37 @@ export function updateArtworkTitleVisibility(root,viewerPosition,force=false){
  if(text?.material&&text.material.opacity!==alpha)text.material.opacity=alpha;
  return alpha;
 }
+// Require a decoded first frame, not only metadata: artwork depth samples video pixels.
+export function loadArtworkVideo(url,title,signal,timeoutMs=20000){
+ const v=document.createElement('video');v.crossOrigin='anonymous';v.defaultMuted=true;v.muted=true;v.loop=true;v.playsInline=true;v.preload='auto';
+ return new Promise((resolve,reject)=>{
+  let done=false,requestedPlay=false;
+  const finish=error=>{
+   if(done)return;done=true;clearTimeout(timeout);signal?.removeEventListener('abort',abort);
+   v.onloadedmetadata=v.onloadeddata=v.oncanplay=v.onplaying=v.onerror=null;
+   if(error){v.pause();v.removeAttribute('src');v.load();reject(error);return;}
+   if(requestedPlay)v.pause();
+   resolve(v);
+  };
+  const abort=()=>finish(signal?.reason||Error('Video load cancelled'));
+  const ready=()=>{if(v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0)finish();};
+  const timeout=setTimeout(()=>{const error=Error('Video load timed out: '+title);error.code='ART_VIDEO_TIMEOUT';finish(error);},timeoutMs);
+  v.onloadeddata=v.oncanplay=v.onplaying=ready;
+  v.onloadedmetadata=()=>{
+   ready();if(done||requestedPlay)return;
+   // Mobile Safari may load metadata but defer the first frame despite preload=auto.
+   // Muted inline playback is best-effort; a rejected play must not reject decoding.
+   requestedPlay=true;try{Promise.resolve(v.play()).catch(()=>{});}catch{}
+  };
+  v.onerror=()=>finish(Error('Video cannot be decoded: '+title));
+  if(signal?.aborted){abort();return;}
+  signal?.addEventListener('abort',abort,{once:true});
+  v.src=url;ready();
+ });
+}
 export async function loadCustomArtwork(arena,record,base,signal){const root=new THREE.Group();root.name='Artwork '+record.title;root.userData={platformId:record.id,record,base:record.position};const url=base+'/api/art-media/'+encodeURIComponent(record.mediaId);
  if(record.type==='model'){const gltf=await arena.loader.loadAsync(url),model=gltf.scene;model.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(model,true),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),scale=3/Math.max(size.x,size.y,size.z,.001);model.position.copy(center).negate();const holder=new THREE.Group();holder.add(model);holder.scale.setScalar(scale);root.add(holder);root.userData.model=true;if(gltf.animations.length){const mixer=new THREE.AnimationMixer(model);mixer.clipAction(gltf.animations[0]).play();arena.mixers.push(mixer);artworkAnimations.set(root,{arena,mixer,model});}}
- else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){const v=document.createElement('video');v.crossOrigin='anonymous';v.muted=true;v.loop=true;v.playsInline=true;v.preload='auto';await new Promise((resolve,reject)=>{const finish=error=>{clearTimeout(timeout);v.onloadeddata=v.onerror=null;if(error){v.pause();v.removeAttribute('src');v.load();reject(error);}else resolve();};const timeout=setTimeout(()=>finish(Error('Video load timed out: '+record.title)),20000);v.onloadeddata=()=>finish();v.onerror=()=>finish(Error('Video cannot be decoded: '+record.title));v.src=url;});texture=new THREE.VideoTexture(v);width=v.videoWidth;height=v.videoHeight;root.userData.video=v;}else{texture=await new THREE.TextureLoader().loadAsync(url);width=texture.image.width;height=texture.image.height;}texture.colorSpace=THREE.SRGBColorSpace;const h=3,w=3*width/height,mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map:texture,alphaTest:.035,side:THREE.DoubleSide,roughness:.7,emissive:0xffffff,emissiveMap:texture,emissiveIntensity:.16}));root.add(mesh);addArtworkDepth(root,texture,w,h);}
+ else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){const v=await loadArtworkVideo(url,record.title,signal);texture=new THREE.VideoTexture(v);width=v.videoWidth;height=v.videoHeight;root.userData.video=v;}else{texture=await new THREE.TextureLoader().loadAsync(url);width=texture.image.width;height=texture.image.height;}texture.colorSpace=THREE.SRGBColorSpace;const h=3,w=3*width/height,mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map:texture,alphaTest:.035,side:THREE.DoubleSide,roughness:.7,emissive:0xffffff,emissiveMap:texture,emissiveIntensity:.16}));root.add(mesh);addArtworkDepth(root,texture,w,h);}
  const initialAppearance=arena.world?.artworkLayout?.[record.id]?.appearance||record.appearance;
  addArtworkTitlePlate(root,record.title,initialAppearance?.labelBackground,initialAppearance);
  root.position.fromArray(record.position);applyArtworkAppearance(root,initialAppearance);return root;
