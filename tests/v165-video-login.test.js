@@ -20,9 +20,8 @@ test('timeout and abort release video source and handlers',async()=>{
   v=mockVideo();const controller=new AbortController();const pending=loadArtworkVideo('/video','Smoke',controller.signal);controller.abort();await assert.rejects(pending);assert.equal(v.src,undefined);assert.equal(v.resets,1);
  }finally{globalThis.document=previous;}
 });
-test('entry defers videos for both login modes and retains other artwork validation',()=>{
+test('entry does not await user media for either login mode',()=>{
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8'),arena=readFileSync(new URL('../src/arena-view.js',import.meta.url),'utf8');
- assert.match(main,/loadCustomArtworks\(snapshot\.customArtworks\|\|\[\],network\.base,\{deferVideos:true\}\)/);
- assert.match(main,/if\(!root&&art\.type==='video'\)continue;if\(!root\)throw Error/);
- assert.match(main,/backgroundVideos:true/);assert.match(arena,/if\(video&&deferVideos\)return/);assert.match(arena,/customVideoLanes/);
+ const join=main.slice(main.indexOf("ui.addEventListener('join'"),main.indexOf('function acceptWorldView'));
+ assert.doesNotMatch(join,/await arena\.loadCustomArtworks/);assert.match(main,/background:true/);assert.match(arena,/if\(background\)return/);assert.match(arena,/customVideoLanes/);
 });

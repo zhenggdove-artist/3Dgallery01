@@ -1,4 +1,4 @@
-import {loadGifArtwork,artworkGifOwners} from './artwork-gif-view.js';
+import {loadGifArtwork,artworkGifOwners,releaseGifArtwork} from './artwork-gif-view.js';
 import * as THREE from 'three';
 import {artworkAppearanceDefaults,LABEL_STYLE_DEFAULTS} from './shared/artwork-library.js';
 const artworkAnimations=new WeakMap();
@@ -98,12 +98,15 @@ export function loadArtworkVideo(url,title,signal,timeoutMs=20000){
   v.src=url;ready();
  });
 }
+// Bound transport time independently of decoding; deletion aborts in-flight requests.
+async function artworkResponse(url,signal,kind){const controller=new AbortController(),cancel=()=>controller.abort(signal?.reason);if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});const timer=setTimeout(()=>controller.abort(Error('Artwork download timed out')),30000);try{const r=await fetch(url,{signal:controller.signal});if(!r.ok)throw Error('Artwork download HTTP '+r.status);return kind==='blob'?await r.blob():await r.arrayBuffer();}finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}}
 export async function loadCustomArtwork(arena,record,base,signal){const root=new THREE.Group();root.name='Artwork '+record.title;root.userData={platformId:record.id,record,base:record.position};const url=base+'/api/art-media/'+encodeURIComponent(record.mediaId);
- if(record.type==='model'){const gltf=await arena.loader.loadAsync(url),model=gltf.scene;model.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(model,true),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),scale=3/Math.max(size.x,size.y,size.z,.001);model.position.copy(center).negate();const holder=new THREE.Group();holder.add(model);holder.scale.setScalar(scale);root.add(holder);root.userData.model=true;if(gltf.animations.length){const mixer=new THREE.AnimationMixer(model);mixer.clipAction(gltf.animations[0]).play();arena.mixers.push(mixer);artworkAnimations.set(root,{arena,mixer,model});}}
- else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){const v=await loadArtworkVideo(url,record.title,signal);texture=new THREE.VideoTexture(v);width=v.videoWidth;height=v.videoHeight;root.userData.video=v;}else{texture=await new THREE.TextureLoader().loadAsync(url);width=texture.image.width;height=texture.image.height;}texture.colorSpace=THREE.SRGBColorSpace;const h=3,w=3*width/height,mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map:texture,alphaTest:.035,side:THREE.DoubleSide,roughness:.7,emissive:0xffffff,emissiveMap:texture,emissiveIntensity:.16}));root.add(mesh);addArtworkDepth(root,texture,w,h);}
+ try{if(record.type==='model'){const gltf=await arena.loader.parseAsync(await artworkResponse(url,signal,'buffer'),''),model=gltf.scene;model.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(model,true),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),scale=3/Math.max(size.x,size.y,size.z,.001);model.position.copy(center).negate();const holder=new THREE.Group();holder.add(model);holder.scale.setScalar(scale);root.add(holder);root.userData.model=true;if(gltf.animations.length){const mixer=new THREE.AnimationMixer(model);mixer.clipAction(gltf.animations[0]).play();arena.mixers.push(mixer);artworkAnimations.set(root,{arena,mixer,model});}}
+ else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){const v=await loadArtworkVideo(url,record.title,signal);texture=new THREE.VideoTexture(v);width=v.videoWidth;height=v.videoHeight;root.userData.video=v;}else{const blob=await artworkResponse(url,signal,'blob'),objectURL=URL.createObjectURL(blob);try{texture=await new THREE.TextureLoader().loadAsync(objectURL);}finally{URL.revokeObjectURL(objectURL);}width=texture.image.width;height=texture.image.height;}texture.colorSpace=THREE.SRGBColorSpace;const h=3,w=3*width/height,mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map:texture,alphaTest:.035,side:THREE.DoubleSide,roughness:.7,emissive:0xffffff,emissiveMap:texture,emissiveIntensity:.16}));root.add(mesh);addArtworkDepth(root,texture,w,h);}
  const initialAppearance=arena.world?.artworkLayout?.[record.id]?.appearance||record.appearance;
  addArtworkTitlePlate(root,record.title,initialAppearance?.labelBackground,initialAppearance);
- root.position.fromArray(record.position);applyArtworkAppearance(root,initialAppearance);return root;
+ root.position.fromArray(record.position);applyArtworkAppearance(root,initialAppearance);if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');return root;
+ }catch(error){disposeArtworkRoot(root);throw error;}
 }
 
 /**
@@ -208,4 +211,26 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
 export function releaseArtworkTitlePixels(root){
  const plate=root?.userData?.titlePlate;if(!plate)return;
  plate.traverse(o=>{const t=o.material?.map;if(t?.isCanvasTexture&&t.image){t.image.width=t.image.height=0;}});
+}
+
+export function disposeArtworkRoot(root){
+ if(!root)return;
+ const video=root.userData.video;
+ if(video){video.pause();video.removeAttribute('src');video.load();}
+ const gifTexture=artworkGifOwners.get(root)?.texture;releaseGifArtwork(root);releaseArtworkAnimation(root);releaseArtworkTitlePixels(root);artworkImageResidency.delete(root);
+ const geometries=new Set(),materials=new Set(),textures=new Set();
+ root.traverse(obj=>{
+  if(obj.isInstancedMesh)obj.dispose();
+  if(obj.isSkinnedMesh)obj.skeleton?.dispose?.();
+  if(obj.geometry&&!obj.isSprite)geometries.add(obj.geometry);
+  for(const mat of Array.isArray(obj.material)?obj.material:obj.material?[obj.material]:[]){
+   materials.add(mat);
+   for(const val of Object.values(mat))if(val?.isTexture)textures.add(val);
+  }
+ });
+ root.removeFromParent();
+ for(const g of geometries)g.dispose();
+ for(const m of materials)m.dispose();
+ const bitmaps=new Set();for(const tex of textures){const image=tex.image;if(tex!==gifTexture)tex.dispose();if(root.userData.model&&typeof ImageBitmap!=='undefined'&&image instanceof ImageBitmap&&!THREE.Cache.enabled)bitmaps.add(image);}
+ for(const image of bitmaps)image.close();
 }

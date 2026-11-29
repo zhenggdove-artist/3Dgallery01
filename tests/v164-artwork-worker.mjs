@@ -11,7 +11,7 @@ try{
  const base=await mf.ready;
  const call=(path,body,token,type='application/json')=>fetch(new URL(path,base),{method:body===undefined?'GET':'POST',headers:{'Content-Type':type,...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body,signal:AbortSignal.timeout(15000)});
  const checked=async r=>{const res=await r,data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;};
- const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.gif.maxBytes,2097152);
+ const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.pipelineV166,true);assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.gif.maxBytes,2097152);
  const gm=await checked(call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'})),guest=await checked(call('/api/join',{mode:'guest',name:'Visitor',color:'#abcdee'}));
  const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('patch','2');url.searchParams.set('token',gm.token);
  socket=new WebSocket(url);const wire=[];socket.on('message',raw=>wire.push(JSON.parse(String(raw))));
@@ -22,11 +22,15 @@ try{
  await until(()=>wire.some(m=>m.type==='state-ack'&&m.data.seq===1));
  const gif=Uint8Array.from([71,73,70,56,57,97,1,0,1,0,128,0,0,255,0,0,0,0,255,44,0,0,0,0,1,0,1,0,0,2,2,68,1,0,59]);
  assert.equal((await call('/api/art-media',new Uint8Array(20),gm.token,'image/gif')).status,400);
- const uploaded=await checked(call('/api/art-media',gif,gm.token,'image/gif'));assert.equal(uploaded.type,'image/gif');
+ const uploaded=await checked(call('/api/art-media',gif,gm.token,'image/gif'));assert.equal(uploaded.type,'image/gif');assert.match(uploaded.sha256,/^[a-f0-9]{64}$/);const duplicate=await checked(call('/api/art-media',gif,gm.token,'image/gif'));assert.notEqual(duplicate.id,uploaded.id);assert.equal(duplicate.sha256,uploaded.sha256);
+ assert.equal((await call('/api/gm/artwork-health',undefined,guest.token)).status,403);const health=await checked(call('/api/gm/artwork-health',undefined,gm.token));assert.equal(health.savedBytes,gif.length);assert.equal(health.physicalBytes,gif.length);assert.equal(health.logicalBytes,2*gif.length);
+ const range=await fetch(new URL('/api/art-media/'+duplicate.id,base),{headers:{Range:'bytes=3-10'}});assert.equal(range.status,206);assert.equal(range.headers.get('Content-Range'),'bytes 3-10/'+gif.length);assert.deepEqual(new Uint8Array(await range.arrayBuffer()),gif.slice(3,11));
  const media=await call('/api/art-media/'+uploaded.id);assert.equal(media.status,200);assert.deepEqual(new Uint8Array(await media.arrayBuffer()),gif);
  const action=(token,data)=>call('/api/action',{requestId:crypto.randomUUID(),...data},token);
  const add=await checked(action(gm.token,{action:'add-artwork',artwork:{mediaId:uploaded.id,title:'Fixture GIF',position:[75,2,0]}}));assert.equal(add.artwork.mime,'image/gif');
  assert.equal((await action(guest.token,{action:'delete-own-artwork',id:add.artwork.id})).status,400);
+ const addedDuplicate=await checked(action(gm.token,{action:'add-artwork',artwork:{mediaId:duplicate.id,title:'Duplicate GIF',position:[78,2,0]}}));
  const removed=await checked(action(gm.token,{action:'delete-own-artwork',id:add.artwork.id}));assert.equal(removed.removedArtworks,1);assert.ok(!removed.world.customArtworks.some(a=>a.id===add.artwork.id));assert.equal((await call('/api/art-media/'+uploaded.id)).status,404);
- console.log('V164 Worker verified: GIF validation, exact bytes, ownership denial, removal and media reclamation.');
+ const still=await call('/api/art-media/'+duplicate.id);assert.equal(still.status,200);assert.deepEqual(new Uint8Array(await still.arrayBuffer()),gif);await checked(action(gm.token,{action:'delete-own-artwork',id:addedDuplicate.artwork.id}));assert.equal((await call('/api/art-media/'+duplicate.id)).status,404);const empty=await checked(call('/api/gm/artwork-health',undefined,gm.token));assert.equal(empty.physicalBytes,0);
+ console.log('V166 Worker verified: GIF validation, SHA-256 dedup, range, GM permissions, reference-aware reclamation.');
 }finally{socket?.terminate();await mf.dispose();}

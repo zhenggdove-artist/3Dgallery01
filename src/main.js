@@ -371,11 +371,8 @@ ui.addEventListener('join',async event=>{
      return ui.joinError('Google account already selected. Enter with Google instead.');
    if(joined||ui.joining)return;
    if(!assetsReady)return ui.joinError('Temple assets are still loading');audio.unlock(false);ui.joinBusy(true);try{network.setBackend(event.detail.backendUrl);const data=await network.join(event.detail);registerCustomWings(data.world?.customWings);arena.world=data.world;self=data.self;world=data.world;players=data.players||[];
-    // Keep non-video artwork preloading intact; remote video decoding must not gate entry.
-    const enterButton=document.getElementById(ui.pendingLoginMode==='guest'?'guest-enter':'enter-button');enterButton.textContent='Loading gallery…';
-    let snapshot=data.world;for(let pass=0;pass<5;pass++){arena.world=snapshot;await arena.loadCustomArtworks(snapshot.customArtworks||[],network.base,{deferVideos:true});const latest=await network.request('/api/world',{timeoutMs:20000});if(JSON.stringify(latest.world.customArtworks||[])===JSON.stringify(snapshot.customArtworks||[])){data.world=latest.world;data.self=latest.self;data.players=latest.players;break;}if(pass===4)throw Error('Gallery changed during loading; enter again');snapshot=latest.world;}
-    world=data.world;self=data.self;players=data.players||[];arena.world=world;registerCustomWings(world.customWings||[]);
-    if(world.customArtworks?.length){enterButton.textContent='Preparing artwork textures…';const textures=new Set();for(const art of world.customArtworks){const root=arena.artworks.get(art.id);if(!root&&art.type==='video')continue;if(!root)throw Error('Artwork not ready: '+art.title);root.traverse(o=>{for(const material of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const value of Object.values(material))if(value?.isTexture)textures.add(value);});}for(const texture of textures)renderer.initTexture(texture);await renderer.compileAsync(scene,camera);}
+    // A valid authenticated world is enough to enter. All user media loads independently.
+    // Do not wait for an artwork decode or a changing gallery snapshot to finish login.
     joined=true;lastHealVisualAt=0;ui.enter(data);createLocalPlayer(data);syncPlayers();syncWorld();audio.startMusic();
     void resumeWingCheckout(network,ui);
     // Chat starts empty on every login; only post-login realtime messages appear.
@@ -547,14 +544,14 @@ ui.addEventListener('gm-artwork-select',async event=>{
  ui.closePanel();
  let root=arena.artworks.get(id);
  if(!root){
-  try{await arena.loadCustomArtworks(world?.customArtworks||[],network.base);}catch(error){ui.toast(error.message);return;}
+  try{await arena.loadCustomArtworks(world?.customArtworks||[],network.base,{onlyId:id});}catch(error){ui.toast(error.message);return;}
   root=arena.artworks.get(id);
  }
  if(!root)return ui.toast('作品模型尚未載入：'+id);
  artEditor.select(root);
 });
 ui.addEventListener('own-artwork-delete',async event=>{const {id,button}=event.detail;try{if(!(world?.customArtworks||[]).some(a=>a.id===id&&a.owner===self?.key))return;const result=await sendAction('delete-own-artwork',{id});if(result?.removedArtworks&&ui.panelName==='build'&&ui.buildTab==='manage')ui.renderPanel();}finally{if(button?.isConnected)button.disabled=false;}});
-ui.addEventListener('own-artwork-select',async event=>{if(self?.role!=='fighter'||!controller)return ui.toast('JOIN AS A FIGHTER TO EDIT');const id=event.detail.id;if(!(world?.customArtworks||[]).some(a=>a.id===id&&a.owner===self.key))return;if(artEditor.dirty)return ui.toast('請先儲存或取消目前作品修改');let root=arena.artworks.get(id);if(!root){try{await arena.loadCustomArtworks(world.customArtworks,network.base);}catch(error){return ui.toast(error.message);}root=arena.artworks.get(id);}if(!root)return ui.toast('作品尚未載入');ui.closePanel();artEditor.select(root);});
+ui.addEventListener('own-artwork-select',async event=>{if(self?.role!=='fighter'||!controller)return ui.toast('JOIN AS A FIGHTER TO EDIT');const id=event.detail.id;if(!(world?.customArtworks||[]).some(a=>a.id===id&&a.owner===self.key))return;if(artEditor.dirty)return ui.toast('請先儲存或取消目前作品修改');let root=arena.artworks.get(id);if(!root){try{await arena.loadCustomArtworks(world.customArtworks,network.base,{onlyId:id});}catch(error){return ui.toast(error.message);}root=arena.artworks.get(id);}if(!root)return ui.toast('作品尚未載入');ui.closePanel();artEditor.select(root);});
 ui.addEventListener('art-bomb-resize',event=>sendAction('resize-art-bomb',event.detail));
 
 ui.addEventListener('art-bomb-appearance-preview',event=>{
@@ -619,7 +616,7 @@ ui.addEventListener('art-bomb-upload',async event=>{
  }catch(error){ui.toast(error.message);}
  finally{artBombUploading=false;if(button)button.disabled=false;}
 });
-ui.addEventListener('upload-artwork',async event=>{if(!self?.profile?.admin)return;const button=ui.content.querySelector('[data-upload-submit]');if(button)button.disabled=true;try{ui.toast('正在驗證藝術品…');const upload={...await uploadArtwork(network,event.detail.files,{maxBytes:32*1024*1024}),title:event.detail.title.trim().slice(0,100),author:String(event.detail.author||'').slice(0,100)},position=controller.buildPosition(4);position[1]+=2;const result=await sendAction('add-artwork',{artwork:{...upload,position,appearance:{labelBackground:event.detail.labelBackground||'#000000'}}});if(!result)throw Error('Artwork was not published. Retry after checking the connection.');await arena.loadCustomArtworks(world.customArtworks,network.base);ui.closePanel();artEditor.select(arena.artworks.get(result.artwork.id));ui.toast('藝術品已發布 · 可調整位置及表面');}catch(error){ui.toast(error.message);const status=ui.content.querySelector('[data-upload-status]');if(status)status.textContent=error.message;}finally{if(button)button.disabled=false;}});
+ui.addEventListener('upload-artwork',async event=>{if(!self?.profile?.admin)return;const button=ui.content.querySelector('[data-upload-submit]');if(button)button.disabled=true;try{ui.toast('正在驗證藝術品…');const upload={...await uploadArtwork(network,event.detail.files,{maxBytes:32*1024*1024}),title:event.detail.title.trim().slice(0,100),author:String(event.detail.author||'').slice(0,100)},position=controller.buildPosition(4);position[1]+=2;const result=await sendAction('add-artwork',{artwork:{...upload,position,appearance:{labelBackground:event.detail.labelBackground||'#000000'}}});if(!result)throw Error('Artwork was not published. Retry after checking the connection.');await arena.loadCustomArtworks(world.customArtworks,network.base,{onlyId:result.artwork.id});ui.closePanel();artEditor.select(arena.artworks.get(result.artwork.id));ui.toast('藝術品已發布 · 可調整位置及表面');}catch(error){ui.toast(error.message);const status=ui.content.querySelector('[data-upload-status]');if(status)status.textContent=error.message;}finally{if(button)button.disabled=false;}});
 ui.addEventListener('use-item',event=>{const item=itemById(event.detail);if(item&&controller)ui.toast('Use this material in BAG → FUSION');});
 ui.addEventListener('original-action',event=>sendAction(event.detail.action,event.detail));
 // Safari's AudioContext must be resumed during the trusted jump touch gesture.
@@ -921,6 +918,8 @@ ui.addEventListener('terrain-save',async event=>{
  catch(error){if(status)status.textContent=error.message;ui.toast(error.message);}finally{terrainSaving=false;if(button)button.disabled=false;}
 });
 ui.addEventListener('panel',()=>{if(ui.panelName!=='terrain-style'&&terrainPreview!==null){terrainPreview=null;applyTerrain(savedTerrain());}});
+ui.addEventListener('gm-artwork-retry',()=>{if(!self?.profile?.admin)return;arena.failedArtworkMedia?.clear();void arena.loadCustomArtworks(world?.customArtworks||[],network.base,{background:true});ui.toast('重新嘗試讀取未載入作品');});
+ui.addEventListener('gm-artwork-health',async()=>{try{const data=await network.request('/api/gm/artwork-health',{timeoutMs:8000});ui.gmAssetHealth=JSON.stringify({...data,localMounted:arena.artworks.size,localPending:arena.customLoads?.size||0,localFailures:[...(arena.failedArtworkMedia||new Map()).values()]},null,2);}catch(error){ui.gmAssetHealth=error.message;}if(ui.panelName==='gm')ui.renderGm();});
 ui.addEventListener('gm-remove-artworks',async event=>{
  if(!self?.profile?.admin)return;
  if(artEditor.selected&&event.detail.ids.includes(artEditor.selected.userData.platformId))artEditor.close();
@@ -1014,7 +1013,7 @@ function syncWorld(){if(!world)return;
  if(!previous||world.audioSettings!==previous.audioSettings)audio.setVolumes(world.audioSettings||{});
  if(world.musicVersion&&world.musicVersion!==previous?.musicVersion)audio.setUploadedMusic(network.base,world.musicVersion);
  if(!previous||world.customArtworks!==previous.customArtworks)
-  arena.loadCustomArtworks(world.customArtworks,network.base,{backgroundVideos:true}).catch(error=>ui.toast(error.message));
+  arena.loadCustomArtworks(world.customArtworks,network.base,{background:true}).catch(error=>ui.toast(error.message));
  if(!previous||world.damageEvents!==previous.damageEvents)damageNumbers.receive(world.damageEvents);
  arena.sync(world,players);
  wallPainter.sync3D(world);

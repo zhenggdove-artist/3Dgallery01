@@ -1,4 +1,4 @@
-import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif,releaseGifArtwork} from './artwork-gif-view.js';
+import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {farMesh,updateResidency} from './render-residency.js';
@@ -9,7 +9,7 @@ import {cityGroundHeight,cityBlocked,structureSignSpecs,signWorldPosition} from 
 import {DisplayPlatforms} from './display-platforms.js';
 import {artworkPosition,artworkLanding,artworkRenderFlight} from './shared/artwork-flight.js';
 import {artworkDefinitions,artworkPickupReach} from './shared/artwork-library.js';
-import {addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,updateArtworkTitleVisibility,releaseArtworkAnimation,releaseArtworkTitlePixels,artworkImageResidency} from './artwork-surface.js';
+import {addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,updateArtworkTitleVisibility,disposeArtworkRoot,artworkImageResidency} from './artwork-surface.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
@@ -118,8 +118,8 @@ export class TempleArena{
    if(!this.buildPreview||this.buildPreview.userData.kind!=='art-bomb')return;
    const group=this.buildPreview,record={id:'pending-upload-'+crypto.randomUUID(),title:upload.title||'Uploaded artwork',mediaId:upload.mediaId,
     type:upload.mediaType?.startsWith('image/')?'image':upload.mediaType?.startsWith('video/')?'video':'model',mime:upload.mediaType,position:[0,0,0],appearance:{labelBackground:upload.labelBackground||'#000000'}};
-   const abort=record.mime==='image/gif'?new AbortController():null;if(abort)group.userData.gifAbort=abort;
-   let root;try{root=await loadCustomArtwork(this,record,base,abort?.signal);}catch(error){if(abort?.signal.aborted)return;throw error;}finally{delete group.userData.gifAbort;}
+   const abort=new AbortController();group.userData.gifAbort=abort;
+   let root;try{root=await loadCustomArtwork(this,record,base,abort?.signal);}catch(error){if(abort?.signal.aborted)return;throw error;}finally{if(group.userData.gifAbort===abort)delete group.userData.gifAbort;}
    if(this.buildPreview!==group){disposeArtworkRoot(root);return;}
    group.userData.previewTexture?.dispose();delete group.userData.previewTexture;
    disposeChildren(group);
@@ -224,11 +224,11 @@ export class TempleArena{
     shell.userData.direction=hashText(event.id)%2?1:-1;
     this.scene.add(shell);this.collapsingShells.push(shell);
   }
-  async loadCustomArtworks(records,base,{deferVideos=false,backgroundVideos=false}={}){
-   this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedVideoMedia??=new Map();
+  async loadCustomArtworks(records,base,{background=false,onlyId=null}={}){
+   this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedArtworkMedia??=new Map();
    const live=new Set((records||[]).map(record=>record.id));
    this.expectedCustomIds=live;
-   for(const id of this.failedVideoMedia.keys())if(!live.has(id))this.failedVideoMedia.delete(id);
+   for(const id of this.failedArtworkMedia.keys())if(!live.has(id))this.failedArtworkMedia.delete(id);
    for(const [id,abort] of this.customGifAborts)if(!live.has(id)){abort.abort();this.customGifAborts.delete(id);}
    const defaults=new Set(PLATFORMS.map(p=>p.id));
    // RESET must remove deleted artwork immediately, including cached assets.
@@ -238,8 +238,8 @@ export class TempleArena{
    }
    await Promise.all((records||[]).map(record=>{
     const video=record.type==='video';
-    if(video&&deferVideos)return;
-    if(video&&backgroundVideos&&this.failedVideoMedia.get(record.id)===record.mediaId)return;
+    if(onlyId&&record.id!==onlyId)return;
+    if(background&&this.failedArtworkMedia.get(record.id)?.mediaId===record.mediaId)return;
     if(this.artworks.has(record.id)){
      const root=this.artworks.get(record.id);
      if(!root.userData.editing){
@@ -251,8 +251,8 @@ export class TempleArena{
      return;
     }
     if(!this.customLoads.has(record.id)){
-     const load=async()=>{if(!this.expectedCustomIds?.has(record.id))return null;const abort=video||record.mime==='image/gif'?new AbortController():null;if(abort)this.customGifAborts.set(record.id,abort);try{
-      try{return await loadCustomArtwork(this,record,base,abort?.signal);}catch(error){
+     const load=async()=>{if(!this.expectedCustomIds?.has(record.id))return null;const abort=new AbortController();this.customGifAborts.set(record.id,abort);try{
+      try{return await loadCustomArtwork(this,record,base,abort.signal);}catch(error){
        if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
        // One bounded retry for a slow first frame; no polling or retry storm.
        return await loadCustomArtwork(this,record,base,abort.signal);
@@ -265,13 +265,13 @@ export class TempleArena{
      const task=pending.then(root=>{
       if(!root)return;
       if(!this.expectedCustomIds?.has(record.id)){disposeArtworkRoot(root);return;}
-      this.scene.add(root);this.artworks.set(record.id,root);if(video)this.failedVideoMedia.delete(record.id);
-     }).catch(error=>{if(video&&this.expectedCustomIds?.has(record.id))this.failedVideoMedia.set(record.id,record.mediaId);throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
+      this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);
+     }).catch(error=>{if(this.expectedCustomIds?.has(record.id))this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:String(error.message||error)});throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
      this.customLoads.set(record.id,task);
      // Observe background errors once per task; explicit callers can still await it.
-     if(video&&backgroundVideos)task.catch(error=>console.warn('Gallery video unavailable:',record.title,error));
+     task.catch(error=>console.warn('Gallery artwork unavailable:',record.title,error));
     }
-    if(video&&backgroundVideos)return;
+    if(background)return;
     return this.customLoads.get(record.id);
    }));
   }
@@ -650,27 +650,6 @@ function direction(name){return {east:[1,0],west:[-1,0],north:[0,-1],south:[0,1]
 function hashText(value){let hash=2166136261;for(const char of String(value)){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619);}return hash>>>0;}
 function setDropMatrix(mesh,drop,index,shape,time,hidden=false){tempPosition.set(...drop.position);tempPosition.y+=(shape==='cash'?.85:.55)+Math.sin(time*2+index)*.12;if(shape==='cash')tempQuaternion.setFromEuler(tempEuler.set(.20+Math.sin(time*1.1+index)*.13,time*.7+index,.15));else tempQuaternion.setFromEuler(tempEuler.set(time*.25,time*.85+index,0));tempScale.setScalar(hidden?0:shape==='coin'?1.6:shape==='weapon'?.9:1);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);mesh.setMatrixAt(index,tempMatrix);}
 function previewMeshes(kind,material){const mesh=(geometry,x=0,y=0,z=0)=>{const value=new THREE.Mesh(geometry,material.clone());value.position.set(x,y,z);return value;};if(kind==='art-bomb')return [mesh(new THREE.BoxGeometry(3,3,.16),0,1.5,0)];if(kind==='tree')return [mesh(new THREE.CylinderGeometry(.28,.42,3.2,7),0,1.6,0),mesh(new THREE.IcosahedronGeometry(1.4,1),0,3.7,0)];if(kind==='house')return [mesh(new THREE.BoxGeometry(4.8,3.4,3.8),0,1.7,0),mesh(new THREE.ConeGeometry(3.45,1.7,4),0,4.25,0)];const dimensions=originalBuildSizes[kind]||[2,2,2];return [mesh(kind==='cylinder'?new THREE.CylinderGeometry(dimensions[0]/2,dimensions[0]/2,dimensions[1],24):new THREE.BoxGeometry(...dimensions),0,dimensions[1]/2,0)];}
-function disposeArtworkRoot(root){
- if(!root)return;
- const video=root.userData.video;
- if(video){video.pause();video.removeAttribute('src');video.load();}
- const gifTexture=artworkGifOwners.get(root)?.texture;releaseGifArtwork(root);releaseArtworkAnimation(root);releaseArtworkTitlePixels(root);artworkImageResidency.delete(root);
- const geometries=new Set(),materials=new Set(),textures=new Set();
- root.traverse(obj=>{
-  if(obj.isInstancedMesh)obj.dispose();
-  if(obj.isSkinnedMesh)obj.skeleton?.dispose?.();
-  if(obj.geometry&&!obj.isSprite)geometries.add(obj.geometry);
-  for(const mat of Array.isArray(obj.material)?obj.material:obj.material?[obj.material]:[]){
-   materials.add(mat);
-   for(const val of Object.values(mat))if(val?.isTexture)textures.add(val);
-  }
- });
- root.removeFromParent();
- for(const g of geometries)g.dispose();
- for(const m of materials)m.dispose();
- const bitmaps=new Set();for(const tex of textures){const image=tex.image;if(tex!==gifTexture)tex.dispose();if(root.userData.model&&typeof ImageBitmap!=='undefined'&&image instanceof ImageBitmap&&!THREE.Cache.enabled)bitmaps.add(image);}
- for(const image of bitmaps)image.close();
-}
 function disposeChildren(group){for(const child of [...group.children]){group.remove(child);disposeArtworkRoot(child);}}
 function seededRandom(seed){let state=seed||1;return()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};}
 function fitObject(object,height){const box=new THREE.Box3().setFromObject(object),size=box.getSize(new THREE.Vector3()),scale=height/Math.max(.001,size.y);object.scale.multiplyScalar(scale);box.setFromObject(object);const center=box.getCenter(new THREE.Vector3());object.position.x-=center.x;object.position.z-=center.z;object.position.y-=box.min.y;return object;}

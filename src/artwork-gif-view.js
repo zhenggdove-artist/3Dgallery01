@@ -2,9 +2,7 @@ import * as THREE from 'three';
 import {parseArtworkGif,GifCompositor,GIF_MAX_BYTES} from './shared/artwork-gif.js';
 export const artworkGifOwners=new WeakMap();
 export async function loadGifArtwork(root,url,signal){
- const response=await fetch(url,{signal});if(!response.ok)throw Error('GIF download failed');
- const reader=response.body?.getReader();if(!reader)throw Error('GIF data missing');
- let size=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>GIF_MAX_BYTES){await reader.cancel();throw Error('GIF exceeds 2 MB');}chunks.push(value);}}finally{reader.releaseLock();}
+ const controller=new AbortController(),cancel=()=>controller.abort(signal?.reason);if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});const timer=setTimeout(()=>controller.abort(Error('GIF download timed out')),30000);let size=0;const chunks=[];try{const response=await fetch(url,{signal:controller.signal});if(!response.ok)throw Error('GIF download failed');const reader=response.body?.getReader();if(!reader)throw Error('GIF data missing');try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>GIF_MAX_BYTES){await reader.cancel();throw Error('GIF exceeds 2 MB');}chunks.push(value);}}finally{reader.releaseLock();}}finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
  const data=new Uint8Array(size);let offset=0;for(const c of chunks){data.set(c,offset);offset+=c.length;}
  if(signal?.aborted)throw signal.reason||Error('GIF load cancelled');
  const gif=parseArtworkGif(data),canvas=document.createElement('canvas'),texture=new THREE.CanvasTexture(canvas);

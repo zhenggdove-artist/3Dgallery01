@@ -1,6 +1,11 @@
 import {GIF_MAX_BYTES,GIF_ROOM_LIMIT,validateArtworkGif} from '../src/shared/artwork-gif.js';
+import {validateArtworkBytes} from '../src/shared/artwork-media-format.js';
 const MAX=32*1024*1024,CHUNK=512*1024;
-export function initializeArtMedia(sql){sql.exec('CREATE TABLE IF NOT EXISTS art_media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_chunks (id TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id,part))');}
+export function initializeArtMedia(sql){sql.exec('CREATE TABLE IF NOT EXISTS art_media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_chunks (id TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id,part))');sql.exec('CREATE TABLE IF NOT EXISTS art_media_blobs (hash TEXT PRIMARY KEY, storage_id TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_links (id TEXT PRIMARY KEY, hash TEXT NOT NULL)');sql.exec('CREATE INDEX IF NOT EXISTS art_media_links_hash ON art_media_links(hash)');}
+// Each upload keeps its own owner and media ID. Only immutable bytes are shared.
+export function deleteArtMedia(sql,id){const link=sql.exec('SELECT hash FROM art_media_links WHERE id=?',id).toArray()[0];sql.exec('DELETE FROM art_media WHERE id=?',id);if(!link){sql.exec('DELETE FROM art_media_chunks WHERE id=?',id);return;}sql.exec('DELETE FROM art_media_links WHERE id=?',id);if(!sql.exec('SELECT id FROM art_media_links WHERE hash=? LIMIT 1',link.hash).toArray().length){const blob=sql.exec('SELECT storage_id FROM art_media_blobs WHERE hash=?',link.hash).toArray()[0];if(blob)sql.exec('DELETE FROM art_media_chunks WHERE id=?',blob.storage_id);sql.exec('DELETE FROM art_media_blobs WHERE hash=?',link.hash);}}
+function physicalArtBytes(sql){return Number(sql.exec('SELECT COALESCE(SUM(m.size),0) AS n FROM art_media m LEFT JOIN art_media_links l ON m.id=l.id WHERE l.id IS NULL').toArray()[0].n)+Number(sql.exec('SELECT COALESCE(SUM(size),0) AS n FROM art_media_blobs').toArray()[0].n);}
+export function artMediaHealth(sql){const sum=q=>Number(sql.exec(q).toArray()[0]?.n||0),logicalBytes=sum('SELECT COALESCE(SUM(size),0) AS n FROM art_media'),legacyBytes=sum('SELECT COALESCE(SUM(m.size),0) AS n FROM art_media m LEFT JOIN art_media_links l ON m.id=l.id WHERE l.id IS NULL'),physicalBytes=legacyBytes+sum('SELECT COALESCE(SUM(size),0) AS n FROM art_media_blobs');return {logicalBytes,physicalBytes,savedBytes:Math.max(0,logicalBytes-physicalBytes),limitBytes:256*1024*1024,assets:sum('SELECT COUNT(*) AS n FROM art_media'),uniqueNewBlobs:sum('SELECT COUNT(*) AS n FROM art_media_blobs'),formats:sql.exec('SELECT type,COUNT(*) AS count,SUM(size) AS bytes FROM art_media GROUP BY type ORDER BY type').toArray()};}
 export async function uploadArtMedia(request,session,room){
  const world=room.world(),admin=world.profiles?.[session.profile_key]?.admin===true;
  if(!admin&&session.role!=='fighter')return Response.json({error:'Join as a fighter to upload artwork'},{status:403});
@@ -14,16 +19,24 @@ export async function uploadArtMedia(request,session,room){
  // never delete media still referenced by any published artwork.
  if(type==='image/gif'){
   const latest=room.world(),retained=new Set((latest.customArtworks||[]).map(a=>a.mediaId));
-  room.ctx.storage.transactionSync(()=>{for(const row of room.sql.exec("SELECT id FROM art_media WHERE type='image/gif' AND created_at<?",Date.now()-3600000).toArray()){if(retained.has(row.id))continue;room.sql.exec('DELETE FROM art_media_chunks WHERE id=?',row.id);room.sql.exec('DELETE FROM art_media WHERE id=?',row.id);}});
+  room.ctx.storage.transactionSync(()=>{for(const row of room.sql.exec("SELECT id FROM art_media WHERE type='image/gif' AND created_at<?",Date.now()-3600000).toArray()){if(retained.has(row.id))continue;deleteArtMedia(room.sql,row.id);}});
  }
- if((room.sql.exec('SELECT COALESCE(SUM(size),0) AS total FROM art_media').toArray()[0].total||0)+size>256*1024*1024)return Response.json({error:'Gallery upload storage limit reached (256 MB)'},{status:413});
- const data=new Uint8Array(size);let offset=0;for(const c of chunks){data.set(c,offset);offset+=c.length;}
- if(type==='image/gif'){try{validateArtworkGif(data);}catch(error){return Response.json({error:error.message},{status:400});}}
- if(type==='model/gltf-binary'){try{const view=new DataView(data.buffer);if(view.getUint32(0,true)!==0x46546c67||view.getUint32(4,true)!==2||view.getUint32(8,true)!==size)throw Error();const length=view.getUint32(12,true),doc=JSON.parse(new TextDecoder().decode(data.subarray(20,20+length)));for(const r of [...doc.buffers||[],...doc.images||[]])if(r.uri&&!r.uri.startsWith('data:'))throw Error();}catch{return Response.json({error:'GLB must be valid and self-contained; external files are not accepted'},{status:400});}}
- const id=crypto.randomUUID();room.ctx.storage.transactionSync(()=>{room.sql.exec('INSERT INTO art_media VALUES(?,?,?,?,?)',id,session.profile_key,type,size,Date.now());for(let i=0;i<size;i+=CHUNK)room.sql.exec('INSERT INTO art_media_chunks VALUES(?,?,?)',id,i/CHUNK,data.slice(i,i+CHUNK));});return Response.json({id,type,size});
+ const data=new Uint8Array(size);let offset=0;for(const c of chunks){data.set(c,offset);offset+=c.length;}chunks.length=0;
+ try{if(type==='image/gif')validateArtworkGif(data);else validateArtworkBytes(data,type);}catch(error){return Response.json({error:error.message||'Invalid artwork bytes'},{status:400});}
+ const digest=await crypto.subtle.digest('SHA-256',data),sha256=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join(''),hash=type+':'+sha256;
+ const id=crypto.randomUUID();let full=false;
+ room.ctx.storage.transactionSync(()=>{
+  const prior=room.sql.exec('SELECT storage_id,size FROM art_media_blobs WHERE hash=?',hash).toArray()[0];
+  if(!prior&&physicalArtBytes(room.sql)+size>256*1024*1024){full=true;return;}
+  if(!prior){room.sql.exec('INSERT INTO art_media_blobs VALUES(?,?,?,?)',hash,id,type,size);for(let i=0;i<size;i+=CHUNK)room.sql.exec('INSERT INTO art_media_chunks VALUES(?,?,?)',id,i/CHUNK,data.slice(i,i+CHUNK));}
+  room.sql.exec('INSERT INTO art_media VALUES(?,?,?,?,?)',id,session.profile_key,type,size,Date.now());
+  room.sql.exec('INSERT INTO art_media_links VALUES(?,?)',id,hash);
+ });
+ if(full)return Response.json({error:'Gallery upload storage limit reached (256 MB)'},{status:413});
+ return Response.json({id,type,size,sha256});
 }
 export function getArtMedia(sql,id,request){
- const meta=sql.exec('SELECT type,size FROM art_media WHERE id=?',id).toArray()[0];
+ const meta=sql.exec('SELECT m.type,m.size,COALESCE(b.storage_id,m.id) AS storage_id FROM art_media m LEFT JOIN art_media_links l ON m.id=l.id LEFT JOIN art_media_blobs b ON l.hash=b.hash WHERE m.id=?',id).toArray()[0];
  if(!meta)return Response.json({error:'Artwork file missing'},{status:404});
  let start=0,end=meta.size-1,status=200;const range=request?.headers.get('Range');
  const headers={'Content-Type':meta.type,'Cache-Control':'public,max-age=31536000,immutable','X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes'};
@@ -36,6 +49,10 @@ export function getArtMedia(sql,id,request){
   status=206;headers['Content-Range']=`bytes ${start}-${end}/${meta.size}`;
  }
  headers['Content-Length']=String(end-start+1);
- const stream=new ReadableStream({start(controller){for(const row of sql.exec('SELECT part,data FROM art_media_chunks WHERE id=? AND part>=? AND part<=? ORDER BY part',id,Math.floor(start/CHUNK),Math.floor(end/CHUNK))){const bytes=new Uint8Array(row.data),base=row.part*CHUNK;controller.enqueue(bytes.subarray(Math.max(0,start-base),Math.min(bytes.length,end-base+1)));}controller.close();}});
+ if(request?.method==='HEAD')return new Response(null,{status,headers});
+ let part=Math.floor(start/CHUNK),last=Math.floor(end/CHUNK);
+ const stream=new ReadableStream({pull(controller){if(part>last){controller.close();return;}const row=sql.exec('SELECT data FROM art_media_chunks WHERE id=? AND part=?',meta.storage_id,part).toArray()[0];if(!row){controller.error(Error('Artwork chunk missing'));return;}const bytes=new Uint8Array(row.data),base=part++*CHUNK;controller.enqueue(bytes.subarray(Math.max(0,start-base),Math.min(bytes.length,end-base+1)));if(part>last)controller.close();}});
+ // Workers infer Content-Length from FixedLengthStream; preserve exact Range framing for Safari.
+ if(typeof FixedLengthStream==='function'){const fixed=new FixedLengthStream(end-start+1);void stream.pipeTo(fixed.writable).catch(()=>{});return new Response(fixed.readable,{status,headers});}
  return new Response(stream,{status,headers});
 }
