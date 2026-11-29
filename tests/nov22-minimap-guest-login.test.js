@@ -6,7 +6,7 @@ import {Minimap} from '../src/minimap.js';
 const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 
 class FakeSvgElement{
- constructor(tag){this.tagName=tag;this.attrs=new Map();this.children=[];this.parent=null;}
+ constructor(tag){this.tagName=tag;this.style={};this.attrs=new Map();this.children=[];this.parent=null;}
  setAttribute(name,value){this.attrs.set(name,String(value));}
  getAttribute(name){return this.attrs.get(name);}
  append(...nodes){
@@ -55,6 +55,10 @@ test('minimap shows a heading triangle, distinct colored players, red enemies an
   mini.update(2,roots,'me',{active:false},[],{active:false});
   assert.ok(!mini.nodes.has('boss')&&!mini.nodes.has('collector')&&!mini.nodes.has('monster:old-man'));
   assert.ok(mini.nodes.has('self'));
+  const artworks=new Map([['art1',{position:{x:27,z:44}}]]),world={artworks:{art1:{}}};
+  mini.update(3,roots,'me',null,[],null,new Set(['me','p2']),'#123456',artworks,world);
+  assert.equal(mini.nodes.get('self').getAttribute('fill'),'#123456');assert.equal(mini.nodes.get('player:p2').getAttribute('fill'),'#123456');assert.ok(mini.nodes.has('halo:self')&&mini.nodes.has('halo:player:p2'));assert.equal(mini.nodes.get('art:art1').getAttribute('fill'),'#ffdd32');
+  mini.update(4,roots,'me',null,[],null,null,null,artworks,{artworks:{}});assert.ok(!mini.nodes.has('halo:self')&&!mini.nodes.has('halo:player:p2')&&!mini.nodes.has('art:art1'));
  }finally{globalThis.document=previous;}
 });
 
@@ -75,5 +79,5 @@ test('guest entry is explicit and never downgrades a failed Google login',()=>{
  assert.match(worker,/if\(guestRequested&&!identity&&!this\.consumeRate/);
  assert.match(worker,/!firebaseEnabled&&body\.name==='Ely'/);
  assert.match(worker,/authMode:identity\?'firebase':firebaseEnabled\?'guest':'legacy'/);
- assert.match(main,/world\?\.collector\)/);
+ assert.match(main,/minimap\.update\([^;]+world\?\.collector,ui\.teamKeys,ui\.teamColor,arena\.artworks,world\)/);
 });

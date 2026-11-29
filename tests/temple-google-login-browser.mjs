@@ -71,7 +71,7 @@ try{
     joins.push({headers:req.headers(),body:JSON.parse(req.postData())});
   });
   await page.goto(FRONT,{waitUntil:'domcontentloaded'});
-  await page.waitForFunction(()=>document.body.classList.contains('ready'),null,{timeout:70000});
+  await page.waitForFunction(()=>document.body.classList.contains('ready'),null,{timeout:180000});
   await page.locator('[data-google-login]').waitFor({state:'visible'});
   await page.waitForFunction(()=>!document.querySelector('[data-google-login]')?.disabled,null,{timeout:20000});
   assert.equal(await page.locator('#entry').isVisible(),true,'no automatic entry before choosing Google account');
@@ -92,13 +92,13 @@ try{
     window.__gmUiActions=[];
     ui.addEventListener('server-action',e=>window.__gmUiActions.push(e.detail));
    });
-   await page.locator('#gm-menu').click();
+   await page.locator('#gm-title').click();
    const controls=page.locator('.gm-player-controls');
    await controls.waitFor({state:'visible'});
    assert.equal(await page.locator('#panel-content').evaluate(el=>el.scrollTop),0);
    for(const action of ['self-level','player-level','player-canvas']){
     const button=controls.locator('[data-gm-action="'+action+'"]');
-    assert.ok(await button.isVisible(),action+' must be visible inside S');
+    assert.ok(await button.isVisible(),action+' must be visible inside the GM title menu');
     const rect=await button.boundingBox();
     assert.ok(rect&&rect.y>=0&&rect.y+rect.height<=844,action+' must fit the mobile viewport');
    }

@@ -15,6 +15,8 @@ export function bindChatLayout(){
  const DRAG_HOLD_MS=1000;
  const MINI_DRAG_HOLD_MS=180,MINI_DRAG_SLOP=5;
  const sizes=['max','medium','min'];
+ let unread=0;
+ const refreshUnread=()=>{if(size==='min'&&unread){toggle.dataset.unread=unread>=9?'9+':String(unread);toggle.setAttribute('aria-label','Expand chat, '+(unread>=9?'9+':unread)+' unread messages');}else delete toggle.dataset.unread;};
  let size='medium',active=null,timer=null,ignoreClickUntil=0,manualPosition=false,manualAnchor=null,globalDefault=null,globalRevision=-1,previewChatState=null;
  const limit=(n,min,max)=>Math.max(min,Math.min(Math.max(min,max),n));
  const mediumHeight=92;
@@ -86,7 +88,7 @@ export function bindChatLayout(){
   requestAnimationFrame(fitSafely);
  }
  function setSize(next){
-  size=next;
+  size=next;if(size!=='min')unread=0;
   panel.classList.toggle('chat-minimized',size==='min');
   panel.classList.toggle('chat-medium',size==='medium');
   panel.classList.toggle('chat-max',size==='max');
@@ -97,7 +99,7 @@ export function bindChatLayout(){
   toggle.setAttribute('aria-label',size==='min'?'Expand chat; hold to move':
    size==='medium'?'Minimize chat; drag to move':'Show two chat lines; hold to move');
   toggle.title=size==='min'?'Open full chat; drag to move':size==='max'?'Show two lines; hold to move':'Minimize chat; drag to move';
-  requestAnimationFrame(fitSafely);
+  refreshUnread();requestAnimationFrame(fitSafely);
  }
  setSize('medium');
  const cycleSize=()=>setSize(sizes[(sizes.indexOf(size)+1)%sizes.length]);
@@ -226,5 +228,5 @@ export function bindChatLayout(){
  // not on world snapshots or game frames.
  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(scheduleFit);observer.observe(panel);for(const el of document.querySelectorAll(obstacleSelector))observer.observe(el);}
  if(typeof MutationObserver==='function'){const observer=new MutationObserver(scheduleFit);for(const el of [document.body,document.getElementById('hud'),...document.querySelectorAll(obstacleSelector)])if(el)observer.observe(el,{attributes:true,attributeFilter:el===document.body||el.id==='hud'?['hidden','class']:['hidden']});}
- return {applyDefault,refit:scheduleFit,position:()=>{const r=previewLocalRect(panel.getBoundingClientRect());return anchorAt(r.left,r.top);},prepare:()=>{setSize('medium');}};
+ return {incoming:()=>{if(size==='min'){unread=Math.min(9,unread+1);refreshUnread();}},clearUnread:()=>{unread=0;refreshUnread();},applyDefault,refit:scheduleFit,position:()=>{const r=previewLocalRect(panel.getBoundingClientRect());return anchorAt(r.left,r.top);},prepare:()=>{setSize('medium');}};
 }

@@ -1253,3 +1253,56 @@ body.panel-open #panel.terrain-style-floating{width:min(300px,calc(100vw - 16px)
 
 #panel.build-floating .build-art-manage-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:4px}
 #panel.build-floating .build-art-delete{padding:3px 6px;font-size:10px;color:#8e2648;white-space:nowrap;min-width:0}
+
+/* V172: no layout change except the requested compact indicators/windows. */
+#chat-hud.chat-minimized,#chat-hud.chat-minimized #chat-resize,#chat-hud.chat-minimized #chat-toggle{overflow:visible!important}
+#chat-toggle[data-unread]{position:relative}
+#chat-toggle[data-unread]::after{content:attr(data-unread);position:absolute;left:-5px;top:-5px;min-width:12px;height:12px;padding:0 2px;box-sizing:border-box;background:#b40017;border:1px solid #ff3a45;color:#fff;border-radius:3px;font:700 9px/10px Arial,sans-serif;text-align:center;pointer-events:none;z-index:2}
+#panel.wanted-window.wanted-dimmed{opacity:.75}
+#panel.plant-list-floating .plant-list-rows{display:grid;gap:2px;max-height:140px;overflow:auto}
+#panel.plant-list-floating .plant-list-entry{display:grid;text-align:left;gap:2px;padding:4px;font-size:11px;overflow-wrap:anywhere}
+#panel.plant-list-floating .plant-list-entry[aria-pressed=true]{outline:1px solid #000080;background:#e1d9ff}
+#panel.plant-list-floating .plant-list-summary,#panel.plant-list-floating .plant-list-pages{font-size:10px;display:flex;justify-content:space-between;gap:4px}
+#panel.plant-list-floating .plant-message{margin:4px 0;padding:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.art-comment-window{--wanted-edge:13px;position:fixed;z-index:180;display:flex;flex-direction:column;width:min(300px,calc(100vw - 16px));max-height:min(330px,calc(100dvh - 16px));background:#000080;color:#111;border:2px outset #eee;font:12px Tahoma,Arial,sans-serif;box-sizing:border-box;overflow:hidden;pointer-events:auto}
+.art-comment-window[hidden]{display:none}
+.art-comment-window>header{height:34px;min-height:34px;display:flex;gap:4px;align-items:center;padding:4px;color:white;touch-action:none;cursor:move;box-sizing:border-box}
+.art-comment-window>header>*{position:relative;z-index:4;background:#000080}
+.art-comment-window>header>strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.art-comment-window button{font:11px Tahoma,Arial,sans-serif;color:#111;background:#c0c0c0;border:2px outset #eee;border-radius:0;padding:3px 5px;touch-action:manipulation}
+.art-comment-window .art-comment-body{position:relative;min-height:0;margin:0 var(--wanted-edge) var(--wanted-edge);padding:5px;background:#c0c0c0;overflow:auto;overscroll-behavior:contain}
+.art-comment-window .wanted-perimeter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+.art-comment-window .art-comment-list{display:grid;gap:4px;max-height:130px;overflow:auto}
+.art-comment-window article{padding:4px;border:1px inset #eee;white-space:pre-wrap;overflow-wrap:anywhere}
+.art-comment-window article small{display:block;color:#555}
+.art-comment-window textarea{width:100%;box-sizing:border-box;resize:vertical;font:12px Tahoma,Arial,sans-serif}
+.art-comment-window form{display:grid;gap:3px;margin-top:5px}
+
+.art-comment-window .art-comment-body[hidden]{display:none!important}
+
+.player-social-window{--wanted-edge:13px;position:fixed;z-index:182;display:flex;flex-direction:column;background:#000080;color:#111;border:2px outset #eee;box-sizing:border-box;overflow:hidden;font:12px Tahoma,Arial,sans-serif;pointer-events:auto}
+.player-social-window[hidden],.player-social-window [hidden]{display:none!important}
+.player-social-window>header{height:34px;min-height:34px;display:flex;gap:4px;align-items:center;padding:4px;color:white;touch-action:none;cursor:move;box-sizing:border-box}
+.player-social-window>header>*{position:relative;z-index:4}
+.player-social-window>header>strong{background:#000080;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.player-social-window button,.player-team-invite button{color:#111;background:#c0c0c0;border:2px outset #eee;border-radius:0;padding:4px 6px;font:11px Tahoma,Arial,sans-serif;touch-action:manipulation}
+.player-social-window button:disabled{opacity:.5}
+.player-social-window .player-social-body{position:relative;flex:1;min-height:0;margin:0 var(--wanted-edge) var(--wanted-edge);padding:6px;background:#c0c0c0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+.player-social-window .wanted-perimeter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+.player-social-window .player-social-resize{position:absolute;right:0;bottom:0;z-index:5;cursor:nwse-resize;touch-action:none;padding:0;width:22px;height:22px}
+.player-social-window .player-social-tabs,.player-social-window .player-social-actions{display:flex;gap:4px;margin:4px 0}
+.player-social-window .player-social-tabs button[aria-pressed=true]{border-style:inset;background:#eee}
+.player-social-window .player-social-row{display:flex;align-items:center;gap:4px;padding:4px;border-bottom:1px solid #999}
+.player-social-window .player-social-row>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.player-social-window .player-social-avatar{width:64px;height:64px;object-fit:cover;border:1px inset #eee;float:left;margin:0 6px 5px 0}
+.player-social-window .player-social-info{overflow-wrap:anywhere;white-space:pre-wrap}
+.player-social-window a{color:#000080}
+.player-social-window .player-social-status{display:block;clear:both;color:#7d1414}
+.player-team-invite{position:fixed;z-index:190;top:12%;left:50%;transform:translateX(-50%);width:min(230px,calc(100vw - 20px));padding:3px;background:#c0c0c0;border:2px outset #eee;color:#111;font:12px Tahoma,Arial,sans-serif;pointer-events:auto;box-sizing:border-box}
+.player-team-invite[hidden]{display:none}
+.player-team-invite header{display:flex;justify-content:space-between;align-items:center;background:#000080;color:white;padding:2px 4px;font-weight:bold}
+.player-team-invite p{margin:8px 4px;overflow-wrap:anywhere}
+.player-team-invite footer{display:flex;justify-content:flex-end;gap:4px;padding:4px}
+
+/* Read-only CHARACTER equipment inspection: shared EQUIP layout and portrait viewport. */
+.player-social-window .social-readonly-equip{clear:both;margin-top:8px;padding-top:6px;border-top:1px inset #eee}.player-social-window .social-readonly-equip .equipment-layout{grid-template-columns:minmax(42px,1fr) minmax(70px,2fr) minmax(42px,1fr);gap:3px;min-height:240px}.player-social-window .social-readonly-equip .equip-position .bag-cell{width:min(48px,100%);height:48px;box-sizing:border-box}.player-social-window .social-readonly-equip .equip-position span{overflow-wrap:anywhere;max-width:100%}.social-equip-portrait-frame{min-width:0;background:#f5f4f7;overflow:hidden}.social-equip-portrait-frame canvas{display:block;width:100%;height:100%;object-fit:contain}.player-social-window .social-readonly-equip .equip-stat-summary{margin-top:6px}

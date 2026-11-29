@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {planPreviewCredentials} from '../cloudflare/deploy-preview.mjs';
+const gm='TEMPLE_ADMIN_KEY',release='TEMPLE_RELEASE_GITHUB_TOKEN';
+test('preserve encrypted GM credentials and ignore the retired release credential',()=>{const p=planPreviewCredentials([{name:gm,type:'secret_text'},{name:release,type:'plain_text',text:'fixture'}]);assert.deepEqual(p.upload,{});assert.deepEqual(p.missing,[]);assert.equal(p.sources[gm],'existing encrypted binding');assert.equal(p.sources[release],undefined);});
+test('migrate existing GM plaintext or use explicitly supplied GM secret, otherwise stop',()=>{assert.deepEqual(planPreviewCredentials([{name:gm,type:'plain_text',text:'fixture'}]).upload,{[gm]:'fixture'});assert.deepEqual(planPreviewCredentials([],{[gm]:'fixture'}).upload,{[gm]:'fixture'});assert.deepEqual(planPreviewCredentials([]).missing,[gm]);});

@@ -111,3 +111,9 @@
 #entry .entry-zalgo-window .temple-win98-content{position:relative;min-height:0;overflow-y:auto;overscroll-behavior:contain;background:#c0c0c0;touch-action:pan-y}
 #entry .entry-zalgo-window .wanted-perimeter{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
 @media(max-width:640px){#entry .entry-zalgo-window{--wanted-edge:13px}}
+
+/* New Social entry occupies the row directly below SHOP. Wanted moves down one row. */
+#hud:not(.functions-open) #dock #player-social-button{display:none!important}
+#hud.functions-open #dock #player-social-button{display:grid!important;place-items:center;position:fixed;right:136px;top:282px;width:108px;height:48px;border-radius:8px;z-index:110;background:#f9e6f1ed;color:#493350;font:13px sans-serif}
+#hud.functions-open #dock #wanted-button{--menu-row:3}
+@media(max-width:640px){#hud.functions-open #dock #player-social-button{top:210px}}

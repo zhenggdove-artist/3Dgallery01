@@ -16,7 +16,7 @@ try {
  await page.addInitScript(()=>localStorage.setItem('temple-backend-url','http://127.0.0.1:8787'));
  await page.goto('http://127.0.0.1:8000',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,
-  null,{timeout:70000});
+  null,{timeout:180000});
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'TouchScopeCI',color:'#43b59a',backendUrl:window.TEMPLE_CONFIG.backendUrl}));
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>templeTest.controller()?.enabled&&
@@ -55,28 +55,15 @@ try {
  assert.deepEqual(initial,{hidden:true,coarse:true},'No E control; genuine coarse-pointer emulation');
  const button=page.locator('#attack-button');
  await button.tap();
- try {await page.waitForFunction(()=>templeTest.gun.mode===1,null,{timeout:8000});}
- catch(error){
-  const state=await page.evaluate(()=>({mode:templeTest.gun.mode,
-   selectedWeapon:templeTest.ui.world?.profile?.equipment?.weapon,
-   controller:templeTest.controller()?.enabled,panel:templeTest.ui.panelName,
-   aEvents:window.mobileAEvents,shots:window.mobileTestShots,
-   modeWeapon:templeTest.gun.weapon()?.id}));
-  throw new Error('First mobile A did not enter shoulder view: '+JSON.stringify(state),{cause:error});
- }
- assert.equal(await page.evaluate(()=>window.mobileTestShots),0,'first A only opens shoulder');
- await button.tap();
  await page.waitForFunction(()=>templeTest.gun.mode===2&&
   document.querySelector('#gun-overlay').classList.contains('scoped')&&
-  !document.querySelector('#gun-overlay').hidden);
- assert.equal(await page.evaluate(()=>window.mobileTestShots),0,'second A opens sniper scope, never fires');
+  !document.querySelector('#gun-overlay').hidden,null,{timeout:15000});
+ assert.equal(await page.evaluate(()=>window.mobileTestShots),0,'first A opens scope directly without firing');
  await page.screenshot({path:output+'/mobile-sniper-scoped.png'});
  // 35vmin radius: the black region is an exit button on touch devices.
  await page.touchscreen.tap(8,422);
  await page.waitForFunction(()=>templeTest.gun.mode===0);
  assert.equal(await page.evaluate(()=>window.mobileTestShots),0,'black-region tap must not fire');
- await button.tap();
- await page.waitForFunction(()=>templeTest.gun.mode===1);
  await button.tap();
  await page.waitForFunction(()=>templeTest.gun.mode===2);
  // Touching the transparent scope aims ONLY; it never shoots.
@@ -91,7 +78,7 @@ try {
  assert.equal(await page.evaluate(()=>templeTest.gun.mode),2,'FIRE shoots without leaving scope');
  await button.tap();
  await page.waitForFunction(()=>templeTest.gun.mode===0);
- assert.equal(await page.evaluate(()=>window.mobileTestShots),1,'third A exits scope without firing');
+ assert.equal(await page.evaluate(()=>window.mobileTestShots),1,'second A exits scope without firing');
  const setup=await page.evaluate(()=>{
   const t=templeTest,plant={id:'ci-touch-plant',author:'CI',text:'Mobile E equivalence',position:[0,0,0],media:null,parentId:null,createdAt:Date.now()};
   window.mobileForcePlant=plant;

@@ -1,3 +1,5 @@
+import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
+import {initializeArtworkComments,artworkCommentsApi,removeArtworkComments} from './artwork-comments.js';
 import {GIF_MAX_BYTES,GIF_MAX_EDGE,GIF_MAX_FRAMES,GIF_MAX_PIXELS,GIF_ROOM_LIMIT} from '../src/shared/artwork-gif.js';
 import {initializeEntryMedia,publicEntrySettings,entryBackgroundResponse,entrySettingsApi} from './entry-settings.js';
 import {initializeWanted,wantedApi,wantedMedia} from './wanted-api.js';
@@ -8,7 +10,7 @@ import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm}
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
 import {resetPlayerArtworks} from '../src/shared/art-bomb.js';
 import {DurableObject} from 'cloudflare:workers';
-import {applyAction,createInitialWorld,ensureProfile,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,advanceCombatContacts,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
+import {applyAction,createInitialWorld,ensureProfile,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
 import {playerStats} from '../src/shared/player-stats.js';
@@ -30,7 +32,7 @@ const SPECTATOR_SEATS=Array.from({length:MAX_SPECTATORS},(_,i)=>MAX_FIGHTERS+i);
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
-    if(url.pathname==='/health')return withCors(request,json({ok:true,service:'Temple',room:ROOM_ID,database:'durable-object-sqlite',realtime:'websocket',apiVersion:7,inventoryCapacity:3000,shopCatalogIds:SHOP_CATALOG_IDS,cityLayoutSignature:CITY_LAYOUT_SIGNATURE,cityBuildingCount:CITY_BUILDING_COUNT,features:{artworkOnlyBuildV171:true,wantedUploadGateV170:true,gmArtworkManagerV168:true,artworkPipelineV166:true,artworkGifDeleteV164:true,bilingualGuideV163:true,entryPresentationV160:true,combatBuildingV082:true,castAlignmentV081:true,contextualSignArtV080:true,portraitSignsV079:true,signArtPaintV077:true,rooftopPaintV100:true,spacePaintV102:true,spacePaintV103:true,spacePaintHistoryV104:true,spacePaintAccessV105:true,spacePaintUnlimitedV106:true,paintOwnershipV115:true,paintOwnershipSyncV117:true,paintArchiveV118:true,paintArchiveDeployV119:true,paintFlight2DV120:true,pickupHotPathV124:true,instantPickupV125:true,levelGrowthV126:true,authoritativeEquipV127:true,combatAttributesV128:true,shopAssetRemovalV131:true,shopGroupRemovalV132:true,performancePassV135:true,interactiveMeadowV136:true,meadowSoilChatV137:true,renderMemoryV138:true,fogResidencyV139:true,losslessResidencyV140:true,spacePaintSuspensionV141:true,fogColorMemoryV142:true,fluidMemoryV144:true,colaTranslucencyV145:true,wearableLifecycleV146:true,webkitResidencyV147:true,textureLifecycleV148:true,unifiedRenderOwnersV149:true,staffBalanceV150:true,streetPropsV151:true,fullNoodleBowlV152:true,gmGiftV153:true,foodPropsV154:true,operationPromptV101:true,houseSignAllClearanceV075:true,houseSignClearanceV074:true,houseSignsV073:true,gmHouseV070:true,shopRelistV069:true,sessionChatV067:true,gmChatArchiveV067:true,artworkPromptPositionV067:true,shopRecallV066:true,discGraffitiV066:true,pickupAscensionV066:true,streetOutfitsV065:true,wantedPerimeterV062:true,terrainStyleV061:true,wantedStyleV060:true,wantedListV059:true,wantedBackgroundCropV058:true,wantedListV057:true,wantedListV056:true,bagStableDomV055:true,chatThreeStageV054:true,sustainedSpellBalanceV053:true,fireChannelContactV052:true,normalOnlySniperV051:true,scopeOnlySniperV050:true,restorativeGroundDropV049:true,qualitySkillScaling:true,muttonSignOutfit:true,linkedQualityTuning:true,independentRestorativeCooldowns:true,ultimateManaTuning:true,equipmentTuning:true,exponentialShotgun:true,multiWingContours:true,offlineWingGift:true,wingSaveReceipt:true,mana:true,shotgunDistanceFalloff:true,gmPlayerLevel:true,gmWingCanvas:true,restorativeCooldown:true,artMediaUpload:true,artBombPlace:true,gmReset:true,worldPatch:true,compactCombat:true,combatSocketActions:true,fastActionsV087:true,fastCastV089:true,instantAttackV090:true,v35CombatV091:true,combatLatencyV092:true,contactFastV093:true,v35ContactV094:true,impactFeedbackV095:true,contactLedgerV097:true,motionAuthority:true,guestLogin:true,artworkCoordinateRecovery:true,fighterOverflow:true,spectatorWrite:true,gmSpectatorPreview:true,bulkSell:true,gmCollectorRepeatSales:true,wingScaleHandles:true,wingMultiAbility:true,personalWingDust:true,wearableCatalog:SHOP_CATALOG_REVISION,supportCheckout:paymentMode(env)==='production'}}),env);
+    if(url.pathname==='/health')return withCors(request,json({ok:true,service:'Temple',room:ROOM_ID,database:'durable-object-sqlite',realtime:'websocket',apiVersion:7,inventoryCapacity:3000,shopCatalogIds:SHOP_CATALOG_IDS,cityLayoutSignature:CITY_LAYOUT_SIGNATURE,cityBuildingCount:CITY_BUILDING_COUNT,features:{playerSocialV174:true,socialWindowsV172:true,artworkOnlyBuildV171:true,wantedUploadGateV170:true,gmArtworkManagerV168:true,artworkPipelineV166:true,artworkGifDeleteV164:true,bilingualGuideV163:true,entryPresentationV160:true,combatBuildingV082:true,castAlignmentV081:true,contextualSignArtV080:true,portraitSignsV079:true,signArtPaintV077:true,rooftopPaintV100:true,spacePaintV102:true,spacePaintV103:true,spacePaintHistoryV104:true,spacePaintAccessV105:true,spacePaintUnlimitedV106:true,paintOwnershipV115:true,paintOwnershipSyncV117:true,paintArchiveV118:true,paintArchiveDeployV119:true,paintFlight2DV120:true,pickupHotPathV124:true,instantPickupV125:true,levelGrowthV126:true,authoritativeEquipV127:true,combatAttributesV128:true,shopAssetRemovalV131:true,shopGroupRemovalV132:true,performancePassV135:true,interactiveMeadowV136:true,meadowSoilChatV137:true,renderMemoryV138:true,fogResidencyV139:true,losslessResidencyV140:true,spacePaintSuspensionV141:true,fogColorMemoryV142:true,fluidMemoryV144:true,colaTranslucencyV145:true,wearableLifecycleV146:true,webkitResidencyV147:true,textureLifecycleV148:true,unifiedRenderOwnersV149:true,staffBalanceV150:true,streetPropsV151:true,fullNoodleBowlV152:true,gmGiftV153:true,foodPropsV154:true,operationPromptV101:true,houseSignAllClearanceV075:true,houseSignClearanceV074:true,houseSignsV073:true,gmHouseV070:true,shopRelistV069:true,sessionChatV067:true,gmChatArchiveV067:true,artworkPromptPositionV067:true,shopRecallV066:true,discGraffitiV066:true,pickupAscensionV066:true,streetOutfitsV065:true,wantedPerimeterV062:true,terrainStyleV061:true,wantedStyleV060:true,wantedListV059:true,wantedBackgroundCropV058:true,wantedListV057:true,wantedListV056:true,bagStableDomV055:true,chatThreeStageV054:true,sustainedSpellBalanceV053:true,fireChannelContactV052:true,normalOnlySniperV051:true,scopeOnlySniperV050:true,restorativeGroundDropV049:true,qualitySkillScaling:true,muttonSignOutfit:true,linkedQualityTuning:true,independentRestorativeCooldowns:true,ultimateManaTuning:true,equipmentTuning:true,exponentialShotgun:true,multiWingContours:true,offlineWingGift:true,wingSaveReceipt:true,mana:true,shotgunDistanceFalloff:true,gmPlayerLevel:true,gmWingCanvas:true,restorativeCooldown:true,artMediaUpload:true,artBombPlace:true,gmReset:true,worldPatch:true,compactCombat:true,combatSocketActions:true,fastActionsV087:true,fastCastV089:true,instantAttackV090:true,v35CombatV091:true,combatLatencyV092:true,contactFastV093:true,v35ContactV094:true,impactFeedbackV095:true,contactLedgerV097:true,motionAuthority:true,guestLogin:true,artworkCoordinateRecovery:true,fighterOverflow:true,spectatorWrite:true,gmSpectatorPreview:true,bulkSell:true,gmCollectorRepeatSales:true,wingScaleHandles:true,wingMultiAbility:true,personalWingDust:true,wearableCatalog:SHOP_CATALOG_REVISION,supportCheckout:paymentMode(env)==='production'}}),env);
     if(url.pathname.startsWith('/api/wing-pay/'))return env.TEMPLE_ROOM.getByName(ROOM_ID).fetch(request);
     if(url.pathname.startsWith('/api/'))return env.TEMPLE_ROOM.getByName(ROOM_ID).fetch(request);
     return env.ASSETS.fetch(request);
@@ -60,7 +62,7 @@ export class TempleRoom extends DurableObject{
      // receive a nullable fighter-seat reservation for GM spectator testing.
      if(!this.sql.exec('PRAGMA table_info(sessions)').toArray().some(c=>c.name==='preview_seat'))
        this.sql.exec('ALTER TABLE sessions ADD COLUMN preview_seat INTEGER');
-     initializeArtMedia(this.sql);initializeWanted(this.sql);initializeEntryMedia(this.sql);
+     initializeArtMedia(this.sql);initializeWanted(this.sql);initializeEntryMedia(this.sql);initializeArtworkComments(this.sql);initializePlayerSocial(this.sql);
      initializeWingOrders(this.sql);initializeSpacePaintCheckpoints(this.sql);this.paintArchiveStore=new SpacePaintArchiveStore(this.sql);initializeLargeReceipts(this.sql);
     if(!this.sql.exec('SELECT id FROM world_state WHERE id=1').toArray().length)this.sql.exec('INSERT INTO world_state VALUES(1,?)',JSON.stringify(createInitialWorld()));
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping','pong'));
@@ -142,6 +144,7 @@ export class TempleRoom extends DurableObject{
        const world=this.readWorld(),count=table=>Number(this.sql.exec('SELECT COUNT(*) AS n FROM '+table).toArray()[0].n);
        return withCors(request,json({suspended:world.environment?.spacePaintSuspended===true,strokes:world.spacePaint?.length||0,surfaces:Object.keys(world.spacePaintSurface||{}).length,archiveRows:Number(this.sql.exec("SELECT COUNT(*) AS n FROM space_paint_archive_rows WHERE key!='meta'").toArray()[0].n),checkpoints:count('space_paint_checkpoints'),checkpointParts:count('space_paint_checkpoint_parts'),geometryRevision:world.spacePaintRevision||0,surfaceRevision:world.spacePaintSurfaceRevision||0}),this.env);
       }
+      if(path==='/api/social-capabilities'&&request.method==='GET')return withCors(request,json({playerSocialV174:true,socialWindowsV172:true,artworkComments:true,previewGmAuthRevision:2,preview:this.env.TEMPLE_PREVIEW==='true',commit:this.env.TEMPLE_PREVIEW==='true'?String(this.env.PREVIEW_SHA||''):null}),this.env);
       if(path==='/api/artwork-capabilities'&&request.method==='GET')return withCors(request,json({gmArtworkManagerV168:true,pipelineV166:true,deleteOwnArtwork:true,gif:{maxBytes:GIF_MAX_BYTES,maxEdge:GIF_MAX_EDGE,maxFrames:GIF_MAX_FRAMES,maxPixels:GIF_MAX_PIXELS,roomLimit:GIF_ROOM_LIMIT}}),this.env);
       if(path==='/api/entry-settings'&&request.method==='GET')return withCors(request,json(publicEntrySettings(this.readWorld())),this.env);
       if(path.startsWith('/api/entry-background/')&&request.method==='GET')return withCors(request,entryBackgroundResponse(this.sql,path.slice('/api/entry-background/'.length)),this.env);
@@ -155,6 +158,8 @@ export class TempleRoom extends DurableObject{
       }
       if(path.startsWith('/api/wanted/media/')&&request.method==='GET')return withCors(request,wantedMedia(this.sql,path.slice(18)),this.env);
       const token=this.token(request,url),session=this.session(token);if(!session)return withCors(request,json({error:'Session expired'},401),this.env);
+      if(path==='/api/player-social'&&['GET','POST'].includes(request.method))return withCors(request,await playerSocialApi(this,request,session,url),this.env);
+      if(path==='/api/artwork-comments'&&['GET','POST'].includes(request.method))return withCors(request,await artworkCommentsApi(this,request,session,url),this.env);
       if((path==='/api/gm/entry-settings'||path==='/api/gm/entry-background')&&request.method==='POST')return withCors(request,await entrySettingsApi(this,request,session,url),this.env);
       if((path==='/api/wanted'||path==='/api/wanted/media')&&['GET','POST'].includes(request.method))return withCors(request,await wantedApi(this,request,session,url),this.env);
       if(path==='/api/wing-pay/status'&&request.method==='GET'){
@@ -190,7 +195,7 @@ export class TempleRoom extends DurableObject{
       request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim()||'local';
     const firebaseEnabled=!!this.env.FIREBASE_PROJECT_ID;
     const localHost=/^(localhost|127\.0\.0\.1)$/.test(new URL(request.url).hostname);
-    if(!firebaseEnabled&&!localHost)
+    if(!firebaseEnabled&&!localHost&&this.env.TEMPLE_PREVIEW!=='true')
       return json({error:'Firebase Google 登入尚未設定，暫停公開登入'},503);
     if(!this.consumeRate('join:'+clientKey,firebaseEnabled?40:240,60_000))
       return json({error:'Too many join attempts'},429);
@@ -210,8 +215,28 @@ export class TempleRoom extends DurableObject{
     }
     // Public guests always receive fresh, unprivileged identities. Legacy
     // admin/save-code access remains available only in local no-Firebase tests.
-    const memory=identity||firebaseEnabled?'':String(body.memoryCode||body.saveCode||'').trim();
+    // Preview GM authentication is separate from legacy save-code recovery.
+    // Never pass a failed administrator credential into a save-code lookup.
+    const previewMode=this.env.TEMPLE_PREVIEW==='true';
+    if(previewMode&&(firebaseEnabled||!guestRequested||presentedToken))return json({error:'Preview requires isolated guest sign-in'},400);
+    const previewGuest=previewMode;
+    const suppliedPreviewKey=body.previewGmKey??body.memoryCode;
+    const previewKey=previewGuest&&typeof suppliedPreviewKey==='string'?suppliedPreviewKey:'';
+    const previewGmAttempt=previewGuest&&(previewKey.length>0||String(body.name||'').trim().toLowerCase()==='ely');
+    let previewAdmin=false;
+    if(previewGmAttempt){
+      if(!this.consumeRate('preview-gm:'+clientKey,12,60_000))
+        return json({error:'Too many Preview GM sign-in attempts'},429);
+      if(body.name!=='Ely')return json({error:'Preview GM character name must be Ely'},400);
+      const expected=String(this.env.TEMPLE_ADMIN_KEY||'');
+      if(!expected)return json({error:'Preview GM key is not configured on the Worker'},503);
+      if(!previewKey)return json({error:'Enter the Preview GM key'},401);
+      previewAdmin=constantTime(previewKey,expected)||constantTime(previewKey.trim(),expected);
+      if(!previewAdmin)return json({error:'Incorrect Preview GM key'},401);
+    }
+    const memory=identity||firebaseEnabled||previewMode?'':String(body.memoryCode||body.saveCode||'').trim();
     const admin=identity?isFirebaseGm(identity,this.env):
+      previewGuest?previewAdmin:
       !firebaseEnabled&&body.name==='Ely'&&memory.length>0&&
       constantTime(memory,String(this.env.TEMPLE_ADMIN_KEY||''));
     const saveCode=identity||admin?'':normalizeCode(memory);
@@ -383,6 +408,7 @@ export class TempleRoom extends DurableObject{
      const noPoseAction=['delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style'].includes(body.action);
      if(!state?.position&&!spectatorWrite&&!noPoseAction)return json({error:'Connect and enter the Temple first'},409);
      const paintMutation=['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface'].includes(body.action),deltaMutation=paintMutation||isRealtimeAction(body.action),world=deltaMutation?this.combatWorld():this.world(),actor={key:session.profile_key,name:session.name,color:session.color,role:session.role,admin:!!world.profiles[session.profile_key]?.admin,position:spectatorWrite||!state?.position?[0,0,0]:state.position},actors=this.actors();
+     setCombatTeams(world,teamMembershipMap(this));
     if(body.action==='publish-art-bomb'&&!world.profiles[session.profile_key]?.wanted?.name)return json({error:'Register in the Wanted List before uploading artwork.'},403);
     delete body.verifiedArtMedia;if(body.action==='add-artwork'||body.action==='publish-art-bomb'){const media=this.sql.exec('SELECT id,type,owner FROM art_media WHERE id=?',String(body.artwork?.mediaId||'')).toArray()[0];if(!media||media.owner!==session.profile_key||body.action==='add-artwork'&&!actor.admin||body.action==='publish-art-bomb'&&session.role!=='fighter')return json({error:'Upload your own validated artwork with the required role first'},403);body.verifiedArtMedia={id:media.id,type:media.type};}
     if(body.media||body.surface){const mediaId=body.media?.id||body.surface,media=this.sql.exec('SELECT id,type,owner FROM plant_media WHERE id=?',mediaId).toArray()[0];if(!media||media.owner!==session.profile_key||body.surface&&!media.type.startsWith('image/'))return json({error:'Upload your own media first'},400);if(body.media)body.media={id:media.id,type:media.type};}
@@ -426,6 +452,7 @@ export class TempleRoom extends DurableObject{
           deleteArtMedia(this.sql,mediaId);
         }
       }
+      if(result.removedArtworkIds)removeArtworkComments(this.sql,result.removedArtworkIds);
       writeActionReceipt(this.sql,session.id,requestId,responseText,Date.now());
       this.sql.exec('DELETE FROM request_receipts WHERE created_at<?',Date.now()-86_400_000);
     });
@@ -554,7 +581,7 @@ export class TempleRoom extends DurableObject{
       if(result.error)return json({error:result.error},403);
       if(result.removedArtworks){
         this.ctx.storage.transactionSync(()=>{
-          this.save(world);
+          this.save(world);removeArtworkComments(this.sql,result.removedArtworkIds||[]);
           for(const mediaId of result.removedArtworkMediaIds||[]){
             deleteArtMedia(this.sql,mediaId);
           }
@@ -614,7 +641,7 @@ export class TempleRoom extends DurableObject{
   }
   self(session){const world=this.readWorld(),profile=world.profiles[session.profile_key];return {id:session.id,key:session.profile_key,name:session.name,color:session.color,role:session.role,seat:session.seat,gmSpectatorPreview:session.role==='spectator'&&Number.isInteger(session.preview_seat),saveCode:session.save_code||null,profile:profile?publicProfile(profile,world.environment?.spacePaintSuspended===true):null};}
   prune(){const now=Date.now();for(const row of this.sql.exec('SELECT id FROM sessions WHERE expires<=?',now).toArray())this.disconnectSession(row.id,false);this.sql.exec('DELETE FROM rate_limits WHERE window_start<?',now-3_600_000);}
-  disconnectSession(id,broadcast=true){const row=this.sql.exec('SELECT profile_key,name,role FROM sessions WHERE id=?',id).toArray()[0];for(const ws of this.ctx.getWebSockets(id)){this.closed.add(ws);try{ws.close(1000,'Disconnected');}catch{}}this.sql.exec('DELETE FROM sessions WHERE id=?',id);if(row){this.recordPresence(row,'offline');const world=this.world();if(releasePlayerWorldState(world,row.profile_key,Date.now())){this.save(world);this.broadcastWorld(world);}}if(broadcast)this.broadcastRoster();}
+  disconnectSession(id,broadcast=true){const row=this.sql.exec('SELECT profile_key,name,role FROM sessions WHERE id=?',id).toArray()[0];for(const ws of this.ctx.getWebSockets(id)){this.closed.add(ws);try{ws.close(1000,'Disconnected');}catch{}}this.sql.exec('DELETE FROM sessions WHERE id=?',id);if(row){disconnectPlayerSocial(this,row.profile_key);this.recordPresence(row,'offline');const world=this.world();if(releasePlayerWorldState(world,row.profile_key,Date.now())){this.save(world);this.broadcastWorld(world);}}if(broadcast)this.broadcastRoster();}
   broadcast(type,data,except){const text=JSON.stringify({type,data});for(const ws of this.sockets())if(ws!==except)try{ws.send(text);}catch{this.closed.add(ws);}}
   structurePacket(hits,broken,world){
    const decorate=event=>({...event,revision:world.revision,...(event.cityLotIndex===undefined?{structureRecord:world.structures?.find(s=>s.id===event.structureId)||null}:{})});
@@ -701,6 +728,7 @@ export class TempleRoom extends DurableObject{
    const previousDamageSequence=world.damageSequence||0;
    this.lastTick=now;
    const actors=this.actors();
+   setCombatTeams(world,teamMembershipMap(this));
    const previousRespawns=new Map(actors.map(actor=>[actor.key,world.profiles[actor.key]?.lastRespawnAt||0]));
    if(tickWorld(world,{now:Date.now(),activeFighters:actors.filter(a=>a.role==='fighter').length,actors,alreadyMigrated:true})){
     // Artwork impacts are created by the authoritative time-stepped flight,
@@ -759,5 +787,5 @@ async function readBody(request,limit){const text=await request.text();if(text.l
 function normalizeCode(value){const code=String(value||'').trim().toUpperCase();return code?/^[A-Z2-9]{4}$/.test(code)?code:'INVALID':'';}
 function randomCode(){let result='';const bytes=crypto.getRandomValues(new Uint8Array(4));for(const value of bytes)result+=SAVE_ALPHABET[value%SAVE_ALPHABET.length];return result;}
 function constantTime(a,b){if(!b||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;}
-function originAllowed(request,env){const origin=request.headers.get('Origin');if(!origin)return true;const configured=String(env.TEMPLE_ALLOWED_ORIGINS||'https://zhenggdove-artist.github.io,http://localhost:8000,http://127.0.0.1:8000,http://127.0.0.1:4173').split(',').map(s=>s.trim());return configured.some(allowed=>origin===allowed||origin.startsWith(allowed+'/')||allowed.endsWith('*')&&origin.startsWith(allowed.slice(0,-1)));}
+function originAllowed(request,env){const origin=request.headers.get('Origin');if(!origin)return true;if(env.TEMPLE_PREVIEW==='true')return origin===new URL(request.url).origin;const configured=String(env.TEMPLE_ALLOWED_ORIGINS||'https://zhenggdove-artist.github.io,http://localhost:8000,http://127.0.0.1:8000,http://127.0.0.1:4173').split(',').map(s=>s.trim());return configured.some(allowed=>origin===allowed||origin.startsWith(allowed+'/')||allowed.endsWith('*')&&origin.startsWith(allowed.slice(0,-1)));}
 function withCors(request,response,env){const origin=request.headers.get('Origin');if(origin&&originAllowed(request,env)){response.headers.set('Access-Control-Allow-Origin',origin);response.headers.set('Vary','Origin');response.headers.set('Access-Control-Allow-Headers','Authorization, Content-Type, Range');response.headers.set('Access-Control-Allow-Methods','GET, HEAD, POST, OPTIONS');response.headers.set('Access-Control-Expose-Headers','Content-Range, Accept-Ranges, Content-Length');response.headers.set('Access-Control-Max-Age','86400');}return response;}

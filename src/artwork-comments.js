@@ -1,0 +1,39 @@
+import * as THREE from 'three';
+import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
+import {viewWidth,viewHeight,viewScale,previewLocalRect} from './gm-mobile-preview.js';
+// One window per client; fetch only when opened, paged or manually refreshed.
+// All comment contents are plain text, never interpreted as HTML.
+export function bindArtworkComments({canvas,camera,arena,ui,network,canPick}){
+ const panel=document.createElement('aside');panel.className='art-comment-window';panel.hidden=true;
+ panel.innerHTML='<header><strong>COMMENTS</strong><button type="button" data-min aria-label="Minimize">−</button><button type="button" data-close aria-label="Close">×</button></header><div class="art-comment-body"><div class="art-comment-list"></div><div><button type="button" data-prev>Previous</button> <button type="button" data-next>Next</button> <button type="button" data-refresh>Refresh</button></div><form><textarea maxlength="500" rows="2" required placeholder="Leave a comment"></textarea><button type="submit">POST</button><small role="status"></small></form></div>';
+ document.body.append(panel);const header=panel.querySelector('header'),body=panel.querySelector('.art-comment-body'),list=panel.querySelector('.art-comment-list'),form=panel.querySelector('form'),field=form.querySelector('textarea'),status=form.querySelector('small'),prev=panel.querySelector('[data-prev]'),next=panel.querySelector('[data-next]');
+ const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let press=null,drag=null,id='',page=0,epoch=0,busy=false,style=null;
+ const clamp=()=>{const r=previewLocalRect(panel.getBoundingClientRect());panel.style.left=Math.max(8,Math.min(r.left,viewWidth()-panel.offsetWidth-8))+'px';panel.style.top=Math.max(8,Math.min(r.top,viewHeight()-panel.offsetHeight-8))+'px';};
+ const close=()=>{epoch++;id='';busy=false;panel.hidden=true;stopWantedFrame(panel);list.replaceChildren();field.value='';};
+ const refresh=async()=>{if(!id||panel.hidden)return;const version=++epoch,selected=id,p=page;status.textContent='Loading…';try{
+  const data=await network.request('/api/artwork-comments?id='+encodeURIComponent(selected)+'&page='+p,{timeoutMs:10000});
+  if(version!==epoch||selected!==id)return;
+  list.replaceChildren();for(const c of data.comments||[]){const item=document.createElement('article'),name=document.createElement('b'),time=document.createElement('small'),text=document.createElement('div');name.textContent=c.author;time.textContent=new Date(c.createdAt).toLocaleString();text.textContent=c.text;item.append(name,time,text);list.append(item);}if(!list.children.length)list.textContent='No comments yet.';
+  prev.disabled=p===0;next.disabled=!data.more;status.textContent='';
+ }catch(error){if(version===epoch)status.textContent=error.message;}};
+ const open=record=>{if(id!==record.id){id=record.id;page=0;field.value='';list.replaceChildren();}panel.querySelector('strong').textContent='COMMENTS · '+record.title;panel.hidden=false;body.hidden=false;panel.querySelector('[data-min]').textContent='−';if(!panel.style.left){panel.style.left='8px';panel.style.top='72px';}clamp();style=ui.world?.wantedSettings?.zalgo;mountWantedFrame(panel,style);void refresh();};
+ panel.querySelector('[data-close]').onclick=close;panel.querySelector('[data-min]').onclick=e=>{body.hidden=!body.hidden;e.currentTarget.textContent=body.hidden?'+':'−';clamp();if(!body.hidden)void refresh();};
+ prev.onclick=()=>{if(page>0){page--;void refresh();}};next.onclick=()=>{page++;void refresh();};panel.querySelector('[data-refresh]').onclick=refresh;
+ form.onsubmit=async e=>{e.preventDefault();if(busy||!id||!field.value.trim())return;busy=true;const selected=id,text=field.value.trim();form.querySelector('button').disabled=true;try{await network.request('/api/artwork-comments?id='+encodeURIComponent(selected),{method:'POST',body:{text},timeoutMs:10000});if(selected===id){field.value='';page=0;await refresh();}}catch(error){if(selected===id)status.textContent=error.message;}finally{busy=false;form.querySelector('button').disabled=false;}};
+ header.onpointerdown=e=>{if(e.button!==0||e.target.closest('button'))return;e.preventDefault();const r=previewLocalRect(panel.getBoundingClientRect());drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top};header.setPointerCapture(e.pointerId);};
+ header.onpointermove=e=>{if(!drag||drag.id!==e.pointerId)return;panel.style.left=drag.left+(e.clientX-drag.x)/viewScale()+'px';panel.style.top=drag.top+(e.clientY-drag.y)/viewScale()+'px';clamp();};
+ header.onpointerup=header.onpointercancel=header.onlostpointercapture=()=>{drag=null;};
+ window.addEventListener('resize',()=>{if(!panel.hidden)clamp();});window.visualViewport?.addEventListener('resize',()=>{if(!panel.hidden)clamp();});
+ canvas.addEventListener('pointerdown',e=>{press=canPick()&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;});
+ canvas.addEventListener('pointercancel',()=>{press=null;});
+ canvas.addEventListener('pointerup',e=>{
+  const p=press;press=null;if(e.templePlayerPicked||!p||p.id!==e.pointerId||Math.hypot(e.clientX-p.x,e.clientY-p.y)>6||!canPick())return;
+  const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);ray.setFromCamera(pointer,camera);
+  const records=new Map((ui.world?.customArtworks||[]).map(a=>[a.id,a]));
+  const surfaces=[];for(const root of arena.artworks.values()){if(!root.visible)continue;const parts=root.userData.depthParts;if(parts)for(const mesh of [parts.front,parts.back,parts.side])if(mesh.visible)surfaces.push(mesh);}
+  const hit=ray.intersectObjects(surfaces,false)[0];if(!hit)return;let root=hit.object;while(root&&!root.userData.platformId)root=root.parent;
+  const key=root?.userData.platformId,record=records.get(key)||(root?.userData.record?{...root.userData.record,id:key}:null);if(record&&record.owner!==ui.self?.key&&['image','video'].includes(record.type))open(record);
+ });
+ ui.addEventListener('panel',e=>{if(e.detail.open&&!panel.hidden)close();});
+ return {close,sync(world){if(!id)return;if(!world.artworks?.[id]||(world.removedArtworkIds||[]).includes(id)){close();return;}const nextStyle=world.wantedSettings?.zalgo;if(nextStyle!==style){const changed=JSON.stringify(nextStyle)!==JSON.stringify(style);style=nextStyle;if(changed)mountWantedFrame(panel,style);}}};
+}

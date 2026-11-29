@@ -1,3 +1,5 @@
+import {bindPlayerSocial} from './player-social.js';
+import {bindArtworkComments} from './artwork-comments.js';
 import {applyEntryPresentation,bindEntrySettings} from './entry-presentation.js';
 import {viewWidth,viewHeight,gmMobilePreviewActive} from './gm-mobile-preview.js';
 import {useStablePaintPixels} from './paint-texture-source.js';
@@ -42,7 +44,7 @@ import {PLAYER_SPAWNS} from './shared/arena.js';
 import {canPlaceArtworkAt,previewImmediateBuildingDamage,previewActorContacts} from './shared/temple-rules.js';
 import {updateHitFlash} from './hit-flash.js';
 import {itemById,ITEMS,EQUIPPABLE_SLOTS,attackStats} from './shared/catalog.js';
-import {warmItemPreviews,setOutfitPreviewCharacter,setRemovedPreviewAssets} from './item-preview.js';
+import {warmItemPreviews,setOutfitPreviewCharacter,setRemovedPreviewAssets,previewMarkup,hydrateItemPreviews} from './item-preview.js';
 import {GPUFrameQueue} from './gpu-frame-queue.js';
 import {ArtworkEditor} from './artwork-editor.js';
 import {applyArtworkAppearance} from './artwork-surface.js';
@@ -291,14 +293,13 @@ canvas.addEventListener('auxclick',e=>{if(e.button===1&&canEditMiddleOrbit())e.p
 
 const portraitViewport=new EquipmentPortraitViewport();
 function refreshEquipmentPortrait(){
- let canvas=document.getElementById('bag-portrait');
- if(canvas?.dataset.portraitRetired){const replacement=canvas.cloneNode(false);delete replacement.dataset.portraitRetired;canvas.replaceWith(replacement);ui.bagPortraitCanvas=canvas=replacement;}
- if(ui.panelName!=='bag'||ui.bagCategory!=='equipment'||!canvas?.isConnected){if(portraitViewport.renderer)portraitViewport.close();return;}
- if(!assetsReady||!localRoot?.userData?.model)return;
- const signature=JSON.stringify([self?.key,self?.color,world?.profile?.equipment,
-  localRoot?.userData?.equipmentSignature]);
+ const own=ui.panelName==='bag'&&ui.bagCategory==='equipment';const inspected=own?null:playerSocial.portrait();let canvas=own?document.getElementById('bag-portrait'):inspected?.canvas;const root=own?localRoot:roots.get(inspected?.key);
+ if(canvas?.dataset.portraitRetired){const replacement=canvas.cloneNode(false);delete replacement.dataset.portraitRetired;canvas.replaceWith(replacement);if(own)ui.bagPortraitCanvas=replacement;canvas=replacement;}
+ if(!canvas?.isConnected||!root){if(portraitViewport.renderer)portraitViewport.close();return;}
+ if(!assetsReady||!root?.userData?.model)return;
+ const profile=own?self:players.find(p=>p.key===inspected?.key);const signature=JSON.stringify([profile?.key,profile?.color,own?world?.profile?.equipment:profile?.profile?.equipment,root.userData.equipmentSignature]);
  try{
-  portraitViewport.sync(canvas,localRoot,signature);
+  portraitViewport.sync(canvas,root,signature);
   canvas.removeAttribute('data-render-error');
  }catch(error){
   console.warn('EQUIP paper doll retry',error);
@@ -338,7 +339,7 @@ async function initializeGoogleAuth(){
     network.setBackend(window.TEMPLE_CONFIG.backendUrl);
     const config=await network.firebaseConfig();
     if(!config.enabled){
-      ui.setFirebaseLoginStatus(false,'Google sign-in is unavailable: Firebase project settings are missing.');
+      ui.setFirebaseLoginStatus(false,window.TEMPLE_CONFIG.preview?'Preview: use guest or the isolated GM key.':'Google sign-in is unavailable: Firebase project settings are missing.');
       return;
     }
     await prepareFirebase(config);
@@ -366,6 +367,8 @@ ui.addEventListener('firebase-login',async()=>{
 });
 bindEntrySettings(ui,network);
 async function navigateArtwork(destination){if(!controller||!destination?.position)throw Error('Artwork navigation unavailable');controller.setFollowTarget(null);controller.artworkEditTarget=null;controller.teleport(destination.position);controller.root.rotation.y=destination.rotation;controller.yaw=destination.rotation+Math.PI;controller.pitch=.2;controller.target.copy(controller.root.position);const exhibit=arena.artworks.get(destination.id);const bounds=new THREE.Box3();if(exhibit&&!destination.savedLocation&&exhibit.visible){exhibit.updateMatrixWorld(true);bounds.setFromObject(exhibit);}if(bounds.isEmpty()){const p=new THREE.Vector3(...destination.lookAt);bounds.set(p.clone().addScalar(-2),p.clone().addScalar(2));}controller.frameWantedArtwork(bounds,destination.rotation);controller.updateCamera(1,true);network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();network.lastStateAt=0;if(self?.role==='fighter')network.sendState(controller.state());}
+const playerSocial=bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMarkup,hydrateItemPreviews,canPick:()=>joined&&!ui.panelName&&!artEditor.mode&&!artEditor.dirty&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
+const artworkComments=bindArtworkComments({canvas,camera,arena,ui,network,canPick:()=>joined&&!ui.panelName&&!self?.profile?.admin&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
 bindWantedList(ui,network,navigateArtwork,(action,data)=>sendAction(action,data,{throwOnError:true}));
 ui.addEventListener('join',async event=>{
    if(event.detail?.mode==='guest'&&ui.googleAuthenticated)
@@ -835,14 +838,14 @@ ui.addEventListener('chat',async event=>{const text=String(event.detail||'').tri
  if(/^\/reset\s+message$/i.test(text)){if(!self?.profile?.admin)return ui.toast('GM only');await sendAction('reset-messages');return;}
  try{const result=await network.chat(text);if(result?.notice)ui.toast(result.notice);}catch(error){ui.toast(error.message);}});
 ui.addEventListener('plant',async event=>{
-  if(self?.role!=='spectator'){writer.submit(event.detail);return;}
+  if(self?.role!=='spectator'&&!event.detail?.parentId){writer.submit(event.detail);return;}
   if(ui.spectatorPlantPending)return;
   ui.spectatorPlantPending=true;
   try{
    const {file,...data}=event.detail||{};
    if(file)data.media=await uploadMedia(network,file);
    const result=await sendAction('plant',{...data,position:[0,0,0]},{throwOnError:true});
-   if(result?.plant){ui.closePanel();ui.toast('WRITE · MESSAGE PLANTED');}
+   if(result?.plant){if(data.parentId){if(ui.panelName==='plant-list')ui.showPlantList(result.plant.id);ui.toast('REPLY · BRANCH PLANTED');}else{ui.closePanel();ui.toast('WRITE · MESSAGE PLANTED');}}
   }catch(error){ui.toast(error.message||'Spectator WRITE failed');}
   finally{ui.spectatorPlantPending=false;}
  });
@@ -959,7 +962,7 @@ function syncPlayers(){
   // The authoritative private world is the ONLY owner of local equipment,
   // effects and impulses. A delayed cached roster can contain older combat
   // state even after the matching HTTP/WS world has been applied.
-  for(const player of players){if(player.role!=='fighter'||player.key===self.key)continue;const root=roots.get(player.key);if(root){syncLevel(root,player.profile);arena.setPlayerName(root,player.name,player.profile?.admin);arena.setPlayerEquipment(root,player.profile?.equipment);const vital=combatVital(player.key,player.profile);setHealthBar(root,vital?.hp,vital?.maxHp);root.userData.deadUntil=player.profile?.deadUntil||0;applyShieldHit(root,player.profile);applyHitReaction(root,player.profile);statusVisuals.sync(root,player.profile?.effects);}}
+  for(const player of players){if(player.role!=='fighter'||player.key===self.key)continue;const root=roots.get(player.key);if(root){syncLevel(root,player.profile);arena.setPlayerName(root,player.name,player.profile?.admin);arena.setPlayerEquipment(root,player.profile?.equipment);const vital=combatVital(player.key,player.profile);root.userData.isTeammate=!!ui.teamKeys?.has(player.key);setHealthBar(root,vital?.hp,vital?.maxHp);root.userData.deadUntil=player.profile?.deadUntil||0;applyShieldHit(root,player.profile);applyHitReaction(root,player.profile);statusVisuals.sync(root,player.profile?.effects);}}
   for(const [key,root] of roots)if(key!==self.key&&!live.has(key)){statusVisuals.clear(root);arena.removePlayer(root);roots.delete(key);remoteTargets.delete(key);}ui.setPlayers(players);
 }
 function applyShieldHit(root,profile){
@@ -1005,7 +1008,7 @@ function updateKnockdowns(){
  }
 }
 let lastSyncedWorld=null;
-function syncWorld(){if(!world)return;
+function syncWorld(){if(!world)return;playerSocial.sync(world);artworkComments.sync(world);
  const previous=lastSyncedWorld;lastSyncedWorld=world;
  if(!previous||world.removedShopAssets!==previous.removedShopAssets)setRemovedPreviewAssets(world.removedShopAssets||{});
  if(skyColorPreview===null&&(!previous||world.environment!==previous.environment))applySkyColor(savedSkyColor());
@@ -1185,7 +1188,7 @@ function update(dt,time,movementDt=dt){
   for(const [key,value] of combatVitals)if(value.revision<=(world?.revision??-1))combatVitals.delete(key);
   showFastLocalHealth();const currentVitals=combatVital(self?.key,world?.profile);
   damageNumbers.update(camera,viewWidth(),viewHeight());vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);
-  if(joined)minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector);
+  if(joined)minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector,ui.teamKeys,ui.teamColor,arena.artworks,world);
   if(joined&&controller){
    const debuffs=world?.profile?.effects||{};
    controller.status={freeze:(debuffs.freeze?.until||0)>nowMs||(debuffs.stun?.until||0)>nowMs,

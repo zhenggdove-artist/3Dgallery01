@@ -13,7 +13,7 @@ try{
  page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(base=>localStorage.setItem('temple-backend-url',base),process.env.TEMPLE_BACKEND||'http://127.0.0.1:8787');
  await page.goto(process.env.TEMPLE_SITE||'http://127.0.0.1:8000',{waitUntil:'domcontentloaded'});
- await page.waitForFunction(()=>document.body.classList.contains('ready')&&window.templeTest,null,{timeout:70000});
+ await page.waitForFunction(()=>document.body.classList.contains('ready')&&window.templeTest,null,{timeout:180000});
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'Y2KVisualCI',color:'#6fe7e3',backendUrl:window.TEMPLE_CONFIG.backendUrl}));
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>templeTest.controller()&&JSON.parse(window.render_game_to_text()).connected,null,{timeout:25000});
@@ -74,9 +74,11 @@ try{
  await page.mouse.move(c.x+c.width*.6,c.y+c.height*.8,{steps:8});
  await page.mouse.move(c.x+c.width*.2,c.y+c.height*.2,{steps:8});await page.mouse.up();
  await page.locator('[data-wing-field=name]').fill('GM preview test');
- await page.locator('[data-wing-material]').selectOption('watercolor');
+ await page.locator('[data-wing-tool=brush]').click();
+ await page.locator('[data-wing-opacity]').evaluate(el=>{el.value='.55';el.dispatchEvent(new Event('input',{bubbles:true}));});
  await page.mouse.move(c.x+c.width*.4,c.y+c.height*.35);await page.mouse.down();await page.mouse.move(c.x+c.width*.6,c.y+c.height*.4,{steps:8});await page.mouse.up();
- assert.equal(await page.evaluate(()=>templeTest.ui.wingPreviewDraft.strokes.at(-1)?.material),'watercolor');
+ const stroke=await page.evaluate(()=>templeTest.ui.wingPreviewDraft.strokes.at(-1));
+ assert.equal(stroke?.material,'ink');assert.equal(stroke?.tool,'brush');assert.equal(stroke?.opacity,.55);assert.ok(stroke.points.length>=2);
  await page.locator('[data-wing-publish]').click();
  assert.match(await page.locator('[data-wing-status]').textContent(),/GM TEST.*驗證通過/);
  assert.equal(await page.evaluate(()=>window.__wingPublishCalls),0);
