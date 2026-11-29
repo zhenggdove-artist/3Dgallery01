@@ -32,6 +32,20 @@ try{
  await page.locator('#guest-enter').click();
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>window.templeTest?.controller()&&JSON.parse(window.render_game_to_text()).connected);
+ // Desktop photo mode uses the normal canvas orbit and wheel; exiting restores UI.
+ await page.locator('#photo-button').click();
+ await page.waitForFunction(()=>templeTest.ui.photoMode);
+ assert.equal(await page.locator('#gm-title').isVisible(),true);
+ assert.equal(await page.locator('#photo-button').isVisible(),false);
+ assert.equal(await page.locator('#minimap').isVisible(),false);
+ const photoCamera=await page.evaluate(()=>({yaw:templeTest.controller().yaw,distance:templeTest.controller().distance}));
+ await page.mouse.move(400,300);await page.mouse.down();await page.mouse.move(470,325,{steps:4});await page.mouse.up();
+ await page.waitForFunction(yaw=>Math.abs(templeTest.controller().yaw-yaw)>.01,photoCamera.yaw);
+ await page.mouse.wheel(0,100);
+ await page.waitForFunction(distance=>templeTest.controller().distance>distance+.1,photoCamera.distance);
+ await page.locator('#gm-title').click();
+ await page.waitForFunction(()=>!templeTest.ui.photoMode);
+ assert.equal(await page.locator('#minimap').isVisible(),true);
  // SHOP must display the complete 3D equipment models in the FIRST frame,
  // not Promise URLs, broken images, or the deleted generic RELETTER glyphs.
  await page.evaluate(()=>templeTest.ui.openPanel('shop'));

@@ -21,6 +21,27 @@ try {
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>templeTest.controller()?.enabled&&
   JSON.parse(window.render_game_to_text()).connected,null,{timeout:25000});
+ // Photo mode must preserve the existing canvas input routes on touch devices.
+ await page.locator('#photo-button').tap();
+ await page.waitForFunction(()=>templeTest.ui.photoMode&&document.body.classList.contains('photo-mode'));
+ assert.equal(await page.locator('#gm-title').isVisible(),true);
+ for(const id of ['photo-button','gallery-guide','minimap','dock','chat-hud','mobile-stick','vitals'])assert.equal(await page.locator('#'+id).isVisible(),false,id);
+ const beforePhoto=await page.evaluate(()=>({yaw:templeTest.controller().yaw,distance:templeTest.controller().distance}));
+ const touch=await page.context().newCDPSession(page);
+ await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:165,y:420,id:1}]});
+ await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:225,y:440,id:1}]});
+ await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await page.waitForFunction(yaw=>Math.abs(templeTest.controller().yaw-yaw)>.01,beforePhoto.yaw);
+ await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:140,y:420,id:1},{x:250,y:420,id:2}]});
+ await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:95,y:420,id:1},{x:295,y:420,id:2}]});
+ await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await page.waitForFunction(distance=>templeTest.controller().distance<distance-.1,beforePhoto.distance);
+ await touch.detach();
+ await page.waitForFunction(()=>getComputedStyle(document.getElementById('photo-notice')).visibility==='hidden');
+ await page.locator('#gm-title').tap();
+ await page.waitForFunction(()=>!templeTest.ui.photoMode);
+ assert.equal(await page.locator('#photo-button').isVisible(),true);
+ assert.equal(await page.locator('#minimap').isVisible(),true);
  const initial=await page.evaluate(()=>{
   const t=templeTest;
   const e=document.querySelector('[data-action="interact"]');

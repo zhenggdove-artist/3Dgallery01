@@ -13,7 +13,7 @@ export function bindPlantHover({canvas,camera,arena,controller,ui}){
  const hide=()=>{if(timer)return;timer=setTimeout(()=>{label.hidden=true;active=null;timer=null;},400);};
  const tree=()=>arena.scene.getObjectByName('RELETTER message tree');
  function pick(e){
-  const c=controller();if(!c||ui.panelName)return null;
+  const c=controller();if(!c||ui.photoMode||ui.panelName)return null;
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return null;
   pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
   ray.setFromCamera(pointer,camera);
@@ -71,7 +71,7 @@ export function bindPlantHover({canvas,camera,arena,controller,ui}){
  canvas.addEventListener('pointerleave',hide);
  label.onpointerenter=stopTimer;label.onpointerleave=hide;
  return {label,update(){
-  const now=performance.now(),c=controller();if(!c||ui.panelName){if(active)hide();return;}
+  const now=performance.now(),c=controller();if(!c||ui.photoMode||ui.panelName){if(active)hide();return;}
   if(now<pointerUntil||now-nearAt<120)return;nearAt=now;if(Math.hypot(c.root.position.x,c.root.position.z)>8){if(active)hide();return;}
   let nearest=null,distance=1.8**2;for(const p of arena.adventure.plants.values()){const d=p.position.distanceToSquared(c.root.position);if(d<distance){distance=d;nearest=p;}}
   if(!nearest){if(active)hide();return;}

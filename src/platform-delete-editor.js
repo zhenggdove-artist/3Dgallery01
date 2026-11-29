@@ -48,7 +48,7 @@ export class PlatformDeleteEditor {
   this.overlay.hidden=true;document.body.append(this.overlay);
   const typing=e=>/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||e.target?.isContentEditable;
   addEventListener('keydown',e=>{
-   if(!this.isGM()||typing(e))return;
+   if(this.ui.photoMode||!this.isGM()||typing(e))return;
    if(e.shiftKey&&['KeyO','KeyD'].includes(e.code)&&!e.repeat){
     e.preventDefault();e.stopImmediatePropagation();
     if(this.active)this.cancel();else this.begin('edit');return;

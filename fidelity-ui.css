@@ -1090,7 +1090,7 @@ body.panel-open #panel.sky-color-floating{width:min(270px,calc(100vw - 16px))!im
 #panel .sky-swatches button{min-height:18px;height:18px;margin:0;padding:0}
 #panel .sky-color-actions{display:flex;gap:4px}
 #panel .sky-color-actions button{flex:1;font-size:11px;padding:4px;min-height:25px;margin:0}
-#gallery-guide{display:grid;place-items:center;position:absolute;top:0;right:calc(100% + 5px);width:30px;height:30px;padding:0;background:#f5ecfa;color:#573c67;border:1px solid #b6a0c6;border-radius:6px;pointer-events:auto}
+#photo-button,#gallery-guide{display:grid;place-items:center;position:absolute;top:0;right:calc(100% + 5px);width:30px;height:30px;padding:0;background:#f5ecfa;color:#573c67;border:1px solid #b6a0c6;border-radius:6px;pointer-events:auto}
 body.panel-open #panel.gallery-guide-floating{width:min(320px,calc(100vw - 16px))!important;height:auto!important;max-height:calc(100dvh - 16px)!important}
 #panel .gallery-guide-copy{font-size:13px;line-height:1.65;margin:5px 3px 8px;overflow-wrap:anywhere}
 #panel.gallery-guide-floating .build-resize,#panel.sky-color-floating .build-resize{display:none}
@@ -1306,3 +1306,14 @@ body.panel-open #panel.terrain-style-floating{width:min(300px,calc(100vw - 16px)
 
 /* Read-only CHARACTER equipment inspection: shared EQUIP layout and portrait viewport. */
 .player-social-window .social-readonly-equip{clear:both;margin-top:8px;padding-top:6px;border-top:1px inset #eee}.player-social-window .social-readonly-equip .equipment-layout{grid-template-columns:minmax(42px,1fr) minmax(70px,2fr) minmax(42px,1fr);gap:3px;min-height:240px}.player-social-window .social-readonly-equip .equip-position .bag-cell{width:min(48px,100%);height:48px;box-sizing:border-box}.player-social-window .social-readonly-equip .equip-position span{overflow-wrap:anywhere;max-width:100%}.social-equip-portrait-frame{min-width:0;background:#f5f4f7;overflow:hidden}.social-equip-portrait-frame canvas{display:block;width:100%;height:100%;object-fit:contain}.player-social-window .social-readonly-equip .equip-stat-summary{margin-top:6px}
+
+/* Photo mode: one presentation-only state; do not mutate individual HUD flags. */
+#photo-button{right:calc(100% + 40px)}
+#photo-notice{display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);max-width:calc(100vw - 32px);width:max-content;box-sizing:border-box;padding:12px 18px;border:1px solid #d8afd4;border-radius:10px;background:rgba(35,20,42,.65);color:#fff;font:13px/1.4 Arial,sans-serif;text-align:center;pointer-events:none;z-index:80}
+body.photo-mode > :not(#game):not(#hud):not(script):not(style):not(link),
+body.photo-mode #hud > :not(#identity):not(#photo-notice),
+body.photo-mode #identity > :not(#gm-title){display:none!important}
+body.photo-mode #hud{visibility:visible!important;pointer-events:none}
+body.photo-mode #identity > #gm-title{pointer-events:auto;cursor:pointer;touch-action:manipulation}
+body.photo-mode #photo-notice{display:block;animation:photo-notice-fade 1.35s linear forwards}
+@keyframes photo-notice-fade{0%,74.074%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
