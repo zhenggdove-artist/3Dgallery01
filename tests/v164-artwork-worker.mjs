@@ -28,6 +28,7 @@ try{
  const range=await fetch(new URL('/api/art-media/'+duplicate.id,base),{headers:{Range:'bytes=3-10'}});assert.equal(range.status,206);assert.equal(range.headers.get('Content-Range'),'bytes 3-10/'+gif.length);assert.deepEqual(new Uint8Array(await range.arrayBuffer()),gif.slice(3,11));
  const media=await call('/api/art-media/'+uploaded.id);assert.equal(media.status,200);assert.deepEqual(new Uint8Array(await media.arrayBuffer()),gif);
  const action=(token,data)=>call('/api/action',{requestId:crypto.randomUUID(),...data},token);
+ const blockBuild=await action(gm.token,{action:'build',kind:'wall',position:[75,0,0],rotation:0});assert.equal(blockBuild.status,403);assert.match((await blockBuild.json()).error,/Block building/);
  const blocked=await action(gm.token,{action:'publish-art-bomb',artwork:{mediaId:uploaded.id,title:'Unregistered',position:[75,2,0]}});assert.equal(blocked.status,403);assert.match((await blocked.json()).error,/Wanted List/);
  const add=await checked(action(gm.token,{action:'add-artwork',artwork:{mediaId:uploaded.id,title:'Fixture GIF',position:[75,2,0]}}));assert.equal(add.artwork.mime,'image/gif');
  assert.equal((await action(guest.token,{action:'delete-own-artwork',id:add.artwork.id})).status,400);

@@ -37,10 +37,11 @@ try{
   await page.screenshot({path:fileURLToPath(new URL('arena-editor.png',output)),animations:'disabled',timeout:120_000});
   await page.locator('#panel-close').click();
   await page.locator('#dock [data-panel="build"]').click();
-  await page.locator('[data-build="wall"]').click();
-  await page.locator('#build-mode').waitFor({state:'visible'});
-  await page.keyboard.press('KeyR');
-  await page.keyboard.press('Escape');
+  assert.deepEqual(await page.locator('[data-build-tab]').evaluateAll(nodes=>nodes.map(n=>n.dataset.buildTab)),['upload','manage']);
+  assert.equal(await page.locator('[data-build-skin],[data-build],[data-build-page="structures"]').count(),0);
+  await page.locator('[data-build-tab="manage"]').click();
+  await page.locator('[data-build-page="manage"]').waitFor({state:'visible'});
+  await page.locator('#panel-close').click();
   await page.locator('#build-mode').waitFor({state:'hidden'});
   const state=JSON.parse(await page.evaluate(()=>window.render_game_to_text()));
   assert.equal(state.mode,'play');
