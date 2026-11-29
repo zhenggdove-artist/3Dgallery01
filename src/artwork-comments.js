@@ -35,5 +35,5 @@ export function bindArtworkComments({canvas,camera,arena,ui,network,canPick}){
   const key=root?.userData.platformId,record=records.get(key)||(root?.userData.record?{...root.userData.record,id:key}:null);if(record&&record.owner!==ui.self?.key&&['image','video'].includes(record.type))open(record);
  });
  ui.addEventListener('panel',e=>{if(e.detail.open&&!panel.hidden)close();});
- return {close,sync(world){if(!id)return;if(!world.artworks?.[id]||(world.removedArtworkIds||[]).includes(id)){close();return;}const nextStyle=world.wantedSettings?.zalgo;if(nextStyle!==style){style=nextStyle;mountWantedFrame(panel,style);}}};
+ return {close,sync(world){if(!id)return;if(!world.artworks?.[id]||(world.removedArtworkIds||[]).includes(id)){close();return;}const nextStyle=world.wantedSettings?.zalgo;if(nextStyle!==style){const changed=JSON.stringify(nextStyle)!==JSON.stringify(style);style=nextStyle;if(changed)mountWantedFrame(panel,style);}}};
 }

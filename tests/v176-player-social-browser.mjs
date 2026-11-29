@@ -10,7 +10,7 @@ try{
 import * as THREE from 'three';import {bindPlayerSocial} from '/src/player-social.js';
 const canvas=document.getElementById('game'),camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.1,100);camera.position.z=5;camera.updateMatrixWorld(true);
 const root=new THREE.Group();root.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshBasicMaterial()));root.updateMatrixWorld(true);
-const other={key:'bob',name:'Bob',level:4,kills:2,deaths:1,online:true,wanted:{name:'Artist Bob',quote:'A public statement',website:'https://example.com',avatar:null}};
+const other={key:'bob',name:'Bob',level:4,kills:2,deaths:1,online:true,wanted:{name:'Artist Bob',quote:'A public statement',website:'https://example.com',avatar:null},equip:{equipment:{},fusion:{},level:4,xp:20,stats:{maxHp:112,maxMana:112}}};
 const ui=new EventTarget();ui.self={key:'alice'};ui.world={wantedSettings:{zalgo:{speed:70}}};ui.hud=document.querySelector('#hud');ui.toast=()=>{};
 const network=new EventTarget();network.token='fixture';network.base=location.origin;let friends=[],incoming=null;window.actions=[];
 network.request=async(path,opts={})=>{const a=opts.body;if(a){actions.push(a);if(a.action==='friend-add')friends=[other];if(a.action==='team-reject')incoming=null;}
@@ -21,9 +21,9 @@ window.socialFixture={ui,network,invite(){incoming={id:'invite-1',sender:other,e
   await page.goto(base+'/__social-fixture');await page.waitForFunction(()=>!!window.socialFixture);
   await page.mouse.click(viewport.width/2,viewport.height/2);
   const panel=page.locator('.player-social-window');await panel.getByText('Artist Bob',{exact:true}).waitFor();
-  assert.ok(await panel.getByText('A public statement').isVisible());assert.ok(await panel.getByRole('link',{name:'https://example.com'}).isVisible());
+  assert.ok(await panel.getByText('A public statement').isVisible());assert.ok(await panel.locator('.social-readonly-equip').isVisible());assert.equal(await panel.locator('.social-readonly-equip canvas').count(),1);assert.equal(await panel.locator('.social-readonly-equip button').count(),0);assert.ok(await panel.getByRole('link',{name:'https://example.com'}).isVisible());
   await panel.getByRole('button',{name:'+ FRIEND',exact:true}).click();await panel.getByRole('button',{name:'FRIEND ✓'}).waitFor();assert.ok(await panel.getByRole('button',{name:'FRIEND ✓'}).isDisabled());
-  await panel.getByRole('button',{name:'SOCIAL',exact:true}).click();await panel.getByRole('button',{name:'FRIENDS'}).waitFor();assert.ok(await panel.getByText('Artist Bob · Online').isVisible());
+  await panel.getByRole('button',{name:'SOCIAL',exact:true}).click();assert.equal(await panel.locator('.social-readonly-equip canvas').count(),0);await panel.getByRole('button',{name:'FRIENDS'}).waitFor();assert.ok(await panel.getByText('Artist Bob · Online').isVisible());
   await panel.getByRole('button',{name:'TEAM',exact:true}).click();assert.ok(await panel.getByText('No team. Select a character to invite.').isVisible());
   const old=await panel.boundingBox(),head=await panel.locator('header strong').boundingBox();await page.mouse.move(head.x+20,head.y+10);await page.mouse.down();await page.mouse.move(head.x+40,head.y+35,{steps:4});await page.mouse.up();const moved=await panel.boundingBox();assert.ok(moved.y>=old.y+20);
   const grip=await panel.getByRole('button',{name:'Resize'}).boundingBox();await page.mouse.move(grip.x+10,grip.y+10);await page.mouse.down();await page.mouse.move(grip.x+35,grip.y+35,{steps:4});await page.mouse.up();assert.ok((await panel.boundingBox()).height>moved.height);

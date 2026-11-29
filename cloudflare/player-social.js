@@ -32,8 +32,8 @@ function pruneInvites(r,now){r.sql.exec('DELETE FROM social_team_invites WHERE e
 function snapshot(r,key,target=null){
  const now=Date.now(),world=r.readWorld(),active=activeKeys(r,now);pruneInvites(r,now);
  const info=k=>playerInfo(world,k,active);
- const team=membership(r,key),incoming=first(r,'SELECT id,sender,expires_at FROM social_team_invites WHERE target=?',key);
- return {serverNow:now,friends:rows(r,'SELECT target FROM social_friends WHERE owner=? ORDER BY created_at DESC,target',key).map(v=>info(v.target)).filter(Boolean),team:team?{id:team,leaderKey:members(r,team)[0]||null,members:members(r,team).map(info).filter(Boolean)}:null,
+ const team=membership(r,key),teamMembers=members(r,team),incoming=first(r,'SELECT id,sender,expires_at FROM social_team_invites WHERE target=?',key);
+ return {serverNow:now,friends:rows(r,'SELECT target FROM social_friends WHERE owner=? ORDER BY created_at DESC,target',key).map(v=>info(v.target)).filter(Boolean),team:team?{id:team,leaderKey:teamMembers[0]||null,members:teamMembers.map(info).filter(Boolean)}:null,
  incoming:incoming?{id:incoming.id,sender:info(incoming.sender),expiresAt:incoming.expires_at}:null,
  outgoing:rows(r,'SELECT id,target,expires_at FROM social_team_invites WHERE sender=? ORDER BY expires_at',key).map(v=>({id:v.id,target:info(v.target),expiresAt:v.expires_at})),
  ...(target?{character:{...info(target),equip:equipmentInfo(world,target)}}:{})};
@@ -48,7 +48,7 @@ export function disconnectPlayerSocial(r,key){
  if(!key||online(r,key))return;
  const affected=r.ctx.storage.transactionSync(()=>{const list=leave(r,key),invites=rows(r,'SELECT sender,target FROM social_team_invites WHERE sender=? OR target=?',key,key);
  r.sql.exec('DELETE FROM social_team_invites WHERE sender=? OR target=?',key,key);return [...list,...invites.flatMap(i=>[i.sender,i.target])];});
- invalidateTeams(r);signal(r,affected||[]);
+ if(affected?.length){invalidateTeams(r);signal(r,affected);}
 }
 export async function playerSocialApi(r,request,session,url){
  const key=session.profile_key;

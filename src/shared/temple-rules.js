@@ -2362,7 +2362,7 @@ function tickPersistentAttacks(world,actors,now,rng){
  for(const fx of attacks){
   // The primary cast owns the endpoint; each borrowed skill retains its own
   // area, directional collider, and independently applied damage rules.
-  const targets=potentialTargets.filter(t=>t.kind!=='player'||!sameCombatTeam(world,fx.owner,t.value.key));
+  const teams=combatTeams.get(world);const targets=teams?.has(fx.owner)?potentialTargets.filter(t=>t.kind!=='player'||!sameCombatTeam(world,fx.owner,t.value.key)):potentialTargets;
   // A cleared or expired channel may not damage anything on a late tick.
   if(fx.channel&&!world.profiles[fx.owner]?.channelWeapon){fx.expiresAt=now;fx.lastAt=now;continue;}
   // Persistent hazards must not cause a final phantom hit AFTER the visual

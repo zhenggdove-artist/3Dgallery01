@@ -27,6 +27,7 @@ jobs:
       - run: npm test
       - run: node tests/v172-social-worker.mjs
       - run: node tests/v174-player-social-worker.mjs
+      - run: npx playwright install --with-deps chrome
       - name: Test actual Social windows, character tap and updated menu layout
         run: |
           npm run start > /tmp/temple-social-static.log 2>&1 &

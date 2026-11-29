@@ -44,7 +44,7 @@ import {PLAYER_SPAWNS} from './shared/arena.js';
 import {canPlaceArtworkAt,previewImmediateBuildingDamage,previewActorContacts} from './shared/temple-rules.js';
 import {updateHitFlash} from './hit-flash.js';
 import {itemById,ITEMS,EQUIPPABLE_SLOTS,attackStats} from './shared/catalog.js';
-import {warmItemPreviews,setOutfitPreviewCharacter,setRemovedPreviewAssets} from './item-preview.js';
+import {warmItemPreviews,setOutfitPreviewCharacter,setRemovedPreviewAssets,previewMarkup,hydrateItemPreviews} from './item-preview.js';
 import {GPUFrameQueue} from './gpu-frame-queue.js';
 import {ArtworkEditor} from './artwork-editor.js';
 import {applyArtworkAppearance} from './artwork-surface.js';
@@ -297,7 +297,7 @@ function refreshEquipmentPortrait(){
  if(canvas?.dataset.portraitRetired){const replacement=canvas.cloneNode(false);delete replacement.dataset.portraitRetired;canvas.replaceWith(replacement);if(own)ui.bagPortraitCanvas=replacement;canvas=replacement;}
  if(!canvas?.isConnected||!root){if(portraitViewport.renderer)portraitViewport.close();return;}
  if(!assetsReady||!root?.userData?.model)return;
- const signature=JSON.stringify([own?self?.key:inspected?.key,own?self?.color:players.find(p=>p.key===inspected?.key)?.color,own?world?.profile?.equipment:players.find(p=>p.key===inspected?.key)?.profile?.equipment,root.userData.equipmentSignature]);
+ const profile=own?self:players.find(p=>p.key===inspected?.key);const signature=JSON.stringify([profile?.key,profile?.color,own?world?.profile?.equipment:profile?.profile?.equipment,root.userData.equipmentSignature]);
  try{
   portraitViewport.sync(canvas,root,signature);
   canvas.removeAttribute('data-render-error');
@@ -367,7 +367,7 @@ ui.addEventListener('firebase-login',async()=>{
 });
 bindEntrySettings(ui,network);
 async function navigateArtwork(destination){if(!controller||!destination?.position)throw Error('Artwork navigation unavailable');controller.setFollowTarget(null);controller.artworkEditTarget=null;controller.teleport(destination.position);controller.root.rotation.y=destination.rotation;controller.yaw=destination.rotation+Math.PI;controller.pitch=.2;controller.target.copy(controller.root.position);const exhibit=arena.artworks.get(destination.id);const bounds=new THREE.Box3();if(exhibit&&!destination.savedLocation&&exhibit.visible){exhibit.updateMatrixWorld(true);bounds.setFromObject(exhibit);}if(bounds.isEmpty()){const p=new THREE.Vector3(...destination.lookAt);bounds.set(p.clone().addScalar(-2),p.clone().addScalar(2));}controller.frameWantedArtwork(bounds,destination.rotation);controller.updateCamera(1,true);network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();network.lastStateAt=0;if(self?.role==='fighter')network.sendState(controller.state());}
-const playerSocial=bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick:()=>joined&&!ui.panelName&&!artEditor.mode&&!artEditor.dirty&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
+const playerSocial=bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMarkup,hydrateItemPreviews,canPick:()=>joined&&!ui.panelName&&!artEditor.mode&&!artEditor.dirty&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
 const artworkComments=bindArtworkComments({canvas,camera,arena,ui,network,canPick:()=>joined&&!ui.panelName&&!self?.profile?.admin&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
 bindWantedList(ui,network,navigateArtwork,(action,data)=>sendAction(action,data,{throwOnError:true}));
 ui.addEventListener('join',async event=>{

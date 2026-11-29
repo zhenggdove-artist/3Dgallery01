@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import {setHealthBar} from './health-bars.js';
 import {itemById,shopWeaponVariant} from './shared/catalog.js';
-import {previewMarkup,hydrateItemPreviews} from './item-preview.js';
 import {weaponPresentation} from './shared/weapon-presentation.js';
 import {equipmentStatRows,levelXpRequired} from './shared/player-stats.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {viewWidth,viewHeight,viewScale} from './gm-mobile-preview.js';
 
-export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick}){
+export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMarkup=()=>'',hydrateItemPreviews=()=>{},canPick}){
  const panel=document.createElement('aside');panel.className='player-social-window';panel.hidden=true;
  panel.innerHTML='<header><strong>SOCIAL</strong><button type="button" data-min aria-label="Minimize">−</button><button type="button" data-close aria-label="Close">×</button></header><div class="player-social-body"><div class="player-social-content"></div><small class="player-social-status" role="status"></small></div><button type="button" class="player-social-resize" aria-label="Resize">↘</button>';
  const invite=document.createElement('aside');invite.className='player-team-invite';invite.hidden=true;invite.setAttribute('role','dialog');invite.setAttribute('aria-label','Team invitation');
@@ -15,7 +14,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick})
  document.body.append(panel,invite);
  const header=panel.querySelector('header'),body=panel.querySelector('.player-social-body'),content=panel.querySelector('.player-social-content'),status=panel.querySelector('.player-social-status'),resize=panel.querySelector('.player-social-resize'),min=panel.querySelector('[data-min]');
  const equip=document.createElement('section');equip.className='social-readonly-equip';equip.hidden=true;body.insertBefore(equip,status);
- let equipSignature='',teamSignature='',observedEquip='';
+ let equipSignature='',teamSignature='',observedEquip='',refreshing=false,refreshPending=false;
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2(),box=new THREE.Box3(),hitPoint=new THREE.Vector3();
  let selected='',tab='friends',data=null,press=null,drag=null,layout=null,collapsed=false,busy=false,seq=0,incoming=null,deadline=0,timer=null,outgoingTimer=null,style=null;
  const button=(label,handler,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;b.onclick=handler;return b;};
@@ -29,11 +28,11 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick})
   Object.assign(panel.style,{left:layout.x+'px',top:layout.y+'px',width:layout.w+'px',height:(collapsed?38:layout.h)+'px'});
  }
  function clearEquip(){equip.hidden=true;equipSignature='';equip.replaceChildren();}
- function updateTeam(){const team=data?.team||null,keys=new Set((team?.members||[]).map(p=>p.key)),leader=team?.members?.find(p=>p.key===team.leaderKey);const next=JSON.stringify([team?.id,leader?.key,leader?.color,[...keys]]);if(next===teamSignature)return;teamSignature=next;ui.teamKeys=keys;ui.teamColor=leader?.color||null;for(const [key,root] of roots){root.userData.isTeammate=keys.has(key)&&key!==ui.self?.key;const bar=root.userData.healthBar;if(bar)setHealthBar(root,bar.userData.healthRatio,1,bar.position.y);}ui.renderRoster();}
+ function updateTeam(){const team=data?.team||null,keys=new Set((team?.members||[]).map(p=>p.key)),leader=team?.members?.find(p=>p.key===team.leaderKey);const next=JSON.stringify([team?.id,leader?.key,leader?.color,[...keys]]);if(next===teamSignature)return;teamSignature=next;ui.teamKeys=keys;ui.teamColor=leader?.color||null;for(const [key,root] of roots){root.userData.isTeammate=keys.has(key)&&key!==ui.self?.key;const bar=root.userData.healthBar;if(bar)setHealthBar(root,bar.userData.healthRatio,1,bar.position.y);}ui.renderRoster?.();}
  function renderEquip(p){if(!p?.equip){clearEquip();return;}const v=p.equip,sig=JSON.stringify([p.key,v]);if(sig===equipSignature&&!equip.hidden)return;const old=equip.querySelector('canvas');equipSignature=sig;equip.hidden=false;const heading=node('b','EQUIP');const layoutNode=node('div',undefined,'equipment-layout');const col=slots=>{const c=node('div',undefined,'equip-column');for(const slot of slots){const base=itemById(v.equipment?.[slot]),record=base&&v.fusion?.[base.id],item=base?.slot==='weapon'&&(base.exotic||Number.isInteger(record?.shopTier))?(shopWeaponVariant(base,record?.shopTier??base.tier)||base):base,cell=node('div',undefined,'equip-position'),icon=node('div',undefined,'bag-cell'+(item?' equipped':''));cell.append(node('b',slot.toUpperCase()),icon);if(item)icon.innerHTML=previewMarkup(item);cell.append(node('span',item?weaponPresentation(item,record).title:'Empty'));c.append(cell);}return c;};const frame=node('div',undefined,'social-equip-portrait-frame'),portrait=old&&old.dataset.characterKey===p.key&&!old.dataset.portraitRetired?old:document.createElement('canvas');portrait.dataset.characterKey=p.key;portrait.setAttribute('aria-label','Equipped character');frame.append(portrait);layoutNode.append(col(['head','outfit','weapon']),frame,col(['wings','shield']));const stats=node('section',undefined,'equip-stat-summary');stats.append(node('small','XP '+Math.floor(v.xp||0)+' / '+levelXpRequired(v.level)));for(const s of equipmentStatRows(v))stats.append(node('div',s.label+' '+s.total+(['ATK','DEF','SPD','JUMP'].includes(s.label)?'%':'')+' ('+s.base+' + '+s.level+' + '+s.gear+')'));equip.replaceChildren(heading,layoutNode,stats);void hydrateItemPreviews(equip);}
- function close(){clearEquip();panel.hidden=true;stopWantedFrame(panel);selected='';status.textContent='';content.replaceChildren();}
+ function close(){clearEquip();observedEquip='';panel.hidden=true;stopWantedFrame(panel);selected='';status.textContent='';content.replaceChildren();}
  function show(){panel.hidden=false;collapsed=false;body.hidden=false;resize.hidden=false;min.textContent='−';fit();style=ui.world?.wantedSettings?.zalgo;mountWantedFrame(panel,style);}
- function showProfile(key){if(!key||key===ui.self?.key)return;selected=key;show();render();void refresh();}
+ function showProfile(key){if(!key||key===ui.self?.key)return;observedEquip='';selected=key;show();render();void refresh();}
  function showList(){selected='';show();render();void refresh();}
  function actionButton(text,action,target,disabled=false){return button(text,()=>void mutate({action,target}),disabled||busy);}
  function render(){
@@ -75,23 +74,24 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick})
   update();if(incoming)timer=setInterval(update,250);
  }
  async function refresh(){
-  if(!network.token)return;
+  if(!network.token)return;if(refreshing||busy){refreshPending=true;return;}refreshing=true;refreshPending=false;
   const serial=++seq,key=selected;
   try{const result=await network.request('/api/player-social'+(key?'?key='+encodeURIComponent(key):''),{timeoutMs:8000});
-   if(serial!==seq)return;data=result;updateTeam();scheduleOutgoing();updateInvite(result.incoming,result.serverNow);render();
+   if(serial!==seq||!network.token)return;if(key!==selected){refreshPending=true;return;}data=result;updateTeam();scheduleOutgoing();updateInvite(result.incoming,result.serverNow);render();
   }catch(e){if(serial===seq&&!panel.hidden)error(e);}
+  finally{refreshing=false;if(refreshPending&&!busy){refreshPending=false;void refresh();}}
  }
  async function mutate(payload){
-  if(busy)return;busy=true;status.textContent='';render();
+  if(busy)return;busy=true;++seq;status.textContent='';render();
   try{const result=await network.request('/api/player-social',{method:'POST',body:payload,timeoutMs:8000});data=result;updateTeam();scheduleOutgoing();updateInvite(result.incoming,result.serverNow);status.textContent=payload.action==='team-invite'?'Invitation sent · 15s':'';}
-  catch(e){error(e);}
-  finally{busy=false;await refresh();}
+  catch(e){refreshPending=true;error(e);}
+  finally{busy=false;render();if(refreshPending||selected&&data?.character?.key!==selected){refreshPending=false;void refresh();}}
  }
  async function answer(accept){
-  if(!incoming)return;const id=incoming.id;hideInvite();
-  try{await network.request('/api/player-social',{method:'POST',body:{action:accept?'team-accept':'team-reject',id},timeoutMs:8000});if(accept)ui.toast('TEAM JOINED');}
-  catch(e){ui.toast(e.message);}
-  finally{void refresh();}
+  if(!incoming||busy)return;const id=incoming.id;hideInvite();busy=true;++seq;
+  try{const result=await network.request('/api/player-social',{method:'POST',body:{action:accept?'team-accept':'team-reject',id},timeoutMs:8000});data=result;updateTeam();scheduleOutgoing();updateInvite(result.incoming,result.serverNow);if(accept)ui.toast('TEAM JOINED');}
+  catch(e){refreshPending=true;ui.toast(e.message);}
+  finally{busy=false;render();if(refreshPending||selected&&data?.character?.key!==selected){refreshPending=false;void refresh();}}
  }
  invite.querySelector('[data-accept]').onclick=()=>void answer(true);for(const b of invite.querySelectorAll('[data-reject]'))b.onclick=()=>void answer(false);
  panel.querySelector('[data-close]').onclick=close;min.onclick=()=>{collapsed=!collapsed;body.hidden=collapsed;resize.hidden=collapsed;min.textContent=collapsed?'+':'−';min.setAttribute('aria-expanded',String(!collapsed));fit();if(!collapsed){render();void refresh();}};
@@ -118,7 +118,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick})
  ui.addEventListener('player-social-open',()=>{ui.hud.classList.remove('functions-open');document.getElementById('function-toggle').setAttribute('aria-expanded','false');showList();});
  network.addEventListener('player-social-changed',()=>void refresh());
  network.addEventListener('welcome',()=>void refresh());
- network.addEventListener('players',e=>{if(!data||panel.hidden)return;const active=new Set((e.detail||[]).map(p=>p.key));const target=(e.detail||[]).find(p=>p.key===selected);const signature=JSON.stringify([selected,target?.profile?.equipment,target?.profile?.level]);if(selected&&observedEquip&&signature!==observedEquip)void refresh();observedEquip=selected?signature:'';let changed=false;for(const p of [...(data.friends||[]),...(data.team?.members||[]),...(data.character?[data.character]:[])]){const next=active.has(p.key);if(p.online!==next){p.online=next;changed=true;}}if(changed)render();});
- network.addEventListener('connection',e=>{if(!e.detail.connected){data=null;updateTeam();clearEquip();hideInvite();if(outgoingTimer!==null){clearTimeout(outgoingTimer);outgoingTimer=null;}}});
- return {portrait(){if(panel.hidden||collapsed||equip.hidden)return null;const canvas=equip.querySelector('canvas');return canvas?{canvas,key:canvas.dataset.characterKey}:null;},sync(world){if(panel.hidden)return;const next=world.wantedSettings?.zalgo;if(JSON.stringify(next)!==JSON.stringify(style)){style=next;mountWantedFrame(panel,style);}}};
+ network.addEventListener('players',e=>{if(!data||panel.hidden||collapsed)return;const active=new Set((e.detail||[]).map(p=>p.key));const target=(e.detail||[]).find(p=>p.key===selected);const signature=JSON.stringify([selected,target?.profile?.equipment,target?.profile?.level]);if(selected&&observedEquip&&signature!==observedEquip)void refresh();observedEquip=selected?signature:'';let changed=false;for(const p of [...(data.friends||[]),...(data.team?.members||[]),...(data.character?[data.character]:[])]){const next=active.has(p.key);if(p.online!==next){p.online=next;changed=true;}}if(changed)render();});
+ network.addEventListener('connection',e=>{if(!e.detail.connected){++seq;refreshPending=false;data=null;updateTeam();clearEquip();hideInvite();if(outgoingTimer!==null){clearTimeout(outgoingTimer);outgoingTimer=null;}}});
+ return {portrait(){if(panel.hidden||collapsed||equip.hidden)return null;const canvas=equip.querySelector('canvas');return canvas?{canvas,key:canvas.dataset.characterKey}:null;},sync(world){if(panel.hidden)return;const next=world.wantedSettings?.zalgo;if(next!==style&&JSON.stringify(next)!==JSON.stringify(style)){style=next;mountWantedFrame(panel,style);}}};
 }

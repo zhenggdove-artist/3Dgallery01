@@ -28,12 +28,14 @@ function applyWantedStyle(el,s,source){
 const letters='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#%&@!?+≠∴∷⌘†‡░▒▓';
 const marks=['\u0300','\u0301','\u0302','\u0304','\u0307','\u0308','\u030b','\u030f','\u0313','\u0315','\u031b','\u0323','\u0324','\u0327','\u0329','\u032f','\u0330','\u0331','\u0334','\u0336','\u0338','\u0342','\u0346','\u0350','\u035a','\u0361'];
 const frames=new WeakMap();
+// Immutable glyph sprites are shared by windows with identical style.
+let glyphAtlas=null;
 function makeGlyph(s){let t=letters[Math.floor(Math.random()*letters.length)];for(let i=0;i<s.marks;i++)t+=marks[Math.floor(Math.random()*marks.length)];return t;}
 function createFrame(panel){
  const canvas=document.createElement('canvas');canvas.className='wanted-perimeter';canvas.setAttribute('aria-hidden','true');panel.append(canvas);
  const ctx=canvas.getContext('2d');let style=normalizeZalgo(),sprites=[],slots=[],offset=0,last=0,raf=0,lastPaint=0,w=0,h=0,dpr=1,edge=18,path=null,active=false,mutations=0;
  const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
- function buildSprites(){sprites=Array.from({length:96},()=>{const tile=document.createElement('canvas'),n=Math.ceil(style.size*4);tile.width=tile.height=n*2;const c=tile.getContext('2d');c.scale(2,2);c.font='bold '+style.size+'px monospace';c.textAlign='center';c.textBaseline='middle';const glyph=makeGlyph(style);c.fillStyle='#f5a4c9';c.fillText(glyph,n/2+1,n/2);c.fillStyle='#74b9ff';c.fillText(glyph,n/2-1,n/2);c.fillStyle=style.color;c.fillText(glyph,n/2,n/2);return {tile,n,glyph};});}
+ function buildSprites(){const key=JSON.stringify([style.size,style.marks,style.color]);if(glyphAtlas?.key===key){sprites=glyphAtlas.sprites;return;}sprites=Array.from({length:96},()=>{const tile=document.createElement('canvas'),n=Math.ceil(style.size*4);tile.width=tile.height=n*2;const c=tile.getContext('2d');c.scale(2,2);c.font='bold '+style.size+'px monospace';c.textAlign='center';c.textBaseline='middle';const glyph=makeGlyph(style);c.fillStyle='#f5a4c9';c.fillText(glyph,n/2+1,n/2);c.fillStyle='#74b9ff';c.fillText(glyph,n/2-1,n/2);c.fillStyle=style.color;c.fillText(glyph,n/2,n/2);return {tile,n,glyph};});glyphAtlas={key,sprites};}
  function layout(){const width=panel.clientWidth,height=panel.clientHeight,pixelRatio=Math.min(2,window.devicePixelRatio||1),band=parseFloat(getComputedStyle(panel).getPropertyValue('--wanted-edge'))||18;if(!width||!height)return false;
   if(width!==w||height!==h||dpr!==pixelRatio||band!==edge||!path){w=width;h=height;dpr=pixelRatio;edge=band;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);path=roundedPerimeter(w,h,edge/2,style.radius);const count=Math.max(1,Math.min(420,Math.round(path.total/style.spacing)));slots=Array.from({length:count},()=>({id:Math.floor(Math.random()*sprites.length),next:Math.random()}));}
   return true;}
@@ -57,7 +59,7 @@ function createFrame(panel){
   }
   if(active&&!reduced)raf=requestAnimationFrame(draw);
  }
- function stop(){active=false;if(raf)cancelAnimationFrame(raf);raf=0;last=0;lastPaint=0;}
+ function stop(){active=false;if(raf)cancelAnimationFrame(raf);raf=0;last=0;lastPaint=0;if(panel.classList.contains('art-comment-window')||panel.classList.contains('player-social-window')){sprites=[];slots=[];path=null;canvas.width=canvas.height=1;}}
  function set(value){const next=normalizeZalgo(value),changed=JSON.stringify(next)!==JSON.stringify(style);if(changed||!sprites.length){const rebuild=!sprites.length||next.size!==style.size||next.marks!==style.marks||next.color!==style.color;const relayout=next.radius!==style.radius||next.spacing!==style.spacing;style=next;if(rebuild)buildSprites();if(relayout)path=null;canvas.dataset.settings=JSON.stringify(style);}
   if(!active){active=true;draw(performance.now());}else if(reduced){lastPaint=0;draw(performance.now());}
  }

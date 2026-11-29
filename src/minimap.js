@@ -49,7 +49,8 @@ export class Minimap{
   }
   for(const id of this.playerColors.keys())if(!roots.has(id))this.playerColors.delete(id);
   const points=[];
-  if(artworks){for(const [id,root] of artworks){if(world?.removedArtworkIds?.includes(id)||world?.artworks&&!world.artworks[id])continue;const p=mapPosition(root.position);if(p)points.push({id:'art:'+id,x:p.x,z:p.z,type:'artwork'});}}
+  if(this.removedSource!==world?.removedArtworkIds){this.removedSource=world?.removedArtworkIds;this.removedIds=new Set(this.removedSource||[]);}
+  if(artworks){for(const [id,root] of artworks){if(this.removedIds?.has(id)||world?.artworks&&!world.artworks[id])continue;const p=mapPosition(root.position);if(p)points.push({id:'art:'+id,x:p.x,z:p.z,type:'artwork'});}}
   else for(const p of PLATFORMS)points.push({id:'art:'+p.id,x:p.artPosition[0],z:p.artPosition[2],type:'artwork'});
   for(const [id,root] of roots){
    if(id===selfKey||!root?.visible)continue;
@@ -71,6 +72,7 @@ export class Minimap{
    type:'self',team:!!teamKeys?.has(selfKey),color:teamKeys?.has(selfKey)&&teamColor?teamColor:'#fffdf2',rotation:Number.isFinite(me.rotation?.y)?me.rotation.y:0});
   for(const p of [...points])if(p.team)points.unshift({id:'halo:'+p.id,x:p.x,z:p.z,type:'team-halo',color:p.color});
   const live=new Set();
+  const attr=(node,key,value)=>{const v=String(value);if(node.getAttribute(key)!==v)node.setAttribute(key,v);};
   for(const p of points){
    live.add(p.id);
    let node=this.nodes.get(p.id);
@@ -88,16 +90,15 @@ export class Minimap{
     node.setAttribute('data-map-kind',p.type);
     this.nodes.set(p.id,node);this.layer.append(node);
    }
-   if(p.type==='artwork')node.setAttribute('transform','translate('+p.x+' '+p.z+')');
+   if(p.type==='artwork')attr(node,'transform','translate('+p.x+' '+p.z+')');
    else if(p.type==='self'||p.type==='collector')
-    node.setAttribute('transform','translate('+p.x+' '+p.z+') rotate('+
+    attr(node,'transform','translate('+p.x+' '+p.z+') rotate('+
      (p.type==='self'?-p.rotation*180/Math.PI:0)+')');
    else{
-    node.setAttribute('cx',p.x);node.setAttribute('cy',p.z);
-    if(p.type==='player')node.setAttribute('fill',p.color);
+    attr(node,'cx',p.x);attr(node,'cy',p.z);
    }
-   if(p.type==='team-halo')node.setAttribute('stroke',p.color);
-   if(p.type==='self'||p.type==='player'){node.setAttribute('fill',p.color);node.setAttribute('stroke',p.team?'#e0f4ff':p.type==='self'?'#21343f':'#fff');}
+   if(p.type==='team-halo')attr(node,'stroke',p.color);
+   if(p.type==='self'||p.type==='player'){attr(node,'fill',p.color);attr(node,'stroke',p.team?'#e0f4ff':p.type==='self'?'#21343f':'#fff');}
   }
   for(const [id,node] of this.nodes)if(!live.has(id)){
    node.remove();this.nodes.delete(id);

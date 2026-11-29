@@ -15,7 +15,7 @@ try{
  const social='/api/player-social',get=(p,key)=>checked(call(social+(key?'?key='+encodeURIComponent(key):''),undefined,p.token)),act=(p,action,fields={})=>checked(call(social,{action,...fields},p.token));
  assert.equal((await call(social)).status,401);assert.equal((await call('/api/preview-release',undefined,a.token)).status,403);
  const added=await act(a,'friend-add',{target:b.self.key});assert.equal(added.friends[0].key,b.self.key);assert.equal((await get(b)).friends.length,0);
- await act(a,'friend-add',{target:b.self.key});assert.equal((await get(a)).friends.length,1);assert.equal((await get(a,b.self.key)).character.name,'Bob');
+ await act(a,'friend-add',{target:b.self.key});assert.equal((await get(a)).friends.length,1);const inspected=(await get(a,b.self.key)).character;assert.equal(inspected.name,'Bob');assert.ok(inspected.equip.equipment);assert.ok(inspected.equip.stats);assert.equal(inspected.equip.inventory,undefined);
  const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('token',b.token);url.searchParams.set('patch','2');
  const ws=new WebSocket(url);sockets.push(ws);let notified=false;ws.on('message',raw=>{if(JSON.parse(String(raw)).type==='player-social-changed')notified=true;});
  await new Promise((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject);});
@@ -23,7 +23,7 @@ try{
  assert.equal((await call(social,{action:'team-accept',id:incoming.id},c.token)).status,409);
  await new Promise(r=>setTimeout(r,100));assert.equal(notified,true);
  await act(b,'team-reject',{id:incoming.id});assert.equal((await get(b)).team,null);assert.equal((await get(a)).outgoing.length,0);
- await act(a,'team-invite',{target:b.self.key});const invite=(await get(b)).incoming;await act(b,'team-accept',{id:invite.id});assert.equal((await get(a)).team.members.length,2);assert.equal((await get(b)).team.id,(await get(a)).team.id);
+ await act(a,'team-invite',{target:b.self.key});const invite=(await get(b)).incoming;await act(b,'team-accept',{id:invite.id});assert.equal((await get(a)).team.members.length,2);assert.equal((await get(a)).team.leaderKey,a.self.key);assert.equal((await get(b)).team.id,(await get(a)).team.id);
  await act(a,'team-invite',{target:c.self.key});await act(c,'team-accept',{id:(await get(c)).incoming.id});assert.equal((await get(a)).team.members.length,3);
  await act(c,'team-leave');assert.equal((await get(a)).team.members.length,2);await act(b,'team-leave');assert.equal((await get(a)).team,null);
  await act(a,'team-invite',{target:b.self.key});const exp=(await get(b)).incoming;await new Promise(r=>setTimeout(r,15100));
