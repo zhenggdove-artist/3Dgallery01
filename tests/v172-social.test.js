@@ -18,5 +18,6 @@ test('preview has independent DO and guarded production workflow',()=>{
  const config=JSON.parse(read('wrangler.preview.jsonc'));assert.equal(config.name,'temple-arena-preview');assert.equal(config.vars.TEMPLE_PREVIEW,'true');assert.ok(config.durable_objects.bindings.every(b=>!b.script_name));
  assert.match(read('cloudflare/preview-worker.js'),/Real payments are disabled in preview/);
  assert.match(read('.github/workflows/deploy-temple-worker.yml'),/github.ref == 'refs\/heads\/main'/);
- assert.match(read('cloudflare/preview-banner.js'),/p.head\?\.sha===cfg.previewSha/);
+ assert.match(read('cloudflare/preview-banner.js'),/checked.sha!==cfg.previewSha/);
+ assert.match(read('cloudflare/preview-release.js'),/p.head\?\.sha===sha/);
 });

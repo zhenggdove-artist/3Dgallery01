@@ -72,6 +72,7 @@ export async function playerSocialApi(r,request,session,url){
    case 'friend-remove':if(validTarget)r.sql.exec('DELETE FROM social_friends WHERE owner=? AND target=?',key,target);else error='Character unavailable';break;
    case 'team-invite':{
     if(!validTarget||!online(r,target,now)){error='Player is offline';break;}
+    if(!online(r,key,now)){error='Session expired';break;}
     if(membership(r,target)){error='Player already has a team';break;}
     if(members(r,membership(r,key)).length>=TEAM_LIMIT){error='Team is full (4)';break;}
     if(first(r,'SELECT id FROM social_team_invites WHERE target=?',target)){error='Player already has a pending invitation';break;}

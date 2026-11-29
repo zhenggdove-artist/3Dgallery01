@@ -21,7 +21,7 @@ export async function checkPreviewRelease(token,sha,githubFetch=fetch){
  }
  return {pr:pr.number,sha,base:main.commit.sha,api};
 }
-export async function previewReleaseApi(room,request,session,url){
+export async function previewReleaseApi(room,request,session,url,githubFetch=fetch){
  if(room.env.TEMPLE_PREVIEW!=='true'||!room.readWorld().profiles?.[session.profile_key]?.admin)return json({error:'Preview GM only'},403);
  if(request.headers.get('Origin')!==url.origin&&request.method==='POST')return json({error:'Same-origin release required'},403);
  if(!room.consumeRate('preview-release:'+session.profile_key,6,60000))return json({error:'Too many release requests'},429);
@@ -30,7 +30,7 @@ export async function previewReleaseApi(room,request,session,url){
  if(!/^[a-f0-9]{40}$/.test(sha||''))return json({error:'Preview revision unavailable'},503);
  try{
   let body=null;if(request.method==='POST'){const text=await request.text();if(text.length>512)return json({error:'Invalid release request'},400);body=JSON.parse(text);if(body.sha!==sha||body.confirm!==true)return json({error:'Confirm the exact preview revision'},409);}
-  const checked=await checkPreviewRelease(token,sha);
+  const checked=await checkPreviewRelease(token,sha,githubFetch);
   if(request.method==='GET')return json({ready:true,sha,pr:checked.pr,base:checked.base});
   if(body.base!==checked.base||body.pr!==checked.pr)return json({error:'Release changed; review again'},409);
   const result=await checked.api('/pulls/'+checked.pr+'/merge',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({sha,merge_method:'merge'})});

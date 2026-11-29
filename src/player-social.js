@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
-import {viewWidth,viewHeight,viewScale,previewLocalRect} from './gm-mobile-preview.js';
+import {viewWidth,viewHeight,viewScale} from './gm-mobile-preview.js';
 
 export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick}){
  const panel=document.createElement('aside');panel.className='player-social-window';panel.hidden=true;
@@ -10,7 +10,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick})
  document.body.append(panel,invite);
  const header=panel.querySelector('header'),body=panel.querySelector('.player-social-body'),content=panel.querySelector('.player-social-content'),status=panel.querySelector('.player-social-status'),resize=panel.querySelector('.player-social-resize'),min=panel.querySelector('[data-min]');
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2(),box=new THREE.Box3(),hitPoint=new THREE.Vector3();
- let selected='',tab='friends',data=null,press=null,drag=null,layout=null,collapsed=false,busy=false,seq=0,incoming=null,deadline=0,timer=null,style=null;
+ let selected='',tab='friends',data=null,press=null,drag=null,layout=null,collapsed=false,busy=false,seq=0,incoming=null,deadline=0,timer=null,outgoingTimer=null,style=null;
  const button=(label,handler,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;b.onclick=handler;return b;};
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  const error=e=>{status.textContent=e.message||'Social request failed';ui.toast(status.textContent);};
@@ -54,6 +54,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick})
   }
   content.replaceChildren(fragment);
  }
+ function scheduleOutgoing(){if(outgoingTimer!==null){clearTimeout(outgoingTimer);outgoingTimer=null;}const pending=data?.outgoing||[];if(!pending.length)return;const delay=Math.max(0,Math.min(...pending.map(v=>v.expiresAt))-(data.serverNow||Date.now()));outgoingTimer=setTimeout(()=>{outgoingTimer=null;void refresh();},delay+100);}
  function hideInvite(){if(timer!==null){clearInterval(timer);timer=null;}incoming=null;invite.hidden=true;}
  function updateInvite(value,serverNow){
   if(!value||!value.sender){hideInvite();return;}
@@ -66,12 +67,12 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick})
   if(!network.token)return;
   const serial=++seq,key=selected;
   try{const result=await network.request('/api/player-social'+(key?'?key='+encodeURIComponent(key):''),{timeoutMs:8000});
-   if(serial!==seq)return;data=result;updateInvite(result.incoming,result.serverNow);render();
+   if(serial!==seq)return;data=result;scheduleOutgoing();updateInvite(result.incoming,result.serverNow);render();
   }catch(e){if(serial===seq&&!panel.hidden)error(e);}
  }
  async function mutate(payload){
   if(busy)return;busy=true;status.textContent='';render();
-  try{const result=await network.request('/api/player-social',{method:'POST',body:payload,timeoutMs:8000});data=result;updateInvite(result.incoming,result.serverNow);status.textContent=payload.action==='team-invite'?'Invitation sent · 15s':'';}
+  try{const result=await network.request('/api/player-social',{method:'POST',body:payload,timeoutMs:8000});data=result;scheduleOutgoing();updateInvite(result.incoming,result.serverNow);status.textContent=payload.action==='team-invite'?'Invitation sent · 15s':'';}
   catch(e){error(e);}
   finally{busy=false;await refresh();}
  }
@@ -106,6 +107,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick})
  ui.addEventListener('player-social-open',()=>{ui.hud.classList.remove('functions-open');document.getElementById('function-toggle').setAttribute('aria-expanded','false');showList();});
  network.addEventListener('player-social-changed',()=>void refresh());
  network.addEventListener('welcome',()=>void refresh());
- network.addEventListener('connection',e=>{if(!e.detail.connected)hideInvite();});
+ network.addEventListener('players',e=>{if(!data)return;const active=new Set((e.detail||[]).map(p=>p.key));let changed=false;for(const p of [...(data.friends||[]),...(data.team?.members||[]),...(data.character?[data.character]:[])]){const next=active.has(p.key);if(p.online!==next){p.online=next;changed=true;}}if(changed)render();});
+ network.addEventListener('connection',e=>{if(!e.detail.connected){hideInvite();if(outgoingTimer!==null){clearTimeout(outgoingTimer);outgoingTimer=null;}}});
  return {sync(world){if(panel.hidden)return;const next=world.wantedSettings?.zalgo;if(JSON.stringify(next)!==JSON.stringify(style)){style=next;mountWantedFrame(panel,style);}}};
 }
