@@ -35,7 +35,7 @@ jobs:
           PREVIEW_ADMIN_KEY: ${{ secrets.TEMPLE_PREVIEW_ADMIN_KEY }}
         run: |
           node --input-type=module -e "import fs from 'node:fs';const c=JSON.parse(fs.readFileSync('wrangler.preview.jsonc'));if(c.name!=='temple-arena-preview'||c.vars.TEMPLE_PREVIEW!=='true'||c.durable_objects.bindings.some(b=>b.script_name))process.exit(1)"
-          npx wrangler deploy --config wrangler.preview.jsonc --var "PREVIEW_SHA:$GITHUB_SHA"
+          npx wrangler deploy --config wrangler.preview.jsonc --var "TEMPLE_PREVIEW:true" --var "SPACE_PAINT_SUSPENDED:true" --var "PREVIEW_SHA:$GITHUB_SHA"
           if [ -n "$PREVIEW_ADMIN_KEY" ]; then
             printf '%s' "$PREVIEW_ADMIN_KEY" | npx wrangler secret put TEMPLE_ADMIN_KEY --config wrangler.preview.jsonc
           fi

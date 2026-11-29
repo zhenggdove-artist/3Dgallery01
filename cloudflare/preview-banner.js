@@ -14,6 +14,10 @@
   if(!api.ok)throw Error('Cannot verify open PR');
   const list=await api.json(),pr=list.find(p=>p.head?.sha===cfg.previewSha&&p.base?.ref==='main');
   if(!pr)throw Error('Preview PR does not match this build');
+  const runs=await fetch('https://api.github.com/repos/zhenggdove-artist/3Dgallery01/actions/runs?head_sha='+cfg.previewSha+'&per_page=20',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!runs.ok)throw Error('Cannot verify deployment checks');
+  const checks=await runs.json(),deploy=checks.workflow_runs?.find(v=>v.name==='Deploy Temple Preview'&&v.head_sha===cfg.previewSha);
+  if(deploy?.conclusion!=='success')throw Error('Preview deployment verification has not passed');
   return pr.html_url||compare;
  }
  async function ready(){try{await verify();button.textContent='確認發布 / Approve';button.disabled=false;}catch{button.textContent='重新驗證';button.disabled=false;}}

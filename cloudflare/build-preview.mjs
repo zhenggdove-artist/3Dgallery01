@@ -9,7 +9,7 @@ const dirs=new Set(['art','assets','models','processed_images','sound','src','te
 const large=[];
 for(const path of files){
  const parts=path.split('/');
- if(!(dirs.has(parts[0])||parts.length===1&&/\.(?:html|css|js|json|glb|png|jpe?g|webp)$/i.test(path)&&!/^package(?:-lock)?\.json$/.test(path)))continue;
+ if(!(path==='Painting'||dirs.has(parts[0])||parts.length===1&&/\.(?:html|css|js|json|glb|png|jpe?g|webp)$/i.test(path)&&!/^package(?:-lock)?\.json$/.test(path)))continue;
  const info=await stat(path);if(!info.isFile())continue;
  if(info.size>25*1024*1024){large.push(path);continue;}
  const dest=resolve(root,path);if(!dest.startsWith(root+'/'))throw Error('Invalid asset path');await mkdir(dirname(dest),{recursive:true});await copyFile(path,dest);
