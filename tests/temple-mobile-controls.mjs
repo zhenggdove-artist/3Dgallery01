@@ -22,6 +22,11 @@ try {
  await page.waitForFunction(()=>templeTest.controller()?.enabled&&
   JSON.parse(window.render_game_to_text()).connected,null,{timeout:25000});
  // Photo mode must preserve the existing canvas input routes on touch devices.
+ const photoBox=await page.locator('#photo-button').boundingBox(),guideBox=await page.locator('#gallery-guide').boundingBox(),logoBox=await page.locator('#gm-title').boundingBox();
+ assert.ok(photoBox&&guideBox&&logoBox,'Photo, guide and logo are visible');
+ assert.ok(Math.abs(photoBox.x+photoBox.width/2-guideBox.x-guideBox.width/2)<1,'Photo button must align with guide');
+ assert.ok(photoBox.y>=guideBox.y+guideBox.height+2,'Photo button must sit below guide');
+ assert.ok(photoBox.x>=logoBox.x+logoBox.width||photoBox.y>=logoBox.y+logoBox.height||photoBox.x+photoBox.width<=logoBox.x||photoBox.y+photoBox.height<=logoBox.y,'Photo button must not overlap logo');
  await page.locator('#photo-button').tap();
  await page.waitForFunction(()=>templeTest.ui.photoMode&&document.body.classList.contains('photo-mode'));
  assert.equal(await page.locator('#gm-title').isVisible(),true);
