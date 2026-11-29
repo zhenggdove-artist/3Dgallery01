@@ -101,7 +101,7 @@ test('GM edit and player upload/appearance expose title and color picker; untrus
  assert.match(ui,/name="labelBackground" type="color" value="#000000"/);
  assert.match(ui,/name="labelBackground" value="#000000"/);
  assert.match(main,/appearance:\{labelBackground:event\.detail\.labelBackground/);
- assert.match(main,/appearance:\{labelBackground:buildPlacement\.artwork\?\.labelBackground/);
+ assert.match(main,/appearance:\{labelBackground:draft\.artwork\?\.labelBackground/);
  assert.match(surface,/addArtworkTitlePlate\(root,title,appearance\.labelBackground,appearance\)/);
  assert.match(surface,/root\.userData\.titleOverride/);
 });

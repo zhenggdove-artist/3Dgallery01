@@ -40,5 +40,14 @@ try{
  const removed=await checked(action(gm.token,{action:'delete-own-artwork',id:add.artwork.id}));assert.equal(removed.removedArtworks,1);assert.ok(!removed.world.customArtworks.some(a=>a.id===add.artwork.id));assert.equal((await call('/api/art-media/'+uploaded.id)).status,404);
  const still=await call('/api/art-media/'+duplicate.id);assert.equal(still.status,200);assert.deepEqual(new Uint8Array(await still.arrayBuffer()),gif);await checked(action(gm.token,{action:'delete-own-artwork',id:addedDuplicate.artwork.id}));assert.equal((await call('/api/art-media/'+duplicate.id)).status,404);const empty=await checked(call('/api/gm/artwork-health',undefined,gm.token));assert.equal(empty.physicalBytes,0);
  const saved=await checked(call('/api/wanted',{action:'save',name:'Visitor'},guest.token));assert.equal(saved.self.name,'Visitor');const registered=await checked(call('/api/art-media',gif,guest.token,'image/gif'));assert.equal(registered.type,'image/gif');
+ // Exercise the player's PLACE path as a registered fighter as well as the GM add path above.
+ await checked(call('/api/wanted',{action:'save',name:'Ely'},gm.token));
+ const placementMedia=await checked(call('/api/art-media',gif,gm.token,'image/gif'));
+ const pos=[...destination.destination.position];pos[1]+=1.5;
+ const place={action:'publish-art-bomb',size:1,artwork:{mediaId:placementMedia.id,title:'PLACE concurrency',position:pos}};
+ const placementId=crypto.randomUUID(),[placed,again]=await Promise.all([checked(action(gm.token,{...place,requestId:placementId})),checked(action(gm.token,place))]);
+ assert.equal(placed.artwork.id,again.artwork.id);assert.equal(placed.artwork.bomb,true);
+ const retry=await checked(action(gm.token,{...place,requestId:placementId}));assert.equal(retry.artwork.id,placed.artwork.id);
+ assert.equal((await checked(call('/api/world',undefined,gm.token))).world.customArtworks.filter(a=>a.mediaId===placementMedia.id).length,1);
  console.log('V189 Worker verified: concurrent artwork publish idempotency, finite navigation, GIF validation, SHA-256 dedup, range, GM permissions, reference-aware reclamation.');
 }finally{socket?.terminate();await mf.dispose();}

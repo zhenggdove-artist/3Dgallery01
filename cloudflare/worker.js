@@ -415,7 +415,12 @@ export class TempleRoom extends DurableObject{
      // new request ID/session) return the same existing work; deliberate new
      // uploads have independent media IDs, even when file bytes are identical.
      const existing=(world.customArtworks||[]).find(a=>a.owner===session.profile_key&&a.mediaId===media.id);
-     if(existing)return json({ok:true,artwork:existing,worldRevision:world.revision,notice:'Artwork already published'});
+     if(existing){const response={ok:true,artwork:existing,worldRevision:world.revision,notice:'Artwork already published'};
+      // The GM editor immediately selects the published model from its world
+      // snapshot; preserve that response contract after a lost acknowledgement.
+      if(body.action==='add-artwork')response.world=worldView(world,session.profile_key,Date.now());
+      return json(response);
+     }
     }
     if(body.media||body.surface){const mediaId=body.media?.id||body.surface,media=this.sql.exec('SELECT id,type,owner FROM plant_media WHERE id=?',mediaId).toArray()[0];if(!media||media.owner!==session.profile_key||body.surface&&!media.type.startsWith('image/'))return json({error:'Upload your own media first'},400);if(body.media)body.media={id:media.id,type:media.type};}
     const previousRespawnAt=world.profiles[session.profile_key]?.lastRespawnAt||0;
