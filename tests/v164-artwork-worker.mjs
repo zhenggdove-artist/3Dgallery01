@@ -11,7 +11,7 @@ try{
  const base=await mf.ready;
  const call=(path,body,token,type='application/json')=>fetch(new URL(path,base),{method:body===undefined?'GET':'POST',headers:{'Content-Type':type,...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body,signal:AbortSignal.timeout(15000)});
  const checked=async r=>{const res=await r,data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;};
- const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.gmArtworkManagerV168,true);assert.equal(cap.pipelineV166,true);assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.artworkPublishIdempotentV189,true);assert.equal(cap.artworkWorkV191,true);assert.equal(cap.gif.maxBytes,2097152);
+ const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.gmArtworkManagerV168,true);assert.equal(cap.pipelineV166,true);assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.artworkPublishIdempotentV189,true);assert.equal(cap.artworkWorkV191,true);assert.equal(cap.wantedArtworkPickerV194,true);assert.equal(cap.gif.maxBytes,2097152);
  const gm=await checked(call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'})),guest=await checked(call('/api/join',{mode:'guest',name:'Visitor',color:'#abcdee'}));
  const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('patch','2');url.searchParams.set('token',gm.token);
  socket=new WebSocket(url);const wire=[];socket.on('message',raw=>wire.push(JSON.parse(String(raw))));
@@ -58,5 +58,9 @@ try{
  await checked(call('/api/wanted',{action:'artwork-work',phase:'renew',workId:editId},gm.token));
  await checked(call('/api/wanted',{action:'artwork-work',phase:'end',workId:editId},gm.token));
  assert.equal((await checked(call('/api/world',undefined,gm.token))).world.profile.artworkProtectedUntil,0);
- console.log('V191 Worker verified: artwork work authorization and exact owner navigation, concurrent artwork publish idempotency, finite navigation, GIF validation, SHA-256 dedup, range, GM permissions, reference-aware reclamation.');
+ const artists=await checked(call('/api/wanted?page=0&seed=1',undefined,guest.token));const listed=artists.entries.find(p=>p.key===gm.self.key);assert.ok(listed.artworkIds.includes(placed.artwork.id));
+ assert.equal((await call('/api/wanted',{action:'jump',key:guest.self.key,id:placed.artwork.id},guest.token)).status,400);
+ const exact=await checked(call('/api/wanted',{action:'jump',key:gm.self.key,id:placed.artwork.id},guest.token));assert.equal(exact.destination.id,placed.artwork.id);
+ assert.equal((await call('/api/wanted',{action:'jump',key:gm.self.key,id:placed.artwork.id},guest.token)).status,400);
+ console.log('V194 Worker verified: exact public artwork selection, artwork work authorization and exact owner navigation, concurrent artwork publish idempotency, finite navigation, GIF validation, SHA-256 dedup, range, GM permissions, reference-aware reclamation.');
 }finally{socket?.terminate();await mf.dispose();}

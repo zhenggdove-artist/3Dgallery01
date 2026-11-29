@@ -26,7 +26,7 @@ export function wantedPage(world,page=0,seed=0){
  // Sample the first six without replacement; preserve the remaining order.
  if(profiles.length>WANTED_PAGE_SIZE){let state=(Number(seed)>>>0)||0x9e3779b9;const pool=[...profiles],first=[];for(let i=0;i<WANTED_PAGE_SIZE;i++){state=(Math.imul(state,1664525)+1013904223)>>>0;first.push(pool.splice(Math.floor(state/4294967296*pool.length),1)[0]);}profiles.splice(0,profiles.length,...first,...pool);}
  const pages=Math.max(1,Math.ceil(profiles.length/WANTED_PAGE_SIZE)),index=Math.max(0,Math.min(pages-1,Math.floor(Number(page)||0)));
- return {page:index,pages,total:profiles.length,entries:profiles.slice(index*WANTED_PAGE_SIZE,(index+1)*WANTED_PAGE_SIZE).map(p=>({key:p.key,...p.wanted,level:p.level||1,kills:p.wantedKills||0,deaths:p.wantedDeaths||0,hasArtwork:wantedArtworks(world,p.key).length>0})),settings:wantedSettings(world)};
+ return {page:index,pages,total:profiles.length,entries:profiles.slice(index*WANTED_PAGE_SIZE,(index+1)*WANTED_PAGE_SIZE).map(p=>{const works=wantedArtworks(world,p.key);return {key:p.key,...p.wanted,level:p.level||1,kills:p.wantedKills||0,deaths:p.wantedDeaths||0,hasArtwork:works.length>0,artworkIds:works.map(a=>a.id).filter(id=>typeof id==='string'&&id.length)};}),settings:wantedSettings(world)};
 }
 export function wantedProfile(input,previous,now){
  const name=String(input.name||'').trim(),website=String(input.website||'').trim(),quote=String(input.quote||'').trim();
@@ -36,8 +36,11 @@ export function wantedProfile(input,previous,now){
  const crop=input.crop||{},n=(v,d)=>Number.isFinite(Number(v))?Math.min(100,Math.max(0,Number(v))):d;
  return {name,website,quote,avatar:input.avatar??previous?.avatar??null,crop:{x:n(crop.x,50),y:n(crop.y,50)},useName:input.useName===true,hidden:previous?.hidden===true,createdAt:previous?.createdAt||now};
 }
-export function wantedDestination(world,key,now=Date.now(),rng=Math.random,previousId=null){
- const candidates=wantedArtworks(world,key);for(let i=candidates.length-1;i>0;i--){const j=Math.min(i,Math.max(0,Math.floor(rng()*(i+1))));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
+export function wantedDestination(world,key,now=Date.now(),rng=Math.random,previousId=null,selectedId=undefined){
+ const candidates=wantedArtworks(world,key);
+ // An explicit target never falls back to another artwork. Retain the old
+ // random route only for older clients that omit the target entirely.
+ if(selectedId!==undefined){if(typeof selectedId!=='string'||!selectedId)return null;const art=candidates.find(a=>a.id===selectedId);return art?destinationForCandidates(world,[art],now,false):null;}for(let i=candidates.length-1;i>0;i--){const j=Math.min(i,Math.max(0,Math.floor(rng()*(i+1))));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
  const previous=candidates.findIndex(a=>a.id===previousId);if(previous>=0)candidates.push(candidates.splice(previous,1)[0]);
  return destinationForCandidates(world,candidates,now,false);
 }

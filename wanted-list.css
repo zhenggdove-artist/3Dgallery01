@@ -117,3 +117,13 @@
 #hud.functions-open #dock #player-social-button{display:grid!important;place-items:center;position:fixed;right:136px;top:282px;width:108px;height:48px;border-radius:8px;z-index:110;background:#f9e6f1ed;color:#493350;font:13px sans-serif}
 #hud.functions-open #dock #wanted-button{--menu-row:3}
 @media(max-width:640px){#hud.functions-open #dock #player-social-button{top:210px}}
+
+/* Local Wanted artwork selector. Static glows only; no animation or layout polling. */
+.wanted-art-picker{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:4px;min-width:0}
+#panel .wanted-art-picker>button{flex:0 0 24px;min-height:24px;padding:2px;font:bold 12px Tahoma,Arial,sans-serif;touch-action:manipulation}
+.wanted-art-dots{display:flex;flex:1 1 36px;min-width:0;flex-wrap:wrap;gap:5px;align-items:center}
+.wanted-art-dot{display:block;flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:#111}
+.wanted-art-dot.is-current{background:#2b7fff;box-shadow:0 0 5px 2px #1677ff}
+.wanted-art-dot.is-target{background:#ff3838;box-shadow:0 0 5px 2px #ff2020}
+.wanted-art-dot.is-current.is-target{background:#2b7fff;box-shadow:0 0 0 2px #ff3838,0 0 6px 3px #ff2020}
+.wanted-art-index{flex:0 0 100%;font:10px Tahoma,Arial,sans-serif;text-align:center;color:#222}

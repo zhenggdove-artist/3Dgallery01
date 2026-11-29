@@ -54,3 +54,12 @@ test('exact MY ART navigation honors ownership, availability and returned thrown
  const d=ownArtworkDestination(w,'artist','b',300);assert.equal(d.id,'b');assert.deepEqual(d.lookAt,[70,2,0]);
  w.artworks.b.holder='other';assert.equal(ownArtworkDestination(w,'artist','b',300),null);
 });
+
+test('Wanted exact target preserves displayed order and refuses unavailable or foreign artwork without fallback',()=>{
+ const w={profiles:{a:{key:'a',wanted:{name:'A'}},b:{key:'b',wanted:{name:'B'}}},customArtworks:[{id:'first',owner:'a',position:[65,2,0]},{id:'second',owner:'a',position:[75,2,0]},{id:'foreign',owner:'b',position:[85,2,0]}],artworks:{},cityDamage:{}};
+ assert.deepEqual(wantedPage(w).entries.find(p=>p.key==='a').artworkIds,['first','second']);
+ const target=id=>wantedDestination(w,'a',100,()=>{throw Error('Exact target must not shuffle');},'first',id);
+ assert.equal(target('second')?.id,'second');assert.equal(target('first')?.id,'first');assert.equal(target('foreign'),null);assert.equal(target(null),null);
+ w.artworks.second={holder:'b'};assert.equal(target('second'),null);delete w.artworks.second;w.removedArtworkIds=['second'];assert.equal(target('second'),null);
+ assert.deepEqual(wantedPage(w).entries.find(p=>p.key==='a').artworkIds,['first']);
+});
