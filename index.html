@@ -19,6 +19,13 @@
   <link rel="stylesheet" href="./wing-atelier.css?v=20261129-v169-2d-paint-projection-r266">
   <link rel="stylesheet" href="./wall-paint.css?v=20261129-v169-2d-paint-projection-r266">
   <link rel="stylesheet" href="./wanted-list.css?v=20261129-v169-2d-paint-projection-r266">
+  <style>
+    /* Disable native double-tap zoom, including inside nested scroll areas.
+       Keep explicit pan/none rules and custom game gestures intact. */
+    :where(*) { touch-action: manipulation; }
+    input, textarea, select, [contenteditable=true],
+    #art-editor.gm-mobile-floating { touch-action: manipulation; }
+  </style>
   <link rel="preload" href="./temple-assets/character.temple.glb" as="fetch" crossorigin>
   <link rel="preload" href="./temple-assets/coin_small.temple.glb" as="fetch" crossorigin>
   <script src="./temple-config.js?v=20261129-v169-2d-paint-projection-r266"></script>
