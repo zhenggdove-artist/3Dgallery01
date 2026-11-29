@@ -30,5 +30,11 @@
   "vars": {
     "TEMPLE_PREVIEW": "true",
     "SPACE_PAINT_SUSPENDED": "true"
+  },
+  "secrets": {
+    "required": [
+      "TEMPLE_ADMIN_KEY",
+      "TEMPLE_RELEASE_GITHUB_TOKEN"
+    ]
   }
 }
