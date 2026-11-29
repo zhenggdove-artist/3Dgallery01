@@ -27,6 +27,12 @@ jobs:
       - run: npm test
       - run: node tests/v172-social-worker.mjs
       - run: node tests/v174-player-social-worker.mjs
+      - name: Test actual Social windows, character tap and updated menu layout
+        run: |
+          npm run start > /tmp/temple-social-static.log 2>&1 &
+          for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi; sleep 1; done
+          node tests/v057-wanted-browser.mjs
+          node tests/v176-player-social-browser.mjs
       - name: Build isolated preview client
         run: node cloudflare/build-preview.mjs
       - name: Deploy only the preview Worker

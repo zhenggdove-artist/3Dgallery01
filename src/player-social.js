@@ -107,7 +107,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick})
  ui.addEventListener('player-social-open',()=>{ui.hud.classList.remove('functions-open');document.getElementById('function-toggle').setAttribute('aria-expanded','false');showList();});
  network.addEventListener('player-social-changed',()=>void refresh());
  network.addEventListener('welcome',()=>void refresh());
- network.addEventListener('players',e=>{if(!data)return;const active=new Set((e.detail||[]).map(p=>p.key));let changed=false;for(const p of [...(data.friends||[]),...(data.team?.members||[]),...(data.character?[data.character]:[])]){const next=active.has(p.key);if(p.online!==next){p.online=next;changed=true;}}if(changed)render();});
+ network.addEventListener('players',e=>{if(!data||panel.hidden)return;const active=new Set((e.detail||[]).map(p=>p.key));let changed=false;for(const p of [...(data.friends||[]),...(data.team?.members||[]),...(data.character?[data.character]:[])]){const next=active.has(p.key);if(p.online!==next){p.online=next;changed=true;}}if(changed)render();});
  network.addEventListener('connection',e=>{if(!e.detail.connected){hideInvite();if(outgoingTimer!==null){clearTimeout(outgoingTimer);outgoingTimer=null;}}});
  return {sync(world){if(panel.hidden)return;const next=world.wantedSettings?.zalgo;if(JSON.stringify(next)!==JSON.stringify(style)){style=next;mountWantedFrame(panel,style);}}};
 }
