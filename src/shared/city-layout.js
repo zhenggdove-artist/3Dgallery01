@@ -407,7 +407,8 @@ export function cityWallPoint(lot,wall,u,v,outset=0){
 // Returns ONLY a visible wall face (never roof or an invisible interior plane).
 // Destroyed facades are not editable until GM repairs the house, but existing
 // paintings remain on the collapsing mesh, and remain after repair.
-export function cityPaintHit(origin,direction,range=17,damage={},roofRange=range){
+export const CITY_PAINT_DECAL_OUTSET=.033;
+export function cityPaintHit(origin,direction,range=17,damage={},roofRange=range,facadeOutset=0){
  if(!Array.isArray(origin)||!Array.isArray(direction)||range<=0)return null;
  let best=null,limit=Math.max(range,roofRange);
  for(const lot of CITY_LOTS){
@@ -429,9 +430,10 @@ export function cityPaintHit(origin,direction,range=17,damage={},roofRange=range
     const alongX=wall==='left'||wall==='right';
     const distance=alongX?(wall==='right'?g.shift+g.w/2:g.shift-g.w/2):
       (wall==='front'?g.setback+g.d/2:g.setback-g.d/2);
+    const plane=distance+((wall==='front'||wall==='right')?facadeOutset:-facadeOutset);
     const axisOrigin=alongX?ox:oz,axisDirection=alongX?vx:vz;
     if(Math.abs(axisDirection)<1e-7)continue;
-    const t=(distance-axisOrigin)/axisDirection;
+    const t=(plane-axisOrigin)/axisDirection;
     if(t<.15||t>=limit)continue;
     // Only the front-facing side of the wall is writable, not its interior.
     if((wall==='front'&&vz>=0)||(wall==='back'&&vz<=0)||
@@ -445,7 +447,7 @@ export function cityPaintHit(origin,direction,range=17,damage={},roofRange=range
     const v=1-py/lot.height;
     if(u<0||u>1||v<0||v>1)continue;
     best={lotId:lot.id,lotIndex:lot.index,wall,u,v,
-      position:cityWallPoint(lot,wall,u,v),distance:t};
+      position:cityWallPoint(lot,wall,u,v,facadeOutset),distance:t};
     limit=t;
    }
   }

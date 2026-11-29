@@ -6,7 +6,7 @@ const VHSShader={
     time:{value:0},
     intensity:{value:1.0},
     brightness:{value:2.0},
-    resolution:{value:new THREE.Vector2(innerWidth,innerHeight)},
+    resolution:{value:new THREE.Vector2(globalThis.innerWidth||1,globalThis.innerHeight||1)},
     dizzy:{value:0},
   },
   vertexShader:`
@@ -87,9 +87,25 @@ const VHSShader={
     }
   `
 };
+// The post-process samples displaced source UVs. Picking uses that exact
+// output-to-source mapping and the camera matrices of the last submitted frame.
+export function paintScreenRay(event,rect,frame){
+ if(!frame||!rect.width||!rect.height)return null;
+ let u=(event.clientX-rect.left)/rect.width,v=1-(event.clientY-rect.top)/rect.height;
+ const x=u-.5,y=v-.5,r=Math.hypot(x,y),t=Math.max(0,Math.min(1,(r-.05)/(.72-.05)));
+ const spin=frame.dizzy*(1-t*t*(3-2*t))*(1.75+Math.sin(frame.time*9)*.65),cs=Math.cos(spin),sn=Math.sin(spin);
+ u=x*cs-y*sn+.5;v=x*sn+y*cs+.5;
+ u+=(Math.sin(v*12+frame.time*2.5)*.0021+Math.sin(v*35+frame.time*4)*.0021+(Math.sin(frame.time*.7+v*3)>=.98?.0005:0))*frame.intensity;
+ v+=Math.sin(frame.time*13)*.0008*frame.intensity;
+ // Render-target sampling clamps at the viewport boundary.
+ u=Math.max(0,Math.min(1,u));v=Math.max(0,Math.min(1,v));
+ const origin=new THREE.Vector3().setFromMatrixPosition(frame.matrixWorld);
+ const direction=new THREE.Vector3(u*2-1,v*2-1,.5).applyMatrix4(frame.projectionMatrixInverse).applyMatrix4(frame.matrixWorld).sub(origin).normalize();
+ return {origin:origin.toArray(),direction:direction.toArray()};
+}
 export function createVHS(renderer){
  const target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType});
  const material=new THREE.ShaderMaterial(VHSShader),quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),material),scene=new THREE.Scene(),camera=new THREE.Camera();scene.add(quad);
- let width=0,height=0;const size=new THREE.Vector2();
- return {setDizzy(amount){material.uniforms.dizzy.value=Math.max(0,Math.min(1,amount));},render(world,view,time,renderWorld=null,fullScreenNative=false){/* Always composite native flame/ice passes through VHS. */renderer.getDrawingBufferSize(size);if(width!==size.x||height!==size.y){width=size.x;height=size.y;target.setSize(width,height);material.uniforms.resolution.value.copy(size);}const autoReset=renderer.info.autoReset;renderer.info.autoReset=false;renderer.info.reset();const previous=renderer.getRenderTarget();try{renderer.setRenderTarget(target);if(renderWorld)renderWorld(renderer,world,view);else renderer.render(world,view);renderer.setRenderTarget(previous);material.uniforms.tDiffuse.value=target.texture;material.uniforms.time.value=time;renderer.render(scene,camera);}finally{renderer.setRenderTarget(previous);renderer.info.autoReset=autoReset;}}};
+ let width=0,height=0;const size=new THREE.Vector2(),frame={matrixWorld:new THREE.Matrix4(),projectionMatrixInverse:new THREE.Matrix4(),time:0,dizzy:0,intensity:1};let presented=false;
+ return {screenRay(event,rect){return paintScreenRay(event,rect,presented?frame:null);},setDizzy(amount){material.uniforms.dizzy.value=Math.max(0,Math.min(1,amount));},render(world,view,time,renderWorld=null,fullScreenNative=false){/* Always composite native flame/ice passes through VHS. */renderer.getDrawingBufferSize(size);if(width!==size.x||height!==size.y){width=size.x;height=size.y;target.setSize(width,height);material.uniforms.resolution.value.copy(size);}const autoReset=renderer.info.autoReset;renderer.info.autoReset=false;renderer.info.reset();const previous=renderer.getRenderTarget();try{renderer.setRenderTarget(target);if(renderWorld)renderWorld(renderer,world,view);else renderer.render(world,view);renderer.setRenderTarget(previous);material.uniforms.tDiffuse.value=target.texture;material.uniforms.time.value=time;renderer.render(scene,camera);frame.matrixWorld.copy(view.matrixWorld);frame.projectionMatrixInverse.copy(view.projectionMatrixInverse);frame.time=time;frame.dizzy=material.uniforms.dizzy.value;frame.intensity=material.uniforms.intensity.value;presented=true;}finally{renderer.setRenderTarget(previous);renderer.info.autoReset=autoReset;}}};
 }

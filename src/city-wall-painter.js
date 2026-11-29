@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import {SpacePainter} from './space-painter.js';
-import {cityPaintHit,structureSignPaintHit,ROOF_PAINT_RAY_RANGE,isRooftopPaintWall,paintPointInReach} from './shared/city-layout.js';
+import {cityPaintHit,structureSignPaintHit,ROOF_PAINT_RAY_RANGE,isRooftopPaintWall,paintPointInReach,CITY_PAINT_DECAL_OUTSET} from './shared/city-layout.js';
 
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 export class CityWallPainter{
- constructor({canvas,camera,scene,arena,renderer=null,controller,role,ownerKey=()=>null,isGM=()=>false,can3D=isGM,ui,send,loadRaster,beforeStart=()=>{}}){
-  Object.assign(this,{canvas,camera,arena,controller,role,ownerKey,isGM,can3D,ui,send,beforeStart});
+ constructor({canvas,camera,scene,arena,renderer=null,controller,role,ownerKey=()=>null,isGM=()=>false,can3D=isGM,ui,send,loadRaster,screenRay=null,beforeStart=()=>{}}){
+  Object.assign(this,{canvas,camera,arena,controller,role,ownerKey,isGM,can3D,ui,send,screenRay,beforeStart});
   this.space=new SpacePainter({scene,canvas,camera,send,ui,loadRaster,controller,arena,ownerKey,renderer});this.mode3D=false;this.access3D=false;
   this.spaceControls=document.getElementById('paint-3d-controls');this.spaceToggle=document.getElementById('paint-3d-toggle');this.spaceSettings=document.getElementById('paint-3d-settings');
   this.spaceToggle?.addEventListener('click',()=>this.setMode3D(!this.mode3D));
@@ -15,7 +15,7 @@ export class CityWallPainter{
   const updateAxes=()=>{const axes=[0,0,0];for(const [axis,dir] of this.flightPointers.values())axes[axis]+=dir;const player=this.controller();if(player)player.paintAxes=axes.map(v=>clamp(v,-1,1));};
   this.clearFlight=()=>{this.flightPointers.clear();updateAxes();};
   for(const button of this.flightControls?.querySelectorAll('[data-paint-axis]')||[]){
-   button.addEventListener('pointerdown',e=>{if(!this.active||this.role()!=='fighter'||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();e.stopPropagation();button.setPointerCapture(e.pointerId);this.flightPointers.set(e.pointerId,[Number(button.dataset.paintAxis),Number(button.dataset.paintDir)]);updateAxes();});
+   button.addEventListener('pointerdown',e=>{if(!this.active||!this.mode3D||this.role()!=='fighter'||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();e.stopPropagation();button.setPointerCapture(e.pointerId);this.flightPointers.set(e.pointerId,[Number(button.dataset.paintAxis),Number(button.dataset.paintDir)]);updateAxes();});
    for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,e=>{if(this.flightPointers.delete(e.pointerId))updateAxes();e.stopPropagation();});
   }
   for(const button of this.flightControls?.querySelectorAll('[data-paint-turn]')||[]){
@@ -101,11 +101,13 @@ export class CityWallPainter{
  }
  syncPaintFlight(){
   this.clearFlight();
-  const active=this.active&&this.role()==='fighter';
-  this.controller()?.setPaintFlight(active?(this.mode3D?true:'2d'):false);
+  const active=this.active&&this.mode3D&&this.role()==='fighter';
+  const player=this.controller();
+  // Do not reset velocity, jump momentum or camera when opening ordinary 2D paint.
+  if(player&&Boolean(player.paintFlight)!==active)player.setPaintFlight(active);
   if(this.flightControls){
    this.flightControls.hidden=!active;
-   const title=this.flightControls.querySelector('span');if(title)title.textContent=this.mode3D?'3D MOVE':'2D MOVE';
+   const title=this.flightControls.querySelector('span');if(title)title.textContent='3D MOVE';
    for(const button of this.flightControls.querySelectorAll('[data-paint-turn]')){
     button.hidden=!this.mode3D;
     // Keep the existing grid layout and styling when returning to 3D.
@@ -152,19 +154,18 @@ export class CityWallPainter{
  }
  stop(){this.setActive(false);}
  pick(event){
-  if(!this.arena.outerCity||!this.controller())return null;
-  const rect=this.canvas.getBoundingClientRect();
-  const x=(event.clientX-rect.left)/rect.width*2-1;
-  const y=1-(event.clientY-rect.top)/rect.height*2;
-  this.camera.updateMatrixWorld(true);
-  const origin=this.camera.position.toArray();
-  const direction=new THREE.Vector3(x,y,.5).unproject(this.camera)
-   .sub(this.camera.position).normalize().toArray();
-  const cityWall=cityPaintHit(origin,direction,18,this.arena.world?.cityDamage||{},ROOF_PAINT_RAY_RANGE),builtSign=structureSignPaintHit(this.arena.world?.structures,origin,direction,18,ROOF_PAINT_RAY_RANGE),hit=builtSign&&(!cityWall||builtSign.distance<cityWall.distance)?builtSign:cityWall,disc=this.arena.displayPlatforms?.paint.pick(origin,direction);const player=this.controller()?.root?.position;
+  if(!this.arena?.outerCity||!this.controller())return null;
+  const rect=this.canvas.getBoundingClientRect();if(!rect.width||!rect.height)return null;
+  let ray=this.screenRay?.(event,rect);
+  if(!ray){const x=(event.clientX-rect.left)/rect.width*2-1,y=1-(event.clientY-rect.top)/rect.height*2;
+   this.camera.updateMatrixWorld(true);const origin=new THREE.Vector3().setFromMatrixPosition(this.camera.matrixWorld);
+   ray={origin:origin.toArray(),direction:new THREE.Vector3(x,y,.5).unproject(this.camera).sub(origin).normalize().toArray()};}
+  const {origin,direction}=ray;
+  const cityWall=cityPaintHit(origin,direction,18,this.arena.world?.cityDamage||{},ROOF_PAINT_RAY_RANGE,CITY_PAINT_DECAL_OUTSET),builtSign=structureSignPaintHit(this.arena.world?.structures,origin,direction,18,ROOF_PAINT_RAY_RANGE),hit=builtSign&&(!cityWall||builtSign.distance<cityWall.distance)?builtSign:cityWall,disc=this.arena.displayPlatforms?.paint.pick(origin,direction);const player=this.controller()?.root?.position;
   const wall=hit&&isRooftopPaintWall(hit.wall)&&!paintPointInReach(player?.toArray(),hit.position,hit.wall)?null:hit;
   const near=disc&&player&&disc.point.distanceTo(player.clone().add(new THREE.Vector3(0,1.4,0)))<=19;
   const existing=near&&(!wall||disc.distance<(wall.distance??Infinity))?disc:wall;
-  const space=this.space.pickSurface(event,player);return space&&(!existing||space.distance<(existing.distance??Infinity))?space:existing;
+  const space=this.space.pickSurface(event,player,ray);return space&&(!existing||space.distance<(existing.distance??Infinity))?space:existing;
  }
  consume(event){
   event.preventDefault();event.stopImmediatePropagation();
@@ -200,7 +201,9 @@ export class CityWallPainter{
   this.consume(event);this.guidePointer=null;
   if(this.paintTouches.has(event.pointerId)||this.mouseOrbit||(!this.paintTouches.size&&(this.pointer!=null||this.space.pointer!=null)))return;
   this.canvas.setPointerCapture(event.pointerId);
-  this.paintTouches.set(event.pointerId,{start:event,last:event});
+  // Keep the first touch's actual hit while waiting to distinguish drawing from pinch.
+  const startHit=!this.mode3D&&!this.paintTouches.size?this.pick(event):undefined;
+  this.paintTouches.set(event.pointerId,{start:event,last:event,startHit});
   if(this.paintTouches.size>1){
    if(!this.touchCamera&&this.touchDrawing)this.finishTouchStroke();
    this.touchCamera=true;this.touchPair=this.pairMetrics();
@@ -214,7 +217,7 @@ export class CityWallPainter{
   if(this.mode3D&&this.tool==='eyedropper')return;
   if(!this.touchDrawing){
    if(Math.hypot(event.clientX-touch.start.clientX,event.clientY-touch.start.clientY)<3)return;
-   this.touchDrawing=true;this.paintDown(touch.start,false);
+   this.touchDrawing=true;this.paintDown(touch.start,false,touch.startHit);
   }
   this.paintMove(event);
  }
@@ -224,7 +227,7 @@ export class CityWallPainter{
   if(!this.touchCamera){
    if(this.mode3D&&this.tool==='eyedropper'){if(event.type==='pointerup')this.pick3DColor(event);}
    else{
-    if(event.type==='pointerup'&&!this.touchDrawing)this.paintDown(touch.start,false);
+    if(event.type==='pointerup'&&!this.touchDrawing)this.paintDown(touch.start,false,touch.startHit);
     if(this.touchDrawing||event.type==='pointerup')this.paintUp(event);
    }
   }
@@ -279,13 +282,13 @@ export class CityWallPainter{
   }
   this.paintUp(event);
  }
- paintDown(event,capture=true){
+ paintDown(event,capture=true,startHit=undefined){
   if(!this.active||this.pointer!==null)return;
   // Reserve middle mouse for GM camera orbit, not paint input swallowing.
   if(event.button!==0&&event.pointerType==='mouse')return;
   this.consume(event);
   if(this.mode3D){if(this.tool==='eyedropper'){this.pick3DColor(event);return;}this.space.down(event,{tool:this.tool,color:this.color,size:this.size,thickness:this.thickness,distance:this.distance},capture);return;}
-  const hit=this.pick(event);
+  const hit=startHit===undefined?this.pick(event):startHit;
   if(!hit){this.ui.toast('Aim at a nearby wall, sign, pink disc or 3D surface');return;}
   this.pointer=event.pointerId;
   if(capture)this.canvas.setPointerCapture(event.pointerId);

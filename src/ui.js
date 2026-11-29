@@ -609,7 +609,8 @@ export class TempleUI extends EventTarget{
   refreshGalleryGuideAttention(){const key=this.galleryGuideKey();let read=this.galleryGuideReadKey===key;try{read=read||localStorage.getItem(key)==='1';}catch{}$('gallery-guide').classList.toggle('guide-unread',!read);}
   markGalleryGuideRead(){const key=this.galleryGuideKey();this.galleryGuideReadKey=key;try{localStorage.setItem(key,'1');}catch{}$('gallery-guide').classList.remove('guide-unread');}
   openPanel(name,fromJourney=false){if(!this.self||this.operationPrompts?.editor)return;if(name!=='shop')this.shopGift=null;if(this.self.gmSpectatorPreview&&['gm','editor','help','sky-color','terrain-style','wing-manage','wing-painter','wing-personal-painter','wing-player-preview','shop-prices'].includes(name))return;
-     if(['gm','gm-artworks','wing-manage','shop-prices','wing-player-preview','wing-painter'].includes(name)&&!this.self.profile?.admin)return;
+     if(['gm','wing-manage','shop-prices','wing-player-preview','wing-painter'].includes(name)&&!this.self.profile?.admin)return;
+     if(name==='gm-artworks'&&!this.self.profile?.admin)return;
      if(name==='entry-settings'&&!this.self.profile?.admin)return;
      if(name==='wanted-gm'&&(!this.self.profile?.admin||this.self.gmSpectatorPreview))return;
      // Sky editing is a separate GM capability; retain the existing SUPPORT access contract.

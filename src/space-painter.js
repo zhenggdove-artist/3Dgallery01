@@ -274,8 +274,9 @@ export class SpacePainter{
   const color=this.renderedStrokes.find(s=>s.id===range.id)?.color;
   return /^#[0-9a-f]{6}$/i.test(color||'')?color.toLowerCase():null;
  }
- pickSurface(event,player){
-  if(!this.saved||!player||!this.setRay(event))return null;
+ pickSurface(event,player,paintRay=null){
+  if(!this.saved||!player)return null;
+  if(paintRay){this.ray.ray.origin.fromArray(paintRay.origin);this.ray.ray.direction.fromArray(paintRay.direction);}else if(!this.setRay(event))return null;
   const picked=closestSurfaceHit(this.pages,this.ray);if(!picked)return null;
   const {hit,range}=picked;
   if(hit.point.distanceTo(player.clone().add(new THREE.Vector3(0,1.4,0)))>19||!this.archiveIds.has(range.id))return null;

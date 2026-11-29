@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import {farMesh,updateResidency} from './render-residency.js';
 import {paintOwnerStrokes} from './paint-composite.js';
-import {CITY_LOTS,cityFacadeFloor,cityCollapsePosition,signPaintWall,signPaintDescriptor,signPaintPoint,signPaintAvailable,structurePaintLot} from './shared/city-layout.js';
+import {CITY_LOTS,CITY_PAINT_DECAL_OUTSET,cityFacadeFloor,cityCollapsePosition,signPaintWall,signPaintDescriptor,signPaintPoint,signPaintAvailable,structurePaintLot} from './shared/city-layout.js';
 
 const WALLS=['front','back','left','right'];
 const SIZE=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches?256:512;
 function panelPoint(lot,wall,floor,u,y){
- const g=cityFacadeFloor(lot,floor),delta=.033;
+ const g=cityFacadeFloor(lot,floor),delta=CITY_PAINT_DECAL_OUTSET;
  let x,z;
  if(wall==='front'){x=g.shift+(u-.5)*g.w;z=g.setback+g.d/2+delta;}
  else if(wall==='back'){x=g.shift+(.5-u)*g.w;z=g.setback-g.d/2-delta;}

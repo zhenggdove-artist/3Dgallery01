@@ -6,15 +6,15 @@ import {PlayerController} from '../src/player-controller.js';
 import {validateState} from '../src/shared/temple-rules.js';
 import {applySpacePaint} from '../src/shared/space-paint.js';
 
-test('2D and 3D share flight controls; only 3D has rotation; leaving either restores gravity',()=>{
- const title={textContent:''},turns=[{style:{}},{style:{}}],calls=[];
+test('2D paint uses normal movement without resetting momentum; only 3D enters flight',()=>{
+ const title={textContent:''},turns=[{style:{}},{style:{}}],calls=[],player={paintFlight:false,setPaintFlight(v){this.paintFlight=v;calls.push(v);}};
  const controls={hidden:true,querySelector:()=>title,querySelectorAll:()=>turns};
- const painter=Object.assign(Object.create(CityWallPainter.prototype),{active:true,mode3D:false,role:()=> 'fighter',controller:()=>({setPaintFlight:v=>calls.push(v)}),clearFlight:()=>calls.push('clear'),flightControls:controls});
- painter.syncPaintFlight();assert.deepEqual(calls,['clear','2d']);assert.equal(controls.hidden,false);assert.equal(title.textContent,'2D MOVE');assert.ok(turns.every(b=>b.hidden));
- painter.mode3D=true;painter.syncPaintFlight();assert.deepEqual(calls.slice(-2),['clear',true]);assert.ok(turns.every(b=>!b.hidden&&b.style.display===''));
- painter.mode3D=false;painter.syncPaintFlight();assert.equal(calls.at(-1),'2d');
- painter.active=false;painter.syncPaintFlight();assert.equal(calls.at(-1),false);assert.equal(controls.hidden,true);
- painter.active=true;painter.role=()=> 'spectator';painter.syncPaintFlight();assert.equal(calls.at(-1),false);assert.equal(controls.hidden,true);
+ const painter=Object.assign(Object.create(CityWallPainter.prototype),{active:true,mode3D:false,role:()=> 'fighter',controller:()=>player,clearFlight:()=>calls.push('clear'),flightControls:controls});
+ painter.syncPaintFlight();assert.deepEqual(calls,['clear']);assert.equal(controls.hidden,true);
+ painter.mode3D=true;painter.syncPaintFlight();assert.deepEqual(calls.slice(-2),['clear',true]);assert.equal(controls.hidden,false);assert.equal(title.textContent,'3D MOVE');assert.ok(turns.every(b=>!b.hidden&&b.style.display===''));
+ painter.mode3D=false;painter.syncPaintFlight();assert.equal(calls.at(-1),false);assert.equal(controls.hidden,true);
+ painter.active=false;painter.syncPaintFlight();assert.equal(calls.at(-1),'clear');
+ painter.active=true;painter.role=()=> 'spectator';painter.syncPaintFlight();assert.equal(controls.hidden,true);
 });
 test('shared movement preserves height without input, supports six directions, and restores normal falling',()=>{
  const p=Object.assign(Object.create(PlayerController.prototype),{role:'fighter',root:{position:new THREE.Vector3(0,80,0),rotation:{y:0}},yaw:0,arena:{groundHeight:()=>0,blocked:()=>false,spacePaintClip:()=>1},jumpVelocity:new THREE.Vector3(),keys:new Set(),move:new THREE.Vector2(),updateCamera(){}});
