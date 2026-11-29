@@ -1,4 +1,8 @@
-// Social data is independent of the high-frequency game world and combat state.
+// Social membership is persisted separately; combat consumes an invalidated in-memory snapshot.
+import {playerStats} from '../src/shared/player-stats.js';
+const combatMembership=new WeakMap();
+export function teamMembershipMap(room){let map=combatMembership.get(room);if(!map){map=new Map(room.sql.exec('SELECT member,team_id FROM social_team_members').toArray().map(v=>[v.member,v.team_id]));combatMembership.set(room,map);}return map;}
+function invalidateTeams(room){combatMembership.delete(room);}
 const TEAM_LIMIT=4,FRIEND_LIMIT=200,INVITE_MS=15000;
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const rows=(room,sql,...args)=>room.sql.exec(sql,...args).toArray();
@@ -17,8 +21,9 @@ const activeKeys=(r,now)=>new Set(rows(r,'SELECT DISTINCT profile_key FROM sessi
 function playerInfo(world,key,active){
  const p=world.profiles?.[key];if(!p)return null;
  const w=p.wanted&&!p.wanted.hidden?p.wanted:null;
- return {key,name:p.name,level:p.level||1,kills:p.wantedKills||0,deaths:p.wantedDeaths||0,online:active.has(key),wanted:w?{name:w.name,website:w.website,quote:w.quote,avatar:w.avatar,crop:w.crop}:null};
+ return {key,name:p.name,color:p.color,level:p.level||1,kills:p.wantedKills||0,deaths:p.wantedDeaths||0,online:active.has(key),wanted:w?{name:w.name,website:w.website,quote:w.quote,avatar:w.avatar,crop:w.crop}:null};
 }
+function equipmentInfo(world,key){const p=world.profiles?.[key];if(!p)return null;const equipment={...p.equipment},fusion={};for(const id of Object.values(equipment)){if(id&&p.fusion?.[id])fusion[id]=p.fusion[id];}return {equipment,fusion,level:p.level||1,xp:p.xp||0,maxHp:p.maxHp,stats:playerStats(world,p)};}
 function signal(r,keys){
  const packet=JSON.stringify({type:'player-social-changed',data:{}});
  for(const key of new Set(keys.filter(Boolean)))for(const s of rows(r,'SELECT id FROM sessions WHERE profile_key=? AND expires>?',key,Date.now()))for(const ws of r.ctx.getWebSockets(s.id))if(ws.readyState===1)try{ws.send(packet);}catch{}
@@ -28,10 +33,10 @@ function snapshot(r,key,target=null){
  const now=Date.now(),world=r.readWorld(),active=activeKeys(r,now);pruneInvites(r,now);
  const info=k=>playerInfo(world,k,active);
  const team=membership(r,key),incoming=first(r,'SELECT id,sender,expires_at FROM social_team_invites WHERE target=?',key);
- return {serverNow:now,friends:rows(r,'SELECT target FROM social_friends WHERE owner=? ORDER BY created_at DESC,target',key).map(v=>info(v.target)).filter(Boolean),team:team?{id:team,members:members(r,team).map(info).filter(Boolean)}:null,
+ return {serverNow:now,friends:rows(r,'SELECT target FROM social_friends WHERE owner=? ORDER BY created_at DESC,target',key).map(v=>info(v.target)).filter(Boolean),team:team?{id:team,leaderKey:members(r,team)[0]||null,members:members(r,team).map(info).filter(Boolean)}:null,
  incoming:incoming?{id:incoming.id,sender:info(incoming.sender),expiresAt:incoming.expires_at}:null,
  outgoing:rows(r,'SELECT id,target,expires_at FROM social_team_invites WHERE sender=? ORDER BY expires_at',key).map(v=>({id:v.id,target:info(v.target),expiresAt:v.expires_at})),
- ...(target?{character:info(target)}:{})};
+ ...(target?{character:{...info(target),equip:equipmentInfo(world,target)}}:{})};
 }
 function leave(r,key){
  const t=membership(r,key),affected=members(r,t);
@@ -43,7 +48,7 @@ export function disconnectPlayerSocial(r,key){
  if(!key||online(r,key))return;
  const affected=r.ctx.storage.transactionSync(()=>{const list=leave(r,key),invites=rows(r,'SELECT sender,target FROM social_team_invites WHERE sender=? OR target=?',key,key);
  r.sql.exec('DELETE FROM social_team_invites WHERE sender=? OR target=?',key,key);return [...list,...invites.flatMap(i=>[i.sender,i.target])];});
- signal(r,affected||[]);
+ invalidateTeams(r);signal(r,affected||[]);
 }
 export async function playerSocialApi(r,request,session,url){
  const key=session.profile_key;
@@ -89,7 +94,7 @@ export async function playerSocialApi(r,request,session,url){
     let t=membership(r,invite.sender);const list=members(r,t);
     if(list.length>=TEAM_LIMIT){error='Team is full (4)';break;}
     if(!t){t=crypto.randomUUID();r.sql.exec('INSERT INTO social_team_members VALUES(?,?,?)',invite.sender,t,now);}
-    r.sql.exec('INSERT INTO social_team_members VALUES(?,?,?)',key,t,now);
+    r.sql.exec('INSERT INTO social_team_members VALUES(?,?,?)',key,t,Math.max(now,(Number(first(r,'SELECT MAX(joined_at) AS n FROM social_team_members WHERE team_id=?',t)?.n)||0)+1));
     for(const member of members(r,t))affected.add(member);
     const stale=rows(r,'SELECT target FROM social_team_invites WHERE sender=?',key);
     r.sql.exec('DELETE FROM social_team_invites WHERE sender=?',key);for(const v of stale)affected.add(v.target);
@@ -103,6 +108,6 @@ export async function playerSocialApi(r,request,session,url){
    default:error='Unknown social action';
   }
  });
- signal(r,[...affected]);if(error)return json({error},409);
+ if(b.action==='team-accept'||b.action==='team-leave')invalidateTeams(r);signal(r,[...affected]);if(error)return json({error},409);
  return json(snapshot(r,key,validTarget?target:null));
 }

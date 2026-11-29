@@ -293,14 +293,13 @@ canvas.addEventListener('auxclick',e=>{if(e.button===1&&canEditMiddleOrbit())e.p
 
 const portraitViewport=new EquipmentPortraitViewport();
 function refreshEquipmentPortrait(){
- let canvas=document.getElementById('bag-portrait');
- if(canvas?.dataset.portraitRetired){const replacement=canvas.cloneNode(false);delete replacement.dataset.portraitRetired;canvas.replaceWith(replacement);ui.bagPortraitCanvas=canvas=replacement;}
- if(ui.panelName!=='bag'||ui.bagCategory!=='equipment'||!canvas?.isConnected){if(portraitViewport.renderer)portraitViewport.close();return;}
- if(!assetsReady||!localRoot?.userData?.model)return;
- const signature=JSON.stringify([self?.key,self?.color,world?.profile?.equipment,
-  localRoot?.userData?.equipmentSignature]);
+ const own=ui.panelName==='bag'&&ui.bagCategory==='equipment';const inspected=own?null:playerSocial.portrait();let canvas=own?document.getElementById('bag-portrait'):inspected?.canvas;const root=own?localRoot:roots.get(inspected?.key);
+ if(canvas?.dataset.portraitRetired){const replacement=canvas.cloneNode(false);delete replacement.dataset.portraitRetired;canvas.replaceWith(replacement);if(own)ui.bagPortraitCanvas=replacement;canvas=replacement;}
+ if(!canvas?.isConnected||!root){if(portraitViewport.renderer)portraitViewport.close();return;}
+ if(!assetsReady||!root?.userData?.model)return;
+ const signature=JSON.stringify([own?self?.key:inspected?.key,own?self?.color:players.find(p=>p.key===inspected?.key)?.color,own?world?.profile?.equipment:players.find(p=>p.key===inspected?.key)?.profile?.equipment,root.userData.equipmentSignature]);
  try{
-  portraitViewport.sync(canvas,localRoot,signature);
+  portraitViewport.sync(canvas,root,signature);
   canvas.removeAttribute('data-render-error');
  }catch(error){
   console.warn('EQUIP paper doll retry',error);
@@ -963,7 +962,7 @@ function syncPlayers(){
   // The authoritative private world is the ONLY owner of local equipment,
   // effects and impulses. A delayed cached roster can contain older combat
   // state even after the matching HTTP/WS world has been applied.
-  for(const player of players){if(player.role!=='fighter'||player.key===self.key)continue;const root=roots.get(player.key);if(root){syncLevel(root,player.profile);arena.setPlayerName(root,player.name,player.profile?.admin);arena.setPlayerEquipment(root,player.profile?.equipment);const vital=combatVital(player.key,player.profile);setHealthBar(root,vital?.hp,vital?.maxHp);root.userData.deadUntil=player.profile?.deadUntil||0;applyShieldHit(root,player.profile);applyHitReaction(root,player.profile);statusVisuals.sync(root,player.profile?.effects);}}
+  for(const player of players){if(player.role!=='fighter'||player.key===self.key)continue;const root=roots.get(player.key);if(root){syncLevel(root,player.profile);arena.setPlayerName(root,player.name,player.profile?.admin);arena.setPlayerEquipment(root,player.profile?.equipment);const vital=combatVital(player.key,player.profile);root.userData.isTeammate=!!ui.teamKeys?.has(player.key);setHealthBar(root,vital?.hp,vital?.maxHp);root.userData.deadUntil=player.profile?.deadUntil||0;applyShieldHit(root,player.profile);applyHitReaction(root,player.profile);statusVisuals.sync(root,player.profile?.effects);}}
   for(const [key,root] of roots)if(key!==self.key&&!live.has(key)){statusVisuals.clear(root);arena.removePlayer(root);roots.delete(key);remoteTargets.delete(key);}ui.setPlayers(players);
 }
 function applyShieldHit(root,profile){
@@ -1189,7 +1188,7 @@ function update(dt,time,movementDt=dt){
   for(const [key,value] of combatVitals)if(value.revision<=(world?.revision??-1))combatVitals.delete(key);
   showFastLocalHealth();const currentVitals=combatVital(self?.key,world?.profile);
   damageNumbers.update(camera,viewWidth(),viewHeight());vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);
-  if(joined)minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector);
+  if(joined)minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector,ui.teamKeys,ui.teamColor,arena.artworks,world);
   if(joined&&controller){
    const debuffs=world?.profile?.effects||{};
    controller.status={freeze:(debuffs.freeze?.until||0)>nowMs||(debuffs.stun?.until||0)>nowMs,

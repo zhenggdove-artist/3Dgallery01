@@ -15,6 +15,7 @@ function mapPosition(value){
   {x:value[0],z:value[2]}:null;
  return value&&Number.isFinite(value.x)&&Number.isFinite(value.z)?{x:value.x,z:value.z}:null;
 }
+function star(){const e=svgElement('path');e.setAttribute('d','M 0 -5 L 1.3 -1.3 L 5 0 L 1.3 1.3 L 0 5 L -1.3 1.3 L -5 0 L -1.3 -1.3 Z');e.setAttribute('fill','#ffdd32');e.setAttribute('stroke','#846000');e.setAttribute('stroke-width','.65');return e;}
 function triangle(color,stroke){
  const element=svgElement('path');
  element.setAttribute('d','M 0 9 L -6.5 -6 L 6.5 -6 Z');
@@ -35,10 +36,9 @@ export class Minimap{
   this.next=0;
   const base=document.getElementById('map-static');
   base.append(circle(0,0,SAFE_ZONE.radius,'#b5c7ad'));
-  for(const platform of PLATFORMS)
-   base.append(circle(platform.artPosition[0],platform.artPosition[2],2.8,'#a57092'));
+
  }
- update(time,roots,selfKey,monster,monsters=[],collector=null){
+ update(time,roots,selfKey,monster,monsters=[],collector=null,teamKeys=null,teamColor=null,artworks=null,world=null){
   if(time<this.next)return;
   this.next=time+.1;
   const me=roots.get(selfKey),origin=mapPosition(me?.position);
@@ -49,12 +49,14 @@ export class Minimap{
   }
   for(const id of this.playerColors.keys())if(!roots.has(id))this.playerColors.delete(id);
   const points=[];
+  if(artworks){for(const [id,root] of artworks){if(world?.removedArtworkIds?.includes(id)||world?.artworks&&!world.artworks[id])continue;const p=mapPosition(root.position);if(p)points.push({id:'art:'+id,x:p.x,z:p.z,type:'artwork'});}}
+  else for(const p of PLATFORMS)points.push({id:'art:'+p.id,x:p.artPosition[0],z:p.artPosition[2],type:'artwork'});
   for(const [id,root] of roots){
    if(id===selfKey||!root?.visible)continue;
    const p=mapPosition(root.position);if(!p)continue;
    if(!this.playerColors.has(id))
     this.playerColors.set(id,PLAYER_COLORS[this.nextColor++%PLAYER_COLORS.length]);
-   points.push({id:'player:'+id,x:p.x,z:p.z,type:'player',color:this.playerColors.get(id)});
+   points.push({id:'player:'+id,x:p.x,z:p.z,type:'player',team:!!teamKeys?.has(id),color:teamKeys?.has(id)&&teamColor?teamColor:this.playerColors.get(id)});
   }
   const boss=monster?.active?mapPosition(monster.position):null;
   if(boss)points.push({id:'boss',x:boss.x,z:boss.z,type:'monster'});
@@ -66,7 +68,8 @@ export class Minimap{
   if(collectorPosition)
    points.push({id:'collector',x:collectorPosition.x,z:collectorPosition.z,type:'collector'});
   if(origin)points.push({id:'self',x:origin.x,z:origin.z,
-   type:'self',rotation:Number.isFinite(me.rotation?.y)?me.rotation.y:0});
+   type:'self',team:!!teamKeys?.has(selfKey),color:teamKeys?.has(selfKey)&&teamColor?teamColor:'#fffdf2',rotation:Number.isFinite(me.rotation?.y)?me.rotation.y:0});
+  for(const p of [...points])if(p.team)points.unshift({id:'halo:'+p.id,x:p.x,z:p.z,type:'team-halo',color:p.color});
   const live=new Set();
   for(const p of points){
    live.add(p.id);
@@ -74,6 +77,8 @@ export class Minimap{
    if(!node){
     if(p.type==='self')node=triangle('#fffdf2','#21343f');
     else if(p.type==='collector')node=triangle('#ac39e8','#fff');
+    else if(p.type==='artwork')node=star();
+    else if(p.type==='team-halo'){node=circle(0,0,10,'none');node.setAttribute('stroke-width','1.7');node.style.filter='drop-shadow(0 0 2px #fff)';}
     else {
      node=circle(0,0,p.type==='monster'?3.6:5.5,
       p.type==='monster'?'#ed3048':p.color);
@@ -83,13 +88,16 @@ export class Minimap{
     node.setAttribute('data-map-kind',p.type);
     this.nodes.set(p.id,node);this.layer.append(node);
    }
-   if(p.type==='self'||p.type==='collector')
+   if(p.type==='artwork')node.setAttribute('transform','translate('+p.x+' '+p.z+')');
+   else if(p.type==='self'||p.type==='collector')
     node.setAttribute('transform','translate('+p.x+' '+p.z+') rotate('+
      (p.type==='self'?-p.rotation*180/Math.PI:0)+')');
    else{
     node.setAttribute('cx',p.x);node.setAttribute('cy',p.z);
     if(p.type==='player')node.setAttribute('fill',p.color);
    }
+   if(p.type==='team-halo')node.setAttribute('stroke',p.color);
+   if(p.type==='self'||p.type==='player'){node.setAttribute('fill',p.color);node.setAttribute('stroke',p.team?'#e0f4ff':p.type==='self'?'#21343f':'#fff');}
   }
   for(const [id,node] of this.nodes)if(!live.has(id)){
    node.remove();this.nodes.delete(id);

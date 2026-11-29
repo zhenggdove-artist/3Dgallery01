@@ -484,10 +484,10 @@ export class TempleUI extends EventTarget{
   updateQuickCooldown(){let active=false;for(const b of document.querySelectorAll('#comfort-hotbar [data-quick-use]')){const overlay=b.querySelector('.comfort-cooldown');if(!overlay)continue;const remaining=Math.max(0,(this.quickCooldownUntil?.[Number(b.dataset.quickUse)]||0)-Date.now());active||=remaining>0;overlay.hidden=!remaining;overlay.textContent=remaining?(remaining/1000).toFixed(1):'';b.disabled=!!remaining||b.classList.contains('depleted');}if(!active)clearInterval(this.quickCooldownTimer);}
   renderRoster(){
     const box=$('player-roster');if(!box)return;
-    const signature=JSON.stringify(this.players.map(p=>[p.key,p.name,p.role,p.profile?.hp,p.profile?.maxHp]));
+    const team=this.teamKeys||new Set(),signature=JSON.stringify(this.players.map(p=>[p.key,p.name,p.role,p.profile?.hp,p.profile?.maxHp,team.has(p.key)]));
     if(this.rosterSignature===signature)return;this.rosterSignature=signature;
     box.replaceChildren();
-    for(const p of this.players.filter(player=>player.role==='fighter').slice(0,4)){
+    for(const p of this.players.filter(player=>player.role==='fighter').sort((a,b)=>Number(team.has(b.key))-Number(team.has(a.key))).slice(0,4)){
       const max=Math.max(1,Number(p.profile?.maxHp)||100),hp=Math.max(0,Number(p.profile?.hp)||0);
       const row=document.createElement('div');row.className='roster-player'+(p.key===this.self?.key?' roster-self':'');
       const label=document.createElement('div');label.className='roster-title';
@@ -498,7 +498,7 @@ export class TempleUI extends EventTarget{
       track.setAttribute('role','progressbar');track.setAttribute('aria-label',(p.name||'PLAYER')+' health');
       track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax',String(max));track.setAttribute('aria-valuenow',String(hp));
       const fill=document.createElement('i');fill.style.width=(p.role==='spectator'?0:Math.min(100,hp/max*100))+'%';
-      if(hp/max<.25)fill.className='critical';track.append(fill);row.append(label,track);box.append(row);
+      if(team.has(p.key))fill.style.background='#399bff';else if(hp/max<.25)fill.className='critical';track.append(fill);row.append(label,track);box.append(row);
     }
     this.scheduleRosterLayout();
   }

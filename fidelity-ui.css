@@ -1303,3 +1303,6 @@ body.panel-open #panel.terrain-style-floating{width:min(300px,calc(100vw - 16px)
 .player-team-invite header{display:flex;justify-content:space-between;align-items:center;background:#000080;color:white;padding:2px 4px;font-weight:bold}
 .player-team-invite p{margin:8px 4px;overflow-wrap:anywhere}
 .player-team-invite footer{display:flex;justify-content:flex-end;gap:4px;padding:4px}
+
+/* Read-only CHARACTER equipment inspection: shared EQUIP layout and portrait viewport. */
+.player-social-window .social-readonly-equip{clear:both;margin-top:8px;padding-top:6px;border-top:1px inset #eee}.player-social-window .social-readonly-equip .equipment-layout{grid-template-columns:minmax(42px,1fr) minmax(70px,2fr) minmax(42px,1fr);gap:3px;min-height:240px}.player-social-window .social-readonly-equip .equip-position .bag-cell{width:min(48px,100%);height:48px;box-sizing:border-box}.player-social-window .social-readonly-equip .equip-position span{overflow-wrap:anywhere;max-width:100%}.social-equip-portrait-frame{min-width:0;background:#f5f4f7;overflow:hidden}.social-equip-portrait-frame canvas{display:block;width:100%;height:100%;object-fit:contain}.player-social-window .social-readonly-equip .equip-stat-summary{margin-top:6px}

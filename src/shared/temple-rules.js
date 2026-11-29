@@ -1453,7 +1453,12 @@ function applyMonsterImpactReaction(player,target,skill,now){
   knockbackDistance:2.2,knockbackDurationMs:undefined,
   vector:[dx/length,.08,dz/length]});
 }
+// Membership is attached to the exact authoritative combat snapshot, not serialized.
+const combatTeams=new WeakMap();
+export function setCombatTeams(world,teams){combatTeams.set(world,teams);}
+export function sameCombatTeam(world,a,b){if(!a||!b||a===b)return false;const teams=combatTeams.get(world),team=teams?.get(a);return !!team&&team===teams.get(b);}
 function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dropPosition,kind='normal',hitPosition=null,forceKill=false,shotgunPellet=false,fixedDamage=false){
+   if(sameCombatTeam(world,sourceProfile?.key,targetActor.key))return {target:targetActor.key,damage:0,defeated:false,immune:true};
   // Explicit last-line guard: the goldfish school cannot damage its caster,
   // even if an actor is represented by both an id and a player key.
   if(kind==='giant-goldfish'&&(sourceProfile?.key===targetActor.key||sourceProfile===world.profiles?.[targetActor.key]))
@@ -1573,7 +1578,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
   const tracked=(field,key)=>flight[field]?.includes(key);
   const mark=(field,key)=>{flight[field]??=[];flight[field].push(key);};
   const hitPlayer=(target)=>{
-   if(tracked('hitActors',target.key)||target.key===event.owner||
+   if(tracked('hitActors',target.key)||target.key===event.owner||sameCombatTeam(world,event.owner,target.key)||
       target.role!=='fighter'||insideSafeZone(target.position))return;
    const maxHp=world.profiles?.[target.key]?.maxHp||100;
    const damage=artBombDamage(maxHp,rng);
@@ -1612,7 +1617,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
   const check=(p,blast=false)=>{
    const point=Array.isArray(p)?p:[...p];
    for(const target of actors){
-    if(tracked('hitActors',target.key)||target.key===event.owner||target.role!=='fighter')continue;
+    if(tracked('hitActors',target.key)||target.key===event.owner||sameCombatTeam(world,event.owner,target.key)||target.role!=='fighter')continue;
     const centre=[target.position[0],target.position[1]+1,target.position[2]];
     const horizontal=Math.max(0,Math.hypot(point[0]-target.position[0],
       point[2]-target.position[2])-1.02);
@@ -2166,7 +2171,7 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random){
   const range=Math.max(2,Number(params.range)||12);
   const living=[...(world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
     ...(world.monsters||[]).filter(m=>m.active&&m.hp>0).map(value=>({kind:'monster',value})),
-    ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&
+    ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&!sameCombatTeam(world,caster.key,a.key)&&
      world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
      !insideSafeZone(a.position)&&!insideArtSanctuary(a.position))
      .map(value=>({kind:'player',value}))];
@@ -2243,7 +2248,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random){
   if(!stats)continue;
   const range=Math.max(2,Number(stats.range)||12);
   const candidates=[...monsterTargets,
-   ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&
+   ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&!sameCombatTeam(world,caster.key,a.key)&&
     world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
     !insideSafeZone(a.position)&&!insideArtSanctuary(a.position))
    .map(value=>({kind:'player',value}))]
@@ -2357,7 +2362,7 @@ function tickPersistentAttacks(world,actors,now,rng){
  for(const fx of attacks){
   // The primary cast owns the endpoint; each borrowed skill retains its own
   // area, directional collider, and independently applied damage rules.
-  const targets=potentialTargets;
+  const targets=potentialTargets.filter(t=>t.kind!=='player'||!sameCombatTeam(world,fx.owner,t.value.key));
   // A cleared or expired channel may not damage anything on a late tick.
   if(fx.channel&&!world.profiles[fx.owner]?.channelWeapon){fx.expiresAt=now;fx.lastAt=now;continue;}
   // Persistent hazards must not cause a final phantom hit AFTER the visual
