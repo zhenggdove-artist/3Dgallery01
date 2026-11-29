@@ -14,12 +14,14 @@ try{
  // Preview credentials are not legacy save codes and must not grant access
  // through any fallback. Exercise the same explicit guest form contract.
  const gmBody={mode:'guest',name:'Ely',color:'#43b59a'};
+ const cap=await checked(call('/api/social-capabilities'));assert.equal(cap.previewGmAuthRevision,2);
+ const notGuest=await call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'});assert.equal(notGuest.status,400);
  const missing=await call('/api/join',gmBody);assert.equal(missing.status,401);assert.match((await missing.json()).error,/Enter the Preview GM key/);
- for(const memoryCode of ['wrong-key','ABCD']){
-  const wrong=await call('/api/join',{...gmBody,memoryCode});assert.equal(wrong.status,401);assert.equal((await wrong.json()).error,'Incorrect Preview GM key');
+ for(const previewGmKey of ['wrong-key','ABCD']){
+  const wrong=await call('/api/join',{...gmBody,previewGmKey});assert.equal(wrong.status,401);assert.equal((await wrong.json()).error,'Incorrect Preview GM key');
  }
- const wrongName=await call('/api/join',{...gmBody,name:'Alice',memoryCode:'local-fixture-only'});assert.equal(wrongName.status,400);
- const gm=await checked(call('/api/join',{...gmBody,memoryCode:'local-fixture-only'}));assert.equal(gm.self.profile.admin,true);
+ const wrongName=await call('/api/join',{...gmBody,name:'Alice',previewGmKey:'local-fixture-only'});assert.equal(wrongName.status,400);
+ const gm=await checked(call('/api/join',{...gmBody,previewGmKey:'local-fixture-only'}));assert.equal(gm.self.profile.admin,true);
  const release=await call('/api/preview-release',undefined,gm.token);assert.equal(release.status,503);assert.match((await release.json()).error,/TEMPLE_RELEASE_GITHUB_TOKEN/);
  await checked(call('/api/disconnect',{},gm.token));
  const a=await join('Alice'),b=await join('Bob'),c=await join('Carol');assert.equal(a.self.profile.admin,false);

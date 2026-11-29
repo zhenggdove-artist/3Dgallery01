@@ -145,7 +145,7 @@ export class TempleRoom extends DurableObject{
        const world=this.readWorld(),count=table=>Number(this.sql.exec('SELECT COUNT(*) AS n FROM '+table).toArray()[0].n);
        return withCors(request,json({suspended:world.environment?.spacePaintSuspended===true,strokes:world.spacePaint?.length||0,surfaces:Object.keys(world.spacePaintSurface||{}).length,archiveRows:Number(this.sql.exec("SELECT COUNT(*) AS n FROM space_paint_archive_rows WHERE key!='meta'").toArray()[0].n),checkpoints:count('space_paint_checkpoints'),checkpointParts:count('space_paint_checkpoint_parts'),geometryRevision:world.spacePaintRevision||0,surfaceRevision:world.spacePaintSurfaceRevision||0}),this.env);
       }
-      if(path==='/api/social-capabilities'&&request.method==='GET')return withCors(request,json({playerSocialV174:true,socialWindowsV172:true,artworkComments:true,preview:this.env.TEMPLE_PREVIEW==='true',commit:this.env.TEMPLE_PREVIEW==='true'?String(this.env.PREVIEW_SHA||''):null}),this.env);
+      if(path==='/api/social-capabilities'&&request.method==='GET')return withCors(request,json({playerSocialV174:true,socialWindowsV172:true,artworkComments:true,previewGmAuthRevision:2,preview:this.env.TEMPLE_PREVIEW==='true',commit:this.env.TEMPLE_PREVIEW==='true'?String(this.env.PREVIEW_SHA||''):null}),this.env);
       if(path==='/api/artwork-capabilities'&&request.method==='GET')return withCors(request,json({gmArtworkManagerV168:true,pipelineV166:true,deleteOwnArtwork:true,gif:{maxBytes:GIF_MAX_BYTES,maxEdge:GIF_MAX_EDGE,maxFrames:GIF_MAX_FRAMES,maxPixels:GIF_MAX_PIXELS,roomLimit:GIF_ROOM_LIMIT}}),this.env);
       if(path==='/api/entry-settings'&&request.method==='GET')return withCors(request,json(publicEntrySettings(this.readWorld())),this.env);
       if(path.startsWith('/api/entry-background/')&&request.method==='GET')return withCors(request,entryBackgroundResponse(this.sql,path.slice('/api/entry-background/'.length)),this.env);
@@ -219,8 +219,11 @@ export class TempleRoom extends DurableObject{
     // admin/save-code access remains available only in local no-Firebase tests.
     // Preview GM authentication is separate from legacy save-code recovery.
     // Never pass a failed administrator credential into a save-code lookup.
-    const previewGuest=this.env.TEMPLE_PREVIEW==='true'&&!firebaseEnabled&&guestRequested;
-    const previewKey=previewGuest&&typeof body.memoryCode==='string'?body.memoryCode:'';
+    const previewMode=this.env.TEMPLE_PREVIEW==='true';
+    if(previewMode&&(firebaseEnabled||!guestRequested||presentedToken))return json({error:'Preview requires isolated guest sign-in'},400);
+    const previewGuest=previewMode;
+    const suppliedPreviewKey=body.previewGmKey??body.memoryCode;
+    const previewKey=previewGuest&&typeof suppliedPreviewKey==='string'?suppliedPreviewKey:'';
     const previewGmAttempt=previewGuest&&(previewKey.length>0||String(body.name||'').trim().toLowerCase()==='ely');
     let previewAdmin=false;
     if(previewGmAttempt){
@@ -233,7 +236,7 @@ export class TempleRoom extends DurableObject{
       previewAdmin=constantTime(previewKey,expected)||constantTime(previewKey.trim(),expected);
       if(!previewAdmin)return json({error:'Incorrect Preview GM key'},401);
     }
-    const memory=identity||firebaseEnabled?'':String(body.memoryCode||body.saveCode||'').trim();
+    const memory=identity||firebaseEnabled||previewMode?'':String(body.memoryCode||body.saveCode||'').trim();
     const admin=identity?isFirebaseGm(identity,this.env):
       previewGuest?previewAdmin:
       !firebaseEnabled&&body.name==='Ely'&&memory.length>0&&

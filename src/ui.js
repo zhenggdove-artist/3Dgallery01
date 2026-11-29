@@ -207,7 +207,7 @@ export class TempleUI extends EventTarget{
        $('guest-error').textContent='';
        this.pendingLoginMode='guest';
       this.emit('join',{name:$('guest-name').value.trim(),color:$('guest-color').value,
-        mode:'guest',...(window.TEMPLE_CONFIG.preview?{memoryCode:$('preview-admin-key')?.value||''}:{}),backendUrl:window.TEMPLE_CONFIG.backendUrl});
+        mode:'guest',...(window.TEMPLE_CONFIG.preview?{previewGmKey:$('preview-admin-key')?.value||''}:{}),backendUrl:window.TEMPLE_CONFIG.backendUrl});
     });
     this.form.addEventListener('submit',event=>{
       event.preventDefault();$('entry-error').textContent='';

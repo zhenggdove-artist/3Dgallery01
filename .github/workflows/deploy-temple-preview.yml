@@ -65,7 +65,13 @@ jobs:
               const r=await get('/api/social-capabilities'),room=await r.json();
               const c=await get('/temple-config.js'),config=await c.text();
               const f=await get('/'),html=await f.text();
-              if(!h.ok||meta.sha!==sha||!r.ok||room.preview!==true||room.commit!==sha||room.socialWindowsV172!==true||room.playerSocialV174!==true||!c.ok||!config.includes(sha)||!config.includes('backendUrl:location.origin')||!f.ok||!html.includes('preview-banner.js?v='+sha))throw Error('Preview release has not converged');
+              if(!h.ok||meta.sha!==sha||!r.ok||room.preview!==true||room.commit!==sha||room.socialWindowsV172!==true||room.playerSocialV174!==true||room.previewGmAuthRevision!==2||!c.ok||!config.includes(sha)||!config.includes('backendUrl:location.origin')||!f.ok||!html.includes('preview-banner.js?v='+sha))throw Error('Preview release has not converged');
+              // Missing key on the reserved name cannot create a player/session.
+              // Confirm the actual DO auth handler, not just static asset SHA.
+              const gmProbe=await fetch(base+'/api/join',{method:'POST',headers:{'Content-Type':'application/json',Origin:base},body:JSON.stringify({mode:'guest',name:'Ely',color:'#43b59a'}),signal:AbortSignal.timeout(10000)});
+              const gmResult=await gmProbe.json();
+              if(gmProbe.status===503&&gmResult.error==='Preview GM key is not configured on the Worker')throw Error('Configure TEMPLE_ADMIN_KEY on the preview Worker');
+              if(gmProbe.status!==401||gmResult.error!=='Enter the Preview GM key')throw Error('Preview GM auth handler not ready: HTTP '+gmProbe.status+' '+String(gmResult.error||''));
               const pay=await fetch(base+'/api/wing-pay/status',{signal:AbortSignal.timeout(10000)});if(pay.status!==403)throw Error('Real payment endpoint not blocked');
               const denied=await get('/api/artwork-comments?id=invalid');if(denied.status!==401)throw Error('Comment auth check failed');
               const social=await get('/api/player-social');if(social.status!==401)throw Error('Social auth check failed');
