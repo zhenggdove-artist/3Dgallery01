@@ -170,16 +170,44 @@ try{
  assert.ok(ascent.disc&&ascent.height>190,'WRITE must lift the character to the high disc');
  assert.equal(await page.locator('[data-form="plant"]').count(),1);
  await page.locator('[data-form="plant"] textarea[name="text"]').fill('Browser-tested eternal message');
+ // Observe actual frames before submit, rather than polling a temporary
+ // object after the backend snapshot arrives. The cinematic retires reveal
+ // at finish; slow software GPU frames can miss its short lifetime.
+ await page.evaluate(()=>{
+  const w=templeTest.writer,update=w.update,save=w.saveLandingPlant;
+  const trace=window.ciWriteTrace={fall:false,showcase:false,confirmedId:null,visibleConfirmedId:null};
+  w.update=function(...args){
+   const result=update.apply(this,args);
+   if(this.phase==='fall'&&this.fallCameraActive&&this.controller()?.cameraLocked)trace.fall=true;
+   if(this.phase==='showcase'&&this.plantHalo.visible){
+    trace.showcase=true;
+    if(this.reveal?.plantId)trace.visibleConfirmedId=this.reveal.plantId;
+   }
+   return result;
+  };
+  w.saveLandingPlant=async function(...args){
+   const plant=await save.apply(this,args);
+   if(plant?.id)trace.confirmedId=plant.id;
+   return plant;
+  };
+  window.restoreCiWriteTrace=()=>{w.update=update;w.saveLandingPlant=save;};
+ });
  await page.locator('[data-form="plant"]').evaluate(f=>f.requestSubmit());
- await page.waitForFunction(()=>templeTest.ui.world?.plants?.some(p=>p.text==='Browser-tested eternal message'),null,{timeout:20000});
- await page.waitForFunction(()=>templeTest.writer.phase==='showcase'&&templeTest.writer.plantHalo.visible,null,{timeout:25000});
- await page.waitForFunction(()=>!!templeTest.writer.reveal?.plantId,null,{timeout:12000});
- assert.ok(await page.evaluate(()=>templeTest.writer.reveal?.plantId),'WRITE must save a plant before orbiting it');
- assert.equal(await page.evaluate(()=>templeTest.writer.fallCameraActive),true,'The WRITE camera must track the falling avatar');
+ await page.waitForFunction(()=>templeTest.ui.world?.plants?.some(p=>p.text==='Browser-tested eternal message'),null,{timeout:40000});
+ try{
+  await page.waitForFunction(()=>window.ciWriteTrace?.confirmedId&&window.ciWriteTrace?.visibleConfirmedId,null,{timeout:40000,polling:150});
+ }catch(error){
+  throw Error('WRITE confirmed reveal not observed: '+JSON.stringify(await page.evaluate(()=>({trace:window.ciWriteTrace,phase:templeTest.writer.phase,reveal:templeTest.writer.reveal,toast:document.querySelector('#toast')?.textContent}))),{cause:error});
+ }
+ const trace=await page.evaluate(()=>{window.restoreCiWriteTrace();return window.ciWriteTrace;});
+ assert.equal(trace.visibleConfirmedId,trace.confirmedId,'WRITE must visibly orbit the actual server-confirmed plant');
+ assert.equal(trace.showcase,true,'WRITE showcase must be rendered');
+ assert.equal(trace.fall,true,'The WRITE camera must track the falling avatar');
  // The cinematic clears writer.reveal asynchronously. Pin the durable
  // backend plant ID instead of dereferencing an already-retired frame.
  const plantedId=await page.evaluate(()=>templeTest.ui.world?.plants?.find(p=>p.text==='Browser-tested eternal message')?.id);
  assert.ok(plantedId,'WRITE must persist the message plant');
+ assert.equal(plantedId,trace.confirmedId,'Visible reveal must refer to the durable server plant');
  await page.waitForFunction(id=>templeTest.arena.adventure.plants.has(id),plantedId,{timeout:20000});
  const plantGrowth=await page.evaluate(id=>{
   const root=templeTest.arena.adventure.plants.get(id);
@@ -189,7 +217,7 @@ try{
  assert.equal(plantGrowth.duration,3100);
  assert.ok(plantGrowth.start>0&&plantGrowth.full>0&&plantGrowth.now<=plantGrowth.full,'A new plant must grow from a hidden initial state');
  await page.screenshot({path:output+'/write-and-plants.png'});
- await page.waitForFunction(()=>!templeTest.writer.active,null,{timeout:10000});
+ await page.waitForFunction(()=>!templeTest.writer.active,null,{timeout:30000});
  assert.equal(await page.evaluate(()=>templeTest.controller().cameraLocked),false,'Camera must return to regular controls');
  await page.evaluate(()=>templeTest.ui.showPlantList());
  assert.ok((await page.locator('#panel-content').textContent()).includes('Browser-tested eternal message'));
