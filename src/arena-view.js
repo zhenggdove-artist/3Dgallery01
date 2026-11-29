@@ -102,7 +102,7 @@ export class TempleArena{
     const url=URL.createObjectURL(previewFile);
     new THREE.TextureLoader().load(url,texture=>{
      URL.revokeObjectURL(url);
-     if(!group.parent){texture.dispose();return;}
+     if(this.buildPreview!==group||!group.parent||group.userData.actualArtwork){texture.dispose();return;}
      texture.colorSpace=THREE.SRGBColorSpace;
      const face=group.children[0];
      face.material.map=texture;
@@ -117,11 +117,11 @@ export class TempleArena{
   async previewUploadedArtwork(upload,base){
    // Read the player's actual PNG/video/GLB from the Temple Worker before PLACE.
    if(!this.buildPreview||this.buildPreview.userData.kind!=='art-bomb')return;
-   const group=this.buildPreview,record={id:'pending-upload-'+crypto.randomUUID(),title:upload.title||'Uploaded artwork',mediaId:upload.mediaId,
+   const group=this.buildPreview;group.userData.gifAbort?.abort();const record={id:'pending-upload-'+crypto.randomUUID(),title:upload.title||'Uploaded artwork',mediaId:upload.mediaId,
     type:upload.mediaType?.startsWith('image/')?'image':upload.mediaType?.startsWith('video/')?'video':'model',mime:upload.mediaType,position:[0,0,0],appearance:{labelBackground:upload.labelBackground||'#000000'}};
    const abort=new AbortController();group.userData.gifAbort=abort;
    let root;try{root=await loadCustomArtwork(this,record,base,abort?.signal);}catch(error){if(abort?.signal.aborted)return;throw error;}finally{if(group.userData.gifAbort===abort)delete group.userData.gifAbort;}
-   if(this.buildPreview!==group){disposeArtworkRoot(root);return;}
+   if(this.buildPreview!==group||abort.signal.aborted){disposeArtworkRoot(root);return;}
    group.userData.previewTexture?.dispose();delete group.userData.previewTexture;
    disposeChildren(group);
    root.position.set(0,1.5,0);root.rotation.set(0,0,0);

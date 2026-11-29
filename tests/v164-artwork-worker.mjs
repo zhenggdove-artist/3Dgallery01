@@ -11,7 +11,7 @@ try{
  const base=await mf.ready;
  const call=(path,body,token,type='application/json')=>fetch(new URL(path,base),{method:body===undefined?'GET':'POST',headers:{'Content-Type':type,...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body,signal:AbortSignal.timeout(15000)});
  const checked=async r=>{const res=await r,data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;};
- const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.gmArtworkManagerV168,true);assert.equal(cap.pipelineV166,true);assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.gif.maxBytes,2097152);
+ const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.gmArtworkManagerV168,true);assert.equal(cap.pipelineV166,true);assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.artworkPublishIdempotentV189,true);assert.equal(cap.gif.maxBytes,2097152);
  const gm=await checked(call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'})),guest=await checked(call('/api/join',{mode:'guest',name:'Visitor',color:'#abcdee'}));
  const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('patch','2');url.searchParams.set('token',gm.token);
  socket=new WebSocket(url);const wire=[];socket.on('message',raw=>wire.push(JSON.parse(String(raw))));
@@ -30,13 +30,15 @@ try{
  const action=(token,data)=>call('/api/action',{requestId:crypto.randomUUID(),...data},token);
  const blockBuild=await action(gm.token,{action:'build',kind:'wall',position:[75,0,0],rotation:0});assert.equal(blockBuild.status,403);assert.match((await blockBuild.json()).error,/Block building/);
  const blocked=await action(gm.token,{action:'publish-art-bomb',artwork:{mediaId:uploaded.id,title:'Unregistered',position:[75,2,0]}});assert.equal(blocked.status,403);assert.match((await blocked.json()).error,/Wanted List/);
- const add=await checked(action(gm.token,{action:'add-artwork',artwork:{mediaId:uploaded.id,title:'Fixture GIF',position:[75,2,0]}}));assert.equal(add.artwork.mime,'image/gif');
+ const publish={action:'add-artwork',artwork:{mediaId:uploaded.id,title:'Fixture GIF',position:[75,2,0]}};
+ const [add,replayed]=await Promise.all([checked(action(gm.token,publish)),checked(action(gm.token,publish))]);assert.equal(add.artwork.mime,'image/gif');assert.equal(replayed.artwork.id,add.artwork.id);
+ const fresh=await checked(call('/api/world',undefined,gm.token));assert.equal(fresh.world.customArtworks.filter(a=>a.mediaId===uploaded.id).length,1);
  assert.equal((await action(guest.token,{action:'delete-own-artwork',id:add.artwork.id})).status,400);
  const addedDuplicate=await checked(action(gm.token,{action:'add-artwork',artwork:{mediaId:duplicate.id,title:'Duplicate GIF',position:[78,2,0]}}));
  assert.equal((await call('/api/wanted',{action:'gm-artwork-jump',id:add.artwork.id},guest.token)).status,400);
- const destination=await checked(call('/api/wanted',{action:'gm-artwork-jump',id:add.artwork.id},gm.token));assert.equal(destination.destination.id,add.artwork.id);assert.ok(destination.destination.position.every(Number.isFinite));
+ const destination=await checked(call('/api/wanted',{action:'gm-artwork-jump',id:add.artwork.id},gm.token));assert.equal(destination.destination.id,add.artwork.id);assert.ok(destination.destination.position.every(Number.isFinite));assert.ok(destination.destination.lookAt.every(Number.isFinite));assert.ok(Number.isFinite(destination.destination.rotation));
  const removed=await checked(action(gm.token,{action:'delete-own-artwork',id:add.artwork.id}));assert.equal(removed.removedArtworks,1);assert.ok(!removed.world.customArtworks.some(a=>a.id===add.artwork.id));assert.equal((await call('/api/art-media/'+uploaded.id)).status,404);
  const still=await call('/api/art-media/'+duplicate.id);assert.equal(still.status,200);assert.deepEqual(new Uint8Array(await still.arrayBuffer()),gif);await checked(action(gm.token,{action:'delete-own-artwork',id:addedDuplicate.artwork.id}));assert.equal((await call('/api/art-media/'+duplicate.id)).status,404);const empty=await checked(call('/api/gm/artwork-health',undefined,gm.token));assert.equal(empty.physicalBytes,0);
  const saved=await checked(call('/api/wanted',{action:'save',name:'Visitor'},guest.token));assert.equal(saved.self.name,'Visitor');const registered=await checked(call('/api/art-media',gif,guest.token,'image/gif'));assert.equal(registered.type,'image/gif');
- console.log('V166 Worker verified: GIF validation, SHA-256 dedup, range, GM permissions, reference-aware reclamation.');
+ console.log('V189 Worker verified: concurrent artwork publish idempotency, finite navigation, GIF validation, SHA-256 dedup, range, GM permissions, reference-aware reclamation.');
 }finally{socket?.terminate();await mf.dispose();}

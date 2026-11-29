@@ -39,12 +39,13 @@ function postFrame(w,source,width,height){
   catch(error){jobs.delete(id);clearTimeout(timer);source.close?.();reject(error);}
  });
 }
-async function workerPixels(s,width,height){
+const captureObsolete=(s,generation)=>s.disposed||(generation!==undefined&&(!s.copyVisible||s.generation!==generation));
+async function workerPixels(s,width,height,generation){
  const w=frameWorker();if(!w)throw Error('Offscreen worker unavailable');
  if(s.sourceKind!=='bitmap'&&typeof VideoFrame==='function'){
-  try{const pixels=await postFrame(w,new VideoFrame(s.video),width,height);s.sourceKind='videoFrame';return pixels;}catch(error){if(s.disposed||w!==worker)throw error;s.sourceKind='bitmap';}
+  try{const pixels=await postFrame(w,new VideoFrame(s.video),width,height);s.sourceKind='videoFrame';return pixels;}catch(error){if(captureObsolete(s,generation)||w!==worker)throw error;s.sourceKind='bitmap';}
  }
- const source=await captureBitmap(s.video);if(s.disposed){source.close();throw Error('Video disposed');}
+ const source=await captureBitmap(s.video);if(captureObsolete(s,generation)){source.close();throw Error('Video frame superseded');}
  const pixels=await postFrame(w,source,width,height);s.sourceKind='bitmap';return pixels;
 }
 export function flipVideoRows(pixels,width,height){
@@ -54,12 +55,12 @@ export function flipVideoRows(pixels,width,height){
 }
 // Fallback for older browsers: capture asynchronously when possible, and
 // execute any Canvas2D work in a separate task, never inside arena.render.
-async function fallbackPixels(s,width,height){
+async function fallbackPixels(s,width,height,generation){
  let bitmap=null;
  if(typeof createImageBitmap==='function'){try{bitmap=await captureBitmap(s.video);}catch{}}
  try{
   await new Promise(resolve=>setTimeout(resolve,0));
-  if(s.disposed)throw Error('Video disposed');
+  if(captureObsolete(s,generation))throw Error('Video frame superseded');
   const canvas=s.canvas??=document.createElement('canvas');
   if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
   const ctx=s.ctx??=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
@@ -68,12 +69,12 @@ async function fallbackPixels(s,width,height){
   return flipVideoRows(ctx.getImageData(0,0,width,height).data,width,height);
  }finally{bitmap?.close();}
 }
-async function readPixels(s,width,height){
+async function readPixels(s,width,height,generation){
  if(s.route!=='fallback'){
-  try{const pixels=await workerPixels(s,width,height);s.route='worker';return pixels;}
-  catch(error){if(s.disposed)throw error;s.route='fallback';}
+  try{const pixels=await workerPixels(s,width,height,generation);s.route='worker';return pixels;}
+  catch(error){if(captureObsolete(s,generation))throw error;s.route='fallback';}
  }
- return fallbackPixels(s,width,height);
+ return fallbackPixels(s,width,height,generation);
 }
 export async function createArtworkVideo(root,video,read=readPixels){
  const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read};
@@ -110,13 +111,13 @@ function scheduleCapture(s){
  if(!width||!height||(!decoded&&width===s.width&&height===s.height&&time===s.lastTime&&(frame===null||frame===s.lastFrame)))return;
  const start=performance.now(),generation=s.generation;
  // Defer even the transferable-frame construction out of the render call.
- const task=new Promise(resolve=>setTimeout(resolve,0)).then(()=>{if(s.disposed||!s.copyVisible)return null;return s.read(s,width,height);});
+ const task=new Promise(resolve=>setTimeout(resolve,0)).then(()=>{if(captureObsolete(s,generation))return null;return s.read(s,width,height,generation);});
  s.capture=task;
  task.then(pixels=>{
   if(!pixels||s.disposed||!s.copyVisible||generation!==s.generation)return;
   if(pixels.byteLength!==width*height*4)throw Error('Unexpected video frame dimensions');
   s.ready={pixels,width,height};s.lastTime=time;s.lastFrame=frame;s.error=null;
- },error=>{if(!s.disposed){s.copyFailures++;s.error=String(error.message||error);}}).catch(error=>{if(!s.disposed){s.copyFailures++;s.error=String(error.message||error);}}).finally(()=>{
+ },error=>{if(!captureObsolete(s,generation)){s.copyFailures++;s.error=String(error.message||error);}}).catch(error=>{if(!captureObsolete(s,generation)){s.copyFailures++;s.error=String(error.message||error);}}).finally(()=>{
   s.maxCopyMs=Math.max(s.maxCopyMs,performance.now()-start);if(s.capture===task)s.capture=null;
  });
 }

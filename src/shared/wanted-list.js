@@ -52,7 +52,7 @@ function destinationForCandidates(world,candidates,now,allowUnavailable){
   const state=world.artworks?.[art.id],unavailable=!!state?.holder||Number(state?.availableAt)>now;if(unavailable&&!allowUnavailable)continue;
   const layout=world.artworkLayout?.[art.id],p=layout?.position||art.position;
   if(!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite))continue;
-  const yaw=layout?.rotation?.[1]??art.platform?.artYaw??0;
+  const rawYaw=layout?.rotation?.[1]??art.platform?.artYaw??0,yaw=Number.isFinite(rawYaw)?rawYaw:0;
   const reach=Math.max(4,Math.min(12,3+Math.abs(layout?.scale?.[2]||1)));
   for(const distance of [reach,reach+2,reach+4])for(const angle of [yaw,yaw+Math.PI/4,yaw-Math.PI/4,yaw+Math.PI/2,yaw-Math.PI/2,yaw+Math.PI]){
    const x=p[0]+Math.sin(angle)*distance,z=p[2]+Math.cos(angle)*distance;
@@ -62,7 +62,7 @@ function destinationForCandidates(world,candidates,now,allowUnavailable){
    for(const deck of PLATFORMS){const k='display:'+deck.id;if((world.removedPlatformIds||[]).includes(k)||(world.removedArtworkIds||[]).includes(deck.id))continue;const override=world.platformOverrides?.[k],center=override?.position||[deck.position[0],deck.size[1],deck.position[2]],radius=override?.radius??world.artworkLayout?.[deck.id]?.platformRadius??4.8;if(center[1]<=p[1]+.5&&Math.hypot(x-center[0],z-center[2])<radius)y=Math.max(y,center[1]);}
    for(const d of world.floatingPlatforms||[])if(Math.hypot(x-d.position[0],z-d.position[2])<d.radius*2&&d.position[1]<=p[1]+.5)y=Math.max(y,d.position[1]);
    const pos=[x,y,z];
-   if(!insideArena(pos,-2)||cityBlocked(x,z,y+.002,world.cityDamage||{},.5))continue;
+   if(!pos.every(Number.isFinite)||!insideArena(pos,-2)||cityBlocked(x,z,y+.002,world.cityDamage||{},.5))continue;
    if((world.structures||[]).some(s=>{const d=dims[s.kind]||[2,2,2];return y<d[1]&&Math.abs(x-s.position[0])<d[0]/2+.5&&Math.abs(z-s.position[2])<d[2]/2+.5;}))continue;
    return {id:art.id,position:pos,rotation:Math.atan2(p[0]-x,p[2]-z),lookAt:p,...(allowUnavailable&&unavailable?{savedLocation:true}:{})};
   }

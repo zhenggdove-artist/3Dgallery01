@@ -339,11 +339,13 @@ export class PlayerController{
   }
   frameWantedArtwork(bounds,heading){
     // Behind the player, facing the exhibit. Frame both complete bounding boxes.
-    const player=new THREE.Box3().setFromObject(this.root);if(player.isEmpty())player.setFromCenterAndSize(this.root.position.clone().add(new THREE.Vector3(0,1,0)),new THREE.Vector3(2,3,2));
+    const player=new THREE.Box3();try{this.root.updateWorldMatrix(true,false);player.setFromObject(this.root);}catch{player.makeEmpty();}
+    if(player.isEmpty()||![...player.min.toArray(),...player.max.toArray()].every(Number.isFinite))player.setFromCenterAndSize(this.root.position.clone().add(new THREE.Vector3(0,1,0)),new THREE.Vector3(2,3,2));
     const combined=bounds.clone().union(player),center=combined.getCenter(new THREE.Vector3()),radius=combined.getBoundingSphere(new THREE.Sphere()).radius;
     const halfVertical=THREE.MathUtils.degToRad(this.camera.fov||50)/2,halfHorizontal=Math.atan(Math.tan(halfVertical)*Math.max(.15,this.camera.aspect||1)),half=Math.min(halfVertical,halfHorizontal);
     const distance=Math.max(7,radius/Math.sin(half)*1.18),back=new THREE.Vector3(-Math.sin(heading),0,-Math.cos(heading));
     const offset=Math.max(distance,center.clone().sub(this.root.position).dot(back)+5);const position=center.clone().addScaledVector(back,offset);position.y+=Math.max(2,Math.min(10,radius*.25));
+    if(![...position.toArray(),...center.toArray()].every(Number.isFinite)){this.wantedArtworkView=null;return;}
     this.distance=THREE.MathUtils.clamp(position.distanceTo(this.root.position),3,50);this.pitch=.15;this.wantedArtworkView={position,center,anchor:this.root.position.clone()};
   }
   updateCamera(dt,force=false){
