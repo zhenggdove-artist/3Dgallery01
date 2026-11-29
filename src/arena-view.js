@@ -1,4 +1,5 @@
 import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
+import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame} from './artwork-video-view.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {farMesh,updateResidency} from './render-residency.js';
@@ -125,7 +126,7 @@ export class TempleArena{
    disposeChildren(group);
    root.position.set(0,1.5,0);root.rotation.set(0,0,0);
    group.add(root);group.userData.actualArtwork=true;
-   root.userData.video?.play().catch(()=>{});
+   setArtworkVideoPlaying(artworkVideoOwners.get(root),!document.hidden,performance.now());
   }
   previewStructureContact(event,inputId){
    if(event?.cityLotIndex!==undefined){this.outerCity?.previewDamage(event,inputId);return;}
@@ -261,13 +262,16 @@ export class TempleArena{
      // Video decoding has its own bounded queue and never occupies image/GIF/model lanes.
      const lanes=video?(this.customVideoLanes??=Array.from({length:touch?1:2},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:touch?2:4},()=>Promise.resolve()));
      const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
-     const pending=lanes[lane].then(load);lanes[lane]=pending.then(()=>{},()=>{});
-     const task=pending.then(root=>{
+     const pending=lanes[lane].then(load);
+     const task=pending.then(async root=>{
       if(!root)return;
+      if(!this.expectedCustomIds?.has(record.id)){disposeArtworkRoot(root);return;}
+      // Restore V164's shader prewarm for video artworks, without making it an entry requirement.
+      if(video&&this.artworkCamera&&this.renderer.compileAsync){try{await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       if(!this.expectedCustomIds?.has(record.id)){disposeArtworkRoot(root);return;}
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);
      }).catch(error=>{if(this.expectedCustomIds?.has(record.id))this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:String(error.message||error)});throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
-     this.customLoads.set(record.id,task);
+     lanes[lane]=task.then(()=>{},()=>{});this.customLoads.set(record.id,task);
      // Observe background errors once per task; explicit callers can still await it.
      task.catch(error=>console.warn('Gallery artwork unavailable:',record.title,error));
     }
@@ -525,12 +529,9 @@ export class TempleArena{
     // No textures are regenerated and no shared player styling is changed.
     for(const root of this.artworks.values()){
      if(root.userData.titlePlate)updateArtworkTitleVisibility(root,viewerRoot?.position);
-     const d=root.userData,v=d.video;if(!v)continue;
+     const video=artworkVideoOwners.get(root);if(!video)continue;
      const wanted=root.visible&&!document.hidden&&camera.position.distanceToSquared(root.position)<900;
-     if(!wanted){if(d.videoPlaying||!v.paused)v.pause();d.videoPlaying=false;continue;}
-     if(!d.videoPlaying&&performance.now()>=(d.videoRetryAt||0)){
-      d.videoPlaying=true;v.play().catch(()=>{d.videoPlaying=false;d.videoRetryAt=performance.now()+1000;});
-     }
+     setArtworkVideoPlaying(video,wanted,performance.now());
     }
     if(this.monster?.visible&&this.world?.monster?.position){
       const before=this.monster.position.clone();
@@ -584,16 +585,18 @@ export class TempleArena{
   buildTextureCount(){return buildTextureCount();}
   updateImageResidency(view,now,manager=null){
    for(const root of this.artworks.values()){
-    const gif=artworkGifOwners.get(root),d=root.userData;
+    const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
+    if(video){const p=d.depthParts;root.updateWorldMatrix(true,true);const visible=root.visible&&!document.hidden&&p&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateArtworkVideoFrame(video,!!visible);continue;}
     if(gif){const p=d.depthParts;root.updateWorldMatrix(true,true);const visible=root.visible&&p&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateResidency(gif,!visible&&!d.editing,now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif');tickGif(gif,now,visible||!!d.editing);continue;}
     const image=artworkImageResidency.get(root);if(!image)continue;
     const p=d.depthParts;
     const far=!d.editing&&p&&farMesh(p.front,view)&&farMesh(p.back,view)&&farMesh(p.side,view);
     updateResidency(image,far,now,()=>{image.texture.dispose();},()=>{image.texture.needsUpdate=true;},true,manager,'artwork');
    }
-   for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);}
+   for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden);}}
   }
-  pauseArtworkVideos(){for(const root of this.artworks.values()){const d=root.userData;if(d.video){d.video.pause();d.videoPlaying=false;}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
+  pauseArtworkVideos(){for(const roots of [this.artworks.values(),this.buildPreview?.children||[]])for(const root of roots){const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,false,performance.now());updateArtworkVideoFrame(video,false);}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
+  artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.canvas.width,height:s.canvas.height,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,error:s.error}]:[];});}
   artworkRenderDefinitions(){
    // Only custom artwork definitions and layout affect this render cache.
    // HP, combat, coin and other world revisions do not invalidate it.
