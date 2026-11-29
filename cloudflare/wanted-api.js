@@ -1,5 +1,5 @@
 import {normalizeZalgo,normalizeWantedLabel,validWantedLabel,normalizeWantedAlign} from '../src/shared/wanted-style.js';
-import {wantedPage,wantedProfile,wantedDestination,gmArtworkDestination,wantedSettings,normalizeWantedBackgroundCrop,normalizeWantedZoom,normalizeWantedFlash} from '../src/shared/wanted-list.js';
+import {wantedPage,wantedProfile,wantedDestination,gmArtworkDestination,ownArtworkDestination,wantedSettings,normalizeWantedBackgroundCrop,normalizeWantedZoom,normalizeWantedFlash} from '../src/shared/wanted-list.js';
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store, private'}});
 const CHUNK=512*1024,MAX=5*1024*1024;
 const types=new Set(['image/png','image/jpeg','image/webp','image/gif','image/avif','image/bmp']);
@@ -41,7 +41,10 @@ export async function wantedApi(room,request,session,url){
  // Re-read after asynchronous body handling; don't overwrite newer gameplay.
  const live=room.world(),p=live.profiles[session.profile_key],isGM=p.admin===true;
  const owns=id=>!id||sql.exec('SELECT id FROM wanted_media WHERE id=? AND owner=?',id,p.key).toArray().length>0;
- let oldMedia=null,rename=false,destination=null;
+ let oldMedia=null,rename=false,destination=null,workUntil=null;
+ const workId=typeof body.workId==='string'&&/^[a-zA-Z0-9_-]{16,80}$/.test(body.workId)?body.workId:null;
+ const workEligible=()=>session.role==='fighter'&&p.hp>0&&p.deadUntil<=now&&!p.writeJourney&&!p.channelWeapon&&!Object.values(live.artworks||{}).some(a=>a.holder===p.key);
+ const beginWork=(mode,id=null)=>{if(!workId||!workEligible())throw Error('Finish combat or WRITE before artwork work');p.artworkWork={id:workId,mode,artworkId:id,until:now+120000};workUntil=p.artworkWork.until;};
  try{
   if(body.action==='save'){
    if(!owns(body.avatar))throw Error('Upload your own avatar');
@@ -55,13 +58,20 @@ export async function wantedApi(room,request,session,url){
    const old=wantedSettings(live),color=body.color??old.color,fontSize=body.fontSize??old.fontSize;if(!/^#[0-9a-f]{6}$/i.test(color)||!Number.isInteger(fontSize)||fontSize<8||fontSize>30)throw Error('Invalid text color or size (8–30 px)');const background=body.background??old.background;const backgroundCrop=normalizeWantedBackgroundCrop(background?(body.backgroundCrop??(background===old.background?old.backgroundCrop:null)):null);const backgroundZoom=normalizeWantedZoom(background?(body.backgroundZoom??(background===old.background?old.backgroundZoom:1)):1),flash=normalizeWantedFlash(body.flash??old.flash);const align=normalizeWantedAlign(body.align??old.align),zalgo=normalizeZalgo(body.zalgo??old.zalgo);live.wantedSettings={label,background,color,fontSize,backgroundCrop,backgroundZoom,flash,align,zalgo,revision:old.revision+1};oldMedia=old.background!==live.wantedSettings.background?old.background:null;
   }else if(body.action==='moderate'){
    if(!isGM)throw Error('GM only');const target=live.profiles[String(body.key||'')];if(!target?.wanted)throw Error('Artist not found');target.wanted.hidden=body.hidden!==false;
-  }else if(body.action==='jump'||body.action==='gm-artwork-jump'){
-   const gmJump=body.action==='gm-artwork-jump';if(gmJump&&!isGM)throw Error('GM only');
-   if(!gmJump&&(!live.profiles[String(body.key||'')]?.wanted||live.profiles[String(body.key||'')].wanted.hidden))throw Error('Artist not listed');
+  }else if(body.action==='artwork-work'){
+   if(!workId)throw Error('Invalid artwork work ID');
+   if(body.phase==='end'){if(p.artworkWork?.id!==workId)return json({ok:true,workUntil:0});delete p.artworkWork;workUntil=0;}
+   else if(body.phase==='renew'){const work=p.artworkWork;if(work?.id!==workId||!workEligible()||work.until<=now)throw Error('Artwork protection expired');if(work.mode==='edit'&&!ownArtworkDestination(live,p.key,work.artworkId,now))throw Error('Artwork is no longer available');work.until=now+120000;workUntil=work.until;}
+   else if(body.phase==='upload'){if(!p.wanted?.name&&!isGM)throw Error('Register in Wanted List first');beginWork('upload');}
+   else throw Error('Invalid artwork work phase');
+  }else if(body.action==='jump'||body.action==='gm-artwork-jump'||body.action==='own-artwork-jump'){
+   const gmJump=body.action==='gm-artwork-jump',ownJump=body.action==='own-artwork-jump';if(gmJump&&!isGM)throw Error('GM only');
+   if(!gmJump&&!ownJump&&(!live.profiles[String(body.key||'')]?.wanted||live.profiles[String(body.key||'')].wanted.hidden))throw Error('Artist not listed');
    if(session.role==='fighter'&&(p.hp<=0||p.deadUntil>now||p.channelWeapon||p.writeJourney||p.effects?.freeze?.until>now||p.effects?.root?.until>now||p.vortexSpin?.until>now||Object.values(live.artworks||{}).some(a=>a.holder===p.key)))throw Error('Cannot jump while dead, casting, immobilized or carrying artwork');
-   if(!gmJump&&now-(p.wantedJumpAt||0)<5000)throw Error('Wait 5 seconds between jumps');
-   destination=gmJump?gmArtworkDestination(live,body.id,now):wantedDestination(live,String(body.key),now,Math.random,p.wantedLastArtwork);if(!destination)throw Error('No safe artwork destination');
-   if(!gmJump){p.wantedJumpAt=now;p.wantedLastArtwork=destination.id;}
+   if(!gmJump&&!ownJump&&now-(p.wantedJumpAt||0)<5000)throw Error('Wait 5 seconds between jumps');
+   destination=ownJump?ownArtworkDestination(live,p.key,body.id,now):gmJump?gmArtworkDestination(live,body.id,now):wantedDestination(live,String(body.key),now,Math.random,p.wantedLastArtwork);if(!destination)throw Error('No safe artwork destination');
+   if(ownJump)beginWork('edit',destination.id);
+   else if(!gmJump){p.wantedJumpAt=now;p.wantedLastArtwork=destination.id;}
    if(session.role==='fighter'){
     // Update the authoritative pose before acknowledging the navigation.
     const state={position:destination.position,rotation:destination.rotation,animation:'idle',visible:true};
@@ -73,5 +83,5 @@ export async function wantedApi(room,request,session,url){
  live.revision=(live.revision||0)+1;
  room.ctx.storage.transactionSync(()=>{room.save(live);if(rename)sql.exec('UPDATE sessions SET name=? WHERE profile_key=?',p.name,p.key);if(oldMedia&&oldMedia!==p.wanted?.avatar&&oldMedia!==live.wantedSettings?.background)removeMedia(sql,oldMedia);});
  room.broadcastWorld(live);if(body.action==='settings')room.broadcast('wanted-settings',wantedSettings(live));if(rename||destination)room.broadcastRoster();
- return json({ok:true,self:p.wanted||null,name:p.name,settings:wantedSettings(live),destination});
+ return json({ok:true,self:p.wanted||null,name:p.name,settings:wantedSettings(live),destination,...(workUntil!==null?{workUntil}:{})});
 }

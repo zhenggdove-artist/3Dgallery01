@@ -9,7 +9,7 @@ const start=source.indexOf('async function confirmBuildPlacement()'),end=source.
 assert.ok(start>=0&&end>start);
 test('actual PLACE handler excludes simultaneous inputs, retains one request ID on failure and resets only after confirmation',async()=>{
  const button={disabled:false},requests=[],releases=[],draft={valid:true,publishing:false,requestId:'upload-fixture-request',artwork:{mediaId:'media',title:'Fixture',size:2,labelBackground:'#aa00cc'},position:[12,0,16]};
- const ctx={buildPlacement:draft,controller:{},artBombUploading:false,document:{getElementById:()=>button},arena:{clearBuildPreview(){}},ui:{clearBuildMode(){},toast(){}},sendAction:(action,body)=>{requests.push({action,body});return new Promise(resolve=>releases.push(resolve));}};
+ const ctx={artworkWork:null,buildPlacement:draft,controller:{},artBombUploading:false,document:{getElementById:()=>button},arena:{clearBuildPreview(){}},ui:{clearBuildMode(){},toast(){}},sendAction:(action,body)=>{requests.push({action,body});return new Promise(resolve=>releases.push(resolve));}};
  runInNewContext(source.slice(start,end),ctx);
  const first=ctx.confirmBuildPlacement();await ctx.confirmBuildPlacement();assert.equal(requests.length,1);assert.equal(button.disabled,true);
  ctx.cancelBuildPlacement();assert.equal(ctx.buildPlacement,draft);

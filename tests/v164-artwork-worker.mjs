@@ -11,7 +11,7 @@ try{
  const base=await mf.ready;
  const call=(path,body,token,type='application/json')=>fetch(new URL(path,base),{method:body===undefined?'GET':'POST',headers:{'Content-Type':type,...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body,signal:AbortSignal.timeout(15000)});
  const checked=async r=>{const res=await r,data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;};
- const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.gmArtworkManagerV168,true);assert.equal(cap.pipelineV166,true);assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.artworkPublishIdempotentV189,true);assert.equal(cap.gif.maxBytes,2097152);
+ const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.gmArtworkManagerV168,true);assert.equal(cap.pipelineV166,true);assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.artworkPublishIdempotentV189,true);assert.equal(cap.artworkWorkV191,true);assert.equal(cap.gif.maxBytes,2097152);
  const gm=await checked(call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'})),guest=await checked(call('/api/join',{mode:'guest',name:'Visitor',color:'#abcdee'}));
  const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('patch','2');url.searchParams.set('token',gm.token);
  socket=new WebSocket(url);const wire=[];socket.on('message',raw=>wire.push(JSON.parse(String(raw))));
@@ -42,6 +42,9 @@ try{
  const saved=await checked(call('/api/wanted',{action:'save',name:'Visitor'},guest.token));assert.equal(saved.self.name,'Visitor');const registered=await checked(call('/api/art-media',gif,guest.token,'image/gif'));assert.equal(registered.type,'image/gif');
  // Exercise the player's PLACE path as a registered fighter as well as the GM add path above.
  await checked(call('/api/wanted',{action:'save',name:'Ely'},gm.token));
+ const workId=crypto.randomUUID();
+ const work=await checked(call('/api/wanted',{action:'artwork-work',phase:'upload',workId},gm.token));assert.ok(work.workUntil>Date.now());
+ assert.equal((await action(gm.token,{action:'attack',direction:[0,0,1]})).status,400);
  const placementMedia=await checked(call('/api/art-media',gif,gm.token,'image/gif'));
  const pos=[...destination.destination.position];pos[1]+=1.5;
  const place={action:'publish-art-bomb',size:1,artwork:{mediaId:placementMedia.id,title:'PLACE concurrency',position:pos}};
@@ -49,5 +52,11 @@ try{
  assert.equal(placed.artwork.id,again.artwork.id);assert.equal(placed.artwork.bomb,true);
  const retry=await checked(action(gm.token,{...place,requestId:placementId}));assert.equal(retry.artwork.id,placed.artwork.id);
  assert.equal((await checked(call('/api/world',undefined,gm.token))).world.customArtworks.filter(a=>a.mediaId===placementMedia.id).length,1);
- console.log('V189 Worker verified: concurrent artwork publish idempotency, finite navigation, GIF validation, SHA-256 dedup, range, GM permissions, reference-aware reclamation.');
+ await checked(call('/api/wanted',{action:'artwork-work',phase:'end',workId},gm.token));
+ const editId=crypto.randomUUID();assert.equal((await call('/api/wanted',{action:'own-artwork-jump',id:placed.artwork.id,workId:editId},guest.token)).status,400);
+ const edit=await checked(call('/api/wanted',{action:'own-artwork-jump',id:placed.artwork.id,workId:editId},gm.token));assert.equal(edit.destination.id,placed.artwork.id);assert.ok(edit.workUntil>Date.now());
+ await checked(call('/api/wanted',{action:'artwork-work',phase:'renew',workId:editId},gm.token));
+ await checked(call('/api/wanted',{action:'artwork-work',phase:'end',workId:editId},gm.token));
+ assert.equal((await checked(call('/api/world',undefined,gm.token))).world.profile.artworkProtectedUntil,0);
+ console.log('V191 Worker verified: artwork work authorization and exact owner navigation, concurrent artwork publish idempotency, finite navigation, GIF validation, SHA-256 dedup, range, GM permissions, reference-aware reclamation.');
 }finally{socket?.terminate();await mf.dispose();}

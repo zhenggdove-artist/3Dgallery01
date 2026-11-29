@@ -279,7 +279,7 @@ export function publicProfile(profile,spacePaintSuspended=false){
   return {key:profile.key,name:profile.name,color:profile.color,wallet:profile.admin?'∞':profile.wallet,hp:profile.hp,maxHp:profile.maxHp,
     level:profile.level,xp:profile.xp,mana:profile.mana??manaCapacity(profile.level),maxMana:manaCapacity(profile.level),consumableCooldownUntil:0,restorativeCooldowns:clone(profile.restorativeCooldowns||{health:profile.consumableCooldownUntil||0,mana:profile.consumableCooldownUntil||0}),lastWingCanvasGrant:clone(profile.lastWingCanvasGrant||null),wingTrialDraws:profile.wingTrialDraws||0,wingPaidDraws:Math.max(0,Number(profile.wingPaidDraws)||0),wingDesignCredits:Math.max(0,Number(profile.wingDesignCredits)||0),deadUntil:profile.deadUntil,lastRespawnAt:profile.lastRespawnAt||0,
     respawnPosition:clone(profile.respawnPosition||null),
-    spawnProtectedUntil:profile.spawnProtectedUntil||0,lastKilledBy:profile.lastKilledBy||null,equipment:clone(profile.equipment),shield:clone(profile.shield||null),hitReaction:profile.hitReaction||null,whipPull:profile.whipPull||null,tidePush:profile.tidePush||null,vortexSpin:profile.vortexSpin||null,effects:clone(profile.effects||{}),admin:profile.admin,spacePaintEnabled:canSpacePaint(profile,spacePaintSuspended),spacePaintEpoch:profile.spacePaintEpoch||0,gmInvincible:profile.admin&&profile.gmInvincible!==false,gmFusionChance:profile.admin?(Number.isFinite(profile.gmFusionChance)?profile.gmFusionChance:1):undefined};
+    spawnProtectedUntil:profile.spawnProtectedUntil||0,artworkProtectedUntil:profile.artworkWork?.until||0,lastKilledBy:profile.lastKilledBy||null,equipment:clone(profile.equipment),shield:clone(profile.shield||null),hitReaction:profile.hitReaction||null,whipPull:profile.whipPull||null,tidePush:profile.tidePush||null,vortexSpin:profile.vortexSpin||null,effects:clone(profile.effects||{}),admin:profile.admin,spacePaintEnabled:canSpacePaint(profile,spacePaintSuspended),spacePaintEpoch:profile.spacePaintEpoch||0,gmInvincible:profile.admin&&profile.gmInvincible!==false,gmFusionChance:profile.admin?(Number.isFinite(profile.gmFusionChance)?profile.gmFusionChance:1):undefined};
 }
 
 export function worldProfileView(world,actorKey,now){
@@ -409,6 +409,7 @@ export function applyAction(world,actor,body,context={}){
    wingDrawAdmin=['gm-wing-draw','gm-wing-publish','gm-wing-update','gm-wing-remove','gm-wing-set-rate'].includes(body.action)?world.profiles?.[actor.key]?.admin===true:null,
    profile=ensureProfile(world,actor.key,actor.name,actor.color,now,
     ['gm-wing-draw','gm-wing-publish','gm-wing-update','gm-wing-remove','gm-wing-set-rate'].includes(body.action)?wingDrawAdmin:actor.admin);
+  if(artworkWorkProtected(profile,now)&&(['throw-artwork','pickup-artwork','destroy','monster-hit'].includes(body.action)||(body.action==='attack'&&body.phase!=='channel-stop')))return {error:'Finish artwork work before fighting'};
   if(['gm-player-level','gm-wing-canvas'].includes(body.action)){
    if(!profile.admin||actor.admin!==true)return {error:'GM only'};
    const target=world.profiles[String(body.targetKey||'')];
@@ -1433,7 +1434,7 @@ function attack(world,profile,actor,body,context,now){
 }
 
 function applyMonsterImpactReaction(player,target,skill,now){
- if(!player||(player.admin&&player.gmInvincible!==false)||(player.spawnProtectedUntil||0)>now||player.hp<=0)return;
+ if(!player||artworkWorkProtected(player,now)||(player.admin&&player.gmInvincible!==false)||(player.spawnProtectedUntil||0)>now||player.hp<=0)return;
   if(skill?.motion==='freeze'){
    // Apply an authoritative 80% movement slow for precisely two seconds.
    // Never use the full immobilising "freeze" status for this ability.
@@ -1455,6 +1456,7 @@ function applyMonsterImpactReaction(player,target,skill,now){
 }
 // Membership is attached to the exact authoritative combat snapshot, not serialized.
 const combatTeams=new WeakMap();
+export function artworkWorkProtected(profile,now=Date.now()){return (profile?.artworkWork?.until||0)>now;}
 export function setCombatTeams(world,teams){combatTeams.set(world,teams);}
 export function sameCombatTeam(world,a,b){if(!a||!b||a===b)return false;const teams=combatTeams.get(world),team=teams?.get(a);return !!team&&team===teams.get(b);}
 function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dropPosition,kind='normal',hitPosition=null,forceKill=false,shotgunPellet=false,fixedDamage=false){
@@ -1464,7 +1466,7 @@ function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dropPosit
   if(kind==='giant-goldfish'&&(sourceProfile?.key===targetActor.key||sourceProfile===world.profiles?.[targetActor.key]))
     return {target:targetActor.key,damage:0,defeated:false,immune:true};
   const target=world.profiles[targetActor.key];if(!target||target.hp<=0||target.deadUntil>now)return null;
-   if((target.spawnProtectedUntil||0)>now)return {target:targetActor.key,damage:0,defeated:false,immune:true};
+   if(artworkWorkProtected(target,now)||(target.spawnProtectedUntil||0)>now)return {target:targetActor.key,damage:0,defeated:false,immune:true};
   const stats=refreshStats(world,target,now);if(target.admin&&target.gmInvincible!==false){target.hp=target.maxHp;return {target:targetActor.key,damage:0,defeated:false,immune:true};}
   const reduction=0;
   // The frying pan's self-damage is exactly 15 HP, not armour/shield
@@ -1509,7 +1511,7 @@ function removeStructure(world,profile,actor,body,now){
 function plant(world,profile,actor,body,now){const text=String(body.text||'').trim();if((!text&&!body.media)||text.length>500)return {error:'Plant message must contain 1–500 characters'};if(distance2d(actor.position,[0,0,0])>SAFE_ZONE.radius+3)return {error:'Write beside the central plant'};const parent=typeof body.parentId==='string'?world.plants.find(entry=>entry.id===body.parentId):null;if(body.parentId&&!parent)return {error:'Parent plant no longer exists'};const seed=hashString(`${profile.key}:${now}`),angle=(seed%628)/100,radius=parent ? .7 : Math.min(5,Math.max(1.4,distance2d(body.position,[0,0,0]))),base=parent?.position||body.position||actor.position,position=parent?[clamp(base[0]+Math.cos(angle)*radius,-5,5),0,clamp(base[2]+Math.sin(angle)*radius,-5,5)]:[clamp(Number(base?.[0])||0,-5,5),0,clamp(Number(base?.[2])||0,-5,5)];const entry={id:id(),author:profile.name,text,media:body.media||null,position,parentId:parent?.id||null,createdAt:now};world.plants.push(entry);if(Array.isArray(profile.writeJourney?.landing)){profile.lastWriteLanding=[...profile.writeJourney.landing];profile.lastWriteLandingAt=now;}profile.writeJourney=null;if(world.plants.length>500)world.plants.shift();return {notice:parent?'Reply branch planted':'Message planted',plant:entry};}
 
 export function releasePlayerWorldState(world,playerKey,now=Date.now()){
-  let changed=false;if(world.profiles?.[playerKey]?.writeJourney){world.profiles[playerKey].writeJourney=null;changed=true;}for(const art of Object.values(world.artworks||{}))if(art.holder===playerKey){art.holder=null;art.throwEvent=null;art.availableAt=now+ARTWORK_RESPAWN_MS;changed=true;}return changed;
+  let changed=false;if(world.profiles?.[playerKey]?.artworkWork){delete world.profiles[playerKey].artworkWork;changed=true;}if(world.profiles?.[playerKey]?.writeJourney){world.profiles[playerKey].writeJourney=null;changed=true;}for(const art of Object.values(world.artworks||{}))if(art.holder===playerKey){art.holder=null;art.throwEvent=null;art.availableAt=now+ARTWORK_RESPAWN_MS;changed=true;}return changed;
 }
 
 export function addXp(world,profile,amount,now){
@@ -1716,7 +1718,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
    if(expiry<now-2000)delete world.channelContactLocks[key];
   if(world.monster?.active)changed=tickStatus(world.monster,now,(owner,amount)=>damageMonster(world,world.profiles[owner],amount,now,rng))||changed;
   for(const mob of world.monsters||[])if(mob?.active)changed=tickStatus(mob,now,(owner,amount)=>damageMonster(world,world.profiles[owner],amount,now,rng,'status',mob))||changed;
-  for(const target of actors){const p=world.profiles[target.key];if(p&&!(p.admin&&p.gmInvincible!==false)&&(p.spawnProtectedUntil||0)<=now&&p.hp>0)changed=tickStatus(p,now,(owner,amount)=>damagePlayer(world,world.profiles[owner],target,Math.min(amount,2),now,
+  for(const target of actors){const p=world.profiles[target.key];if(p&&!artworkWorkProtected(p,now)&&!(p.admin&&p.gmInvincible!==false)&&(p.spawnProtectedUntil||0)<=now&&p.hp>0)changed=tickStatus(p,now,(owner,amount)=>damagePlayer(world,world.profiles[owner],target,Math.min(amount,2),now,
     (owner==='monster'||world.monster?.id===owner||(world.monsters||[]).some(m=>m.id===owner))?'monster':'status',target.position))||changed;}
   if(world.groundDrops.some(drop=>!(drop.expiresAt>now)))world.groundDrops=world.groundDrops.filter(drop=>drop.expiresAt>now);if(world.groundDrops.length>ECONOMY.maxGroundDrops)world.groundDrops.splice(0,world.groundDrops.length-ECONOMY.maxGroundDrops);
   if(activeFighters>0){changed=replenishHearts(world,now)||changed;changed=spawnMonsterPack(world,now,rng)||changed;}
@@ -2171,7 +2173,7 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random){
   const range=Math.max(2,Number(params.range)||12);
   const living=[...(world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
     ...(world.monsters||[]).filter(m=>m.active&&m.hp>0).map(value=>({kind:'monster',value})),
-    ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&!sameCombatTeam(world,caster.key,a.key)&&
+    ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&!artworkWorkProtected(world.profiles[a.key],now)&&!sameCombatTeam(world,caster.key,a.key)&&
      world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
      !insideSafeZone(a.position)&&!insideArtSanctuary(a.position))
      .map(value=>({kind:'player',value}))];
@@ -2248,7 +2250,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random){
   if(!stats)continue;
   const range=Math.max(2,Number(stats.range)||12);
   const candidates=[...monsterTargets,
-   ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&!sameCombatTeam(world,caster.key,a.key)&&
+   ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&!artworkWorkProtected(world.profiles[a.key],now)&&!sameCombatTeam(world,caster.key,a.key)&&
     world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
     !insideSafeZone(a.position)&&!insideArtSanctuary(a.position))
    .map(value=>({kind:'player',value}))]
@@ -2358,7 +2360,7 @@ function tickPersistentAttacks(world,actors,now,rng){
  let changed=false;
  const potentialTargets=[...(world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
   ...(world.monsters||[]).filter(v=>v.active).map(value=>({kind:'monster',value})),
-  ...actors.filter(v=>v.role==='fighter'&&!insideSafeZone(v.position)).map(value=>({kind:'player',value}))];
+  ...actors.filter(v=>v.role==='fighter'&&!artworkWorkProtected(world.profiles[v.key],now)&&!insideSafeZone(v.position)).map(value=>({kind:'player',value}))];
  for(const fx of attacks){
   // The primary cast owns the endpoint; each borrowed skill retains its own
   // area, directional collider, and independently applied damage rules.

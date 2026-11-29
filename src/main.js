@@ -252,7 +252,29 @@ const writer=new WriteCinematic({scene,controller:()=>controller,arena,ui,send:s
 const plantHover=bindPlantHover({canvas,camera,arena,controller:()=>controller,ui});
 ui.addEventListener('write-start',()=>writer.begin());
 const gun=new GunController({canvas,camera,controller:()=>controller,weapon:()=>currentTunedWeapon(),ui,attack:performAttack});
-const artEditor=new ArtworkEditor({scene,camera,canvas,arena,player:()=>localRoot,isGM:()=>!!self?.profile?.admin,ownerKey:()=>self?.key,focusArtwork:root=>{if(!controller)return;controller.artworkEditTarget=root;if(root){controller.target.copy(root.position);controller.yaw=root.rotation.y;controller.pitch=.05;controller.updateCamera(1,true);camera.updateMatrixWorld(true);}},send:sendAction,control:enabled=>{if(controller){controller.setEnabled(enabled&&!ui.panelName&&!wasDead);controller.cameraLocked=!!artEditor.mode&&artEditor.mode!=='follow';}},toast:text=>ui.toast(text)});
+let artworkWork=null;
+const artworkWorkApi=body=>network.request('/api/wanted',{method:'POST',body,timeoutMs:10000});
+function endArtworkWork(work=artworkWork){
+ if(!work||artworkWork!==work)return;
+ artworkWork=null;clearTimeout(work.timer);
+ void artworkWorkApi({action:'artwork-work',phase:'end',workId:work.id}).catch(error=>console.warn('Artwork protection release:',error.message));
+}
+async function beginArtworkWork(mode,id=null){
+ if(artworkWork)throw Error('Finish the current artwork operation first');
+ const work={id:crypto.randomUUID(),mode,until:0,timer:null};artworkWork=work;
+ const renew=async()=>{
+  if(artworkWork!==work)return;
+  try{const result=await artworkWorkApi({action:'artwork-work',phase:'renew',workId:work.id});if(artworkWork!==work)return;work.until=result.workUntil;work.timer=setTimeout(renew,30000);}
+  catch(error){if(artworkWork!==work)return;ui.toast('Artwork protection interrupted: '+error.message);if(Date.now()<work.until){work.timer=setTimeout(renew,5000);return;}if(work.mode==='edit'&&artEditor.selected)artEditor.close();else if(buildPlacement&&!buildPlacement.publishing)cancelBuildPlacement();endArtworkWork(work);}
+ };
+ try{
+  const result=await artworkWorkApi(mode==='edit'?{action:'own-artwork-jump',id,workId:work.id}:{action:'artwork-work',phase:'upload',workId:work.id});
+  if(artworkWork!==work){void artworkWorkApi({action:'artwork-work',phase:'end',workId:work.id}).catch(()=>{});throw Error('Artwork operation cancelled');}
+  if(!(result.workUntil>Date.now()))throw Error('Server did not confirm artwork protection');
+  work.until=result.workUntil;work.timer=setTimeout(renew,30000);return result;
+ }catch(error){endArtworkWork(work);throw error;}
+}
+const artEditor=new ArtworkEditor({scene,camera,canvas,arena,player:()=>localRoot,isGM:()=>!!self?.profile?.admin,ownerKey:()=>self?.key,onClose:()=>{if(artworkWork?.mode==='edit')endArtworkWork();},focusArtwork:root=>{if(!controller)return;controller.artworkEditTarget=root;if(root){controller.target.copy(root.position);controller.yaw=root.rotation.y;controller.pitch=.05;controller.updateCamera(1,true);camera.updateMatrixWorld(true);}},send:sendAction,control:enabled=>{if(controller){controller.setEnabled(enabled&&!ui.panelName&&!wasDead);controller.cameraLocked=!!artEditor.mode&&artEditor.mode!=='follow';}},toast:text=>ui.toast(text)});
 const platformDelete=new PlatformDeleteEditor({canvas,camera,arena,ui,editor:artEditor,isGM:()=>!!self?.profile?.admin,send:sendAction,controller:()=>controller,cancelBuild:cancelBuildPlacement});
 const wallPainter=new CityWallPainter({canvas,camera,scene,arena,renderer,screenRay:(event,rect)=>vhs.screenRay(event,rect),controller:()=>controller,isGM:()=>world?.profile?.admin===true,can3D:()=>world?.environment?.spacePaintSuspended!==true&&(world?.profile?.admin===true||world?.profile?.spacePaintEnabled===true),
  role:()=>self?.role,ownerKey:()=>self?.key,ui,loadRaster:id=>network.spacePaintRaster(id),send:(action,data)=>sendAction(action,data,{throwOnError:true}),
@@ -572,7 +594,24 @@ ui.addEventListener('gm-artwork-select',async event=>{
  artEditor.select(root);
 });
 ui.addEventListener('own-artwork-delete',async event=>{const {id,button}=event.detail;try{if(!(world?.customArtworks||[]).some(a=>a.id===id&&a.owner===self?.key))return;const result=await sendAction('delete-own-artwork',{id});if(result?.removedArtworks&&ui.panelName==='build'&&ui.buildTab==='manage')ui.renderPanel();}finally{if(button?.isConnected)button.disabled=false;}});
-ui.addEventListener('own-artwork-select',async event=>{if(self?.role!=='fighter'||!controller)return ui.toast('JOIN AS A FIGHTER TO EDIT');const id=event.detail.id;if(!(world?.customArtworks||[]).some(a=>a.id===id&&a.owner===self.key))return;if(artEditor.dirty)return ui.toast('請先儲存或取消目前作品修改');let root=arena.artworks.get(id);if(!root){try{await arena.loadCustomArtworks(world.customArtworks,network.base,{onlyId:id});}catch(error){return ui.toast(error.message);}root=arena.artworks.get(id);}if(!root)return ui.toast('作品尚未載入');ui.closePanel();artEditor.select(root);});
+ui.addEventListener('own-artwork-select',async event=>{
+ if(self?.role!=='fighter'||!controller)return ui.toast('JOIN AS A FIGHTER TO EDIT');
+ if(artworkWork||artBombUploading||buildPlacement)return ui.toast('Finish the current artwork operation first');
+ const id=event.detail.id;if(!(world?.customArtworks||[]).some(a=>a.id===id&&a.owner===self.key))return;
+ if(artEditor.dirty)return ui.toast('請先儲存或取消目前作品修改');
+ if(artEditor.selected)artEditor.close();
+ let work;
+ try{
+  const result=await beginArtworkWork('edit',id);work=artworkWork;
+  await navigateArtwork(result.destination);
+  let root=arena.artworks.get(id);
+  if(!root){await arena.loadCustomArtworks(world.customArtworks,network.base,{onlyId:id});root=arena.artworks.get(id);}
+  if(artworkWork!==work)throw Error('Artwork operation cancelled');
+  if(!root)throw Error('作品尚未載入');
+  ui.closePanel();artEditor.select(root);
+  if(artEditor.selected!==root)throw Error('Artwork is unavailable for editing');
+ }catch(error){if(work)endArtworkWork(work);ui.toast(error.message);}
+});
 ui.addEventListener('art-bomb-resize',event=>sendAction('resize-art-bomb',event.detail));
 
 ui.addEventListener('art-bomb-appearance-preview',event=>{
@@ -619,7 +658,7 @@ ui.addEventListener('art-bomb-appearance',async event=>{
 });
 ui.addEventListener('art-bomb-upload',async event=>{
  if(self?.role!=='fighter')return ui.toast('JOIN AS A FIGHTER TO PLACE ARTWORK');
- if(artBombUploading||buildPlacement?.publishing)return;
+ if(artBombUploading||artworkWork||buildPlacement)return;
  if(!ui.world?.profile?.wanted?.name)return ui.toast('Register in the Wanted List before uploading artwork.');
  const {files,size,title,author,labelBackground}=event.detail;
  if(!title?.trim())return ui.toast('請輸入作品名稱');
@@ -628,15 +667,18 @@ ui.addEventListener('art-bomb-upload',async event=>{
  const button=ui.content.querySelector('[data-form="art-bomb-upload"] button[type="submit"]');
  if(button)button.disabled=true;
  try{
+  await beginArtworkWork('upload');
+  const work=artworkWork;
   ui.toast('上傳中：驗證檔案並確認 Cloudflare 已儲存…');
   const upload={...await uploadArtwork(network,files,{maxBytes:8*1024*1024}),title:title.trim().slice(0,100),author:String(author||'').slice(0,100),labelBackground};
+  if(artworkWork!==work||work.until<=Date.now())throw Error('Artwork protection expired');
   ui.closePanel();
   startBuildPlacement({...upload,size,previewFile:files.find(f=>f.type.startsWith('image/'))||null});
   arena.setBuildPreview('art-bomb',controller.buildPosition(3.2),controller.root.rotation.y,true,size,files.find(f=>f.type.startsWith('image/'))||null);
   arena.previewUploadedArtwork({...upload,size},network.base).catch(error=>ui.toast('預覽讀取失敗：'+error.message));
   ui.toast('Cloudflare 已儲存 · 移動角色攜帶作品，再按 PLACE');
  }catch(error){ui.toast(error.message);}
- finally{artBombUploading=false;if(button)button.disabled=false;}
+ finally{artBombUploading=false;if(!buildPlacement&&artworkWork?.mode==='upload')endArtworkWork();if(button)button.disabled=false;}
 });
 ui.addEventListener('upload-artwork',async event=>{if(!self?.profile?.admin||artBombUploading||buildPlacement?.publishing)return;artBombUploading=true;const button=ui.content.querySelector('[data-upload-submit]');if(button)button.disabled=true;try{ui.toast('正在驗證藝術品…');const upload={...await uploadArtwork(network,event.detail.files,{maxBytes:32*1024*1024}),title:event.detail.title.trim().slice(0,100),author:String(event.detail.author||'').slice(0,100)},position=controller.buildPosition(4);position[1]+=2;const result=await sendAction('add-artwork',{artwork:{...upload,position,appearance:{labelBackground:event.detail.labelBackground||'#000000'}}});if(!result)throw Error('Artwork was not published. Retry after checking the connection.');await arena.loadCustomArtworks(world.customArtworks,network.base,{onlyId:result.artwork.id});ui.closePanel();artEditor.select(arena.artworks.get(result.artwork.id));ui.toast('藝術品已發布 · 可調整位置及表面');}catch(error){ui.toast(error.message);const status=ui.content.querySelector('[data-upload-status]');if(status)status.textContent=error.message;}finally{artBombUploading=false;if(button)button.disabled=false;}});
 ui.addEventListener('use-item',event=>{const item=itemById(event.detail);if(item&&controller)ui.toast('Use this material in BAG → FUSION');});
@@ -874,6 +916,7 @@ function applyRoleTransition(data){
    gun.end();
    network.spawnConfirmed=data.role==='fighter'&&self?.role==='fighter'&&network.spawnConfirmed;
    cancelBuildPlacement();
+   endArtworkWork();if(artEditor.selected&&!self?.profile?.admin)artEditor.close();
    self={...self,...data.self,role:data.role,seat:data.seat};
    world=data.world;players=data.players;
    controller.seat=data.seat;controller.setFollowTarget(null);controller.setRole(data.role);
@@ -1102,7 +1145,7 @@ async function confirmBuildPlacement(){
   if(result&&buildPlacement===draft){draft.publishing=false;cancelBuildPlacement();}
  }finally{draft.publishing=false;if(button)button.disabled=false;}
 }
-function cancelBuildPlacement(){if(buildPlacement?.publishing)return;buildPlacement=null;arena.clearBuildPreview();ui.clearBuildMode();}
+function cancelBuildPlacement(){if(buildPlacement?.publishing)return;buildPlacement=null;arena.clearBuildPreview();ui.clearBuildMode();if(artworkWork?.mode==='upload')endArtworkWork();}
 function followSpectator(key){if(self?.role!=='spectator')return;const target=key?roots.get(key):null;controller.setFollowTarget(target||null);spectatorFollowIndex=players.filter(player=>player.role==='fighter').findIndex(player=>player.key===key);ui.toast(target?`FOLLOWING ${players.find(player=>player.key===key)?.name||'FIGHTER'}`:'FREE SPECTATOR CAMERA');}
 function cycleSpectator(){if(self?.role!=='spectator')return;const fighters=players.filter(player=>player.role==='fighter'&&roots.get(player.key));if(!fighters.length)return followSpectator('');spectatorFollowIndex=(spectatorFollowIndex+1)%fighters.length;followSpectator(fighters[spectatorFollowIndex].key);}
 

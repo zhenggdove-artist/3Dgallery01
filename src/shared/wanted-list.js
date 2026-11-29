@@ -46,6 +46,13 @@ export function gmArtworkDestination(world,id,now=Date.now()){
  const p=PLATFORMS.find(p=>p.id===id),art=(world.customArtworks||[]).find(a=>a.id===id)||(p?{id,position:p.artPosition,platform:p}:null);
  if(!art)return null;return destinationForCandidates(world,[art],now,true);
 }
+export function ownArtworkDestination(world,key,id,now=Date.now()){
+ const art=(world.customArtworks||[]).find(a=>a.id===id&&a.owner===key);
+ if(!art||(world.removedArtworkIds||[]).includes(id))return null;
+ const state=world.artworks?.[id];
+ if(state?.holder||state?.throwEvent||Number(state?.availableAt)>now)return null;
+ return destinationForCandidates(world,[art],now,false);
+}
 function destinationForCandidates(world,candidates,now,allowUnavailable){
  const dims={cube:[2,2,2],bar:[6,2,2],cylinder:[2,2,2],wall:[5,2.5,.45],column:[1.4,4,1.4],platform:[4,.7,4],house:[5,3.8,4],tree:[1.2,4,1.2]};
  for(const art of candidates){
