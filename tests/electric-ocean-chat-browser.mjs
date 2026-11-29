@@ -8,30 +8,28 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
  await page.route('**/__ocean-r117',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0}#chat-hud{position:fixed;left:20px;top:20px;width:120px;height:80px;z-index:3;background:white}#chat-hud.chat-minimized{width:42px;height:42px}#chat-toggle{touch-action:none;width:42px;height:42px}</style><div id="chat-hud"><div id="chat-resize"><button id="chat-toggle">+</button></div></div><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script><script type="module">import {bindChatLayout} from '/src/chat-layout.js';bindChatLayout();window.chatReady=true;</script>`}));
  await page.goto(base+'/__ocean-r117');await page.waitForFunction(()=>window.chatReady);
+ // The production meadow now meets the full-sphere nebula directly. The old
+ // electric-ocean export was removed before this branch; exercise its current
+ // authored replacement on the real GPU instead of skipping the visual gate.
  const metrics=await page.evaluate(async()=>{
-  const T=await import('three'),{createElectricOcean,ELECTRIC_OCEAN_INNER}=await import('/src/grass-field.js');
+  const T=await import('three'),{createMoonlitSky,SKY_PARTICLE_COUNTS}=await import('/src/night-sky.js'),grass=await import('/src/grass-field.js');
   const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(640,400);document.body.append(renderer.domElement);
-  const scene=new T.Scene();scene.background=new T.Color('#365c92');
-  const ocean=createElectricOcean(scene,{mobile:true});
-  const land=new T.Mesh(new T.CircleGeometry(ELECTRIC_OCEAN_INNER,192),new T.MeshBasicMaterial({color:'#527b42'}));land.rotation.x=-Math.PI/2;scene.add(land);
-  const camera=new T.PerspectiveCamera(55,1.6,.1,1000);
-  const target=new T.WebGLRenderTarget(320,200);const pixels=new Uint8Array(320*200*4);
-  function sample(time){
-   ocean.update(time);renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.readRenderTargetPixels(target,0,0,320,200,pixels);
-   const colors=new Set();let pink=0;for(let i=0;i<pixels.length;i+=4){const r=pixels[i],g=pixels[i+1],b=pixels[i+2];if(r>g*1.25&&b>g*1.1&&r>65){pink++;colors.add([r>>4,g>>4,b>>4].join(','));}}
-   return {pink,colors:colors.size,pixels:Array.from(pixels)};
-  }
+  const scene=new T.Scene();scene.background=new T.Color('#101b36');const sky=createMoonlitSky(scene,renderer,{mobile:true});
+  const camera=new T.PerspectiveCamera(55,1.6,.1,1000),target=new T.WebGLRenderTarget(320,200),pixels=new Uint8Array(320*200*4);
+  const sample=time=>{sky.update(camera,time);renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.readRenderTargetPixels(target,0,0,320,200,pixels);let lit=0;const colors=new Set();for(let i=0;i<pixels.length;i+=4){if(pixels[i]+pixels[i+1]+pixels[i+2]>60)lit++;colors.add([pixels[i]>>4,pixels[i+1]>>4,pixels[i+2]>>4].join(','));}return {lit,colors:colors.size,pixels:pixels.slice()};};
   const views=[];
-  for(const [x,y] of [[ELECTRIC_OCEAN_INNER-9,4],[110,22]]){
-   camera.position.set(x,y,0);camera.lookAt(x+180,9,0);camera.updateMatrixWorld(true);
-   const a=sample(.2),b=sample(2.4);let changed=0;for(let i=0;i<a.pixels.length;i+=4){if(Math.abs(a.pixels[i]-b.pixels[i])+Math.abs(a.pixels[i+1]-b.pixels[i+1])+Math.abs(a.pixels[i+2]-b.pixels[i+2])>24)changed++;}
-   views.push({pink:a.pink,colors:a.colors,changed});
+  for(const [x,y,z] of [[1,.15,0],[0,-.15,1]]){
+   camera.position.set(75,12,20);camera.lookAt(75+x*100,12+y*100,20+z*100);camera.updateMatrixWorld(true);
+   const a=sample(.2),b=sample(7.4);let changed=0;for(let i=0;i<a.pixels.length;i+=4){if(Math.abs(a.pixels[i]-b.pixels[i])+Math.abs(a.pixels[i+1]-b.pixels[i+1])+Math.abs(a.pixels[i+2]-b.pixels[i+2])>8)changed++;}
+   views.push({lit:a.lit,colors:a.colors,changed});
   }
-  camera.position.set(ELECTRIC_OCEAN_INNER-12,7,0);camera.lookAt(ELECTRIC_OCEAN_INNER+150,12,0);renderer.setRenderTarget(null);ocean.update(3);renderer.render(scene,camera);
-  return {views,glError:renderer.getContext().getError()};
+  renderer.setRenderTarget(null);sky.update(camera,3);renderer.render(scene,camera);
+  const result={views,particles:sky.particles.geometry.attributes.position.count,expected:SKY_PARTICLE_COUNTS.mobile,draws:renderer.info.render.calls,oldOceanAbsent:!('createElectricOcean' in grass),glError:renderer.getContext().getError()};
+  target.dispose();sky.dispose();renderer.dispose();return result;
  });
- console.log('ELECTRIC_OCEAN_GPU='+JSON.stringify(metrics));
- assert.equal(metrics.glError,0);for(const m of metrics.views){assert.ok(m.pink>1500,JSON.stringify(m));assert.ok(m.colors>12,JSON.stringify(m));assert.ok(m.changed>500,JSON.stringify(m));}
+ console.log('CURRENT_NEBULA_GPU='+JSON.stringify(metrics));
+ assert.equal(metrics.glError,0);assert.equal(metrics.particles,metrics.expected);assert.equal(metrics.draws,2);assert.equal(metrics.oldOceanAbsent,true);
+ for(const m of metrics.views){assert.ok(m.lit>10000,JSON.stringify(m));assert.ok(m.colors>12,JSON.stringify(m));assert.ok(m.changed>100,JSON.stringify(m));}
  await mkdir('output/electric-ocean',{recursive:true});await page.screenshot({path:'output/electric-ocean/shoreline.png'});
  const toggle=page.locator('#chat-toggle');await toggle.click();assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'min');
  let pos=await toggle.boundingBox();await page.mouse.move(pos.x+20,pos.y+20);await page.mouse.down();await page.mouse.move(pos.x+100,pos.y+80);await page.mouse.up();
