@@ -10,7 +10,8 @@ export async function checkPreviewRelease(token,sha,githubFetch=fetch){
  };
  const [pulls,main,preview,runs]=await Promise.all([api('/pulls?state=open&head=zhenggdove-artist:preview&base=main'),api('/branches/main'),api('/branches/preview'),api('/actions/runs?head_sha='+sha+'&per_page=100')]);
  const pr=pulls.find(p=>p.head?.sha===sha&&p.head?.repo?.full_name===REPO&&p.base?.ref==='main'&&p.base?.repo?.full_name===REPO);
- if(!pr||pr.draft||preview.commit?.sha!==sha)throw Error('Current preview does not match an open PR');
+ if(preview.commit?.sha!==sha)throw Error('Current preview does not match the latest revision (live '+sha.slice(0,8)+', GitHub '+String(preview.commit?.sha||'unknown').slice(0,8)+'). Deploy and test the latest preview before publishing.');
+ if(!pr||pr.draft)throw Error('Current preview does not match an open non-draft PR to main');
  const detail=await api('/pulls/'+pr.number);
  if(detail.head?.sha!==sha||detail.base?.sha!==main.commit?.sha||detail.mergeable!==true)throw Error('PR changed or is not mergeable');
  const compare=await api('/compare/'+main.commit.sha+'...'+sha);
