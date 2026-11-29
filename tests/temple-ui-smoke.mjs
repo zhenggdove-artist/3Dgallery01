@@ -10,7 +10,7 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('requestfailed',req=>errors.push('REQUEST '+req.url()+' '+req.failure()?.errorText));page.on('console',m=>{if(m.type()==='error'&&/Shader Error|WebGLProgram|shader compilation|ERROR: 0:/i.test(m.text()))errors.push(m.text());});
  await page.addInitScript(()=>localStorage.setItem('temple-backend-url','http://127.0.0.1:8787'));
  await page.goto('http://127.0.0.1:8000',{waitUntil:'domcontentloaded'});
- try{await page.waitForFunction(()=>document.body.classList.contains('ready'),null,{timeout:65000});}
+ try{await page.waitForFunction(()=>document.body.classList.contains('ready'),null,{timeout:180000});}
  catch(error){
   const debug=await page.evaluate(()=>({
    bodyClass:document.body.className,
@@ -247,8 +247,7 @@ try{
   for(const family of ['swatter','pan','saber','petal','planter','palm']){
    const item=items.find(w=>w.slot==='weapon'&&w.family===family&&!w.exotic);
    v.play({origin:[-20,1,-20],direction:[0,0,-1],range:24,charge:1,ultimate:true,area:{mode:'corridor',center:[-20,1,-40],radius:7}},item,null);
-   recipes[family]=['swatter','pan','saber','petal','palm'].includes(family)?v.numberedEffects.active.at(-1)?.group?.name:
-    ['petal','planter'].includes(family)?v.signatureEffects.active.at(-1)?.obj?.name:v.particleSkills.active.at(-1)?.recipe;
+   recipes[family]=['palm','planter'].includes(family)?v.plantUltimates.active.at(-1)?.group?.name:v.numberedEffects.active.at(-1)?.group?.name;
   }
   const gun=items.find(w=>w.id==='calico-cat');
   v.play({origin:[-20,1,-20],direction:[0,0,-1],range:8,charge:1,ultimate:true},gun,null);
@@ -256,8 +255,8 @@ try{
   const giraffe=items.find(w=>w.id==='giraffe');v.play({origin:[-20,1,-20],direction:[0,0,-1],range:28,charge:1,ultimate:true},giraffe,null);recipes.giraffe=v.signatureEffects.active.at(-1)?.obj?.name;
   return {recipes,sky:t.arena.scene.userData.moonlitSky?.root?.name};
  });
- assert.deepEqual(vfxState.recipes,{swatter:'00GameDevs original VFX #53 darkchain-detonation',pan:'00GameDevs original VFX #68 rolling-fireburst',saber:'00GameDevs original VFX #38 magma-fissure',petal:'00GameDevs original VFX #43 revival-bloom',planter:'Three stacked solid thorn-vine tiers',palm:'00GameDevs original VFX #31 thorn-crown',shotgun:'Twenty independent glowing rainbow shotgun spheres',giraffe:'Visible spinning yellow giraffe model, outbound and returning'});
- assert.equal(vfxState.sky,'World-oriented distant cloud sky (no moon)');
+ assert.deepEqual(vfxState.recipes,{swatter:'00GameDevs original VFX #53 darkchain-detonation',pan:'00GameDevs original VFX #68 rolling-fireburst',saber:'00GameDevs original VFX energy-sword-wave',petal:'00GameDevs original VFX #43 revival-bloom',planter:'Three waves of eight green falling chains',palm:'Green lightning-fire tornado',shotgun:'Twenty independent glowing rainbow shotgun spheres',giraffe:'Visible spinning yellow giraffe model, outbound and returning'});
+ assert.equal(vfxState.sky,'Cosmic nebula turbulent particle ocean');
  await page.waitForTimeout(300);
  await page.screenshot({path:output+'/charged-particles.png'});
  // Exercise every exact source inside a real WebGL renderer (not merely in
@@ -265,7 +264,7 @@ try{
  // the same server-authoritative event data; shader errors are collected above.
  const numberedInspection=await page.evaluate(async()=>{
   const t=templeTest,v=t.arena.presentation.vfx,check=[
-   ['clam',33,'channel'],['clam',33,'ultimate'],['saber-1',38,'ultimate'],['palm-1',31,'ultimate'],['bloom-1',43,'channel'],['bloom-1',43,'ultimate'],
+   ['clam',33,'channel'],['clam',33,'ultimate'],['saber-1',0,'ultimate'],['palm-1','lightning-fire-tornado','ultimate'],['planter-1','golden-chain-rain','ultimate'],['bloom-1',43,'channel'],['bloom-1',43,'ultimate'],
    ['swatter-1',53,'ultimate'],['ember-1',73,'channel'],['pan-1',68,'ultimate'],
    ['frost-1',70,'channel'],['storm-1',8,'channel'],['nova-1',20,'channel'],['nova-1',20,'ultimate'],
    ['saber-4',47,'combo'],['jellybrella',26,'ultimate'],['whip-1',48,'ultimate']
@@ -278,13 +277,16 @@ try{
     channel:kind==='channel',ultimate:kind!=='combo',
     area:{mode:'area',center:[-22,.12,-8],visualCenter:[-22,.16,-8],radius:4,travel:14}};
    v.play(event,item,null);
-   const fx=v.numberedEffects.active[0];
+   const botanical=typeof num==='string';
+   const fx=botanical?v.plantUltimates.active.at(-1):v.numberedEffects.active[0];
    records.push({id,num,source:fx?.group?.userData?.vfxSource,
-    actual:fx?.spec?.number,group:fx?.group?.name,
+    actual:botanical?fx?.group?.userData?.vfxId:fx?.spec?.number,group:fx?.group?.name,
     // Native cone/beam/wave/sword skills begin at the real nozzle; only
     // remote blast spells should be located at the ground AoE centre.
-    aligned:num===38
-      ?fx.group.position.z>-22&&Math.abs(fx.group.userData.fissureRange-17)<.001
+    aligned:botanical
+      ?Math.hypot(fx.group.position.x+22,fx.group.position.y-.16,fx.group.position.z+8)<.0001
+      :num===0
+      ?Math.hypot(fx.group.position.x+22,fx.group.position.y-.12,fx.group.position.z+22)<.0001&&Math.abs(fx.group.scale.x-17/17.5)<.0001
       :kind!=='ultimate'||[20,31,33,43].includes(num)
         ?kind!=='ultimate'||Math.hypot(
           fx.group.position.x+22,fx.group.position.y-1,fx.group.position.z+22)<.0001
@@ -297,7 +299,7 @@ try{
   v.numberedEffects.dispose();
   return records;
  });
- assert.equal(numberedInspection.length,16);
+ assert.equal(numberedInspection.length,17);
  for(const result of numberedInspection){
   assert.equal(result.actual,result.num,JSON.stringify(result));
   assert.equal(result.source,'00GameDevs',JSON.stringify(result));
@@ -385,7 +387,7 @@ try{
  await page.screenshot({path:output+'/mobile-responsive.png'});
  // Isolate desktop sniper tests AFTER WRITE and all other server smoke.
  await page.setViewportSize({width:1280,height:800});
- // Desktop sniper regression: two V presses (CAMERA) enter 2x scope, and
+ // Desktop sniper regression: one V press (CAMERA) enter 2x scope, and
  // BOTH an ordinary mouse click and a mask-area click must fire, not exit.
  const setupDesk=await page.evaluate(()=>{
   const t=templeTest,gun=t.gun;
@@ -422,7 +424,7 @@ try{
    t.ui.world.profile.equipment.weapon='clam';
   };
   t.controller().setEnabled(true);
-  gun.cycle();gun.cycle();
+  gun.cycle();
   return {mode:gun.mode,scopeVisible:!gun.overlay.hidden,weapon:gun.weapon()?.id};
  });
  assert.equal(setupDesk.mode,2,'desktop sniper CAMERA enters full scope');

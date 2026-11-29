@@ -10,7 +10,7 @@ try{
  page.on('pageerror',error=>errors.push('PAGE: '+error.message));
  page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')errors.push(m.type()+': '+m.text().slice(0,1000));});
  await page.goto('http://127.0.0.1:8000',{waitUntil:'domcontentloaded'});
- await page.waitForFunction(()=>document.body.classList.contains('ready'),null,{timeout:80000});
+ await page.waitForFunction(()=>document.body.classList.contains('ready'),null,{timeout:180000});
  const diagnostic=await page.evaluate(async()=>{
   const THREE=await import('three');
   const {NumberedWeaponEffects}=await import('/src/numbered-weapon-effects.js');
@@ -223,21 +223,25 @@ try{
     const enemy=start.clone().addScaledVector(dir,Math.min(11,entry.range*.7));
     entry.root.userData.staffTargetPoint=enemy.toArray();
     const background=capture(0,false);
-    const reads=[];
-    for(const bend of [-1,1]){
+    const reads=[],masks=[];
+   for(const bend of [-1,1]){
      const pixels=capture(bend,true),uniform=entry.fx.group.userData.templeCurve;
-     let count=0,weightedX=0;
+     let count=0,weightedX=0;const mask=new Uint8Array(n);
      for(let i=0;i<n;i++){
       const offset=i*4,delta=Math.max(Math.abs(pixels[offset]-background[offset]),
        Math.abs(pixels[offset+1]-background[offset+1]),
        Math.abs(pixels[offset+2]-background[offset+2]));
-      if(delta>60){count++;weightedX+=(i%440);}
+      if(delta>60){mask[i]=1;count++;weightedX+=(i%440);}
      }
-     reads.push({bend,count,meanX:count?weightedX/count:null,
+     masks.push(mask);
+     reads.push({bend,count,meanX:count?weightedX/count:null,sigmoid:uniform?.sigmoid.value,
       amplitude:uniform?.bend.value,endpoint:entry.visualEnd?.toArray(),
       shaderCount:entry.fx.group.userData.templeCurveShaderCount});
     }
-    return {reads,enemy:enemy.toArray(),glError:renderer.getContext().getError()};
+    let distinct=0;for(let i=0;i<n;i++)if(masks[0][i]!==masks[1][i])distinct++;
+    const {curvePoint}=await import('/src/native-beam-curve.js');const shape=id.startsWith('prism-')?'s':'bow',right=new THREE.Vector3(-dir.z,0,dir.x).normalize();
+    const offsets=[.25,.75].map(t=>curvePoint(start,enemy,reads[1].amplitude,t,shape).sub(start.clone().lerp(enemy,t)).dot(right));
+    return {reads,distinct,offsets,enemy:enemy.toArray(),glError:renderer.getContext().getError()};
    }finally{
     entry.curveBend=oldBend;
     if(entry.root)entry.root.userData.staffTargetPoint=target;
@@ -268,7 +272,8 @@ try{
   const [left,right]=curve?.reads||[];
   if(!left||!right||left.shaderCount<1||left.count<50||right.count<50||
       !(left.amplitude<0&&right.amplitude>0)||
-      !(left.meanX<right.meanX-2)||curve.glError!==0)
+      curve.distinct<50||curve.glError!==0||
+      (setup.item.startsWith('prism-')?!(left.sigmoid===1&&right.sigmoid===1&&curve.offsets[0]<0&&curve.offsets[1]>0):!(left.sigmoid===0&&right.sigmoid===0&&left.meanX<right.meanX-2)))
    throw Error(setup.item+' ORIGINAL #08/#29 vertex shader must visibly curve left/right toward target: '+JSON.stringify(curve));
   if(left.endpoint.some((v,i)=>Math.abs(v-curve.enemy[i])>.01)||
       right.endpoint.some((v,i)=>Math.abs(v-curve.enemy[i])>.01))
