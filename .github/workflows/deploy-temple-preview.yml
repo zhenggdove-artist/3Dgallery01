@@ -27,7 +27,8 @@ jobs:
       - run: npm test
       - run: node tests/v172-social-worker.mjs
       - run: node tests/v174-player-social-worker.mjs
-      - run: npx playwright install --with-deps chrome
+      # Hosted runner Chrome is already used successfully by the V176 browser fixtures.
+      - run: google-chrome --version
       - name: Test actual Social windows, character tap and updated menu layout
         run: |
           npm run start > /tmp/temple-social-static.log 2>&1 &
