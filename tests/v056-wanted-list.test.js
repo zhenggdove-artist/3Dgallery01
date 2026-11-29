@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {wantedProfile,wantedPage,wantedDestination,countWantedDeath,wantedArtworks,wantedSettings,normalizeWantedBackgroundCrop} from '../src/shared/wanted-list.js';
+import {wantedProfile,wantedPage,wantedDestination,ownArtworkDestination,countWantedDeath,wantedArtworks,wantedSettings,normalizeWantedBackgroundCrop} from '../src/shared/wanted-list.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('Wanted profile validates links, names, crop and preserves a single avatar',()=>{
  const previous=wantedProfile({name:'Artist',website:'https://example.com',quote:'Hello',avatar:'one',crop:{x:25,y:75},useName:true},null,100);
@@ -47,3 +47,10 @@ test('V057 button style defaults and legacy saves are compatible',()=>{
 test('V058 background crop is centered for legacy settings and clamped on both axes',()=>{assert.deepEqual(normalizeWantedBackgroundCrop({x:-20,y:200}),{x:0,y:100});assert.deepEqual(normalizeWantedBackgroundCrop({x:null,y:'12'}),{x:50,y:50});assert.deepEqual(wantedSettings({wantedSettings:{background:'a',backgroundCrop:{x:25,y:75}}}).backgroundCrop,{x:25,y:75});});
 
 test('V060 legacy styles default to cover and no flashing; unsafe settings are bounded',()=>{const s=wantedSettings({wantedSettings:{backgroundZoom:8,flash:{enabled:true,color:'#FF0033',hz:99}}});assert.equal(s.backgroundZoom,3);assert.deepEqual(s.flash,{enabled:true,color:'#ff0033',hz:2});assert.equal(wantedSettings({wantedSettings:{backgroundZoom:.2}}).backgroundZoom,1);});
+
+test('exact MY ART navigation honors ownership, availability and returned thrown works',()=>{
+ const w={customArtworks:[{id:'a',owner:'artist',position:[65,2,0]},{id:'b',owner:'artist',position:[75,2,0]}],artworkLayout:{b:{position:[70,2,0]}},artworks:{b:{availableAt:200,throwEvent:{time:10}}},cityDamage:{}};
+ assert.equal(ownArtworkDestination(w,'other','b',300),null);assert.equal(ownArtworkDestination(w,'artist','b',100),null);
+ const d=ownArtworkDestination(w,'artist','b',300);assert.equal(d.id,'b');assert.deepEqual(d.lookAt,[70,2,0]);
+ w.artworks.b.holder='other';assert.equal(ownArtworkDestination(w,'artist','b',300),null);
+});

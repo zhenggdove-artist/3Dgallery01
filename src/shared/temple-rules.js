@@ -1581,7 +1581,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
   const mark=(field,key)=>{flight[field]??=[];flight[field].push(key);};
   const hitPlayer=(target)=>{
    if(tracked('hitActors',target.key)||target.key===event.owner||sameCombatTeam(world,event.owner,target.key)||
-      target.role!=='fighter'||insideSafeZone(target.position))return;
+      target.role!=='fighter'||artworkWorkProtected(world.profiles[target.key],now)||insideSafeZone(target.position))return;
    const maxHp=world.profiles?.[target.key]?.maxHp||100;
    const damage=artBombDamage(maxHp,rng);
    const hit=damagePlayer(world,owner,target,damage,now,bomb?'art-bomb':'artwork',

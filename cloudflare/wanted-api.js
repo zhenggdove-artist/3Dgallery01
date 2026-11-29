@@ -1,5 +1,5 @@
 import {normalizeZalgo,normalizeWantedLabel,validWantedLabel,normalizeWantedAlign} from '../src/shared/wanted-style.js';
-import {wantedPage,wantedProfile,wantedDestination,gmArtworkDestination,ownArtworkDestination,wantedSettings,normalizeWantedBackgroundCrop,normalizeWantedZoom,normalizeWantedFlash} from '../src/shared/wanted-list.js';
+import {wantedPage,wantedProfile,wantedDestination,gmArtworkDestination,ownArtworkDestination,availableOwnArtwork,wantedSettings,normalizeWantedBackgroundCrop,normalizeWantedZoom,normalizeWantedFlash} from '../src/shared/wanted-list.js';
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store, private'}});
 const CHUNK=512*1024,MAX=5*1024*1024;
 const types=new Set(['image/png','image/jpeg','image/webp','image/gif','image/avif','image/bmp']);
@@ -61,7 +61,7 @@ export async function wantedApi(room,request,session,url){
   }else if(body.action==='artwork-work'){
    if(!workId)throw Error('Invalid artwork work ID');
    if(body.phase==='end'){if(p.artworkWork?.id!==workId)return json({ok:true,workUntil:0});delete p.artworkWork;workUntil=0;}
-   else if(body.phase==='renew'){const work=p.artworkWork;if(work?.id!==workId||!workEligible()||work.until<=now)throw Error('Artwork protection expired');if(work.mode==='edit'&&!ownArtworkDestination(live,p.key,work.artworkId,now))throw Error('Artwork is no longer available');work.until=now+120000;workUntil=work.until;}
+   else if(body.phase==='renew'){const work=p.artworkWork;if(work?.id!==workId||!workEligible()||work.until<=now)throw Error('Artwork protection expired');if(work.mode==='edit'&&!availableOwnArtwork(live,p.key,work.artworkId,now))throw Error('Artwork is no longer available');work.until=now+120000;workUntil=work.until;}
    else if(body.phase==='upload'){if(!p.wanted?.name&&!isGM)throw Error('Register in Wanted List first');beginWork('upload');}
    else throw Error('Invalid artwork work phase');
   }else if(body.action==='jump'||body.action==='gm-artwork-jump'||body.action==='own-artwork-jump'){
