@@ -114,6 +114,8 @@ assert.ok(worldAfterPlant.world.plants.some(p=>p.id===planted.plant.id));
 
 // 1x1 valid PNG; backend checks authenticated session and media provenance.
 const png=Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9kAAAAASUVORK5CYII=','base64'));
+await call('/api/art-media',png,token,{raw:true,type:'image/png',expectedStatus:403});
+const registration=await call('/api/wanted',{action:'save',name:'Smoke Artist'},token);assert.equal(registration.self.name,'Smoke Artist');
 const uploaded=await call('/api/art-media',png,token,{raw:true,type:'image/png'});
 assert.ok(uploaded.id);
 const build=await act('publish-art-bomb',{artwork:{title:'Guest smoke art',mediaId:uploaded.id,position:[10,1.5,0],appearance:{depth:.1}},size:1.5});

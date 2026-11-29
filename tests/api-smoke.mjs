@@ -65,6 +65,7 @@ try{
   // Durable Object: binary upload -> GET Range readback -> size validation ->
   // fighter PLACEs the work -> another player sees it in the world state.
   const artist=joined[2];
+  const registered=await request('/api/wanted',{method:'POST',token:artist.token,body:{action:'save',name:'API Artist'}});assert.equal(registered.status,200);
   await walkTo(artist,[75,0,0]);
   const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9kAAAAASUVORK5CYII=','base64');
   const uploadedResponse=await fetch(base+'/api/art-media',{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+artist.token,'Content-Type':'image/png'},body:image});

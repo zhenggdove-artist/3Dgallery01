@@ -9,6 +9,7 @@ export function artMediaHealth(sql){const sum=q=>Number(sql.exec(q).toArray()[0]
 export async function uploadArtMedia(request,session,room){
  const world=room.world(),admin=world.profiles?.[session.profile_key]?.admin===true;
  if(!admin&&session.role!=='fighter')return Response.json({error:'Join as a fighter to upload artwork'},{status:403});
+ if(!admin&&!world.profiles?.[session.profile_key]?.wanted?.name)return Response.json({error:'Register in the Wanted List before uploading artwork.'},{status:403});
  if(!admin&&((world.customArtworks||[]).filter(a=>a.bomb&&a.owner===session.profile_key).length>=4))return Response.json({error:'Personal artwork bomb limit reached (4)'},{status:429});
  if(!admin&&((world.customArtworks||[]).filter(a=>a.bomb).length>=32))return Response.json({error:'Room artwork bomb limit reached'},{status:429});
  const type=(request.headers.get('Content-Type')||'').split(';')[0];if(!['image/png','image/jpeg','image/webp','image/gif','video/mp4','video/webm','model/gltf-binary'].includes(type))return Response.json({error:'Unsupported artwork format'},{status:400});

@@ -600,6 +600,7 @@ ui.addEventListener('art-bomb-appearance',async event=>{
 ui.addEventListener('art-bomb-upload',async event=>{
  if(self?.role!=='fighter')return ui.toast('JOIN AS A FIGHTER TO PLACE ARTWORK');
  if(artBombUploading)return;
+ if(!ui.world?.profile?.wanted?.name)return ui.toast('Register in the Wanted List before uploading artwork.');
  const {files,size,title,author,labelBackground}=event.detail;
  if(!title?.trim())return ui.toast('請輸入作品名稱');
  if(!Number.isFinite(size)||size<1||size>3)return ui.toast('藝術品尺寸只能設定 1–3 倍');

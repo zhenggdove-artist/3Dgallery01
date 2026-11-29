@@ -196,6 +196,12 @@ try{
  await page.locator('#panel-close').click();
  // Non-GM can upload and preview their own art bomb from BUILD.
  await page.evaluate(()=>templeTest.ui.openPanel('build'));
+ assert.equal(await page.locator('[data-form="art-bomb-upload"]').count(),0);
+ await page.locator('[data-build-wanted]').click();
+ const registration=page.locator('[data-wanted-profile]');await registration.waitFor({state:'visible'});
+ await registration.locator('[name="name"]').fill('CI Artist');
+ await registration.getByRole('button',{name:'Save profile'}).click();
+ await page.locator('[data-form="art-bomb-upload"]').waitFor({state:'visible'});
  const upload=page.locator('[data-form="art-bomb-upload"] input[name="artwork"]');
  assert.equal(await upload.count(),1);
  assert.equal(await page.locator('[data-form="art-bomb-upload"] input[name="size"]').getAttribute('min'),'1');
