@@ -8,15 +8,19 @@ with its own Durable Object namespace and no production Firebase/payment setting
 2. Deploy Temple Preview runs syntax/unit and isolated social Worker tests before deployment.
 3. Check its exact SHA and successful live checks. Open the preview URL; the banner
    shows the commit. Use a guest name. All preview data is separate from production.
-4. Configure the two credentials directly on Cloudflare Workers & Pages >
-   temple-arena-preview > Settings > Variables and Secrets. Select Production
-   for this independent Worker and enable Secret (encrypted), not plain text:
-   TEMPLE_ADMIN_KEY (distinct random password), TEMPLE_RELEASE_GITHUB_TOKEN
-   (repository-scoped fine-grained token with Contents read/write,
-   Pull requests read, Actions read). Never reuse production secrets.
-   Preview deploys require both encrypted secrets before uploading code.
-   GitHub Actions does not write or replace these credentials.
-   Enter name Ely and the preview key in the guest form. Real payments are blocked.
+4. Preferred for automated deployments: add repository Actions secrets
+   TEMPLE_PREVIEW_ADMIN_KEY and TEMPLE_RELEASE_GITHUB_TOKEN at Settings >
+   Secrets and variables > Actions. The first is a distinct random preview
+   password; the second is a repository-scoped fine-grained token with Contents
+   read/write, Pull requests read, Actions read. When both are available,
+   Wrangler deploys them as encrypted Worker secrets together with code using
+   --secrets-file. The temporary JSON file is private and deleted after use.
+   Otherwise both encrypted secrets must already exist on the independent
+   Cloudflare Worker temple-arena-preview (Production environment):
+   TEMPLE_ADMIN_KEY and TEMPLE_RELEASE_GITHUB_TOKEN. The preflight checks them
+   before tests; the post-deploy check verifies both again. Never reuse
+   production credentials or use plain-text variables. No credentials are
+   committed to Git. Enter name Ely and the preview password in the guest form.
 5. Test desktop and mobile. Sign in as preview GM.
    Click Approve and confirm. The preview server checks exact SHA, branch ancestry,
    mergeability and all three workflow results, then directly merges the PR.

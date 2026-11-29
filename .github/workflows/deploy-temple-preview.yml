@@ -22,6 +22,20 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Verify Preview credential source before tests
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_ADMIN_KEY: ${{ secrets.TEMPLE_PREVIEW_ADMIN_KEY }}
+          RELEASE_GITHUB_TOKEN: ${{ secrets.TEMPLE_RELEASE_GITHUB_TOKEN }}
+        run: |
+          node --input-type=module -e "import fs from 'node:fs';const c=JSON.parse(fs.readFileSync('wrangler.preview.jsonc'));if(c.name!=='temple-arena-preview'||c.vars.TEMPLE_PREVIEW!=='true'||c.durable_objects.bindings.some(b=>b.script_name)||c.secrets?.required?.join(',')!=='TEMPLE_ADMIN_KEY,TEMPLE_RELEASE_GITHUB_TOKEN')process.exit(1)"
+          if [ -n "$PREVIEW_ADMIN_KEY" ] && [ -n "$RELEASE_GITHUB_TOKEN" ]; then
+            echo "Using encrypted GitHub Actions credentials for atomic Preview deployment."
+          else
+            echo "Checking existing encrypted Cloudflare Preview credentials."
+            npx wrangler secret list --config wrangler.preview.jsonc --format json | node --input-type=module -e 'let s="";for await(const chunk of process.stdin)s+=chunk;const a=JSON.parse(s);for(const key of ["TEMPLE_ADMIN_KEY","TEMPLE_RELEASE_GITHUB_TOKEN"]){const b=a.find(x=>x.name===key&&x.type==="secret_text");console.log(key+": "+(b?"encrypted secret present":"encrypted secret missing"));if(!b)process.exitCode=1;}'
+          fi
       - run: node scripts/check-release-bump.mjs
       - run: npm run check
       - run: npm test
@@ -41,13 +55,23 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_ADMIN_KEY: ${{ secrets.TEMPLE_PREVIEW_ADMIN_KEY }}
+          RELEASE_GITHUB_TOKEN: ${{ secrets.TEMPLE_RELEASE_GITHUB_TOKEN }}
         run: |
           node --input-type=module -e "import fs from 'node:fs';const c=JSON.parse(fs.readFileSync('wrangler.preview.jsonc'));if(c.name!=='temple-arena-preview'||c.vars.TEMPLE_PREVIEW!=='true'||c.durable_objects.bindings.some(b=>b.script_name)||c.secrets?.required?.join(',')!=='TEMPLE_ADMIN_KEY,TEMPLE_RELEASE_GITHUB_TOKEN')process.exit(1)"
-          # Only Cloudflare encrypted secrets are authoritative. Do not deploy
-          # when a required secret is missing, and never overwrite dashboard
-          # credentials from stale or empty repository Actions secrets.
-          npx wrangler secret list --config wrangler.preview.jsonc --format json | node --input-type=module -e 'let s="";for await(const chunk of process.stdin)s+=chunk;const a=JSON.parse(s);for(const key of ["TEMPLE_ADMIN_KEY","TEMPLE_RELEASE_GITHUB_TOKEN"]){if(!a.some(x=>x.name===key&&x.type==="secret_text")){console.error("Missing encrypted Preview Worker secret: "+key);process.exitCode=1;}}'
-          npx wrangler deploy --config wrangler.preview.jsonc --var "TEMPLE_PREVIEW:true" --var "SPACE_PAINT_SUSPENDED:true" --var "PREVIEW_SHA:$GITHUB_SHA"
+          args=(--config wrangler.preview.jsonc --var "TEMPLE_PREVIEW:true" --var "SPACE_PAINT_SUSPENDED:true" --var "PREVIEW_SHA:$GITHUB_SHA")
+          if [ -n "$PREVIEW_ADMIN_KEY" ] && [ -n "$RELEASE_GITHUB_TOKEN" ]; then
+            # Never commit, print or upload the temporary credential file as an artifact.
+            umask 077
+            secret_file="$(mktemp "$RUNNER_TEMP/temple-preview-secrets.XXXXXX.json")"
+            trap 'rm -f "$secret_file"' EXIT
+            node --input-type=module -e 'import fs from "node:fs";fs.writeFileSync(process.argv[1],JSON.stringify({TEMPLE_ADMIN_KEY:process.env.PREVIEW_ADMIN_KEY,TEMPLE_RELEASE_GITHUB_TOKEN:process.env.RELEASE_GITHUB_TOKEN}),{mode:0o600})' "$secret_file"
+            npx wrangler deploy "${args[@]}" --secrets-file "$secret_file"
+            rm -f "$secret_file"
+          else
+            npx wrangler deploy "${args[@]}"
+          fi
+          npx wrangler secret list --config wrangler.preview.jsonc --format json | node --input-type=module -e 'let s="";for await(const chunk of process.stdin)s+=chunk;const a=JSON.parse(s);for(const key of ["TEMPLE_ADMIN_KEY","TEMPLE_RELEASE_GITHUB_TOKEN"]){const b=a.find(x=>x.name===key&&x.type==="secret_text");console.log(key+": "+(b?"encrypted secret present":"encrypted secret missing"));if(!b)process.exitCode=1;}'
       - name: Verify exact preview client and isolated room
         run: |
           node --input-type=module <<'NODE'

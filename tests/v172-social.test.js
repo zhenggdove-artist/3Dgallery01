@@ -22,9 +22,9 @@ test('preview has independent DO and guarded production workflow',()=>{
  assert.match(read('cloudflare/preview-release.js'),/p.head\?\.sha===sha/);
 });
 
-test('preview deploy requires encrypted credentials and does not rewrite them from repository secrets',()=>{
+test('preview deploy requires encrypted credentials and supports atomic CI secret upload',()=>{
  const c=JSON.parse(read('wrangler.preview.jsonc')),workflow=read('.github/workflows/deploy-temple-preview.yml');
  assert.deepEqual(c.secrets.required,['TEMPLE_ADMIN_KEY','TEMPLE_RELEASE_GITHUB_TOKEN']);
  for(const key of c.secrets.required)assert.ok(!Object.hasOwn(c.vars,key));
- assert.match(workflow,/wrangler secret list/);assert.match(workflow,/x\.type==="secret_text"/);assert.ok(!workflow.includes('wrangler secret put'));assert.match(workflow,/gmProbe.status!==401/);
+ assert.match(workflow,/wrangler secret list/);assert.match(workflow,/x\.type==="secret_text"/);assert.ok(!workflow.includes('wrangler secret put'));assert.match(workflow,/--secrets-file/);assert.match(workflow,/TEMPLE_PREVIEW_ADMIN_KEY/);assert.match(workflow,/umask 077/);assert.match(workflow,/gmProbe.status!==401/);
 });
