@@ -1,5 +1,4 @@
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
-import {previewReleaseApi} from './preview-release.js';
 import {initializeArtworkComments,artworkCommentsApi,removeArtworkComments} from './artwork-comments.js';
 import {GIF_MAX_BYTES,GIF_MAX_EDGE,GIF_MAX_FRAMES,GIF_MAX_PIXELS,GIF_ROOM_LIMIT} from '../src/shared/artwork-gif.js';
 import {initializeEntryMedia,publicEntrySettings,entryBackgroundResponse,entrySettingsApi} from './entry-settings.js';
@@ -160,7 +159,6 @@ export class TempleRoom extends DurableObject{
       if(path.startsWith('/api/wanted/media/')&&request.method==='GET')return withCors(request,wantedMedia(this.sql,path.slice(18)),this.env);
       const token=this.token(request,url),session=this.session(token);if(!session)return withCors(request,json({error:'Session expired'},401),this.env);
       if(path==='/api/player-social'&&['GET','POST'].includes(request.method))return withCors(request,await playerSocialApi(this,request,session,url),this.env);
-      if(path==='/api/preview-release'&&['GET','POST'].includes(request.method))return withCors(request,await previewReleaseApi(this,request,session,url),this.env);
       if(path==='/api/artwork-comments'&&['GET','POST'].includes(request.method))return withCors(request,await artworkCommentsApi(this,request,session,url),this.env);
       if((path==='/api/gm/entry-settings'||path==='/api/gm/entry-background')&&request.method==='POST')return withCors(request,await entrySettingsApi(this,request,session,url),this.env);
       if((path==='/api/wanted'||path==='/api/wanted/media')&&['GET','POST'].includes(request.method))return withCors(request,await wantedApi(this,request,session,url),this.env);

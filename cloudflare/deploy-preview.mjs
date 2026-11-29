@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-const worker='temple-arena-preview',keys=['TEMPLE_ADMIN_KEY','TEMPLE_RELEASE_GITHUB_TOKEN'];
+const worker='temple-arena-preview',keys=['TEMPLE_ADMIN_KEY'];
 export function planPreviewCredentials(bindings,supplied={}){
  const upload={},sources={};
  for(const key of keys){
@@ -32,7 +32,7 @@ async function main(){
  // Read only binding metadata on the already configured, isolated Worker.
  const settings=async()=>{const data=await get(scope+'/settings');if(!Array.isArray(data.bindings))throw Error('Worker binding metadata unavailable');return data.bindings;};
  const bindings=await settings();
- const supplied={TEMPLE_ADMIN_KEY:process.env.PREVIEW_ADMIN_KEY,TEMPLE_RELEASE_GITHUB_TOKEN:process.env.RELEASE_GITHUB_TOKEN};
+ const supplied={TEMPLE_ADMIN_KEY:process.env.PREVIEW_ADMIN_KEY};
  const plan=planPreviewCredentials(bindings,supplied);
  for(const key of keys)console.log(key+': '+plan.sources[key]);
  if(plan.missing.length)throw Error('Cannot safely deploy: missing '+plan.missing.join(', ')+'. Configure the repository Actions secrets or encrypted bindings on '+worker+'.');

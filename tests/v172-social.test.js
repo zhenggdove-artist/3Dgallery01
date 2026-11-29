@@ -18,13 +18,13 @@ test('preview has independent DO and guarded production workflow',()=>{
  const config=JSON.parse(read('wrangler.preview.jsonc'));assert.equal(config.name,'temple-arena-preview');assert.equal(config.vars.TEMPLE_PREVIEW,'true');assert.ok(config.durable_objects.bindings.every(b=>!b.script_name));
  assert.match(read('cloudflare/preview-worker.js'),/Real payments are disabled in preview/);
  assert.match(read('.github/workflows/deploy-temple-worker.yml'),/github.ref == 'refs\/heads\/main'/);
- assert.match(read('cloudflare/preview-banner.js'),/checked.sha!==cfg.previewSha/);
- assert.match(read('cloudflare/preview-release.js'),/p.head\?\.sha===sha/);
+ const banner=read('cloudflare/preview-banner.js');assert.match(banner,/preview-admin-key/);assert.match(banner,/cfg.previewSha.slice/);assert.doesNotMatch(banner,/Approve|preview-release|onclick/);
+ assert.doesNotMatch(read('cloudflare/worker.js'),/previewReleaseApi|\/api\/preview-release/);
 });
 
 test('preview deploy requires encrypted credentials and supports atomic CI secret upload',()=>{
  const c=JSON.parse(read('wrangler.preview.jsonc')),workflow=read('.github/workflows/deploy-temple-preview.yml');
- assert.deepEqual(c.secrets.required,['TEMPLE_ADMIN_KEY','TEMPLE_RELEASE_GITHUB_TOKEN']);
+ assert.deepEqual(c.secrets.required,['TEMPLE_ADMIN_KEY']);
  for(const key of c.secrets.required)assert.ok(!Object.hasOwn(c.vars,key));
- const deploy=read('cloudflare/deploy-preview.mjs');assert.match(workflow,/deploy-preview\.mjs --check/);assert.match(deploy,/--secrets-file/);assert.match(deploy,/mode:0o600/);assert.match(deploy,/secret_text/);assert.match(workflow,/TEMPLE_PREVIEW_ADMIN_KEY/);assert.match(workflow,/gmProbe.status!==401/);
+ const deploy=read('cloudflare/deploy-preview.mjs');assert.match(workflow,/deploy-preview\.mjs --check/);assert.match(deploy,/--secrets-file/);assert.match(deploy,/mode:0o600/);assert.match(deploy,/secret_text/);assert.match(workflow,/TEMPLE_PREVIEW_ADMIN_KEY/);assert.match(workflow,/gmProbe.status!==401/);assert.doesNotMatch(workflow,/TEMPLE_RELEASE_GITHUB_TOKEN/);
 });

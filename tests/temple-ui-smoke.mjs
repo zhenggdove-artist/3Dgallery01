@@ -294,7 +294,7 @@ try{
   const t=templeTest,v=t.arena.presentation.vfx,check=[
    ['clam',33,'channel'],['clam',33,'ultimate'],['saber-1',0,'ultimate'],['palm-1','lightning-fire-tornado','ultimate'],['planter-1','golden-chain-rain','ultimate'],['bloom-1',43,'channel'],['bloom-1',43,'ultimate'],
    ['swatter-1',53,'ultimate'],['ember-1',73,'channel'],['pan-1',68,'ultimate'],
-   ['frost-1',70,'channel'],['storm-1',8,'channel'],['nova-1',20,'channel'],['nova-1',20,'ultimate'],
+   ['frost-1','ice-shatter','ultimate'],['storm-1',8,'channel'],['nova-1',20,'channel'],['nova-1',20,'ultimate'],
    ['saber-4',47,'combo'],['jellybrella',26,'ultimate'],['whip-1',48,'ultimate']
   ],records=[];
   for(const [id,num,kind] of check){
@@ -305,13 +305,16 @@ try{
     channel:kind==='channel',ultimate:kind!=='combo',
     area:{mode:'area',center:[-22,.12,-8],visualCenter:[-22,.16,-8],radius:4,travel:14}};
    v.play(event,item,null);
-   const botanical=typeof num==='string';
-   const fx=botanical?v.plantUltimates.active.at(-1):v.numberedEffects.active[0];
+   const ice=num==='ice-shatter',botanical=typeof num==='string'&&!ice;
+   const iceEntry=ice?v.active.findLast(e=>e.id==='ice-shatter'):null;
+   const fx=ice?iceEntry?.fx:botanical?v.plantUltimates.active.at(-1):v.numberedEffects.active[0];
    records.push({id,num,source:fx?.group?.userData?.vfxSource,
-    actual:botanical?fx?.group?.userData?.vfxId:fx?.spec?.number,group:fx?.group?.name,
+    actual:ice||botanical?fx?.group?.userData?.vfxId:fx?.spec?.number,group:fx?.group?.name,
     // Native cone/beam/wave/sword skills begin at the real nozzle; only
     // remote blast spells should be located at the ground AoE centre.
-    aligned:botanical
+    aligned:ice
+      ?!!fx&&Math.hypot(fx.group.position.x+22,fx.group.position.y-.44,fx.group.position.z+8)<.0001&&!!iceEntry.iceScale
+      :botanical
       ?Math.hypot(fx.group.position.x+22,fx.group.position.y-.16,fx.group.position.z+8)<.0001
       :num===0
       ?Math.hypot(fx.group.position.x+22,fx.group.position.y-.12,fx.group.position.z+22)<.0001&&Math.abs(fx.group.scale.x-17/17.5)<.0001

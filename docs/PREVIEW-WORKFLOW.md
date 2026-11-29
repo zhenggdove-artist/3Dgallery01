@@ -8,22 +8,13 @@ with its own Durable Object namespace and no production Firebase/payment setting
 2. Deploy Temple Preview runs syntax/unit and isolated social Worker tests before deployment.
 3. Check its exact SHA and successful live checks. Open the preview URL; the banner
    shows the commit. Use a guest name. All preview data is separate from production.
-4. The deployment reads only the existing isolated Worker bindings. Existing
-   encrypted secrets are retained. If either is still a plaintext dashboard
-   binding, the CI deployment converts that same value to an encrypted secret
-   atomically with code. If absent, use the repository Actions secrets
-   TEMPLE_PREVIEW_ADMIN_KEY and TEMPLE_RELEASE_GITHUB_TOKEN, which are mapped
-   to the Worker TEMPLE_ADMIN_KEY and TEMPLE_RELEASE_GITHUB_TOKEN.
-   Values and raw Wrangler output are never printed. Required secret validation
-   and post-deploy live authentication checks remain mandatory. Use a distinct
-   preview password and repository-scoped token with Contents read/write,
-   Pull requests read and Actions read. Never reuse production credentials.
+4. Preview deployment uses the existing encrypted TEMPLE_ADMIN_KEY binding or
+   the repository Actions secret TEMPLE_PREVIEW_ADMIN_KEY. No GitHub release
+   token is required. The banner is read-only and the game has no release API.
    Enter name Ely and the preview password in the guest form.
-5. Test desktop and mobile. Sign in as preview GM.
-   Click Approve and confirm. The preview server checks exact SHA, branch ancestry,
-   mergeability and all three workflow results, then directly merges the PR.
-   The server token must never be placed in a web page, chat or git commit.
-   Use a token authorized to merge and trigger normal production workflows.
+5. Test desktop and mobile. Obtain explicit owner approval in the development
+   conversation, verify the exact tested SHA, main ancestry and successful
+   required CI, and merge the PR through GitHub using the authorized connector.
 6. Production workflows trigger on main. Verify deployment, actual room APIs and Pages.
    The preview site remains a sandbox. It never copies preview data into production.
 7. For the next change, bring preview up to date with main before editing; do not merge

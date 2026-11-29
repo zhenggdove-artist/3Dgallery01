@@ -33,8 +33,7 @@
   },
   "secrets": {
     "required": [
-      "TEMPLE_ADMIN_KEY",
-      "TEMPLE_RELEASE_GITHUB_TOKEN"
+      "TEMPLE_ADMIN_KEY"
     ]
   }
 }

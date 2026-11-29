@@ -22,11 +22,11 @@ try{
  }
  const wrongName=await call('/api/join',{...gmBody,name:'Alice',previewGmKey:'local-fixture-only'});assert.equal(wrongName.status,400);
  const gm=await checked(call('/api/join',{...gmBody,previewGmKey:'local-fixture-only'}));assert.equal(gm.self.profile.admin,true);
- const release=await call('/api/preview-release',undefined,gm.token);assert.equal(release.status,503);assert.match((await release.json()).error,/TEMPLE_RELEASE_GITHUB_TOKEN/);
+ const release=await call('/api/preview-release',undefined,gm.token);assert.equal(release.status,404);
  await checked(call('/api/disconnect',{},gm.token));
  const a=await join('Alice'),b=await join('Bob'),c=await join('Carol');assert.equal(a.self.profile.admin,false);
  const social='/api/player-social',get=(p,key)=>checked(call(social+(key?'?key='+encodeURIComponent(key):''),undefined,p.token)),act=(p,action,fields={})=>checked(call(social,{action,...fields},p.token));
- assert.equal((await call(social)).status,401);assert.equal((await call('/api/preview-release',undefined,a.token)).status,403);
+ assert.equal((await call(social)).status,401);assert.equal((await call('/api/preview-release',undefined,a.token)).status,404);
  const added=await act(a,'friend-add',{target:b.self.key});assert.equal(added.friends[0].key,b.self.key);assert.equal((await get(b)).friends.length,0);
  await act(a,'friend-add',{target:b.self.key});assert.equal((await get(a)).friends.length,1);const inspected=(await get(a,b.self.key)).character;assert.equal(inspected.name,'Bob');assert.ok(inspected.equip.equipment);assert.ok(inspected.equip.stats);assert.equal(inspected.equip.inventory,undefined);
  const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('token',b.token);url.searchParams.set('patch','2');

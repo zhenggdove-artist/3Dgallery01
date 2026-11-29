@@ -27,7 +27,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIEW_ADMIN_KEY: ${{ secrets.TEMPLE_PREVIEW_ADMIN_KEY }}
-          RELEASE_GITHUB_TOKEN: ${{ secrets.TEMPLE_RELEASE_GITHUB_TOKEN }}
         run: node cloudflare/deploy-preview.mjs --check
       - run: node scripts/check-release-bump.mjs
       - run: npm run check
@@ -49,7 +48,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIEW_ADMIN_KEY: ${{ secrets.TEMPLE_PREVIEW_ADMIN_KEY }}
-          RELEASE_GITHUB_TOKEN: ${{ secrets.TEMPLE_RELEASE_GITHUB_TOKEN }}
         run: node cloudflare/deploy-preview.mjs
       - name: Verify exact preview client and isolated room
         run: |
@@ -65,6 +63,8 @@ jobs:
               const c=await get('/temple-config.js'),config=await c.text();
               const f=await get('/'),html=await f.text();
               if(!h.ok||meta.sha!==sha||!r.ok||room.preview!==true||room.commit!==sha||room.socialWindowsV172!==true||room.playerSocialV174!==true||room.previewGmAuthRevision!==2||!c.ok||!config.includes(sha)||!config.includes('backendUrl:location.origin')||!f.ok||!html.includes('preview-banner.js?v='+sha))throw Error('Preview release has not converged');
+              const banner=await get('/preview-banner.js?v='+sha),bannerText=await banner.text();
+              if(!banner.ok||!bannerText.includes('preview-admin-key')||bannerText.includes('/api/preview-release')||bannerText.includes('Approve'))throw Error('Preview must be a read-only revision banner with GM login');
               // Missing key on the reserved name cannot create a player/session.
               // Confirm the actual DO auth handler, not just static asset SHA.
               const gmProbe=await fetch(base+'/api/join',{method:'POST',headers:{'Content-Type':'application/json',Origin:base},body:JSON.stringify({mode:'guest',name:'Ely',color:'#43b59a'}),signal:AbortSignal.timeout(10000)});
@@ -74,7 +74,6 @@ jobs:
               const pay=await fetch(base+'/api/wing-pay/status',{signal:AbortSignal.timeout(10000)});if(pay.status!==403)throw Error('Real payment endpoint not blocked');
               const denied=await get('/api/artwork-comments?id=invalid');if(denied.status!==401)throw Error('Comment auth check failed');
               const social=await get('/api/player-social');if(social.status!==401)throw Error('Social auth check failed');
-              const release=await get('/api/preview-release');if(release.status!==401)throw Error('Release auth check failed');
               console.log('PREVIEW VERIFIED '+base+' '+sha);verified=true;break;
             }catch(error){console.log(error.message);await new Promise(r=>setTimeout(r,5000));}
           }
