@@ -26,6 +26,7 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: node tests/v172-social-worker.mjs
+      - run: node tests/v174-player-social-worker.mjs
       - name: Build isolated preview client
         run: node cloudflare/build-preview.mjs
       - name: Deploy only the preview Worker
@@ -33,11 +34,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIEW_ADMIN_KEY: ${{ secrets.TEMPLE_PREVIEW_ADMIN_KEY }}
+          RELEASE_GITHUB_TOKEN: ${{ secrets.TEMPLE_RELEASE_GITHUB_TOKEN }}
         run: |
           node --input-type=module -e "import fs from 'node:fs';const c=JSON.parse(fs.readFileSync('wrangler.preview.jsonc'));if(c.name!=='temple-arena-preview'||c.vars.TEMPLE_PREVIEW!=='true'||c.durable_objects.bindings.some(b=>b.script_name))process.exit(1)"
           npx wrangler deploy --config wrangler.preview.jsonc --var "TEMPLE_PREVIEW:true" --var "SPACE_PAINT_SUSPENDED:true" --var "PREVIEW_SHA:$GITHUB_SHA"
           if [ -n "$PREVIEW_ADMIN_KEY" ]; then
             printf '%s' "$PREVIEW_ADMIN_KEY" | npx wrangler secret put TEMPLE_ADMIN_KEY --config wrangler.preview.jsonc
+          fi
+          if [ -n "$RELEASE_GITHUB_TOKEN" ]; then
+            printf '%s' "$RELEASE_GITHUB_TOKEN" | npx wrangler secret put TEMPLE_RELEASE_GITHUB_TOKEN --config wrangler.preview.jsonc
           fi
       - name: Verify exact preview client and isolated room
         run: |
@@ -52,9 +57,11 @@ jobs:
               const r=await get('/api/social-capabilities'),room=await r.json();
               const c=await get('/temple-config.js'),config=await c.text();
               const f=await get('/'),html=await f.text();
-              if(!h.ok||meta.sha!==sha||!r.ok||room.preview!==true||room.commit!==sha||room.socialWindowsV172!==true||!c.ok||!config.includes(sha)||!config.includes('backendUrl:location.origin')||!f.ok||!html.includes('preview-banner.js?v='+sha))throw Error('Preview release has not converged');
+              if(!h.ok||meta.sha!==sha||!r.ok||room.preview!==true||room.commit!==sha||room.socialWindowsV172!==true||room.playerSocialV174!==true||!c.ok||!config.includes(sha)||!config.includes('backendUrl:location.origin')||!f.ok||!html.includes('preview-banner.js?v='+sha))throw Error('Preview release has not converged');
               const pay=await fetch(base+'/api/wing-pay/status',{signal:AbortSignal.timeout(10000)});if(pay.status!==403)throw Error('Real payment endpoint not blocked');
               const denied=await get('/api/artwork-comments?id=invalid');if(denied.status!==401)throw Error('Comment auth check failed');
+              const social=await get('/api/player-social');if(social.status!==401)throw Error('Social auth check failed');
+              const release=await get('/api/preview-release');if(release.status!==401)throw Error('Release auth check failed');
               console.log('PREVIEW VERIFIED '+base+' '+sha);verified=true;break;
             }catch(error){console.log(error.message);await new Promise(r=>setTimeout(r,5000));}
           }

@@ -27,7 +27,7 @@ export function bindArtworkComments({canvas,camera,arena,ui,network,canPick}){
  canvas.addEventListener('pointerdown',e=>{press=canPick()&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;});
  canvas.addEventListener('pointercancel',()=>{press=null;});
  canvas.addEventListener('pointerup',e=>{
-  const p=press;press=null;if(!p||p.id!==e.pointerId||Math.hypot(e.clientX-p.x,e.clientY-p.y)>6||!canPick())return;
+  const p=press;press=null;if(e.templePlayerPicked||!p||p.id!==e.pointerId||Math.hypot(e.clientX-p.x,e.clientY-p.y)>6||!canPick())return;
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);ray.setFromCamera(pointer,camera);
   const records=new Map((ui.world?.customArtworks||[]).map(a=>[a.id,a]));
   const surfaces=[];for(const root of arena.artworks.values()){if(!root.visible)continue;const parts=root.userData.depthParts;if(parts)for(const mesh of [parts.front,parts.back,parts.side])if(mesh.visible)surfaces.push(mesh);}

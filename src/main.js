@@ -1,3 +1,4 @@
+import {bindPlayerSocial} from './player-social.js';
 import {bindArtworkComments} from './artwork-comments.js';
 import {applyEntryPresentation,bindEntrySettings} from './entry-presentation.js';
 import {viewWidth,viewHeight,gmMobilePreviewActive} from './gm-mobile-preview.js';
@@ -367,6 +368,7 @@ ui.addEventListener('firebase-login',async()=>{
 });
 bindEntrySettings(ui,network);
 async function navigateArtwork(destination){if(!controller||!destination?.position)throw Error('Artwork navigation unavailable');controller.setFollowTarget(null);controller.artworkEditTarget=null;controller.teleport(destination.position);controller.root.rotation.y=destination.rotation;controller.yaw=destination.rotation+Math.PI;controller.pitch=.2;controller.target.copy(controller.root.position);const exhibit=arena.artworks.get(destination.id);const bounds=new THREE.Box3();if(exhibit&&!destination.savedLocation&&exhibit.visible){exhibit.updateMatrixWorld(true);bounds.setFromObject(exhibit);}if(bounds.isEmpty()){const p=new THREE.Vector3(...destination.lookAt);bounds.set(p.clone().addScalar(-2),p.clone().addScalar(2));}controller.frameWantedArtwork(bounds,destination.rotation);controller.updateCamera(1,true);network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();network.lastStateAt=0;if(self?.role==='fighter')network.sendState(controller.state());}
+const playerSocial=bindPlayerSocial({canvas,camera,roots,arena,ui,network,canPick:()=>joined&&!ui.panelName&&!artEditor.mode&&!artEditor.dirty&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
 const artworkComments=bindArtworkComments({canvas,camera,arena,ui,network,canPick:()=>joined&&!ui.panelName&&!self?.profile?.admin&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
 bindWantedList(ui,network,navigateArtwork,(action,data)=>sendAction(action,data,{throwOnError:true}));
 ui.addEventListener('join',async event=>{
@@ -1007,7 +1009,7 @@ function updateKnockdowns(){
  }
 }
 let lastSyncedWorld=null;
-function syncWorld(){if(!world)return;artworkComments.sync(world);
+function syncWorld(){if(!world)return;playerSocial.sync(world);artworkComments.sync(world);
  const previous=lastSyncedWorld;lastSyncedWorld=world;
  if(!previous||world.removedShopAssets!==previous.removedShopAssets)setRemovedPreviewAssets(world.removedShopAssets||{});
  if(skyColorPreview===null&&(!previous||world.environment!==previous.environment))applySkyColor(savedSkyColor());

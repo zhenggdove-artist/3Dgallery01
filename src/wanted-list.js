@@ -37,7 +37,7 @@ function createFrame(panel){
  function layout(){const width=panel.clientWidth,height=panel.clientHeight,pixelRatio=Math.min(2,window.devicePixelRatio||1),band=parseFloat(getComputedStyle(panel).getPropertyValue('--wanted-edge'))||18;if(!width||!height)return false;
   if(width!==w||height!==h||dpr!==pixelRatio||band!==edge||!path){w=width;h=height;dpr=pixelRatio;edge=band;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);path=roundedPerimeter(w,h,edge/2,style.radius);const count=Math.max(1,Math.min(420,Math.round(path.total/style.spacing)));slots=Array.from({length:count},()=>({id:Math.floor(Math.random()*sprites.length),next:Math.random()}));}
   return true;}
- function draw(now){if(!active||!panel.isConnected||panel.hidden||!(panel.classList.contains('wanted-window')||panel.classList.contains('art-comment-window')||panel.classList.contains('entry-zalgo-window')&&!panel.closest('#entry')?.hidden&&document.body.classList.contains('ready'))){stop();return;}raf=0;
+ function draw(now){if(!active||!panel.isConnected||panel.hidden||!(panel.classList.contains('wanted-window')||panel.classList.contains('art-comment-window')||panel.classList.contains('player-social-window')||panel.classList.contains('entry-zalgo-window')&&!panel.closest('#entry')?.hidden&&document.body.classList.contains('ready'))){stop();return;}raf=0;
   if(!document.hidden&&ctx&&(now-lastPaint>=32||!lastPaint)&&layout()){const dt=last?Math.min(.12,(now-last)/1000):0;last=now;lastPaint=now;if(!reduced)offset=(offset+dt*style.speed)%path.total;
    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
    // Paint only the continuous border; keep controls and artwork list legible.

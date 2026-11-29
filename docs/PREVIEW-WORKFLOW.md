@@ -12,10 +12,13 @@ with its own Durable Object namespace and no production Firebase/payment setting
    TEMPLE_PREVIEW_ADMIN_KEY in Settings > Secrets and variables > Actions.
    Redeploy preview. Enter name Ely and the preview key in the guest form.
    Never reuse production secrets. Real payments are blocked in preview.
-5. Test on desktop and real mobile. Open the PR and inspect checks and changed files.
-   The preview Approve button verifies the live room SHA and the current open PR head,
-   then opens the GitHub PR. The owner signs in and explicitly chooses Merge pull request
-   and Confirm merge. No browser-held deployment key and no automatic merge.
+5. Test desktop and mobile. Set a repository-scoped fine-grained GitHub token
+   (Contents read/write, Pull requests read/write, Actions read) as the Actions
+   secret TEMPLE_RELEASE_GITHUB_TOKEN, deploy preview, then sign in as preview GM.
+   Click Approve and confirm. The preview server checks exact SHA, branch ancestry,
+   mergeability and all three workflow results, then directly merges the PR.
+   The server token must never be placed in a web page, chat or git commit.
+   Use a token authorized to merge and trigger normal production workflows.
 6. Production workflows trigger on main. Verify deployment, actual room APIs and Pages.
    The preview site remains a sandbox. It never copies preview data into production.
 7. For the next change, bring preview up to date with main before editing; do not merge
