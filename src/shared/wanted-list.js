@@ -37,11 +37,19 @@ export function wantedProfile(input,previous,now){
  return {name,website,quote,avatar:input.avatar??previous?.avatar??null,crop:{x:n(crop.x,50),y:n(crop.y,50)},useName:input.useName===true,hidden:previous?.hidden===true,createdAt:previous?.createdAt||now};
 }
 export function wantedDestination(world,key,now=Date.now(),rng=Math.random,previousId=null){
- const dims={cube:[2,2,2],bar:[6,2,2],cylinder:[2,2,2],wall:[5,2.5,.45],column:[1.4,4,1.4],platform:[4,.7,4],house:[5,3.8,4],tree:[1.2,4,1.2]};
  const candidates=wantedArtworks(world,key);for(let i=candidates.length-1;i>0;i--){const j=Math.min(i,Math.max(0,Math.floor(rng()*(i+1))));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
  const previous=candidates.findIndex(a=>a.id===previousId);if(previous>=0)candidates.push(candidates.splice(previous,1)[0]);
+ return destinationForCandidates(world,candidates,now,false);
+}
+export function gmArtworkDestination(world,id,now=Date.now()){
+ if(typeof id!=='string'||(world.removedArtworkIds||[]).includes(id))return null;
+ const p=PLATFORMS.find(p=>p.id===id),art=(world.customArtworks||[]).find(a=>a.id===id)||(p?{id,position:p.artPosition,platform:p}:null);
+ if(!art)return null;return destinationForCandidates(world,[art],now,true);
+}
+function destinationForCandidates(world,candidates,now,allowUnavailable){
+ const dims={cube:[2,2,2],bar:[6,2,2],cylinder:[2,2,2],wall:[5,2.5,.45],column:[1.4,4,1.4],platform:[4,.7,4],house:[5,3.8,4],tree:[1.2,4,1.2]};
  for(const art of candidates){
-  const state=world.artworks?.[art.id];if(state?.holder||Number(state?.availableAt)>now)continue;
+  const state=world.artworks?.[art.id],unavailable=!!state?.holder||Number(state?.availableAt)>now;if(unavailable&&!allowUnavailable)continue;
   const layout=world.artworkLayout?.[art.id],p=layout?.position||art.position;
   if(!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite))continue;
   const yaw=layout?.rotation?.[1]??art.platform?.artYaw??0;
@@ -56,7 +64,7 @@ export function wantedDestination(world,key,now=Date.now(),rng=Math.random,previ
    const pos=[x,y,z];
    if(!insideArena(pos,-2)||cityBlocked(x,z,y+.002,world.cityDamage||{},.5))continue;
    if((world.structures||[]).some(s=>{const d=dims[s.kind]||[2,2,2];return y<d[1]&&Math.abs(x-s.position[0])<d[0]/2+.5&&Math.abs(z-s.position[2])<d[2]/2+.5;}))continue;
-   return {id:art.id,position:pos,rotation:Math.atan2(p[0]-x,p[2]-z),lookAt:p};
+   return {id:art.id,position:pos,rotation:Math.atan2(p[0]-x,p[2]-z),lookAt:p,...(allowUnavailable&&unavailable?{savedLocation:true}:{})};
   }
  }
  return null;

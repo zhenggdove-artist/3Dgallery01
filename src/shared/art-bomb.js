@@ -36,7 +36,7 @@ export function publishArtBomb(world,profile,actor,body,now=Date.now()){
  const id='bomb-'+crypto.randomUUID(),entry={
   id,title:String(record.title||'Untitled').slice(0,100),author:String(record.author||'').trim().slice(0,100),mediaId:media.id,
   type:media.type.startsWith('image/')?'image':media.type.startsWith('video/')?'video':'model',
-  mime:media.type,position:[...p],createdAt:now,owner:actor.key,version:1,bomb:true
+  mime:media.type,position:[...p],createdAt:now,owner:actor.key,uploaderName:String(profile.name||actor.name||'').slice(0,100),version:1,bomb:true
  };
  world.customArtworks.push(entry);
  world.artworks??={};world.artworks[id]={availableAt:0,holder:null,throwEvent:null};

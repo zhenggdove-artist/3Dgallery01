@@ -1,5 +1,5 @@
 import {normalizeZalgo,normalizeWantedLabel,validWantedLabel,normalizeWantedAlign} from '../src/shared/wanted-style.js';
-import {wantedPage,wantedProfile,wantedDestination,wantedSettings,normalizeWantedBackgroundCrop,normalizeWantedZoom,normalizeWantedFlash} from '../src/shared/wanted-list.js';
+import {wantedPage,wantedProfile,wantedDestination,gmArtworkDestination,wantedSettings,normalizeWantedBackgroundCrop,normalizeWantedZoom,normalizeWantedFlash} from '../src/shared/wanted-list.js';
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store, private'}});
 const CHUNK=512*1024,MAX=5*1024*1024;
 const types=new Set(['image/png','image/jpeg','image/webp','image/gif','image/avif','image/bmp']);
@@ -55,12 +55,13 @@ export async function wantedApi(room,request,session,url){
    const old=wantedSettings(live),color=body.color??old.color,fontSize=body.fontSize??old.fontSize;if(!/^#[0-9a-f]{6}$/i.test(color)||!Number.isInteger(fontSize)||fontSize<8||fontSize>30)throw Error('Invalid text color or size (8–30 px)');const background=body.background??old.background;const backgroundCrop=normalizeWantedBackgroundCrop(background?(body.backgroundCrop??(background===old.background?old.backgroundCrop:null)):null);const backgroundZoom=normalizeWantedZoom(background?(body.backgroundZoom??(background===old.background?old.backgroundZoom:1)):1),flash=normalizeWantedFlash(body.flash??old.flash);const align=normalizeWantedAlign(body.align??old.align),zalgo=normalizeZalgo(body.zalgo??old.zalgo);live.wantedSettings={label,background,color,fontSize,backgroundCrop,backgroundZoom,flash,align,zalgo,revision:old.revision+1};oldMedia=old.background!==live.wantedSettings.background?old.background:null;
   }else if(body.action==='moderate'){
    if(!isGM)throw Error('GM only');const target=live.profiles[String(body.key||'')];if(!target?.wanted)throw Error('Artist not found');target.wanted.hidden=body.hidden!==false;
-  }else if(body.action==='jump'){
-   if(!live.profiles[String(body.key||'')]?.wanted||live.profiles[String(body.key||'')].wanted.hidden)throw Error('Artist not listed');
+  }else if(body.action==='jump'||body.action==='gm-artwork-jump'){
+   const gmJump=body.action==='gm-artwork-jump';if(gmJump&&!isGM)throw Error('GM only');
+   if(!gmJump&&(!live.profiles[String(body.key||'')]?.wanted||live.profiles[String(body.key||'')].wanted.hidden))throw Error('Artist not listed');
    if(session.role==='fighter'&&(p.hp<=0||p.deadUntil>now||p.channelWeapon||p.writeJourney||p.effects?.freeze?.until>now||p.effects?.root?.until>now||p.vortexSpin?.until>now||Object.values(live.artworks||{}).some(a=>a.holder===p.key)))throw Error('Cannot jump while dead, casting, immobilized or carrying artwork');
-   if(now-(p.wantedJumpAt||0)<5000)throw Error('Wait 5 seconds between jumps');
-   destination=wantedDestination(live,String(body.key),now,Math.random,p.wantedLastArtwork);if(!destination)throw Error('No available artwork for this artist');
-   p.wantedJumpAt=now;p.wantedLastArtwork=destination.id;
+   if(!gmJump&&now-(p.wantedJumpAt||0)<5000)throw Error('Wait 5 seconds between jumps');
+   destination=gmJump?gmArtworkDestination(live,body.id,now):wantedDestination(live,String(body.key),now,Math.random,p.wantedLastArtwork);if(!destination)throw Error('No safe artwork destination');
+   if(!gmJump){p.wantedJumpAt=now;p.wantedLastArtwork=destination.id;}
    if(session.role==='fighter'){
     // Update the authoritative pose before acknowledging the navigation.
     const state={position:destination.position,rotation:destination.rotation,animation:'idle',visible:true};

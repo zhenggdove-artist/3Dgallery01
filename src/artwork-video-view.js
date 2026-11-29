@@ -1,69 +1,144 @@
 import * as THREE from 'three';
-// HTMLVideoElement is the decoder only. Never let WebGL import a live video
-// surface: on WebKit that import may synchronously wait for the media/GPU
-// processes. An ordinary, native-resolution canvas is the texture source.
+// The live media surface must never be imported by the WebGL renderer.
+// Prefer a transferable VideoFrame and off-thread sRGB RGBA extraction.
+// The render loop only swaps an already completed native-resolution buffer.
 export const artworkVideoOwners=new WeakMap();
-export function createArtworkVideo(root,video){
- const canvas=document.createElement('canvas');canvas.width=video.videoWidth;canvas.height=video.videoHeight;
- const ctx=canvas.getContext('2d',{alpha:true});
- if(!ctx){canvas.width=canvas.height=0;throw Error('Video frame canvas unavailable');}
- ctx.globalCompositeOperation='copy';
- const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
- texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;
- const state={video,canvas,ctx,texture,wanted:false,copyVisible:false,request:null,pending:null,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,copies:0,copyFailures:0,maxCopyMs:0,error:null};
- try{ctx.drawImage(video,0,0,canvas.width,canvas.height);state.copies=1;state.lastTime=video.currentTime;state.lastFrame=video.getVideoPlaybackQuality?.().totalVideoFrames??null;}
- catch(error){texture.dispose();canvas.width=canvas.height=0;throw error;}
- artworkVideoOwners.set(root,state);return texture;
+let worker=null,serial=0,owners=0,workerUnavailable=false;
+const jobs=new Map();
+function stopWorker(error){
+ worker?.terminate();worker=null;
+ for(const job of jobs.values()){clearTimeout(job.timer);job.reject(error);}
+ jobs.clear();
+}
+function frameWorker(){
+ if(workerUnavailable||typeof Worker!=='function'||typeof OffscreenCanvas!=='function')return null;
+ if(worker)return worker;
+ try{
+  const url=new URL('./artwork-video-frame-worker.js',import.meta.url);url.search=new URL(import.meta.url).search;
+  worker=new Worker(url,{type:'module'});
+  worker.onmessage=({data})=>{const job=jobs.get(data.id);if(!job)return;jobs.delete(data.id);clearTimeout(job.timer);if(data.error)job.reject(Error(data.error));else job.resolve(new Uint8Array(data.pixels));};
+  worker.onerror=()=>{workerUnavailable=true;stopWorker(Error('Video frame worker unavailable'));};
+  worker.onmessageerror=()=>{workerUnavailable=true;stopWorker(Error('Video frame worker message failed'));};
+  return worker;
+ }catch{workerUnavailable=true;return null;}
+}
+function captureBitmap(video){
+ if(typeof createImageBitmap!=='function')return Promise.reject(Error('ImageBitmap unavailable'));
+ return new Promise((resolve,reject)=>{
+  let done=false;const timer=setTimeout(()=>{done=true;reject(Error('ImageBitmap capture timed out'));},5000);
+  Promise.resolve().then(()=>createImageBitmap(video)).then(bitmap=>{if(done){bitmap.close();return;}done=true;clearTimeout(timer);resolve(bitmap);},error=>{if(done)return;done=true;clearTimeout(timer);reject(error);});
+ });
+}
+function postFrame(w,source,width,height){
+ if(w!==worker){source.close?.();return Promise.reject(Error('Video worker retired'));}
+ const id=++serial;
+ return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>{jobs.delete(id);reject(Error('Video frame worker timed out'));workerUnavailable=true;stopWorker(Error('Video frame worker timed out'));},5000);
+  jobs.set(id,{resolve,reject,timer});
+  try{w.postMessage({id,source,width,height},[source]);}
+  catch(error){jobs.delete(id);clearTimeout(timer);source.close?.();reject(error);}
+ });
+}
+async function workerPixels(s,width,height){
+ const w=frameWorker();if(!w)throw Error('Offscreen worker unavailable');
+ if(s.sourceKind!=='bitmap'&&typeof VideoFrame==='function'){
+  try{const pixels=await postFrame(w,new VideoFrame(s.video),width,height);s.sourceKind='videoFrame';return pixels;}catch(error){if(s.disposed||w!==worker)throw error;s.sourceKind='bitmap';}
+ }
+ const source=await captureBitmap(s.video);if(s.disposed){source.close();throw Error('Video disposed');}
+ const pixels=await postFrame(w,source,width,height);s.sourceKind='bitmap';return pixels;
+}
+export function flipVideoRows(pixels,width,height){
+ const stride=width*4,row=new Uint8Array(stride);
+ for(let y=0;y<Math.floor(height/2);y++){const a=y*stride,b=(height-1-y)*stride;row.set(pixels.subarray(a,a+stride));pixels.copyWithin(a,b,b+stride);pixels.set(row,b);}
+ return new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);
+}
+// Fallback for older browsers: capture asynchronously when possible, and
+// execute any Canvas2D work in a separate task, never inside arena.render.
+async function fallbackPixels(s,width,height){
+ let bitmap=null;
+ if(typeof createImageBitmap==='function'){try{bitmap=await captureBitmap(s.video);}catch{}}
+ try{
+  await new Promise(resolve=>setTimeout(resolve,0));
+  if(s.disposed)throw Error('Video disposed');
+  const canvas=s.canvas??=document.createElement('canvas');
+  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  const ctx=s.ctx??=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
+  if(!ctx)throw Error('Video fallback canvas unavailable');
+  ctx.globalCompositeOperation='copy';ctx.drawImage(bitmap||s.video,0,0,width,height);
+  return flipVideoRows(ctx.getImageData(0,0,width,height).data,width,height);
+ }finally{bitmap?.close();}
+}
+async function readPixels(s,width,height){
+ if(s.route!=='fallback'){
+  try{const pixels=await workerPixels(s,width,height);s.route='worker';return pixels;}
+  catch(error){if(s.disposed)throw error;s.route='fallback';}
+ }
+ return fallbackPixels(s,width,height);
+}
+export async function createArtworkVideo(root,video,read=readPixels){
+ const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read};
+ owners++;artworkVideoOwners.set(root,state);
+ try{
+  const pixels=await read(state,state.width,state.height);
+  if(state.disposed)throw Error('Video disposed');
+  const texture=new THREE.DataTexture(pixels,state.width,state.height,THREE.RGBAFormat,THREE.UnsignedByteType);
+  texture.colorSpace=THREE.SRGBColorSpace;texture.flipY=false;texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.needsUpdate=true;
+  state.texture=texture;state.copies=1;state.lastTime=video.currentTime;state.lastFrame=video.getVideoPlaybackQuality?.().totalVideoFrames??null;return texture;
+ }catch(error){releaseArtworkVideo(root);throw error;}
 }
 function cancelFrame(s){if(s.request!==null){try{s.video.cancelVideoFrameCallback?.(s.request);}catch{}s.request=null;}}
 function observeFrame(s){
  if(s.disposed||!s.wanted||!s.copyVisible||s.request!==null||typeof s.video.requestVideoFrameCallback!=='function')return;
- try{s.request=s.video.requestVideoFrameCallback(()=>{s.request=null;if(s.disposed||!s.wanted||!s.copyVisible)return;s.dirty=true;s.decoded=true;observeFrame(s);});}
- catch(error){s.callbackFailed=true;}
+ try{s.request=s.video.requestVideoFrameCallback(()=>{s.request=null;if(s.disposed||!s.wanted||!s.copyVisible)return;s.dirty=true;s.decoded=true;scheduleCapture(s);observeFrame(s);});}
+ catch{s.callbackFailed=true;}
 }
-// Preserve the prior distance-based playback policy. Frustum visibility gates
-// only texture transfers, never changes the video's near-player playhead.
 export function setArtworkVideoPlaying(s,wanted,now){
- if(!s||s.disposed)return;
- const v=s.video;
+ if(!s||s.disposed)return;const v=s.video;
  if(!wanted){if(s.wanted||!v.paused){s.wanted=false;cancelFrame(s);v.pause();}return;}
  if(!s.wanted){s.wanted=true;s.dirty=true;}
- if(!v.paused||s.pending||now<s.retryAt)return;
- let result;try{result=v.play();}catch(error){s.retryAt=now+1000;return;}
- const pending=Promise.resolve(result);s.pending=pending;
- pending.then(()=>{if(!s.disposed&&!s.wanted)v.pause();},()=>{if(!s.disposed&&s.wanted)s.retryAt=performance.now()+1000;}).finally(()=>{if(s.pending===pending)s.pending=null;});
+ if(!v.paused||s.playPending||now<s.retryAt)return;
+ let result;try{result=v.play();}catch{s.retryAt=now+1000;return;}
+ const pending=Promise.resolve(result);s.playPending=pending;
+ pending.then(()=>{if(!s.disposed&&!s.wanted)v.pause();},()=>{if(!s.disposed&&s.wanted)s.retryAt=performance.now()+1000;}).finally(()=>{if(s.playPending===pending)s.playPending=null;});
+}
+// One asynchronous extraction and one completed frame per artwork maximum.
+// No frame rate or resolution limit; obsolete frames are never queued.
+function scheduleCapture(s){
+ if(s.disposed||!s.copyVisible||s.capture||!s.dirty||s.video.readyState<2)return;
+ const v=s.video,decoded=s.decoded,width=v.videoWidth,height=v.videoHeight,time=v.currentTime,frame=v.getVideoPlaybackQuality?.().totalVideoFrames??null;
+ s.dirty=false;s.decoded=false;
+ if(!width||!height||(!decoded&&width===s.width&&height===s.height&&time===s.lastTime&&(frame===null||frame===s.lastFrame)))return;
+ const start=performance.now(),generation=s.generation;
+ // Defer even the transferable-frame construction out of the render call.
+ const task=new Promise(resolve=>setTimeout(resolve,0)).then(()=>{if(s.disposed||!s.copyVisible)return null;return s.read(s,width,height);});
+ s.capture=task;
+ task.then(pixels=>{
+  if(!pixels||s.disposed||!s.copyVisible||generation!==s.generation)return;
+  if(pixels.byteLength!==width*height*4)throw Error('Unexpected video frame dimensions');
+  s.ready={pixels,width,height};s.lastTime=time;s.lastFrame=frame;s.error=null;
+ },error=>{if(!s.disposed){s.copyFailures++;s.error=String(error.message||error);}}).catch(error=>{if(!s.disposed){s.copyFailures++;s.error=String(error.message||error);}}).finally(()=>{
+  s.maxCopyMs=Math.max(s.maxCopyMs,performance.now()-start);if(s.capture===task)s.capture=null;
+ });
 }
 export function updateArtworkVideoFrame(s,visible){
- if(!s||s.disposed)return false;
- const was=s.copyVisible;s.copyVisible=visible;
- if(!visible){cancelFrame(s);return false;}
- if(!was)s.dirty=true;
- const v=s.video;if(v.readyState<2)return false;
- if(s.wanted)observeFrame(s);else cancelFrame(s);
- // Older Safari does not expose requestVideoFrameCallback. A decoded-frame
- // counter (when present) prevents duplicate canvas uploads; media time is
- // the fallback, not the game's frame rate.
- if(typeof v.requestVideoFrameCallback!=='function'||s.callbackFailed){
+ if(!s||s.disposed)return false;const was=s.copyVisible;s.copyVisible=visible;
+ if(!visible){cancelFrame(s);if(was){s.generation++;s.ready=null;s.lastTime=null;s.lastFrame=null;}return false;}
+ if(!was){s.dirty=true;if(s.generation)s.decoded=true;}
+ const v=s.video;if(s.wanted)observeFrame(s);else cancelFrame(s);
+ if(v.readyState>=2&&(typeof v.requestVideoFrameCallback!=='function'||s.callbackFailed)){
   const frame=v.getVideoPlaybackQuality?.().totalVideoFrames??null,time=v.currentTime;
   if(s.wanted&&(frame!==null&&frame>0?frame!==s.lastFrame:time!==s.lastTime))s.dirty=true;
  }
- if(!s.dirty)return false;
- const decoded=s.decoded;s.dirty=false;s.decoded=false;
- const time=v.currentTime,frame=v.getVideoPlaybackQuality?.().totalVideoFrames??null,resize=v.videoWidth!==s.canvas.width||v.videoHeight!==s.canvas.height;
- if(!decoded&&!resize&&time===s.lastTime&&(frame===null||frame===s.lastFrame))return false;
- const started=performance.now();
- try{
-  // Source dimensions and filtering are identical to the original VideoTexture.
-  // Copy exactly once per displayed decoded frame, before WebGL rendering.
-  if(resize){if(!v.videoWidth||!v.videoHeight)return false;s.texture.dispose();s.canvas.width=v.videoWidth;s.canvas.height=v.videoHeight;s.ctx.globalCompositeOperation='copy';}
-  s.ctx.drawImage(v,0,0,s.canvas.width,s.canvas.height);s.texture.needsUpdate=true;
-  s.lastTime=time;s.lastFrame=frame;s.copies++;s.error=null;return true;
- }catch(error){s.copyFailures++;if(!s.error)console.warn('Artwork video frame copy failed',error);s.error=String(error.message||error);return false;}
- finally{s.maxCopyMs=Math.max(s.maxCopyMs,performance.now()-started);}
+ scheduleCapture(s);
+ const ready=s.ready;if(!ready)return false;s.ready=null;
+ if(ready.width!==s.width||ready.height!==s.height){s.texture.dispose();s.width=ready.width;s.height=ready.height;}
+ s.texture.image={data:ready.pixels,width:s.width,height:s.height};s.texture.needsUpdate=true;s.copies++;return true;
 }
 export function releaseArtworkVideo(root){
  const s=artworkVideoOwners.get(root);if(!s)return null;
- artworkVideoOwners.delete(root);s.disposed=true;s.wanted=false;cancelFrame(s);s.video.pause();
- s.texture.dispose();s.canvas.width=s.canvas.height=0;s.ctx=null;
+ artworkVideoOwners.delete(root);s.disposed=true;s.wanted=false;cancelFrame(s);s.video.pause();s.ready=null;
+ s.texture?.dispose();if(s.texture)s.texture.image={data:null,width:0,height:0};
+ if(s.canvas)s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;
+ if(--owners===0)stopWorker(Error('No remaining video artworks'));
  return s.texture;
 }

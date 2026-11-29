@@ -596,7 +596,7 @@ export class TempleArena{
    for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden);}}
   }
   pauseArtworkVideos(){for(const roots of [this.artworks.values(),this.buildPreview?.children||[]])for(const root of roots){const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,false,performance.now());updateArtworkVideoFrame(video,false);}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
-  artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.canvas.width,height:s.canvas.height,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,error:s.error}]:[];});}
+  artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.width,height:s.height,route:s.route,pending:!!s.capture,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,error:s.error}]:[];});}
   artworkRenderDefinitions(){
    // Only custom artwork definitions and layout affect this render cache.
    // HP, combat, coin and other world revisions do not invalidate it.

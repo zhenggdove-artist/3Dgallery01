@@ -1,0 +1,16 @@
+// Only the video frame crosses the worker boundary. No game state or renderer.
+let canvas=null,ctx=null,row=null;
+self.onmessage=({data:{id,source,width,height}})=>{
+ try{
+  if(!canvas){canvas=new OffscreenCanvas(width,height);ctx=canvas.getContext('2d',{alpha:true,willReadFrequently:true});}
+  if(!ctx)throw Error('Offscreen video frame extraction unavailable');
+  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  ctx.globalCompositeOperation='copy';ctx.drawImage(source,0,0,width,height);
+  const pixels=ctx.getImageData(0,0,width,height).data,stride=width*4;
+  if(!row||row.length!==stride)row=new Uint8Array(stride);
+  // DataTexture flipY is false: keep the same UV orientation as CanvasTexture.
+  for(let y=0;y<Math.floor(height/2);y++){const a=y*stride,b=(height-1-y)*stride;row.set(pixels.subarray(a,a+stride));pixels.copyWithin(a,b,b+stride);pixels.set(row,b);}
+  self.postMessage({id,pixels:pixels.buffer},[pixels.buffer]);
+ }catch(error){self.postMessage({id,error:String(error.message||error)});}
+ finally{source?.close?.();}
+};
