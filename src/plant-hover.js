@@ -8,7 +8,7 @@ export function bindPlantHover({canvas,camera,arena,controller,ui}){
  const label=document.createElement('aside');
  label.id='plant-hover';label.hidden=true;document.body.append(label);
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();
- let active=null,timer=null,last=0,down=null;
+ let active=null,timer=null,last=0,down=null,nearAt=0,pointerUntil=0;const projected=new THREE.Vector3();
  const stopTimer=()=>{clearTimeout(timer);timer=null;};
  const hide=()=>{if(timer)return;timer=setTimeout(()=>{label.hidden=true;active=null;timer=null;},400);};
  const tree=()=>arena.scene.getObjectByName('RELETTER message tree');
@@ -47,7 +47,7 @@ export function bindPlantHover({canvas,camera,arena,controller,ui}){
    if(hit.central){
     const entries=ui.world?.plants||[];
     title.textContent='留言之樹 · '+entries.length+' 則記錄';
-    content.textContent=entries.length?entries.slice(-3).reverse().map(x=>x.author+'：'+x.text).join(' / ').slice(0,250):'目前尚無留言。點擊閱讀或寫下第一則。';
+    content.textContent='Click to read messages';
    }else{
     title.textContent=hit.entry.author||'Anonymous';content.textContent=hit.entry.text||'媒體留言';
    }
@@ -59,22 +59,24 @@ export function bindPlantHover({canvas,camera,arena,controller,ui}){
   label.style.left=Math.max(8,Math.min(viewWidth()-label.offsetWidth-8,viewClientX(e.clientX)+16))+'px';
   label.style.top=Math.max(8,Math.min(viewHeight()-label.offsetHeight-8,viewClientY(e.clientY)+20))+'px';
  }
- canvas.addEventListener('pointermove',e=>{if(e.buttons)return;if(performance.now()-last<45)return;last=performance.now();show(e,pick(e));});
+ canvas.addEventListener('pointermove',e=>{if(e.buttons)return;if(performance.now()-last<45)return;last=performance.now();const hit=pick(e);pointerUntil=hit?last+700:0;show(e,hit);});
  canvas.addEventListener('pointerdown',e=>{down={id:e.pointerId,x:e.clientX,y:e.clientY};});
  canvas.addEventListener('pointerup',e=>{
   const moved=!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>12;down=null;
   const hit=pick(e);if(hit)show(e,hit);
   if(moved||!hit)return;
-  if(hit.central)ui.showPlantList();
-  else ui.showPlant(hit.entry);
+  ui.showPlantList(hit.entry?.id);
  });
  canvas.addEventListener('pointercancel',()=>{down=null;hide();});
  canvas.addEventListener('pointerleave',hide);
  label.onpointerenter=stopTimer;label.onpointerleave=hide;
  return {label,update(){
-  if(!active)return;
-  const c=controller();if(!c||ui.panelName)return hide();
-  if(active==='central'){if(Math.hypot(c.root.position.x,c.root.position.z)>=9)hide();return;}
-  const entry=arena.adventure.plants.get(active);if(!entry||entry.position.distanceTo(c.root.position)>=5)hide();
+  const now=performance.now(),c=controller();if(!c||ui.panelName){if(active)hide();return;}
+  if(now<pointerUntil||now-nearAt<120)return;nearAt=now;if(Math.hypot(c.root.position.x,c.root.position.z)>8){if(active)hide();return;}
+  let nearest=null,distance=1.8**2;for(const p of arena.adventure.plants.values()){const d=p.position.distanceToSquared(c.root.position);if(d<distance){distance=d;nearest=p;}}
+  if(!nearest){if(active)hide();return;}
+  const rect=canvas.getBoundingClientRect();projected.copy(nearest.position);projected.y+=.65;projected.project(camera);
+  if(projected.z< -1||projected.z>1||Math.abs(projected.x)>1||Math.abs(projected.y)>1){if(active)hide();return;}
+  show({clientX:rect.left+(projected.x+1)*rect.width/2,clientY:rect.top+(1-projected.y)*rect.height/2},{entry:nearest.userData.entry,central:false});
  }};
 }

@@ -1,3 +1,4 @@
+import {bindArtworkComments} from './artwork-comments.js';
 import {applyEntryPresentation,bindEntrySettings} from './entry-presentation.js';
 import {viewWidth,viewHeight,gmMobilePreviewActive} from './gm-mobile-preview.js';
 import {useStablePaintPixels} from './paint-texture-source.js';
@@ -338,7 +339,7 @@ async function initializeGoogleAuth(){
     network.setBackend(window.TEMPLE_CONFIG.backendUrl);
     const config=await network.firebaseConfig();
     if(!config.enabled){
-      ui.setFirebaseLoginStatus(false,'Google sign-in is unavailable: Firebase project settings are missing.');
+      ui.setFirebaseLoginStatus(false,window.TEMPLE_CONFIG.preview?'Preview: use guest or the isolated GM key.':'Google sign-in is unavailable: Firebase project settings are missing.');
       return;
     }
     await prepareFirebase(config);
@@ -366,6 +367,7 @@ ui.addEventListener('firebase-login',async()=>{
 });
 bindEntrySettings(ui,network);
 async function navigateArtwork(destination){if(!controller||!destination?.position)throw Error('Artwork navigation unavailable');controller.setFollowTarget(null);controller.artworkEditTarget=null;controller.teleport(destination.position);controller.root.rotation.y=destination.rotation;controller.yaw=destination.rotation+Math.PI;controller.pitch=.2;controller.target.copy(controller.root.position);const exhibit=arena.artworks.get(destination.id);const bounds=new THREE.Box3();if(exhibit&&!destination.savedLocation&&exhibit.visible){exhibit.updateMatrixWorld(true);bounds.setFromObject(exhibit);}if(bounds.isEmpty()){const p=new THREE.Vector3(...destination.lookAt);bounds.set(p.clone().addScalar(-2),p.clone().addScalar(2));}controller.frameWantedArtwork(bounds,destination.rotation);controller.updateCamera(1,true);network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();network.lastStateAt=0;if(self?.role==='fighter')network.sendState(controller.state());}
+const artworkComments=bindArtworkComments({canvas,camera,arena,ui,network,canPick:()=>joined&&!ui.panelName&&!self?.profile?.admin&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
 bindWantedList(ui,network,navigateArtwork,(action,data)=>sendAction(action,data,{throwOnError:true}));
 ui.addEventListener('join',async event=>{
    if(event.detail?.mode==='guest'&&ui.googleAuthenticated)
@@ -835,14 +837,14 @@ ui.addEventListener('chat',async event=>{const text=String(event.detail||'').tri
  if(/^\/reset\s+message$/i.test(text)){if(!self?.profile?.admin)return ui.toast('GM only');await sendAction('reset-messages');return;}
  try{const result=await network.chat(text);if(result?.notice)ui.toast(result.notice);}catch(error){ui.toast(error.message);}});
 ui.addEventListener('plant',async event=>{
-  if(self?.role!=='spectator'){writer.submit(event.detail);return;}
+  if(self?.role!=='spectator'&&!event.detail?.parentId){writer.submit(event.detail);return;}
   if(ui.spectatorPlantPending)return;
   ui.spectatorPlantPending=true;
   try{
    const {file,...data}=event.detail||{};
    if(file)data.media=await uploadMedia(network,file);
    const result=await sendAction('plant',{...data,position:[0,0,0]},{throwOnError:true});
-   if(result?.plant){ui.closePanel();ui.toast('WRITE · MESSAGE PLANTED');}
+   if(result?.plant){if(data.parentId){if(ui.panelName==='plant-list')ui.showPlantList(result.plant.id);ui.toast('REPLY · BRANCH PLANTED');}else{ui.closePanel();ui.toast('WRITE · MESSAGE PLANTED');}}
   }catch(error){ui.toast(error.message||'Spectator WRITE failed');}
   finally{ui.spectatorPlantPending=false;}
  });
@@ -1005,7 +1007,7 @@ function updateKnockdowns(){
  }
 }
 let lastSyncedWorld=null;
-function syncWorld(){if(!world)return;
+function syncWorld(){if(!world)return;artworkComments.sync(world);
  const previous=lastSyncedWorld;lastSyncedWorld=world;
  if(!previous||world.removedShopAssets!==previous.removedShopAssets)setRemovedPreviewAssets(world.removedShopAssets||{});
  if(skyColorPreview===null&&(!previous||world.environment!==previous.environment))applySkyColor(savedSkyColor());

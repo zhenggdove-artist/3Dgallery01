@@ -7,3 +7,6 @@
 /.dev.vars
 /.env*
 !/.env.example
+
+/dist-preview/
+/cloudflare/preview-assets.generated.js

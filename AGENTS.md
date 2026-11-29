@@ -33,3 +33,9 @@ Applies to every future wing, outfit, headwear, held weapon, projectile, skill, 
 ## Release verification
 
 For runtime changes, update the visible release and import-map token in index.html, including any new first-party modules in the manifest. Run npm run check and npm test; use the existing GitHub Pages and Cloudflare deployment workflow. Verify the exact commit's Worker health and Pages deployment before claiming success; distinguish automated testing from real-device visual/profiling verification.
+
+## Preview-first release workflow (V172+)
+- All requested gameplay changes go to branch `preview`, based on the current main plus any unmerged preview work. Never push or merge to main until the owner explicitly approves the exact preview revision.
+- The preview Worker uses a separate service and Durable Object namespace. Never copy production player data, credentials, payments or persistent settings into it. No automatic promotion.
+- Deploy and verify preview via Deploy Temple Preview, open/update a PR to main, and report its exact commit, tests and preview URL. The preview approval button opens the GitHub PR; the owner confirms the merge using GitHub authentication. Never expose GitHub/Cloudflare credentials in a client.
+- Check that preview is up to date with main, CI passed and the tested SHA is the PR head before merging. Production workflows run on main only; verify live Worker and Pages after approval. If a candidate fails, fix preview without modifying main.

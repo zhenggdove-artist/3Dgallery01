@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "temple-arena-preview",
+  "main": "cloudflare/preview-worker.js",
+  "compatibility_date": "2026-10-13",
+  "workers_dev": true,
+  "keep_vars": false,
+  "assets": {
+    "directory": "./dist-preview",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "none"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TEMPLE_ROOM",
+        "class_name": "TempleRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "TempleRoom"
+      ]
+    }
+  ],
+  "vars": {
+    "TEMPLE_PREVIEW": "true",
+    "SPACE_PAINT_SUSPENDED": "true"
+  }
+}

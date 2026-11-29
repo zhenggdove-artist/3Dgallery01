@@ -23,13 +23,13 @@ export class TempleNetwork extends EventTarget{
   ensureConfigured(){if(!/^https?:\/\//.test(this.base)||this.base.includes('REPLACE_WITH_ACCOUNT'))throw new Error('Temple backend URL has not been deployed yet');}
   // The Firebase JWT is used ONLY on the HTTPS join request. WebSocket and
   // gameplay continue to use the short random Temple session token.
-  async join({name,color='#43b59a',firebaseIdToken='',mode='firebase'}) {
+  async join({name,color='#43b59a',firebaseIdToken='',mode='firebase',memoryCode=''}) {
     this.ensureConfigured();
     const health=await this.request('/health',{auth:false,timeoutMs:6000});
     if(health?.service==='Temple'&&(health.features?.wearableCatalog!==SHOP_CATALOG_REVISION||health.cityLayoutSignature!==CITY_LAYOUT_SIGNATURE))throw Error('Temple server is updating. Client/server city and shop versions must match.');
     if(mode==='guest'&&firebaseIdToken)throw Error('Cannot use guest mode after Google authentication');
     const data=await this.request('/api/join',{
-      method:'POST',body:{name,color,...(mode==='guest'?{mode:'guest'}:{})},auth:false,identityToken:firebaseIdToken,timeoutMs:20_000
+      method:'POST',body:{name,color,...(mode==='guest'?{mode:'guest'}:{}),...(this.config.preview&&memoryCode?{memoryCode}:{})},auth:false,identityToken:firebaseIdToken,timeoutMs:20_000
     });
     // The actual authenticated room, not a potentially stale edge health reply,
     // confirms the paint protocol. The same capability is refreshed on welcome.

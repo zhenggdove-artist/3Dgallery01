@@ -1253,3 +1253,29 @@ body.panel-open #panel.terrain-style-floating{width:min(300px,calc(100vw - 16px)
 
 #panel.build-floating .build-art-manage-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:4px}
 #panel.build-floating .build-art-delete{padding:3px 6px;font-size:10px;color:#8e2648;white-space:nowrap;min-width:0}
+
+/* V172: no layout change except the requested compact indicators/windows. */
+#chat-hud.chat-minimized,#chat-hud.chat-minimized #chat-resize,#chat-hud.chat-minimized #chat-toggle{overflow:visible!important}
+#chat-toggle[data-unread]{position:relative}
+#chat-toggle[data-unread]::after{content:attr(data-unread);position:absolute;left:-5px;top:-5px;min-width:12px;height:12px;padding:0 2px;box-sizing:border-box;background:#b40017;border:1px solid #ff3a45;color:#fff;border-radius:3px;font:700 9px/10px Arial,sans-serif;text-align:center;pointer-events:none;z-index:2}
+#panel.wanted-window.wanted-dimmed{opacity:.75}
+#panel.plant-list-floating .plant-list-rows{display:grid;gap:2px;max-height:140px;overflow:auto}
+#panel.plant-list-floating .plant-list-entry{display:grid;text-align:left;gap:2px;padding:4px;font-size:11px;overflow-wrap:anywhere}
+#panel.plant-list-floating .plant-list-entry[aria-pressed=true]{outline:1px solid #000080;background:#e1d9ff}
+#panel.plant-list-floating .plant-list-summary,#panel.plant-list-floating .plant-list-pages{font-size:10px;display:flex;justify-content:space-between;gap:4px}
+#panel.plant-list-floating .plant-message{margin:4px 0;padding:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.art-comment-window{--wanted-edge:13px;position:fixed;z-index:180;display:flex;flex-direction:column;width:min(300px,calc(100vw - 16px));max-height:min(330px,calc(100dvh - 16px));background:#000080;color:#111;border:2px outset #eee;font:12px Tahoma,Arial,sans-serif;box-sizing:border-box;overflow:hidden;pointer-events:auto}
+.art-comment-window[hidden]{display:none}
+.art-comment-window>header{height:34px;min-height:34px;display:flex;gap:4px;align-items:center;padding:4px;color:white;touch-action:none;cursor:move;box-sizing:border-box}
+.art-comment-window>header>*{position:relative;z-index:4;background:#000080}
+.art-comment-window>header>strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.art-comment-window button{font:11px Tahoma,Arial,sans-serif;color:#111;background:#c0c0c0;border:2px outset #eee;border-radius:0;padding:3px 5px;touch-action:manipulation}
+.art-comment-window .art-comment-body{position:relative;min-height:0;margin:0 var(--wanted-edge) var(--wanted-edge);padding:5px;background:#c0c0c0;overflow:auto;overscroll-behavior:contain}
+.art-comment-window .wanted-perimeter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+.art-comment-window .art-comment-list{display:grid;gap:4px;max-height:130px;overflow:auto}
+.art-comment-window article{padding:4px;border:1px inset #eee;white-space:pre-wrap;overflow-wrap:anywhere}
+.art-comment-window article small{display:block;color:#555}
+.art-comment-window textarea{width:100%;box-sizing:border-box;resize:vertical;font:12px Tahoma,Arial,sans-serif}
+.art-comment-window form{display:grid;gap:3px;margin-top:5px}
+
+.art-comment-window .art-comment-body[hidden]{display:none!important}
