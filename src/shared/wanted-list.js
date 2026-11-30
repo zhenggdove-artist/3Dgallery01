@@ -19,7 +19,20 @@ export function wantedArtworks(world,key){
  }
  // Explicit displayed credit takes priority. Original uncredited gallery works
  // are legacy GM works; never treat a differently credited work as the GM's.
- return [...credited,...legacy];
+ const works=[...credited,...legacy],order=profile?.wantedArtworkOrder;
+ if(!Array.isArray(order)||!order.length)return works;
+ const rank=new Map(order.map((id,i)=>[id,i]));
+ return works.sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity));
+}
+export function wantedArtworkSummaries(world,key){
+ return wantedArtworks(world,key).map(a=>({id:a.id,title:String(world.artworkLayout?.[a.id]?.title||a.title||a.platform?.title||a.id)}));
+}
+export function setWantedArtworkOrder(world,key,ids){
+ const profile=world.profiles?.[key];if(!profile?.wanted)throw Error('Register in Wanted List first');
+ const current=wantedArtworks(world,key).map(a=>a.id),allowed=new Set(current);
+ if(!Array.isArray(ids)||ids.length!==current.length||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!allowed.has(id)))throw Error('Artwork list changed. Reopen Wanted List and try again.');
+ if(current.every((id,i)=>id===ids[i]))return false;
+ profile.wantedArtworkOrder=ids.slice();return true;
 }
 export function wantedPage(world,page=0,seed=0){
  const profiles=Object.values(world.profiles||{}).filter(p=>p.wanted&&!p.wanted.hidden).sort((a,b)=>a.wanted.createdAt-b.wanted.createdAt||a.key.localeCompare(b.key));
