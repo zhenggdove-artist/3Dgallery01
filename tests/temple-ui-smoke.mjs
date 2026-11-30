@@ -32,6 +32,22 @@ try{
  await page.locator('#guest-enter').click();
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>window.templeTest?.controller()&&JSON.parse(window.render_game_to_text()).connected);
+ // Mobile preview must suppress GM UI even when the authenticated UI profile is admin.
+ const previewResult=await page.evaluate(async()=>{
+  const t=templeTest,original=t.ui.self;
+  // Test the viewport interaction contract without changing the Worker account.
+  t.ui.self={...original,profile:{...original.profile,admin:true}};
+  const mod=await import('./src/gm-mobile-preview.js');
+  mod.setGmMobilePreview(true);
+  const during=t.ui.isGM()===false&&document.getElementById('gm-help').hidden&&!document.getElementById('gm-title').hasAttribute('role');
+  t.ui.openPanel('editor');const blocked=!t.ui.panelName;
+  t.ui.openPanel('build');const ordinary=t.ui.panelName==='build';t.ui.closePanel();
+  document.getElementById('gm-mobile-preview-exit').click();
+  const restored=t.ui.isGM()&&document.getElementById('gm-title').getAttribute('role')==='button';
+  t.ui.setSelf(original);
+  return {during,blocked,ordinary,restored};
+ });
+ assert.deepEqual(previewResult,{during:true,blocked:true,ordinary:true,restored:true});
  // Desktop photo mode uses the normal canvas orbit and wheel; exiting restores UI.
  const photoBox=await page.locator('#photo-button').boundingBox(),guideBox=await page.locator('#gallery-guide').boundingBox(),logoBox=await page.locator('#gm-title').boundingBox();
  assert.ok(photoBox&&guideBox&&logoBox,'Photo, guide and logo are visible');

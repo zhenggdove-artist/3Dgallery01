@@ -29,7 +29,7 @@ export function startEntryPresentation(){
 export function galleryGuideCopy(value,language='zh'){const settings=normalizeEntrySettings(value);return language==='en'?settings.guideEn:settings.guide||ENTRY_GUIDE_DEFAULT;}
 export function bindEntrySettings(ui,network){
  ui.addEventListener('entry-settings-open',()=>{
-  if(!ui.self?.profile?.admin)return;
+  if(!ui.isGM())return;
   let draft=normalizeEntrySettings(ui.world?.entrySettings),device='desktop',busy=false;
   const active=()=>ui.panelName==='entry-settings'&&form.isConnected;
   ui.content.innerHTML=`<form data-entry-settings class="entry-settings-form"><h3>Loading／登入共用背景</h3><p>上傳後同時套用於 Loading 與登入畫面。JPG / PNG / WebP，每張最大 5 MB。電腦版建議 1920 × 1080（16:9）；手機版建議 1080 × 1920（直式 9:16）。畫面等比例填滿，邊緣可能裁切。</p>

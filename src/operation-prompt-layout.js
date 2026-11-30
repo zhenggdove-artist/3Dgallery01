@@ -35,7 +35,7 @@ export class OperationPromptLayout{
   if(this.editor)this.editor.render();
  }
  edit(){
-  if(!this.ui.self?.profile?.admin||this.editor)return;
+  if(!this.ui.isGM()||this.editor)return;
   this.ui.closePanel();
   const overlay=document.createElement('section');overlay.id='operation-prompt-editor';overlay.setAttribute('aria-label','GM 操作提示編輯');
   overlay.innerHTML='<div class="operation-editor-tools"><strong>全服操作提示</strong><small>拖曳提示框移動；拖曳右下角縮放。</small><label>透明度 <input aria-label="透明度" type="range" min=".1" max="1" step=".01" data-prompt-opacity></label><div><button type="button" data-device="mobile">手機／平板</button><button type="button" data-device="desktop">電腦</button></div><div><button type="button" data-save="all">儲存至所有裝置</button><button type="button" data-save="current">僅儲存所選裝置</button><button type="button" data-cancel>取消</button></div><small data-status role="status"></small></div><div class="operation-editor-sample"><div class="operation-sample-content">A · TAKE ARTWORK<br>Equipped · Light Saber</div><button type="button" class="operation-resize" aria-label="拖曳調整提示尺寸"></button></div>';

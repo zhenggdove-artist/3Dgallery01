@@ -1,6 +1,10 @@
 // GM-only local viewport. Keep one live world, renderer and input session.
 let active=false,view=null,mediaRules=[],unitRules=[],chrome=null,style=null;
 export const gmMobilePreviewActive=()=>active;
+// A viewport preview must never grant privileged interaction merely because
+// the account is an administrator. Account identity remains authoritative.
+export const gmEditingEnabled=(profile,preview=active)=>profile?.admin===true&&!preview;
+export const gmPreviewBlocksAction=(action,preview=active)=>preview&&(String(action).startsWith('gm-')||['add-artwork','repair-artwork','recover-misplaced-artwork','reset-player-artworks','reset-buildings','clean-graffiti','reset-messages'].includes(action));
 export const viewWidth=()=>active?view.width:globalThis.innerWidth;
 export const viewHeight=()=>active?view.height:globalThis.innerHeight;
 export const viewVisualViewport=(host=window)=>active&&host===window?view:host.visualViewport;
@@ -67,7 +71,7 @@ function collectRules(){
 }
 function resizePreview(){
  if(!active)return;
- if(window.innerWidth<9||window.innerHeight<64){setGmMobilePreview(false);return;}
+ if(window.innerWidth<9||window.innerHeight<64)return;
  const next=gmPreviewDimensions(window.innerWidth,window.innerHeight);
  if(view&&view.scale===next.scale&&view.clientLeft===next.clientLeft&&view.clientTop===next.clientTop)return;
  view=next;
@@ -88,7 +92,8 @@ function restore(){
 }
 export function setGmMobilePreview(enabled){
  if(!!enabled===active)return;
- if(!enabled){restore();window.dispatchEvent(new Event('resize'));return;}
+ if(!window.dispatchEvent(new CustomEvent('gm-mobile-preview-beforechange',{cancelable:true,detail:{active:!!enabled}})))return;
+ if(!enabled){restore();window.dispatchEvent(new CustomEvent('gm-mobile-preview-change',{detail:{active:false}}));window.dispatchEvent(new Event('resize'));return;}
  if(window.innerWidth<9||window.innerHeight<64)throw Error('Viewport too small for mobile preview');
  try{
   collectRules();
@@ -100,5 +105,6 @@ export function setGmMobilePreview(enabled){
   active=true;resizePreview();document.documentElement.classList.add('gm-mobile-preview-root');
   window.addEventListener('resize',resizePreview,true);
  }catch(error){restore();throw error;}
+ window.dispatchEvent(new CustomEvent('gm-mobile-preview-change',{detail:{active:true}}));
  window.dispatchEvent(new Event('resize'));
 }

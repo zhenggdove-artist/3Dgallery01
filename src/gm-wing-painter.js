@@ -68,7 +68,7 @@ export function pinchWingView(start,mid,distance,baseCenter){
  return {zoom,pan:[mid[0]-baseCenter[0]-(start.mid[0]-baseCenter[0]-start.pan[0])*ratio,mid[1]-baseCenter[1]-(start.mid[1]-baseCenter[1]-start.pan[1])*ratio]};
 }
 export function mountWingPainter(ui,{personal=false,preview=false}={}){
- const admin=ui.self?.profile?.admin===true;
+ const admin=ui.isGM();
  if(preview&&!admin)return;
  const isGm=admin&&!personal&&!preview;
  const draftKey=preview?'wingPreviewDraft':isGm?'wingDraft':'wingPersonalDraft';

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {gmPreviewDimensions,gmPreviewMediaMatches,gmPreviewUnits,gmMobilePreviewActive,previewLocalRect,GM_PHONE_REFERENCE,viewScale} from '../src/gm-mobile-preview.js';
+import {gmPreviewDimensions,gmPreviewMediaMatches,gmPreviewUnits,gmMobilePreviewActive,gmEditingEnabled,gmPreviewBlocksAction,previewLocalRect,GM_PHONE_REFERENCE,viewScale} from '../src/gm-mobile-preview.js';
 test('reference Safari logical viewport stays fixed while the 9:16 frame scales and centers',()=>{
  const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7);
  for(const [w,h] of [[1920,1080],[1280,720],[600,400],[400,250],[800,150]]){
@@ -53,4 +53,11 @@ test('centered frame converts DOM client bounds to local HUD coordinates without
  assert.equal(a.width,b.width);assert.equal(a.height,b.height);assert.equal(b.clientLeft-a.clientLeft,60);
  const source=readFileSync(new URL('../src/gm-mobile-preview.js',import.meta.url),'utf8');
  assert.match(source,/view\.scale===next\.scale&&view\.clientLeft===next\.clientLeft&&view\.clientTop===next\.clientTop/);
+});
+
+test('mobile preview masks GM interaction without mutating the authenticated profile',()=>{
+ const profile=Object.freeze({admin:true,wallet:'∞',gmInvincible:true});assert.equal(gmEditingEnabled(profile,false),true);assert.equal(gmEditingEnabled(profile,true),false);assert.equal(gmEditingEnabled({admin:false},false),false);assert.equal(profile.admin,true);
+ for(const action of ['gm-remove-artworks','gm-shop-price','gm-wing-draw','add-artwork','repair-artwork','reset-player-artworks','reset-buildings','clean-graffiti']){assert.equal(gmPreviewBlocksAction(action,true),true);assert.equal(gmPreviewBlocksAction(action,false),false);}
+ for(const action of ['publish-art-bomb','set-artwork-layout','delete-own-artwork','buy','attack','paint-building','wing-draw'])assert.equal(gmPreviewBlocksAction(action,true),false);
+ const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');assert.match(main,/isGM:\(\)=>gmEditingEnabled\(self\?\.profile\)/);assert.match(main,/canPick:.*!gmEditingEnabled\(self\?\.profile\)/);
 });
