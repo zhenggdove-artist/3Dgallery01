@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {moveWantedArtwork} from '../src/wanted-list.js';
 import {wantedArtworks,wantedArtworkSummaries,wantedPage,setWantedArtworkOrder} from '../src/shared/wanted-list.js';
 const fixture=()=>({profiles:{a:{key:'a',wanted:{name:'Artist A',createdAt:1}},b:{key:'b',wanted:{name:'Artist B',createdAt:2}}},customArtworks:[{id:'first',title:'First',owner:'a',author:'Artist A'},{id:'second',title:'Second',owner:'a',author:'Artist A'},{id:'third',title:'Third',owner:'a',author:'Artist A'},{id:'other',title:'Other',owner:'b',author:'Artist B'}]});
 const ids=(w,k='a')=>wantedArtworks(w,k).map(a=>a.id);
@@ -16,4 +17,15 @@ test('invalid, incomplete, duplicate, foreign or deleted IDs cannot mutate order
  assert.equal(w.profiles.a.wantedArtworkOrder,undefined);assert.throws(()=>setWantedArtworkOrder(w,'unknown',[]));
  setWantedArtworkOrder(w,'a',['third','second','first']);w.removedArtworkIds=['second'];w.customArtworks.push({id:'new',title:'New',owner:'a',author:'Artist A'});
  assert.deepEqual(ids(w),['third','first','new']);assert.throws(()=>setWantedArtworkOrder(w,'a',['third','second','first']));
+});
+
+test('up and down use bounded local swaps and preserve all artwork IDs',()=>{
+ const draft=['a','b','c'];assert.equal(moveWantedArtwork(draft,2,-1),true);assert.deepEqual(draft,['a','c','b']);
+ assert.equal(moveWantedArtwork(draft,1,-1),true);assert.deepEqual(draft,['c','a','b']);
+ assert.equal(moveWantedArtwork(draft,0,-1),false);assert.equal(moveWantedArtwork(draft,2,1),false);
+ assert.equal(moveWantedArtwork(draft,0,1),true);assert.deepEqual(draft,['a','c','b']);
+ assert.equal(moveWantedArtwork(draft,1,1),true);assert.deepEqual(draft,['a','b','c']);
+ for(const [i,d] of [[-1,1],[3,-1],[1.5,1],[1,0],[1,2]])assert.equal(moveWantedArtwork(draft,i,d),false);
+ assert.equal(moveWantedArtwork([],0,1),false);assert.equal(moveWantedArtwork(['only'],0,-1),false);
+ assert.deepEqual(draft,['a','b','c']);
 });
