@@ -178,7 +178,17 @@ export function bindWantedList(ui,network,jump,action){
  function renderArtworks(){if(!admin||!active())return;const list=ui.world?.customArtworks||[],pages=Math.max(1,Math.ceil(list.length/12));artPage=Math.max(0,Math.min(artPage,pages-1));ui.content.innerHTML='<section class="wanted-app"><header class="wanted-title">Uploaded artworks.exe</header><div class="wanted-toolbar"><button type="button" data-wanted-back>Back</button><span>'+list.length+' works</span></div>'+list.slice(artPage*12,(artPage+1)*12).map(a=>'<div class="wanted-art-row"><span><b>'+esc(a.title)+'</b><small>'+esc(a.author||'')+' · '+esc(a.type)+'</small></span><button type="button" data-wanted-art-edit="'+esc(a.id)+'">Edit</button><button type="button" data-wanted-art-delete="'+esc(a.id)+'">Delete</button></div>').join('')+'<footer><button type="button" data-wanted-art-page="'+(artPage-1)+'" '+(artPage===0?'disabled':'')+'>Previous</button><span>'+(artPage+1)+' / '+pages+'</span><button type="button" data-wanted-art-page="'+(artPage+1)+'" '+(artPage+1>=pages?'disabled':'')+'>Next</button></footer></section>';}
  async function upload(file){if(!file)return null;let blob=file;const ext=file.name.split('.').pop().toLowerCase();const type=file.type||({gif:'image/gif',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',avif:'image/avif',bmp:'image/bmp'}[ext]||'');if(!['image/gif','image/webp','image/png','image/jpeg','image/avif','image/bmp'].includes(type)){const bitmap=await createImageBitmap(file);try{const c=document.createElement('canvas'),scale=Math.min(1,1024/Math.max(bitmap.width,bitmap.height));c.width=Math.round(bitmap.width*scale);c.height=Math.round(bitmap.height*scale);c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);blob=await new Promise(r=>c.toBlob(r,'image/png'));}finally{bitmap.close();}}else if(type!==file.type)blob=new Blob([file],{type});
   if(!blob||blob.size>5*1024*1024)throw Error('Image exceeds 5 MB. Export a smaller image/GIF.');
-  const response=await fetch(network.base+'/api/wanted/media',{method:'POST',headers:{Authorization:'Bearer '+network.token,'Content-Type':blob.type},body:blob});const result=await response.json();if(!response.ok)throw Error(result.error);return result.id;}
+  // Read mobile file-provider bytes before starting fetch; do not send a lazy File handle.
+  let bytes;try{bytes=await blob.arrayBuffer();}catch{throw Error('Cannot read the selected image. Select a local copy and retry.');}
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
+  try{
+   let response;try{response=await fetch(network.base+'/api/wanted/media',{method:'POST',headers:{Authorization:'Bearer '+network.token,'Content-Type':blob.type},body:bytes,signal:controller.signal,cache:'no-store'});}catch(error){throw Error(error?.name==='AbortError'?'Image upload timed out. Retry on a stable connection.':'Image upload could not reach the server. Check your connection and retry.');}
+   let result;try{result=await response.json();}catch{throw Error('Image upload response unavailable (HTTP '+response.status+'). Retry on a stable connection.');}
+   if(!response.ok)throw Error(result?.error||'Image upload failed (HTTP '+response.status+').');
+   if(typeof result?.id!=='string'||!result.id)throw Error('Image upload was not confirmed by the server. Retry.');
+   return result.id;
+  }finally{clearTimeout(timer);}
+ }
  const wantedPanel=ui.content.closest('#panel');
  wantedPanel?.addEventListener('pointerdown',e=>{if(ui.panelName==='wanted'&&!e.target.closest('[data-wanted-jump]'))wantedPanel.classList.remove('wanted-dimmed');},{capture:true});
  ui.addEventListener('wanted-open',e=>{clearSelection();wantedPanel?.classList.remove('wanted-dimmed');admin=e.detail.admin;const panel=ui.content.closest('#panel');if(panel)panel.dataset.wantedMode=admin?'gm':'public';mountWantedFrame(panel,data?.settings?.zalgo);listSeed=(Math.random()*4294967296)>>>0;edit=!!ui.wantedFromBuild;previewCount=0;previewPage=0;if(backgroundPreview)URL.revokeObjectURL(backgroundPreview);backgroundPreview=null;revoke();ui.content.textContent='Loading artists…';void load(0);});
@@ -192,7 +202,9 @@ export function bindWantedList(ui,network,jump,action){
   try{
    if(form.matches('[data-wanted-profile]')){
     const returnToBuild=ui.wantedFromBuild;const file=form.elements.avatar.files[0],avatar=file?await upload(file):data.self?.avatar;
-    const saved=await api({action:'save',name:values.get('name'),website:values.get('website'),quote:values.get('quote'),useName:values.has('useName'),avatar,crop});if(ui.world?.profile)ui.world.profile.wanted=saved.self;edit=false;revoke();if(returnToBuild&&active()&&ui.wantedFromBuild){ui.openPanel('build');}else if(active())await load();
+    let saved;try{saved=await api({action:'save',name:values.get('name'),website:values.get('website'),quote:values.get('quote'),useName:values.has('useName'),avatar,crop});}catch(error){if(error.message==='Cannot reach the Temple server'||error.message.includes('伺服器上架回覆逾時'))throw Error('Profile save response unavailable. Check your profile after reconnecting.');throw error;}
+    if(saved?.ok!==true||!saved.self?.name)throw Error('Profile save was not confirmed by the server. Check your profile after reconnecting.');
+    data.self=saved.self;if(ui.world?.profile)ui.world.profile.wanted=saved.self;edit=false;revoke();if(returnToBuild&&active()&&ui.wantedFromBuild){ui.openPanel('build');}else if(active())await load();
    }else{
     const draftCrop={...backgroundCrop},draftZoom=zoomValue(Number(values.get('backgroundZoom'))),flash={enabled:values.has('flashEnabled'),color:values.get('flashColor'),hz:Number(values.get('flashHz'))},old=data.settings,file=form.elements.background.files[0];
     const background=values.has('clear')?'':file?await upload(file):old.background;
