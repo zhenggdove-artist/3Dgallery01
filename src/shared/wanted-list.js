@@ -11,10 +11,25 @@ export function wantedArtworks(world,key){
  const profile=world.profiles?.[key],name=authorKey(profile?.wanted?.name),removed=new Set(world.removedArtworkIds||[]);
  const originals=PLATFORMS.filter(p=>!removed.has(p.id)).map(p=>({id:p.id,position:p.artPosition,original:true,platform:p}));
  const custom=(world.customArtworks||[]).filter(a=>!removed.has(a.id));
- const credited=[],legacy=[];
- for(const art of [...originals,...custom]){
+ const credited=[],legacy=[],all=[...originals,...custom];
+ // A specific exhibition credit includes the artist's real name in parentheses,
+ // while the registered Wanted handle does not. Keep the displayed credit and
+ // uploader ownership intact; only resolve this exact, uniquely identifiable work.
+ const aliasCredit='e_missed(daria zhernakova)',aliasHandle='e_missed';
+ const aliasName=v=>authorKey(v).replace(/\s*\(\s*/g,'(').replace(/\s*\)\s*/g,')');
+ let linkedId=null;
+ if(name===aliasHandle){
+  const profiles=Object.values(world.profiles||{});
+  const handles=profiles.filter(p=>authorKey(p.wanted?.name)===aliasHandle);
+  const hasExactCredit=profiles.some(p=>aliasName(p.wanted?.name)===aliasCredit);
+  if(handles.length===1&&handles[0]===profile&&!hasExactCredit){
+   const matches=all.filter(a=>{const layout=world.artworkLayout?.[a.id];return aliasName(layout?.author??a.author)===aliasCredit&&authorKey(layout?.title||a.title||a.platform?.title)==='unattainable';});
+   if(matches.length===1)linkedId=matches[0].id;
+  }
+ }
+ for(const art of all){
   const layout=world.artworkLayout?.[art.id],author=authorKey(layout?.author??art.author);
-  if(author&&name&&author===name)credited.push(art);
+  if(author&&name&&(author===name||art.id===linkedId))credited.push(art);
   else if(!author&&(art.owner===key||art.original&&profile?.admin===true))legacy.push(art);
  }
  // Explicit displayed credit takes priority. Original uncredited gallery works
