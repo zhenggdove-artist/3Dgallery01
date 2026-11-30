@@ -74,7 +74,7 @@ export class RenderMemoryManager{
    idle+=g.list.length;reserved+=Math.min(g.keep,g.list.length);
    for(let i=0;i<g.list.length;i++){
     const e=g.list[i],root=g.root(e);
-    if(i<g.keep||root?.parent)continue;
+    if((g.isReserved?g.isReserved(i):i<g.keep)||root?.parent)continue;
     const since=g.since(e);if(Number.isFinite(since)&&now-since>=g.idleMs)candidates.push({g,ref:sampleRef(e),since});
    }
   }
@@ -91,7 +91,7 @@ export class RenderMemoryManager{
   let retired=0;
   while(this.retireCandidates.length&&this.frameRetires<this.retireLimit&&this.frameMaintenanceMs<this.maintenanceMs){
    const {g,ref,since}=this.retireCandidates[0],e=sampleNode(ref),i=e?g.list.indexOf(e):-1;
-   if(i<g.keep||g.root(e)?.parent||g.since(e)!==since){this.retireCandidates.shift();continue;}
+   if(i<0||(g.isReserved?g.isReserved(i):i<g.keep)||g.root(e)?.parent||g.since(e)!==since){this.retireCandidates.shift();continue;}
    if(!this.retire(g.kind,()=>{g.list.splice(i,1);g.dispose(e);}))break;
    this.retireCandidates.shift();retired++;
   }

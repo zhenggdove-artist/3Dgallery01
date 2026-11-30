@@ -512,7 +512,15 @@ export class WeaponParticleEffects{
   entry.root.removeFromParent();entry.root.visible=false;if(this.charger===entry)this.charger=null;
   entry.channeling=false;entry.charging=false;entry.host=null;entry.weapon=null;entry.channelKey=null;entry.homingTarget=null;entry.aimDirection=null;entry.idleSince=performance.now();
   let list=this.pools.get(entry.poolKey);if(!list){list=[];this.pools.set(entry.poolKey,list);}
-  if(list.length<3&&this.pooledCount<96){list.push(entry);this.pooledCount++;}
+  const reserve=this.warmReserve.get(entry.poolKey)||0;
+  // A borrowed warm buffer must return even if other recipes filled the idle budget.
+  if(list.length<reserve&&this.pooledCount>=96){
+   for(const [key,other] of this.pools){
+    if(other.length<=(this.warmReserve.get(key)||0))continue;
+    const old=other.pop();this.pooledCount--;disposeOwnedVisual(old.root);break;
+   }
+  }
+  if(list.length<reserve||(list.length<3&&this.pooledCount<96)){list.push(entry);this.pooledCount++;}
   else{disposeOwnedVisual(entry.root);}
  }
  idlePoolGroups(){return Array.from(this.pools,([key,list])=>({kind:'particleVfx',list,keep:Math.max(1,this.warmReserve.get(key)||0),idleMs:30000,root:e=>e.root,since:e=>e.idleSince,dispose:e=>{this.pooledCount--;disposeOwnedVisual(e.root);}}));}
@@ -522,6 +530,6 @@ export class WeaponParticleEffects{
  dispose(){
   for(const entry of [...this.active])this.remove(entry);
   for(const list of this.pools.values())for(const entry of list)disposeOwnedVisual(entry.root);
-  this.pools.clear();this.pooledCount=0;
+  this.pools.clear();this.warmReserve.clear();this.pooledCount=0;
  }
 }

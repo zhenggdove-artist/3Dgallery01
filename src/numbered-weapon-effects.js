@@ -135,19 +135,33 @@ export class NumberedWeaponEffects {
  constructor(scene,muzzle=()=>null) {
   this.scene=scene;
   this.muzzle=muzzle;
-  this.active=[];this.prewarmed=new Map();
+  this.active=[];this.prewarmed=new Map();this.warmReserve=new Map();
   }
  acquire(spec,options){
   const pool=this.prewarmed.get(spec.asset);
   options=budgetedNativeOptions(spec,options);
   // Prefer a previously uploaded buffer layout for the same main/fusion detail.
-  const index=pool?.findIndex(fx=>fx.group.userData.templeNativeDetail===options.detail&&fx.group.userData.templeNativeDensity===options.density)??-1;
-  const cached=index>=0?pool.splice(index,1)[0]:pool?.pop();
+  const index=pool?.findIndex(fx=>this.layoutKey(spec.asset,fx)===this.optionsLayoutKey(spec.asset,options))??-1;
+  // Do not convert a reserved main buffer into a fusion buffer or vice versa.
+  const fallback=pool?.findIndex((fx,i)=>!this.isReserved(spec.asset,pool,i))??-1;
+  const cached=index>=0?pool.splice(index,1)[0]:fallback>=0?pool.splice(fallback,1)[0]:null;
   const fx=cached||this.create(spec,options);
   if(cached){fx.reset?.();fx.setOptions?.(options);this.scene.add(fx.group);}
   fx.group.userData.templeNativeDetail=options.detail;fx.group.userData.templeNativeDensity=options.density;
   fx.group.visible=true;
   return fx;
+ }
+ optionsLayoutKey(asset,options){
+  // The authored flame shield consumes only size/speed/color; #47 is canonicalized.
+  return asset==='anime-flame-shield'?'fixed':String(options.detail)+':'+String(options.density);
+ }
+ layoutKey(asset,fx){const d=fx.group.userData;return this.optionsLayoutKey(asset,{detail:d.templeNativeDetail,density:d.templeNativeDensity});}
+ isReserved(asset,list,index){
+  if(index<0||index>=list.length)return false;
+  const reserve=this.warmReserve.get(asset);if(!reserve)return index===0;
+  const key=this.layoutKey(asset,list[index]),limit=reserve.get(key)||0;
+  let before=0;for(let i=0;i<index;i++)if(this.layoutKey(asset,list[i])===key)before++;
+  return before<limit;
  }
  recycle(spec,fx){
   if(!fx)return;
@@ -156,7 +170,15 @@ export class NumberedWeaponEffects {
   if(!pool){pool=[];this.prewarmed.set(spec.asset,pool);}
   // Keep the real 00GameDevs module and GPU resources alive between casts.
   fx.group.userData.templeIdleSince=performance.now();
-  if(pool.length<(spec.asset==='tidal-surge'?6:spec.number===47?1:4))pool.push(fx);else fx.dispose();
+  const capacity=spec.asset==='tidal-surge'?6:spec.asset==='dimensional-rend'?1:4;
+  if(pool.length<capacity){pool.push(fx);return;}
+  const key=this.layoutKey(spec.asset,fx),required=this.warmReserve.get(spec.asset)?.get(key)||0;
+  const same=pool.filter(e=>this.layoutKey(spec.asset,e)===key).length;
+  if(same<required){
+   const surplus=pool.findIndex((e,i)=>!this.isReserved(spec.asset,pool,i));
+   if(surplus>=0){pool.splice(surplus,1)[0].dispose();pool.push(fx);return;}
+  }
+  fx.dispose();
  }
  create(spec,options) {
   const factory=FACTORIES[spec.asset];
@@ -212,7 +234,7 @@ export class NumberedWeaponEffects {
     const view=camera.clone();view.position.set(10,8,16);view.lookAt(0,1,0);
     const previousTarget=renderer.getRenderTarget();
     try{for(const spec of unique.values()){
-      const copies=copiesByNumber[spec.number]||1;
+      const copies=copiesByNumber[spec.number]||(spec.number===47||spec.number===73?1:2);
       for(let i=0;i<copies;i++){
         let fx=null;
         try{
@@ -232,7 +254,11 @@ export class NumberedWeaponEffects {
            // Avoid unsupported nested vendor full-screen render targets.
            renderer.render(stage,view);
           }finally{renderer.setRenderTarget(previousTarget);}
+          const key=this.layoutKey(spec.asset,fx);
           this.recycle(spec,fx);fx=null;warmed++;
+          let reserve=this.warmReserve.get(spec.asset);
+          if(!reserve){reserve=new Map();this.warmReserve.set(spec.asset,reserve);}
+          reserve.set(key,(reserve.get(key)||0)+1);
         }catch(error){
           if(fx){fx.group.removeFromParent();fx.dispose();}
           console.warn('Cannot prewarm 00GameDevs #'+spec.number,error);
@@ -729,9 +755,9 @@ export class NumberedWeaponEffects {
   }
   this.recycle(e.spec,e.fx);
  }
- idlePoolGroups(){const reserve={ 'tidal-surge':6,'energy-vortex':2,'revival-bloom':2,'ice-lance-study':2,'rolling-fireburst':3,'black-hole':3 };return Array.from(this.prewarmed,([asset,list])=>({kind:'numberedVfx',list,keep:reserve[asset]||1,idleMs:30000,root:e=>e.group,since:e=>e.group.userData.templeIdleSince,dispose:e=>e.dispose()}));}
+ idlePoolGroups(){return Array.from(this.prewarmed,([asset,list])=>({kind:'numberedVfx',list,keep:list.reduce((n,e,i)=>n+Number(this.isReserved(asset,list,i)),0),isReserved:i=>this.isReserved(asset,list,i),idleMs:30000,root:e=>e.group,since:e=>e.group.userData.templeIdleSince,dispose:e=>e.dispose()}));}
  trimIdlePools(now=performance.now()){
-  for(const g of this.idlePoolGroups())for(let i=g.list.length-1;i>=g.keep;i--){const e=g.list[i],since=g.since(e);if(!g.root(e)?.parent&&Number.isFinite(since)&&now-since>=g.idleMs){g.list.splice(i,1);g.dispose(e);}}
+  for(const g of this.idlePoolGroups())for(let i=g.list.length-1;i>=0;i--){const e=g.list[i],since=g.since(e);if(!g.isReserved(i)&&!g.root(e)?.parent&&Number.isFinite(since)&&now-since>=g.idleMs){g.list.splice(i,1);g.dispose(e);}}
  }
- dispose(){for(const e of [...this.active])this.remove(e);for(const list of this.prewarmed.values())for(const fx of list){fx.group.removeFromParent();fx.dispose();}this.prewarmed.clear();}
+ dispose(){for(const e of [...this.active])this.remove(e);for(const list of this.prewarmed.values())for(const fx of list){fx.group.removeFromParent();fx.dispose();}this.prewarmed.clear();this.warmReserve.clear();}
 }

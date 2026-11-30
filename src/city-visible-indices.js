@@ -17,10 +17,11 @@ export class CityVisibleIndices{
   // Diagonal corner displacement <= sqrt(2)*2.65, shear <= .35,
   // plus shake. Hidden faces are moved down to -120 by the existing system.
   for(const box of bounds.values()){box.expandByScalar(8);box.min.y=Math.min(-128,box.min.y);}
-  for(let start=0;start<this.source.length;){
+  const boxIndices=new Map();this.boxes=[];for(const box of bounds.values()){boxIndices.set(box,this.boxes.length);this.boxes.push(box);}this.visibleBoxes=new Uint8Array(this.boxes.length);
+   for(let start=0;start<this.source.length;){
    const id=ids.getX(this.source[start]);let end=start+3;
    while(end<this.source.length&&ids.getX(this.source[end])===id)end+=3;
-   this.runs.push({start,end,view:this.source.subarray(start,end),box:bounds.get(id),active:true});start=end;
+   const box=bounds.get(id);this.runs.push({start,end,view:this.source.subarray(start,end),box,boxIndex:boxIndices.get(box)??-1,active:true});start=end;
   }
   index.setUsage(THREE.DynamicDrawUsage);geometry.setDrawRange(0,this.source.length);this.packedSpans=this.runs.map(run=>run.view);
   // Rendering compaction must not change picking/raycast results. The full
@@ -29,7 +30,9 @@ export class CityVisibleIndices{
  }
  prepare(frustum){
   let changed=false;
-  for(const run of this.runs){const visible=!run.box||frustum.intersectsBox(run.box);if(visible!==run.active){run.active=visible;changed=true;}}
+  // A lot may occupy disjoint index runs; test its identical box once.
+   for(let i=0;i<this.boxes.length;i++)this.visibleBoxes[i]=+frustum.intersectsBox(this.boxes[i]);
+   for(const run of this.runs){const visible=run.boxIndex<0||this.visibleBoxes[run.boxIndex]===1;if(visible!==run.active){run.active=visible;changed=true;}}
   if(!changed)return;
   const next=[];for(const run of this.runs)if(run.active)next.push(run.view);
   this.geometry.setDrawRange(0,repackVisibleSpans(this.geometry.index,this.packedSpans,next));this.packedSpans=next;

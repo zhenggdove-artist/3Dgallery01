@@ -189,28 +189,31 @@ export class TempleNetwork extends EventTarget{
    // is already in flight. Share only the read, scoped to the current session.
    const key=this.base+'|'+this.token;
    if(this.worldRead?.key===key)return this.worldRead.promise;
-   const read={key,promise:null};
-   read.promise=this.request('/api/world').finally(()=>{if(this.worldRead===read)this.worldRead=null;});
+   this.worldRead?.controller.abort();
+   const read={key,promise:null,controller:new AbortController()};
+   read.promise=this.request('/api/world',{timeoutMs:20000,abortController:read.controller}).finally(()=>{if(this.worldRead===read)this.worldRead=null;});
    this.worldRead=read;return read.promise;
   }
-  async request(path,{method='GET',body,auth=true,identityToken='',timeoutMs=0}={}){
+  async request(path,{method='GET',body,auth=true,identityToken='',timeoutMs=0,abortController=null}={}){
     const headers={'Content-Type':'application/json'};if(identityToken)headers.Authorization=`Bearer ${identityToken}`;else if(auth&&this.token)headers.Authorization=`Bearer ${this.token}`;
-    const controller=timeoutMs>0?new AbortController():null;
-    const timer=controller?setTimeout(()=>controller.abort(),timeoutMs):null;
-    let response;
+    const controller=abortController||(timeoutMs>0?new AbortController():null);
+    const timer=controller&&timeoutMs>0?setTimeout(()=>controller.abort(),timeoutMs):null;
+    let response,data={};
     try{response=await fetch(this.base+path,{
       method,headers,body:body===undefined?undefined:JSON.stringify(body),...((path==='/health'||path.startsWith('/api/wanted'))?{cache:'no-store'}:{}),
       ...(controller?{signal:controller.signal}:{})
-    });}
+    });
+    try{data=await response.json();}catch(error){if(controller?.signal.aborted)throw error;}
+    }
     catch(error){
-      if(error?.name==='AbortError')throw new Error(path==='/api/join'?'Sign-in timed out. Retry your connection.':'伺服器上架回覆逾時；請確認上架清單後重試');
+      if(error?.name==='AbortError'||controller?.signal.aborted)throw new Error(path==='/api/world'?'World recovery request interrupted or timed out':path==='/api/join'?'Sign-in timed out. Retry your connection.':'伺服器上架回覆逾時；請確認上架清單後重試');
       throw new Error('Cannot reach the Temple server');
     }finally{if(timer!==null)clearTimeout(timer);}
-    let data={};try{data=await response.json();}catch{}if(!response.ok){const legacyPaintLimit=path==='/api/action'&&['gm-paint-3d','gm-edit-3d'].includes(body?.action)&&/^3D paint archive full/i.test(data.error||'');throw new Error(legacyPaintLimit?'3D Paint server is still on the old archive version. No existing strokes need to be erased.':data.error||`Temple server ${response.status}`);}return data;
+    if(!response.ok){const legacyPaintLimit=path==='/api/action'&&['gm-paint-3d','gm-edit-3d'].includes(body?.action)&&/^3D paint archive full/i.test(data.error||'');throw new Error(legacyPaintLimit?'3D Paint server is still on the old archive version. No existing strokes need to be erased.':data.error||`Temple server ${response.status}`);}return data;
   }
   dispatch(type,data){this.dispatchEvent(new CustomEvent(type,{detail:data}));}
   close(){
-    this.closedByUser=true;this.worldRead=null;clearTimeout(this.reconnectTimer);clearTimeout(this.combatSyncTimer);this.combatSyncTimer=0;this.pendingCombatRevision=0;if(this.socket)this.rejectCombatSocket(this.socket);if(this.socket?.readyState<2)this.socket.close(1000,'Leaving Temple');this.socket=null;
+    this.closedByUser=true;this.worldRead?.controller.abort();this.worldRead=null;clearTimeout(this.reconnectTimer);clearTimeout(this.combatSyncTimer);this.combatSyncTimer=0;this.pendingCombatRevision=0;if(this.socket)this.rejectCombatSocket(this.socket);if(this.socket?.readyState<2)this.socket.close(1000,'Leaving Temple');this.socket=null;
     if(!this.token||!this.base)return;const url=`${this.base}/api/disconnect?token=${encodeURIComponent(this.token)}`;
     if(navigator.sendBeacon){navigator.sendBeacon(url,new Blob(['{}'],{type:'text/plain;charset=UTF-8'}));return;}
     fetch(url,{method:'POST',body:'{}',keepalive:true}).catch(()=>{});

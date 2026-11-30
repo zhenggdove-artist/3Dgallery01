@@ -1,11 +1,15 @@
-// The packed buffer contains immutable, ordered source spans. Copy only the
-// suffix that differs from its previous layout, preserving all existing indices.
+// Reuse every immutable span already at the same offset, even after equal-size changes.
 export function repackVisibleSpans(attribute,previous,next){
- let start=0,i=0;
- while(i<previous.length&&i<next.length&&previous[i]===next[i])start+=next[i++].length;
- let end=start;for(;i<next.length;i++){attribute.array.set(next[i],end);end+=next[i].length;}
- if(end>start){
-  let low=start,high=end;
+ let j=0,oldOffset=0,end=0,low=Infinity,high=0;
+ for(const span of next){
+  while(j<previous.length&&oldOffset<end)oldOffset+=previous[j++].length;
+  if(oldOffset!==end||previous[j]!==span){
+   attribute.array.set(span,end);
+   if(span.length){low=Math.min(low,end);high=Math.max(high,end+span.length);}
+  }
+  end+=span.length;
+ }
+ if(high>low){
   // A second update before rendering must not discard the first pending upload.
   for(const r of attribute.updateRanges||[]){low=Math.min(low,r.start);high=Math.max(high,r.start+r.count);}
   attribute.clearUpdateRanges();attribute.addUpdateRange(low,high-low);attribute.needsUpdate=true;
