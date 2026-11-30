@@ -14,6 +14,7 @@ export function bindMobileStick(stick,{enabled,write,win=window,doc=document,nat
  }
  function reset(){
   const old=owner;owner=null;
+  if(old)stick.classList?.remove('stick-held');
   write(0,0);knob.style.transform='';
   if(old?.kind==='pointer')try{if(stick.hasPointerCapture(old.id))stick.releasePointerCapture(old.id);}catch{}
  }
@@ -41,7 +42,7 @@ export function bindMobileStick(stick,{enabled,write,win=window,doc=document,nat
   }
   if(e.type==='touchstart'&&!owner){
    const fresh=Array.from(e.changedTouches||[]).find(t=>belongs(t)&&find(e.touches,t.identifier));
-   if(fresh)owner={kind:'touch',id:fresh.identifier};
+   if(fresh){owner={kind:'touch',id:fresh.identifier};stick.classList?.add('stick-held');}
   }
   if(owner?.kind!=='touch')return;
   const current=find(e.touches,owner.id);
@@ -59,7 +60,7 @@ export function bindMobileStick(stick,{enabled,write,win=window,doc=document,nat
  function pointerDown(e){
   if((nativeTouch&&e.pointerType==='touch')||e.button>0||!enabled()||owner)return;
   if(e.cancelable)e.preventDefault();
-  owner={kind:'pointer',id:e.pointerId};
+  owner={kind:'pointer',id:e.pointerId};stick.classList?.add('stick-held');
   // Capture failure is not fatal: window-level move/up still tracks the ID.
   try{stick.setPointerCapture(e.pointerId);}catch{}
   move(e.clientX,e.clientY);

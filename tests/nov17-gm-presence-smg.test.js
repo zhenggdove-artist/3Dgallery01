@@ -32,8 +32,8 @@ test('GM title panel and server-side history restriction are wired',()=>{
   assert.match(html,/id="gm-title"[^>]*>GGTEMPLE<\/strong>/);
   assert.doesNotMatch(html,/id="gm-menu"/);
   assert.match(ui,/gmTitle\.addEventListener\('click',openGmTitle\)/);
-  assert.match(ui,/if\(this\.self\?\.profile\?\.admin&&!this\.self\.gmSpectatorPreview\)this\.openPanel\('gm'\)/);
-  assert.match(ui,/enabled=!!this\.self\?\.profile\?\.admin&&!this\.self\.gmSpectatorPreview/);
+  assert.match(ui,/if\(this\.isGM\(\)&&!this\.self\.gmSpectatorPreview\)this\.openPanel\('gm'\)/);
+  assert.match(ui,/enabled=!!this\.isGM\(\)&&!this\.self\.gmSpectatorPreview/);
   assert.match(ui,/gm-presence-request/);
   assert.match(worker,/path==='\/api\/gm\/presence'&&request\.method==='GET'/);
   assert.match(worker,/session\.profile_key\]\?\.admin!==true\)return json\(\{error:'GM only'\},403\)/);

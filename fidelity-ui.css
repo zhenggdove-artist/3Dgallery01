@@ -1311,9 +1311,12 @@ body.panel-open #panel.terrain-style-floating{width:min(300px,calc(100vw - 16px)
 #photo-button{top:36px}
 #photo-notice{display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);max-width:calc(100vw - 32px);width:max-content;box-sizing:border-box;padding:12px 18px;border:1px solid #d8afd4;border-radius:10px;background:rgba(35,20,42,.65);color:#fff;font:13px/1.4 Arial,sans-serif;text-align:center;pointer-events:none;z-index:80}
 body.photo-mode > :not(#game):not(#hud):not(script):not(style):not(link),
-body.photo-mode #hud > :not(#identity):not(#photo-notice),
+body.photo-mode #hud > :not(#identity):not(#photo-notice):not(#mobile-stick),
 body.photo-mode #identity > :not(#gm-title){display:none!important}
 body.photo-mode #hud{visibility:visible!important;pointer-events:none}
 body.photo-mode #identity > #gm-title{pointer-events:auto;cursor:pointer;touch-action:manipulation}
-body.photo-mode #photo-notice{display:block;animation:photo-notice-fade 1.35s linear forwards}
-@keyframes photo-notice-fade{0%,74.074%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+body.photo-mode #photo-notice:not([hidden]){display:block}
+/* Opacity keeps the original joystick hit area active even when invisible. */
+body.photo-mode #mobile-stick{opacity:.5;pointer-events:auto;animation:photo-stick-idle 2s steps(1,end) forwards}
+body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
+@keyframes photo-stick-idle{from{opacity:.5}to{opacity:0}}

@@ -4,7 +4,7 @@ import {bindMobileStick} from '../src/mobile-stick.js';
 function fixture(nativeTouch=true){
  const target=()=>({listeners:new Map(),addEventListener(type,fn){if(!this.listeners.has(type))this.listeners.set(type,new Set());this.listeners.get(type).add(fn);},removeEventListener(type,fn){this.listeners.get(type)?.delete(fn);},emit(type,props={}){const e={type,cancelable:true,preventDefault(){},...props};for(const fn of [...(this.listeners.get(type)||[])])fn(e);}});
  const win=target(),doc=target(),other={},knob={offsetWidth:40,style:{}},stick=Object.assign(target(),{firstElementChild:knob,contains:t=>t===stick||t===knob,getBoundingClientRect:()=>({left:0,top:0,width:100,height:100}),setPointerCapture(){throw Error('capture failed');},hasPointerCapture:()=>false});
- let active=true,vector=[0,0];
+ let active=true,vector=[0,0];const classes=new Set();stick.classList={add:c=>classes.add(c),remove:c=>classes.delete(c),contains:c=>classes.has(c)};
  const binding=bindMobileStick(stick,{win,doc,nativeTouch,enabled:()=>active,write:(x,y)=>{vector=[x,y];}});
  const touch=(id,x=80,y=50,t=stick)=>({identifier:id,clientX:x,clientY:y,target:t});
  const emit=(type,touches,changedTouches)=>win.emit(type,{touches,changedTouches});
@@ -49,4 +49,12 @@ test('recycled touch identifier starts fresh and mouse button loss clears fallba
  const f=fixture(),a=f.touch(1),b=f.touch(1,20,50);
  f.emit('touchstart',[a],[a]);f.emit('touchstart',[b],[b]);assert.deepEqual(f.vector(),[-1,0]);
  const m=fixture(false);m.stick.emit('pointerdown',{pointerType:'mouse',pointerId:9,button:0,clientX:80,clientY:50});m.win.emit('pointermove',{pointerType:'mouse',pointerId:9,buttons:0,clientX:80,clientY:50});assert.deepEqual(m.vector(),[0,0]);
+});
+
+test('photo joystick visibility follows actual ownership, not individual movement events',()=>{
+ const f=fixture(),a=f.touch(1),b=f.touch(2,10,10,f.other);assert.equal(f.stick.classList.contains('stick-held'),false);
+ f.emit('touchstart',[a],[a]);assert.equal(f.stick.classList.contains('stick-held'),true);
+ f.emit('touchstart',[a,b],[b]);f.emit('touchend',[a],[b]);assert.equal(f.stick.classList.contains('stick-held'),true);
+ f.emit('touchend',[],[a]);assert.equal(f.stick.classList.contains('stick-held'),false);
+ f.emit('touchstart',[a],[a]);f.disable();assert.equal(f.stick.classList.contains('stick-held'),false);
 });

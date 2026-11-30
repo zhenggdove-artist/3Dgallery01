@@ -4,7 +4,7 @@ export const gmMobilePreviewActive=()=>active;
 // A viewport preview must never grant privileged interaction merely because
 // the account is an administrator. Account identity remains authoritative.
 export const gmEditingEnabled=(profile,preview=active)=>profile?.admin===true&&!preview;
-export const gmPreviewBlocksAction=(action,preview=active)=>preview&&(String(action).startsWith('gm-')||['add-artwork','repair-artwork','recover-misplaced-artwork','reset-player-artworks','reset-buildings','clean-graffiti','reset-messages'].includes(action));
+export const gmPreviewBlocksAction=(action,preview=active)=>preview&&(String(action).startsWith('gm-')||['add-artwork','repair-artwork','recover-artworks','recover-misplaced-artwork','reset-player-artworks','reset-buildings','clean-graffiti','reset-messages'].includes(action));
 export const viewWidth=()=>active?view.width:globalThis.innerWidth;
 export const viewHeight=()=>active?view.height:globalThis.innerHeight;
 export const viewVisualViewport=(host=window)=>active&&host===window?view:host.visualViewport;

@@ -16,6 +16,6 @@ test('V171 BUILD retains only UPLOAD and MY ART persistent tabs',()=>{const ui=r
 
 test('new sky editor is separately GM-gated without changing existing SUPPORT access',()=>{
  const ui=readFileSync(new URL('../src/ui.js',import.meta.url),'utf8');
- assert.match(ui,/if\(name==='sky-color'&&!this\.self\.profile\?\.admin\)return/);
+ assert.match(ui,/if\(name==='sky-color'&&!this\.isGM\(\)\)return/);
  assert.match(ui,/gmSpectatorPreview&&\[[^\]]*'sky-color'/);
 });
