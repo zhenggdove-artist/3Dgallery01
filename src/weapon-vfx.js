@@ -47,7 +47,7 @@ export class WeaponVFX{
  async warm(renderer,camera){
   const warmScene=new THREE.Scene(),fxs=[];
   for(const id of Object.keys(factories)){const fx=this.create(id);fx.update(.18);warmScene.add(fx.group);fxs.push([id,fx]);}
-  const sniper=createOddEffect(THREE,{charge:1,range:50,origin:[0,0,0],direction:[0,0,-1]},{pattern:'sniper',color:'#ffffff'});warmScene.add(sniper.root);await renderer.compileAsync(warmScene,camera);if(typeof renderer.getRenderTarget==='function'&&typeof renderer.setRenderTarget==='function'&&typeof renderer.render==='function'){const gpuWarmTarget=new THREE.WebGLRenderTarget(32,32),priorTarget=renderer.getRenderTarget();try{renderer.setRenderTarget(gpuWarmTarget);renderer.render(warmScene,camera);}finally{renderer.setRenderTarget(priorTarget);gpuWarmTarget.dispose();}}sniper.root.removeFromParent();sniper.root.material.dispose();
+  const sniper=createOddEffect(THREE,{charge:1,range:50,origin:[0,0,0],direction:[0,0,-1]},{pattern:'sniper',color:'#ffffff'});warmScene.add(sniper.root);await renderer.compileAsync(warmScene,camera,this.scene);if(typeof renderer.getRenderTarget==='function'&&typeof renderer.setRenderTarget==='function'&&typeof renderer.render==='function'){const gpuWarmTarget=new THREE.WebGLRenderTarget(32,32),priorTarget=renderer.getRenderTarget();try{renderer.setRenderTarget(gpuWarmTarget);await renderer.compileAsync(warmScene,camera,this.scene);renderer.render(warmScene,camera);}finally{renderer.setRenderTarget(priorTarget);gpuWarmTarget.dispose();}}sniper.root.removeFromParent();sniper.root.material.dispose();
   for(const [id,fx]of fxs){fx.group.removeFromParent();fx.reset();fx.group.visible=false;this.pools.set(id,[fx]);}
   // Native skills frequently produce two or more simultaneous pooled bursts.
   // Upload the second copy's vertex buffers before leaving the loading screen.
@@ -62,7 +62,7 @@ export class WeaponVFX{
    await renderer.compileAsync(layeredScene,camera);
    const target=new THREE.WebGLRenderTarget(32,32),prior=renderer.getRenderTarget();
    try{
-    renderer.setRenderTarget(target);renderer.render(layeredScene,camera);
+    renderer.setRenderTarget(target);await renderer.compileAsync(layeredScene,camera,this.scene);renderer.render(layeredScene,camera);
     // More than two overlapping ice segments reach a fresh material after
     // the pool is exhausted. Its existing shader then links against the
     // arena's light/fog variant, not this detached scene's warmup variant.
