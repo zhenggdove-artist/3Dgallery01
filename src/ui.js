@@ -619,11 +619,11 @@ export class TempleUI extends EventTarget{
      // Sky editing is a separate GM capability; retain the existing SUPPORT access contract.
      if(name==='sky-color'&&!this.isGM())return;
      if(name==='terrain-style'&&!this.isGM())return;
-    if(name==='wing-personal-painter'&&!(this.world?.profile?.wingDesignCredits>0))return;if(name==='social'&&!fromJourney&&this.self.role!=='spectator'){this.emit('write-start');return;}this.hud.classList.remove('functions-open');$('function-toggle').setAttribute('aria-expanded','false');if(name==='shop'&&this.panelName!=='shop'){this.shopTab='head';this.shopSelectedKey=null;}this.wantedFromBuild=name==='wanted'&&fromBuild;this.panelName=name;this.panel.classList.toggle('wanted-window',['wanted','wanted-gm'].includes(name));document.body.classList.add('panel-open');document.body.classList.toggle('panel-wing-painter',['wing-painter','wing-personal-painter','wing-player-preview'].includes(name));document.body.classList.toggle('panel-wing-shop',['wing-shop','wing-manage'].includes(name));this.panel.hidden=false;this.panel.classList.toggle('build-floating',['build','sky-color','terrain-style','gallery-guide','plant-list'].includes(name));this.panel.classList.toggle('sky-color-floating',name==='sky-color');this.panel.classList.toggle('terrain-style-floating',name==='terrain-style');this.panel.classList.toggle('gallery-guide-floating',name==='gallery-guide');this.panel.classList.toggle('plant-list-floating',name==='plant-list');if(['build','sky-color','terrain-style','gallery-guide','plant-list'].includes(name)){this.buildFloat.open();this.buildFloat.setCollapsed(false);}else{this.buildFloat.mobile=false;this.panel.classList.remove('gm-mobile-floating');}this.renderPanel();this.layoutArtworkPrompt();this.emit('panel',{open:true,name});
+    if(name==='wing-personal-painter'&&!(this.world?.profile?.wingDesignCredits>0))return;if(name==='social'&&!fromJourney&&this.self.role!=='spectator'){this.emit('write-start');return;}this.hud.classList.remove('functions-open');$('function-toggle').setAttribute('aria-expanded','false');if(name==='shop'&&this.panelName!=='shop'){this.shopTab='head';this.shopSelectedKey=null;}this.wantedFromBuild=name==='wanted'&&fromBuild;this.panelName=name;if(name==='gm')this.emit('gm-memory-stage',{stage:'before-mount'});this.panel.classList.toggle('wanted-window',['wanted','wanted-gm'].includes(name));document.body.classList.add('panel-open');document.body.classList.toggle('panel-wing-painter',['wing-painter','wing-personal-painter','wing-player-preview'].includes(name));document.body.classList.toggle('panel-wing-shop',['wing-shop','wing-manage'].includes(name));this.panel.hidden=false;this.panel.classList.toggle('build-floating',['build','sky-color','terrain-style','gallery-guide','plant-list'].includes(name));this.panel.classList.toggle('sky-color-floating',name==='sky-color');this.panel.classList.toggle('terrain-style-floating',name==='terrain-style');this.panel.classList.toggle('gallery-guide-floating',name==='gallery-guide');this.panel.classList.toggle('plant-list-floating',name==='plant-list');if(['build','sky-color','terrain-style','gallery-guide','plant-list'].includes(name)){this.buildFloat.open();this.buildFloat.setCollapsed(false);}else{this.buildFloat.mobile=false;this.panel.classList.remove('gm-mobile-floating');}this.renderPanel();if(name==='gm')this.emit('gm-memory-stage',{stage:'mounted'});this.layoutArtworkPrompt();this.emit('panel',{open:true,name});
     if(name==='wing-shop'){$('panel-close').focus({preventScroll:true});this.emit('wing-payment-status-request');}
     if(name==='gm'||name==='gm-artworks'){this.content.scrollTop=0;this.requestGmPresence();this.content.scrollTop=0;}}
-  closePanel(){this.shopGift=null;if(this.operationPrompts?.editor){this.operationPrompts.editor.cancel();return;}if(this.panel.hidden)return;this.panel.hidden=true;this.buildFloat.mobile=false;this.panel.classList.remove('build-floating','gm-mobile-floating','sky-color-floating','terrain-style-floating','gallery-guide-floating','plant-list-floating','wanted-window','wanted-dimmed');document.body.classList.remove('panel-open','panel-wing-painter','panel-wing-shop');this.wingGalleryObserver?.disconnect();this.panelName='';this.layoutArtworkPrompt();this.emit('panel',{open:false});}
-  renderPanel(){this.panelSignature=inventoryPanelSignature(this.world?.profile);const profile=this.world?.profile;if(!profile)return;const titles={'entry-settings':'GM · 登入／Loading／操作說明','terrain-style':'草地環境','sky-color':'星空底色','gallery-guide':'GGTEMPLE · 操作說明','wanted':'Wanted List','wanted-gm':'Wanted List · GM',bag:'BAG',shop:'TEMPLE SHOP','shop-prices':'GM · 售價／裝備數值','wing-shop':'SUPPORT',build:'BUILD',social:'WRITE',plant:'MESSAGE PLANT','plant-list':'留言之樹',editor:'GM 編輯器','gm-artworks':'GM · Artworks',gm:'GM 控制中心','wing-painter':'翅膀繪圖工作室','wing-personal-painter':'翅膀繪圖工作室','wing-player-preview':'翅膀繪圖工作室 · GM TEST','wing-manage':'GM · 翅膀上架管理',save:'SAVE / MEMORY CODE'};$('panel-title').textContent=titles[this.panelName]||'TEMPLE';
+  closePanel(){this.shopGift=null;if(this.operationPrompts?.editor){this.operationPrompts.editor.cancel();return;}if(this.panel.hidden)return;this.panel.hidden=true;this.buildFloat.mobile=false;this.panel.classList.remove('build-floating','gm-mobile-floating','sky-color-floating','terrain-style-floating','gallery-guide-floating','plant-list-floating','wanted-window','wanted-dimmed');document.body.classList.remove('panel-open','panel-wing-painter','panel-wing-shop');this.wingGalleryObserver?.disconnect();const closed=this.panelName;this.panelName='';if(closed==='gm'){this.content.replaceChildren();this.emit('gm-memory-stage',{stage:'closed'});}this.layoutArtworkPrompt();this.emit('panel',{open:false});}
+  renderPanel(){if(['bag','shop','shop-prices','wing-shop'].includes(this.panelName))this.panelSignature=inventoryPanelSignature(this.world?.profile);const profile=this.world?.profile;if(!profile)return;const titles={'entry-settings':'GM · 登入／Loading／操作說明','terrain-style':'草地環境','sky-color':'星空底色','gallery-guide':'GGTEMPLE · 操作說明','wanted':'Wanted List','wanted-gm':'Wanted List · GM',bag:'BAG',shop:'TEMPLE SHOP','shop-prices':'GM · 售價／裝備數值','wing-shop':'SUPPORT',build:'BUILD',social:'WRITE',plant:'MESSAGE PLANT','plant-list':'留言之樹',editor:'GM 編輯器','gm-artworks':'GM · Artworks',gm:'GM 控制中心','wing-painter':'翅膀繪圖工作室','wing-personal-painter':'翅膀繪圖工作室','wing-player-preview':'翅膀繪圖工作室 · GM TEST','wing-manage':'GM · 翅膀上架管理',save:'SAVE / MEMORY CODE'};$('panel-title').textContent=titles[this.panelName]||'TEMPLE';
     if(this.panelName==='sky-color'){this.renderSkyColor();return;}
     if(this.panelName==='terrain-style'){this.renderTerrainStyle();return;}
     if(this.panelName==='entry-settings'){if(this.isGM())this.emit('entry-settings-open');return;}
@@ -661,7 +661,7 @@ export class TempleUI extends EventTarget{
     this.gmPresenceData={online:Array.isArray(data?.online)?data.online:[],events:Array.isArray(data?.events)?data.events:[]};
     this.gmKnownPlayers??=new Map();for(const p of Array.isArray(data?.knownPlayers)?data.knownPlayers:[])if(p.key)this.gmKnownPlayers.set(p.key,{...this.gmKnownPlayers.get(p.key),...p});
     this.gmPresenceLoading=false;this.gmPresenceError='';
-    if(this.panelName==='gm')this.renderGm();else if(this.panelName==='gm-artworks')this.renderGmArtworks();else if(this.shopGift)this.refreshGmPlayerTargets();
+    if(this.panelName==='gm'){this.renderGm();this.emit('gm-memory-stage',{stage:'presence-applied'});}else if(this.panelName==='gm-artworks')this.renderGmArtworks();else if(this.shopGift)this.refreshGmPlayerTargets();
   }
   setGmPresenceError(message){
     this.gmPresenceLoading=false;this.gmPresenceError=String(message||'無法讀取上下線紀錄');
@@ -676,9 +676,9 @@ export class TempleUI extends EventTarget{
    merged.sort((a,b)=>Number(b.online)-Number(a.online)||Number(b.persistent!==false)-Number(a.persistent!==false)||String(a.name).localeCompare(String(b.name))||a.key.localeCompare(b.key));
    return [own,...merged];
   }
-  refreshGmPlayerTargets(){
+  refreshGmPlayerTargets(targetsOverride=null){
    const select=this.content.querySelector('[data-gm-player]');if(!select)return;
-   const targets=this.gmPlayerTargets(),query=this.content.querySelector('[data-gm-player-search]')?.value||'',filter=this.content.querySelector('[data-gm-player-filter]')?.value||'all';
+   const targets=targetsOverride||this.gmPlayerTargets(),query=this.content.querySelector('[data-gm-player-search]')?.value||'',filter=this.content.querySelector('[data-gm-player-filter]')?.value||'all';
    const matches=filterGmTargets(targets,query,filter),selected=matches.find(p=>p.key===this.gmTargetKey);
    if(!selected)this.gmTargetKey='';
    const pages=Math.max(1,Math.ceil(matches.length/GM_ROSTER_PAGE));
@@ -729,20 +729,20 @@ export class TempleUI extends EventTarget{
   setGmChatHistoryError(message){this.gmChatLoading=false;this.gmChatError=String(message);if(this.panelName==='gm')this.renderGm();}
   renderGm(){
     if(!this.isGM()){this.content.textContent='GM only';return;}
-    const data=this.gmPresenceData,online=data?.online||this.players||[],events=data?.events||[];
-    const date=time=>{const ms=Number(time);return Number.isFinite(ms)?new Date(ms).toLocaleString('zh-TW',{hour12:false}):'—';};
-    const volumes=this.world?.audioSettings||{};
-    const slider=(key,label)=>{const value=Math.max(0,Math.min(2,Number(volumes[key]??1)));return `<label style="display:grid;grid-template-columns:minmax(90px,1fr) minmax(80px,2fr) 3em;align-items:center;gap:10px;padding:3px 0"><span>${escape(label)}</span><input data-gm-volume="${escape(key)}" type="range" min="0" max="2" step=".05" value="${value}" aria-label="${escape(label)}"><output>${Math.round(value*100)}%</output></label>`;};
-    const soundControls=['master','music',...Object.keys(SOUND_PROFILES)].map(key=>slider(key,key==='master'?'總音量':key==='music'?'背景音樂':key)).join('');
-    const weaponControls=ITEMS.filter(item=>item.slot==='weapon').map(item=>slider('weapon-'+item.id,item.name||item.id)).join('');
+    const suspended=this.world?.environment?.spacePaintSuspended===true;
+    const mounted=this.content.querySelector('.gm-admin');
+    if(mounted&&mounted.dataset.paintSuspended===String(suspended)){
+      this.refreshGmControls(mounted);return;
+    }
+    const openAudio=new Set([...mounted?.querySelectorAll('details[data-gm-audio][open]')||[]].map(node=>node.dataset.gmAudio));
     const selectedTarget=this.gmTargetKey||'',selectedLevel=this.content.querySelector('[data-gm-level]')?.value,selfLevel=this.content.querySelector('[data-gm-self-level]')?.value;
     const targets=this.gmPlayerTargets(),target=targets.find(p=>p.key===selectedTarget),disabled=this.gmPlayerActionPending?'disabled':'';
     const saved=Object.fromEntries(['player-search','player-filter','gift-coins'].map(k=>[k,this.content.querySelector('[data-gm-'+k+']')?.value]));
     const focused=document.activeElement,focusKey=Object.keys(saved).find(k=>focused?.matches('[data-gm-'+k+']')),caret=focusKey&&focused.selectionStart,scroll=this.content.scrollTop;
-    this.content.innerHTML=`<section class="gm-admin">
+    this.content.innerHTML=`<section class="gm-admin" data-paint-suspended="${suspended}">
       <section class="gm-player-controls" aria-label="GM 玩家測試與贈送">
        <h3>GM 玩家測試與贈送</h3>
-       <label for="gm-self-level">自身等級 · LV ${targets[0].level}</label>
+       <label for="gm-self-level" data-gm-self-level-label>自身等級 · LV ${targets[0].level}</label>
        <div class="gm-player-row"><input id="gm-self-level" data-gm-self-level type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(selfLevel??targets[0].level)}"><button type="button" data-gm-action="self-level" ${disabled}>調整自身等級</button></div>
        <label for="gm-target-player">指定玩家</label>
        ${this.gmRosterMarkup(saved['player-search']||'',saved['player-filter']||'all')}
@@ -766,7 +766,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
         <button type="button" data-gm-action="reset-buildings">/reset building · 復原所有房屋（保留塗鴉）</button>
          <button type="button" data-gm-action="clean-graffiti">/clean graffic · 永久清除牆面塗鴉</button>
         <button type="button" data-gm-action="reset-messages">/reset message · 清空留言</button>
-        <button type="button" data-gm-action="refresh">${this.gmPresenceLoading?'讀取中…':'重新整理紀錄'}</button>
+        <button type="button" data-gm-action="refresh" data-gm-presence-refresh>${this.gmPresenceLoading?'讀取中…':'重新整理紀錄'}</button>
       </div>
 
       <p><strong>GM 指令：</strong><code>/recoverposition</code> 找回座標 -100 的作品 · <code>/reset building</code> 復原房屋（保留塗鴉） · <code>/clean graffic</code> 清除塗鴉 · <code>/reset message</code> 清空留言 · <code>/reset</code> 清空玩家作品 · <code>/recovery</code> 還原藝術品</p>
@@ -775,28 +775,69 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       <button type="button" data-gm-action="operation-prompt-edit">編輯操作提示位置／尺寸／透明度</button>
       <h3>GM 聊天歷史紀錄</h3>
       <div class="gm-tools"><button type="button" data-gm-action="gm-chat-refresh" ${this.gmChatLoading?'disabled':''}>讀取／重新整理聊天紀錄</button><button type="button" data-gm-action="gm-chat-older" ${!this.gmChatCursor||this.gmChatLoading?'disabled':''}>載入更早紀錄</button></div>
-      ${this.gmChatError?`<p role="alert">${escape(this.gmChatError)}</p>`:''}
-      <div class="gm-presence-list" role="log" style="max-height:320px;overflow:auto;overflow-wrap:anywhere">${(this.gmChatMessages||[]).map(m=>`<div class="gm-presence-row"><strong>${escape(m.name)} · ${escape(m.text)}</strong><time>${escape(date(m.time))}</time></div>`).join('')||(this.gmChatLoaded?'<small>沒有聊天紀錄。</small>':'<small>點擊讀取歷史紀錄。</small>')}</div>
+      <p role="alert" data-gm-chat-error hidden></p>
+      <div class="gm-presence-list" role="log" data-gm-chat-log style="max-height:320px;overflow:auto;overflow-wrap:anywhere"></div>
       <h3>GM 個人設定</h3>
        <label style="display:flex;gap:10px;align-items:center"><input data-gm-invincible type="checkbox" ${this.world?.profile?.gmInvincible!==false?'checked':''}>自身無敵（可關閉以接受正常傷害）</label>
        <label style="display:grid;grid-template-columns:7em 1fr 4em;align-items:center;gap:8px">合成成功率
          <input data-gm-fusion-chance type="range" min="0" max="100" step="1" value="${Math.round((this.world?.profile?.gmFusionChance??1)*100)}">
          <output>${Math.round((this.world?.profile?.gmFusionChance??1)*100)}%</output>
        </label><small>僅影響 GM 自己的合成；其他玩家每次嘗試 50% / 25% / 12.5% 依次減半。失敗消耗素材。</small>
-       <h3>GM 背景音樂（MP3）</h3><p>上傳後取代所有玩家的背景音樂，循環播放。支援最大 7.5 MB。</p><label>選擇背景 MP3<input data-gm-music-file type="file" accept=".mp3,audio/mpeg"></label><small>${this.world?.musicVersion?'已上傳 · '+escape(new Date(this.world.musicVersion).toLocaleString('zh-TW')):'尚未上傳專用背景音樂，使用預設曲目'}</small><h3>全服音效控制（GM）</h3><p>調整後放開滑桿即同步所有玩家。100% 為預設值。</p>
-      <details><summary>音效類型與背景音樂</summary>${soundControls}</details>
-      <details><summary>每把武器的獨立音量</summary>${weaponControls}</details>
-      <h3>目前在線（${online.length}）</h3>
-      <div class="gm-presence-live">${online.map(p=>`<span>${escape(p.name)} · ${p.role==='fighter'?'玩家':'觀眾'}</span>`).join('')||'<small>目前沒有在線玩家</small>'}</div>
+       <h3>GM 背景音樂（MP3）</h3><p>上傳後取代所有玩家的背景音樂，循環播放。支援最大 7.5 MB。</p><label>選擇背景 MP3<input data-gm-music-file type="file" accept=".mp3,audio/mpeg"></label><small data-gm-music-status>${this.world?.musicVersion?'已上傳 · '+escape(new Date(this.world.musicVersion).toLocaleString('zh-TW')):'尚未上傳專用背景音樂，使用預設曲目'}</small><h3>全服音效控制（GM）</h3><p>調整後放開滑桿即同步所有玩家。100% 為預設值。</p>
+      <details data-gm-audio="sound"><summary>音效類型與背景音樂</summary></details>
+      <details data-gm-audio="weapon"><summary>每把武器的獨立音量</summary></details>
+      <h3 data-gm-online-heading>目前在線（0）</h3>
+      <div class="gm-presence-live"></div>
       <h3>玩家上下線紀錄</h3>
       <p>以伺服器時間記錄登入及離線，顯示最近 200 筆；斷線重連的 45 秒寬限期不視為離線。</p>
-      ${this.gmPresenceError?`<p role="alert">${escape(this.gmPresenceError)}</p>`:''}
-      <div class="gm-presence-list" role="log">${events.map(e=>`<div class="gm-presence-row"><strong>${escape(e.name)} · ${e.event==='online'?'上線':'下線'} · ${e.role==='fighter'?'玩家':'觀眾'}</strong><time>${escape(date(e.time))}</time></div>`).join('')||(this.gmPresenceLoading?'<p>正在取得紀錄…</p>':'<p>目前沒有可顯示的上下線紀錄。</p>')}</div>
+      <p role="alert" data-gm-presence-error hidden></p>
+      <div class="gm-presence-list" role="log" data-gm-presence-log></div>
     </section>`;
     this.content.querySelector('[data-gm-player-filter]').value=saved['player-filter']||'all';
-    this.refreshGmPlayerTargets();
+    const admin=this.content.querySelector('.gm-admin');
+    for(const details of admin.querySelectorAll('details[data-gm-audio]')){
+      details.addEventListener('toggle',()=>{if(details.isConnected&&details.open)this.mountGmAudio(details);});
+      if(openAudio.has(details.dataset.gmAudio)){details.open=true;this.mountGmAudio(details);}
+    }
+    this.refreshGmControls(admin,targets);
     if(focusKey){const next=this.content.querySelector('[data-gm-'+focusKey+']');next?.focus({preventScroll:true});if(typeof caret==='number'&&next?.setSelectionRange)try{next.setSelectionRange(caret,caret);}catch{}}
     this.content.scrollTop=scroll;
+  }
+  mountGmAudio(details){
+    if(details.dataset.mounted==='true')return;
+    const volumes=this.world?.audioSettings||{};
+    const slider=(key,label)=>{const value=Math.max(0,Math.min(2,Number(volumes[key]??1)));return `<label style="display:grid;grid-template-columns:minmax(90px,1fr) minmax(80px,2fr) 3em;align-items:center;gap:10px;padding:3px 0"><span>${escape(label)}</span><input data-gm-volume="${escape(key)}" type="range" min="0" max="2" step=".05" value="${value}" aria-label="${escape(label)}"><output>${Math.round(value*100)}%</output></label>`;};
+    const html=details.dataset.gmAudio==='sound'?['master','music',...Object.keys(SOUND_PROFILES)].map(key=>slider(key,key==='master'?'總音量':key==='music'?'背景音樂':key)).join(''):ITEMS.filter(item=>item.slot==='weapon').map(item=>slider('weapon-'+item.id,item.name||item.id)).join('');
+    details.insertAdjacentHTML('beforeend',html);details.dataset.mounted='true';
+  }
+  refreshGmControls(admin,targets=null){
+    const data=this.gmPresenceData,online=data?.online||this.players||[],events=data?.events||[];
+    const date=time=>{const ms=Number(time);return Number.isFinite(ms)?new Date(ms).toLocaleString('zh-TW',{hour12:false}):'—';};
+    const node=selector=>admin.querySelector(selector);
+    const text=(selector,value)=>{const el=node(selector);if(el&&el.textContent!==value)el.textContent=value;};
+    const error=(selector,value)=>{const el=node(selector);if(el){if(el.textContent!==value)el.textContent=value;el.hidden=!value;}};
+    // Update only a changed section, never replace the whole GM panel for
+    // request start, response, chat page or authoritative settings.
+    const markup=(selector,html)=>{const el=node(selector);if(el&&el.gmMarkup!==html){const scroll=el.scrollTop;el.innerHTML=html;el.gmMarkup=html;el.scrollTop=scroll;}};
+    targets??=this.gmPlayerTargets();
+    text('[data-gm-self-level-label]','自身等級 · LV '+targets[0].level);
+    text('[data-gm-action="spectator-test"]',this.self.gmSpectatorPreview?'結束測試／返回 GM':'以觀眾模式遊玩（實際測試）');
+    text('[data-gm-presence-refresh]',this.gmPresenceLoading?'讀取中…':'重新整理紀錄');
+    text('[data-gm-online-heading]','目前在線（'+online.length+'）');
+    text('[data-gm-music-status]',this.world?.musicVersion?'已上傳 · '+new Date(this.world.musicVersion).toLocaleString('zh-TW'):'尚未上傳專用背景音樂，使用預設曲目');
+    error('[data-gm-chat-error]',this.gmChatError||'');error('[data-gm-presence-error]',this.gmPresenceError||'');
+    const refresh=node('[data-gm-action="gm-chat-refresh"]'),older=node('[data-gm-action="gm-chat-older"]');
+    if(refresh)refresh.disabled=!!this.gmChatLoading;if(older)older.disabled=!this.gmChatCursor||!!this.gmChatLoading;
+    const invincible=node('[data-gm-invincible]');if(invincible)invincible.checked=this.world?.profile?.gmInvincible!==false;
+    const chance=node('[data-gm-fusion-chance]');if(chance&&document.activeElement!==chance){const value=Math.round((this.world?.profile?.gmFusionChance??1)*100);chance.value=String(value);chance.nextElementSibling.value=value+'%';}
+    const volumes=this.world?.audioSettings||{};
+    for(const el of admin.querySelectorAll('[data-gm-volume]'))if(document.activeElement!==el){const value=Math.max(0,Math.min(2,Number(volumes[el.dataset.gmVolume]??1)));if(Number(el.value)!==value){el.value=String(value);el.nextElementSibling.value=Math.round(value*100)+'%';}}
+    markup('.gm-presence-live',online.map(p=>`<span>${escape(p.name)} · ${p.role==='fighter'?'玩家':'觀眾'}</span>`).join('')||'<small>目前沒有在線玩家</small>');
+    markup('[data-gm-presence-log]',events.map(e=>`<div class="gm-presence-row"><strong>${escape(e.name)} · ${e.event==='online'?'上線':'下線'} · ${e.role==='fighter'?'玩家':'觀眾'}</strong><time>${escape(date(e.time))}</time></div>`).join('')||(this.gmPresenceLoading?'<p>正在取得紀錄…</p>':'<p>目前沒有可顯示的上下線紀錄。</p>'));
+    markup('[data-gm-chat-log]',(this.gmChatMessages||[]).map(m=>`<div class="gm-presence-row"><strong>${escape(m.name)} · ${escape(m.text)}</strong><time>${escape(date(m.time))}</time></div>`).join('')||(this.gmChatLoaded?'<small>沒有聊天紀錄。</small>':'<small>點擊讀取歷史紀錄。</small>'));
+    const status=node('[data-gm-player-status]');if(status&&this.gmPlayerActionMessage)status.textContent=this.gmPlayerActionMessage;
+    const selfAction=node('[data-gm-action="self-level"]');if(selfAction)selfAction.disabled=!!this.gmPlayerActionPending;
+    this.refreshGmPlayerTargets(targets);
   }
   renderSave(){
     if(this.authMode==='firebase'){
