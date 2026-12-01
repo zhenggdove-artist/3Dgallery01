@@ -46,6 +46,16 @@ test('chat button cycles once per pointer tap on desktop and touch even with no 
    assert.equal(panel.dataset.chatSize,'min','drag must not change size');
    assert.ok(saved&&saved.revision===9,'drag persists the position and GM revision');
    assert.ok(saved.x>.25&&saved.y<.8);
+   // Max and medium can move even when every possible position intersects
+   // an obstacle. Pointer drag must not resize or discard the saved anchor.
+   blocked=true;
+   for(const expected of ['max','medium']){
+    toggle.fire('pointerdown');toggle.fire('pointerup');toggle.fire('click');flush();
+    assert.equal(panel.dataset.chatSize,expected);
+    const old=JSON.parse(JSON.stringify(saved));
+    toggle.fire('pointerdown');toggle.fire('pointermove',{clientX:130,clientY:160});toggle.fire('pointerup');toggle.fire('click');flush();
+    assert.equal(panel.dataset.chatSize,expected);assert.ok(saved.x>old.x||saved.y<old.y);assert.equal(saved.revision,9);
+   }
   }finally{for(const [k,v] of Object.entries(before)){if(v)Object.defineProperty(globalThis,k,v);else delete globalThis[k];}}
  }
 });

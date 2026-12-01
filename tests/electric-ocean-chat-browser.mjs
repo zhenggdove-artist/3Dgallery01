@@ -41,7 +41,9 @@ try{
  let pos=await toggle.boundingBox();await page.mouse.move(pos.x+20,pos.y+20);await page.mouse.down();await page.mouse.move(pos.x+100,pos.y+80);await page.mouse.up();
  let moved=await toggle.boundingBox();assert.ok(moved.x>pos.x+40);assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'min');
  await toggle.click();assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'max');
+ pos=await toggle.boundingBox();await page.mouse.move(pos.x+20,pos.y+20);await page.mouse.down();await page.mouse.move(pos.x+80,pos.y+45);await page.mouse.up();
+ moved=await toggle.boundingBox();assert.ok(moved.x>pos.x+30,'max must move without changing size');assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'max');
  await toggle.click();assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'medium');
  pos=await toggle.boundingBox();await page.mouse.move(pos.x+20,pos.y+20);await page.mouse.down();await page.waitForTimeout(210);assert.ok(await page.locator('#chat-hud').evaluate(el=>el.classList.contains('chat-dragging')));await page.mouse.move(pos.x+60,pos.y+60);await page.mouse.up();
- assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'medium');assert.equal(errors.length,0,errors.join('\n'));
+ moved=await toggle.boundingBox();assert.ok(moved.x>pos.x+15,'medium must move without changing size');assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'medium');assert.equal(errors.length,0,errors.join('\n'));
 }finally{await browser.close();}

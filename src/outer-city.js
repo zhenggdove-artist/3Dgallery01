@@ -911,6 +911,7 @@ export class OuterCity{
    if(event.revision<(this.liveDamageRevisions.get(lot.id)??-1))return;
    this.liveDamageRevisions.set(lot.id,event.revision);
   }
+  this.appliedDamageRecords?.delete(lot.id);
   const predicted=this.predictedDamage?.get(lot.id),alreadyFlashed=!!event.inputId&&predicted?.has(event.inputId);
   if(alreadyFlashed){predicted.delete(event.inputId);if(!predicted.size)this.predictedDamage.delete(lot.id);}
   const maxHp=event.maxHp||CITY_MAX_HP,existing=this.damage[lot.id];
@@ -940,8 +941,12 @@ export class OuterCity{
   const firstSnapshot=this.lastDamage===null;
   this.lastDamage=damage;
   const byId=this.lotById??=new Map(this.lots.map(lot=>[lot.id,lot]));
+  const applied=this.appliedDamageRecords??=new Map();
   for(const [id,record] of Object.entries(damage)){
-   const lot=byId.get(id);if(!lot||!record||this.liveDamageRevisions?.has(id))continue;
+   const lot=byId.get(id);if(!lot||!record||this.liveDamageRevisions?.has(id)||applied.get(id)===record)continue;
+   // Socket deltas retain unmodified immutable record identities. A live
+   // damage event invalidates this entry before changing the local facade.
+   applied.set(id,record);
    const maxHp=record.maxHp||CITY_MAX_HP;
    const tier=cityDamageTier(record.hp,maxHp),stage=cityStage(record.hp,maxHp);
    const existing=this.damage[lot.id],knownTier=existing?.tier??0;
@@ -973,7 +978,7 @@ export class OuterCity{
   }
  }
  resetBuildings(){
-  this.damage={};this.lastDamage=null;this.liveDamageRevisions?.clear();this.predictedDamage?.clear();this.hidden.clear();this.partsHidden.clear();this.facade.reset();
+  this.damage={};this.lastDamage=null;this.appliedDamageRecords?.clear();this.liveDamageRevisions?.clear();this.predictedDamage?.clear();this.hidden.clear();this.partsHidden.clear();this.facade.reset();
   this.fireField?.reset();this.splinters?.reset();
   this.gpuPose?.reset();
   this.renderedTiers.clear();this.poseCache.clear();this.deformationBasis?.clear();
