@@ -311,13 +311,17 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   this.visibilityPairs=[[this.mesh,this.innerVisibility],[this.outerMesh,this.outerVisibility],[this.flowerMesh,this.flowerVisibility],[this.outerFlowerMesh,this.outerFlowerVisibility]];
   this.setTerrainStyle({});
  }
- prepareVisibility(camera){
+ prepareVisibility(camera,sharedView=null){
   // Called after the final camera position/screen shake and before uploading
   // attributes. It does not change the animation uniforms or grass shader.
-  camera.updateWorldMatrix(true,false);
-  const view=this.visibilityView??=new THREE.Matrix4(),local=this.visibilityLocal??=new THREE.Matrix4();
+  const local=this.visibilityLocal??=new THREE.Matrix4();
+  let view=sharedView?.matrix,worldFrustum=sharedView?.frustum;
+  if(!view){
+   camera.updateWorldMatrix(true,false);
+   view=(this.visibilityView??=new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+   worldFrustum=(this.visibilityWorldFrustum??=new THREE.Frustum()).setFromProjectionMatrix(view);
+  }
   const frustum=this.visibilityFrustum??=new THREE.Frustum();
-  view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   for(const [mesh,data] of this.visibilityPairs){
    if(data.density===0)continue;
    const u=mesh.material.uniforms,length=u.uGrassLength.value;
@@ -328,7 +332,8 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
    local.multiplyMatrices(view,mesh.matrixWorld);
    if(data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad)continue;
    (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;
-   frustum.setFromProjectionMatrix(local);data.prepare(frustum,length,pad);
+   // Identity world transforms share the exact camera frustum.
+   data.prepare(local.equals(view)?worldFrustum:frustum.setFromProjectionMatrix(local),length,pad);
   }
  }
  setDistanceFog(fog){const u=this.mesh.material.uniforms;fog.color.getRGB(u.uDistanceFogColor.value,THREE.SRGBColorSpace);u.uDistanceFogDensity.value=fog.density;}
