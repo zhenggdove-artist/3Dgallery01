@@ -268,3 +268,6 @@ jobs:
 
       - name: Verify actual native skill pixels against all original vendor modules
         run: node tests/v211-runtime-pixel-parity.mjs
+
+      - name: Compare V213 mobile vegetation actual WebGL pixels, uploads and geometry
+        run: node tests/v213-meadow-browser.mjs
