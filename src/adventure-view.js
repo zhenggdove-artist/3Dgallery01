@@ -23,6 +23,21 @@ function createVisibleDrop(item,original){
  return registerRenderOwner(group,'pickup');
 }
 
+// Same stable ascending squared-distance order as Array.sort, without
+// allocating and sorting one object for every archived plant every 500 ms.
+export function selectNearestPlants(records,x,y,z,limit=24,out=[],distances=[]){
+ out.length=0;distances.length=0;
+ if(limit<=0)return out;
+ for(const p of records){
+  const pos=p.position,dist=(pos[0]-x)**2+(pos[1]-y)**2+(pos[2]-z)**2;
+  if(out.length===limit&&dist>=distances[limit-1])continue;
+  let i=out.length;
+  if(i===limit)i--;
+  while(i>0&&dist<distances[i-1]){out[i]=out[i-1];distances[i]=distances[i-1];i--;}
+  out[i]=p;distances[i]=dist;
+ }
+ return out;
+}
 export class AdventureView{
  constructor(scene,hidden=()=>false){this.hidden=hidden;this.scene=scene;this.original=originalWorldVisuals(scene);this.loot=new Map();this.plants=new Map();this.world=null;this.nextSync=0;}
  // GGTEMPLE never supplies fishing sessions. Keep the original model factory
@@ -42,10 +57,7 @@ export class AdventureView{
    if(this.lootSource!==this.world.groundDrops)this.syncLoot();
    // Detailed original plants are distance bounded. All entries remain persistent/readable.
    const {x,y,z}=camera.position;
-   const distance=p=>(p.position[0]-x)**2+(p.position[1]-y)**2+(p.position[2]-z)**2;
-   // Same nearest 24 entries, but compute distance once per entry instead
-   // of allocating two Vector3 instances on every sort comparison.
-   const near=this.world.plants.map(p=>({p,distance:distance(p)})).sort((a,b)=>a.distance-b.distance).slice(0,24).map(e=>e.p);
+   const near=selectNearestPlants(this.world.plants,x,y,z,24,this.nearPlants??=[],this.nearPlantDistances??=[]);
    if(this.revealPlant&&!near.some(p=>p.id===this.revealPlant.id)){if(near.length===24)near.pop();near.push(this.revealPlant);}
    this.reconcile(this.plants,near,p=>{const o=makePlant(p.text||p.id);o.position.fromArray(p.position);o.userData.entry=p;o.userData.growDur=3100;
     o.userData.growStart=performance.now()-Math.max(0,(this.world.serverTime||Date.now())-(p.createdAt||0));

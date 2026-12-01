@@ -35,6 +35,15 @@ import {inPlaceLocomotion} from './locomotion-clips.js';
 const touch=matchMedia('(pointer:coarse)').matches;
 const tempMatrix=new THREE.Matrix4(),tempPosition=new THREE.Vector3(),tempQuaternion=new THREE.Quaternion(),tempScale=new THREE.Vector3(),tempEuler=new THREE.Euler();
 const EMPTY_CITY_DAMAGE=Object.freeze({}),EMPTY_PLANTS=Object.freeze([]);
+const DEFAULT_PICKUP_REACH=Object.freeze(artworkPickupReach(null));
+// Depth meshes are direct children of the artwork root. Update their
+// ancestor chain once; retain the original frustum and sphere checks.
+function updateArtworkDepthMatrices(root,p){
+ root.updateWorldMatrix(true,false);
+ p.front.updateWorldMatrix(p.front.parent!==root,false);
+ p.back.updateWorldMatrix(p.back.parent!==root,false);
+ p.side.updateWorldMatrix(p.side.parent!==root,false);
+}
 
 export class TempleArena{
   constructor(scene,renderer){
@@ -327,7 +336,9 @@ export class TempleArena{
     previous.removedPlatformIds!==world.removedPlatformIds)this.displayPlatforms.sync();
   if(!previous||previous.discPaint!==world.discPaint)this.displayPlatforms.paint.sync(world.discPaint);
   if(!previous||previous.structures!==world.structures)this.syncStructures();
-  this.adventure.sync(world);this.syncMonster();
+  this.adventure.sync(world);
+  if(!previous||previous.monster!==world.monster||previous.monsters!==world.monsters)this.syncMonster();
+  else this.islandEnemies.cityDamage=world.cityDamage||EMPTY_CITY_DAMAGE;
   }
   beginPickupPreview(action,id){
    return this.pickupPreviews.begin(action,id,this.world,()=>{
@@ -607,11 +618,12 @@ export class TempleArena{
   updateImageResidency(view,now,manager=null){
    for(const root of this.artworks.values()){
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
-    if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;if(eligible)root.updateWorldMatrix(true,true);const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateArtworkVideoFrame(video,!!visible);retireArtworkVideoScratch(video,now,manager);continue;}
-    if(gif){const p=d.depthParts,eligible=root.visible&&p;if(eligible)root.updateWorldMatrix(true,true);const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateResidency(gif,!visible&&!d.editing,now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif',()=>artworkGifOwners.get(root)===gif&&!d.editing);tickGif(gif,now,visible||!!d.editing);continue;}
+    if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;if(eligible)updateArtworkDepthMatrices(root,p);const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateArtworkVideoFrame(video,!!visible);retireArtworkVideoScratch(video,now,manager);continue;}
+    if(gif){const p=d.depthParts,eligible=root.visible&&p;if(eligible)updateArtworkDepthMatrices(root,p);const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateResidency(gif,!visible&&!d.editing,now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif',()=>artworkGifOwners.get(root)===gif&&!d.editing);tickGif(gif,now,visible||!!d.editing);continue;}
     const image=artworkImageResidency.get(root);if(!image)continue;
     const p=d.depthParts;
-    const far=!d.editing&&p&&farMesh(p.front,view)&&farMesh(p.back,view)&&farMesh(p.side,view);
+    let far=false;
+    if(!d.editing&&p){updateArtworkDepthMatrices(root,p);far=farMesh(p.front,view,12,true)&&farMesh(p.back,view,12,true)&&farMesh(p.side,view,12,true);}
     updateResidency(image,far,now,()=>{image.texture.dispose();},()=>{image.texture.needsUpdate=true;},true,manager,'artwork',()=>artworkImageResidency.get(root)===image&&!d.editing);
    }
    for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden);}}
@@ -634,6 +646,7 @@ export class TempleArena{
    }
    return this.artworkRenderList;
   }
+  cacheArtworkPickupReach(layout){const reach=artworkPickupReach(layout);this.artworkPickupReaches.set(layout,reach);return reach;}
   nearest(position){
     if(!this.world)return null;
     let artwork=null,candidate=null;
@@ -643,7 +656,7 @@ export class TempleArena{
       const art=this.world.artworks?.[p.id],coin=this.world.coins?.[p.id];
       const layout=this.world.artworkLayout?.[p.id];
       const artPosition=layout?.position||p.artPosition;
-      const reach=artworkPickupReach(layout);
+      const reach=layout?(this.artworkPickupReaches??=new WeakMap()).get(layout)||this.cacheArtworkPickupReach(layout):DEFAULT_PICKUP_REACH;
       // A large displayed work must remain reachable at its visible edge,
       // and decorative structures cannot mask an available artwork.
       if(art&&!art.holder&&now>=(art.availableAt||0)&&

@@ -1,5 +1,33 @@
 import * as THREE from 'three';
 import {repackVisibleSpans,StableSpanStream,flushStableRanges} from './visible-spans.js';
+// Build once over conservative, immutable world-space lot boxes. Every
+// candidate leaf uses the original Three.js intersectsBox predicate; pruning
+// a parent is safe because it encloses every child, including deformation.
+export class CityVisibilityTree{
+ constructor(boxes){
+  this.boxes=boxes;const build=ids=>{
+   if(!ids.length)return null;
+   const bounds=new THREE.Box3().makeEmpty();
+   for(const i of ids)bounds.union(boxes[i]);
+   if(ids.length<=8)return {bounds,ids};
+   const axis=(bounds.max.x-bounds.min.x)>=(bounds.max.z-bounds.min.z)?'x':'z';
+   ids.sort((a,b)=>(boxes[a].min[axis]+boxes[a].max[axis])-(boxes[b].min[axis]+boxes[b].max[axis]));
+   const mid=ids.length>>1;
+   return {bounds,left:build(ids.slice(0,mid)),right:build(ids.slice(mid))};
+  };
+  this.root=build(boxes.map((_,i)=>i));
+ }
+ mark(frustum,out){
+  out.fill(0);let tests=0;
+  const visit=node=>{
+   if(!node)return;
+   tests++;if(!frustum.intersectsBox(node.bounds))return;
+   if(node.ids){for(const i of node.ids){tests++;out[i]=+frustum.intersectsBox(this.boxes[i]);}}
+   else{visit(node.left);visit(node.right);}
+  };
+  visit(this.root);return tests;
+ }
+}
 // Keep the authored vertex buffers, lot IDs, shader deformation and collision
 // data intact. Only draw indices of batches that can intersect the camera.
 export class CityVisibleIndices{
@@ -17,7 +45,7 @@ export class CityVisibleIndices{
   // Diagonal corner displacement <= sqrt(2)*2.65, shear <= .35,
   // plus shake. Hidden faces are moved down to -120 by the existing system.
   for(const box of bounds.values()){box.expandByScalar(8);box.min.y=Math.min(-128,box.min.y);}
-  const boxIndices=new Map();this.boxes=[];for(const box of bounds.values()){boxIndices.set(box,this.boxes.length);this.boxes.push(box);}this.visibleBoxes=new Uint8Array(this.boxes.length);this.visibleBoxes.fill(1);this.requiredBoxes=new Uint8Array(this.boxes.length);this.weights=new Uint32Array(this.boxes.length);this.covered=0;this.stats={repacks:0,copiedBytes:0,dirtyBytes:0};this.nextSpans=[];
+  const boxIndices=new Map();this.boxes=[];for(const box of bounds.values()){boxIndices.set(box,this.boxes.length);this.boxes.push(box);}this.visibleBoxes=new Uint8Array(this.boxes.length);this.visibleBoxes.fill(1);this.requiredBoxes=new Uint8Array(this.boxes.length);this.visibilityTree=new CityVisibilityTree(this.boxes);this.guardBoxes=new Uint8Array(this.boxes.length);this.weights=new Uint32Array(this.boxes.length);this.covered=0;this.stats={repacks:0,copiedBytes:0,dirtyBytes:0};this.nextSpans=[];
    for(let start=0;start<this.source.length;){
    const id=ids.getX(this.source[start]);let end=start+3;
    while(end<this.source.length&&ids.getX(this.source[end])===id)end+=3;
@@ -31,8 +59,9 @@ export class CityVisibleIndices{
  prepare(frustum,guard=null){
   let changed=false,uncovered=false,needed=0;
   const required=this.requiredBoxes;
+  this.visibilityTree.mark(frustum,required);
   for(let i=0;i<this.boxes.length;i++){
-   const visible=+frustum.intersectsBox(this.boxes[i]);required[i]=visible;
+   const visible=required[i];
    if(visible){needed+=this.weights[i];uncovered||=!this.visibleBoxes[i];}
    if(visible!==this.visibleBoxes[i])changed=true;
   }
@@ -41,8 +70,8 @@ export class CityVisibleIndices{
   // The guard is bounded by index count rather than number of buildings.
   if(guard&&!uncovered&&needed>=this.covered*.90)return;
   let covered=needed;
-  if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length;i++){
-   if(!required[i]&&covered+this.weights[i]<=limit&&guard.intersectsBox(this.boxes[i])){required[i]=1;covered+=this.weights[i];}
+  if(guard&&needed>0){const limit=needed*1.10;this.visibilityTree.mark(guard,this.guardBoxes);for(let i=0;i<this.boxes.length;i++){
+   if(!required[i]&&covered+this.weights[i]<=limit&&this.guardBoxes[i]){required[i]=1;covered+=this.weights[i];}
   }}
   let same=true;for(let i=0;i<required.length;i++)if(required[i]!==this.visibleBoxes[i]){same=false;break;}
   if(same)return;

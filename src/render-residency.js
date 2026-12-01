@@ -23,11 +23,11 @@ export function residencyView(camera,retirementDistance=Infinity){
  visibilityGuard(matrix,guardMatrix,guardFrustum);
  eye.setFromMatrixPosition(camera.matrixWorld);view.distance=Math.min(camera.far,retirementDistance);return view;
 }
-export function farMesh(mesh,v,margin=12){
+export function farMesh(mesh,v,margin=12,worldMatrixReady=false){
  const g=mesh.geometry;if(!g)return false;
  if(!g.boundingSphere)g.computeBoundingSphere();
  if(!g.boundingSphere||!Number.isFinite(g.boundingSphere.radius))return false;
- mesh.updateWorldMatrix(true,false);sphere.copy(g.boundingSphere).applyMatrix4(mesh.matrixWorld);
+ if(!worldMatrixReady)mesh.updateWorldMatrix(true,false);sphere.copy(g.boundingSphere).applyMatrix4(mesh.matrixWorld);
  if(!Number.isFinite(sphere.radius)||mesh.frustumCulled===false||sphere.center.distanceToSquared(v.eye)<=(v.distance+margin+sphere.radius)**2)return false;
  sphere.radius+=margin;return !v.frustum.intersectsSphere(sphere);
 }
