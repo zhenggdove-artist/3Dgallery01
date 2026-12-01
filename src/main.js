@@ -1409,7 +1409,7 @@ function healthCheckpoint(state){if(renderDiagnostics.latest)persistRenderHealth
 window.addEventListener('pagehide',()=>healthCheckpoint('pagehide'));
 document.addEventListener('visibilitychange',()=>healthCheckpoint(document.hidden?'hidden':'visible'));
 window.addEventListener('pageshow',()=>healthCheckpoint('visible'));
-let maintenanceHandle=null,lastPoolSweepAt=0,detailRequested=false;
+let maintenanceHandle=null,lastPoolSweepAt=0,lastMaintenanceAt=0,detailRequested=false;
 renderDiagnostics.requestDetailedMemory=()=>{detailRequested=true;};
 // The frame owns only gameplay/visibility/wake. Reclamation, diagnostic
 // traversal and synchronous storage are a separate idle lane. No new RAF.
@@ -1423,22 +1423,25 @@ function runRenderMaintenanceWork(deadline){
  // A timeout may reclaim cold resources even under sustained load. Never
  // start diagnostics on a forced deadline or on a saturated GPU.
  const ample=!deadline.didTimeout&&deadline.timeRemaining()>=4;
- renderMemory.beginMaintenance();
- renderMemory.advanceSceneRetirement();
- if(ample||renderMemory.frameRetires===0)renderMemory.advancePoolRetirement();
- if(ample&&now-lastPoolSweepAt>=5000){lastPoolSweepAt=now;
+ if(!ample&&!deadline.didTimeout)return;
+ lastMaintenanceAt=now;renderMemory.beginMaintenance();
+ renderMemory.advanceSceneRetirement(ample?Infinity:1);
+ if(ample||renderMemory.frameRetires===0)renderMemory.advancePoolRetirement(ample?Infinity:1);
+ if((ample||renderMemory.frameRetires===0)&&now-lastPoolSweepAt>=5000){lastPoolSweepAt=now;
   const vfx=arena.presentation.vfx;
-  arena.retireUnusedBuildTextures(renderMemory);
-  arena.retireIdleMediaScratch(now,renderMemory);
-  renderMemory.sweepPools(vfx.idlePoolGroups().concat(statusVisuals.idlePoolGroups()),now,detailRequested?scene:null,detailRequested);
-  detailRequested=false;
+  if(ample){arena.retireUnusedBuildTextures(renderMemory);arena.retireIdleMediaScratch(now,renderMemory);}
+  const account=ample&&detailRequested;
+  renderMemory.sweepPools(vfx.idlePoolGroups().concat(statusVisuals.idlePoolGroups()),now,account?scene:null,account,ample?Infinity:1);
+  if(account)detailRequested=false;
  }
  if(ample&&gpuFrames.pending.length<gpuFrames.limit){renderMemory.advanceAccounting();recordRenderHealth(now);}
 }
 function scheduleRenderMaintenance(now){
  if(maintenanceHandle!==null||!(renderMemory.hasPendingMaintenance()||detailRequested||now-lastPoolSweepAt>=5000||now-lastHealthSampleAt>=5000))return;
  if(typeof requestIdleCallback==='function')maintenanceHandle=requestIdleCallback(runRenderMaintenance,{timeout:1000});
- else maintenanceHandle=setTimeout(()=>runRenderMaintenance({didTimeout:false,timeRemaining:()=>4}),0);
+ else if(performance.now()-last<4||now-lastMaintenanceAt>=1000){
+  maintenanceHandle=setTimeout(()=>{const remaining=Math.max(0,8-(performance.now()-last));runRenderMaintenance({didTimeout:remaining<4&&performance.now()-lastMaintenanceAt>=1000,timeRemaining:()=>remaining});},0);
+ }
 }
 function recordRenderHealth(now){
  if(now-lastHealthSampleAt<5000)return;lastHealthSampleAt=now;
