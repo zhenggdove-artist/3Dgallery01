@@ -21,6 +21,47 @@ try {
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>templeTest.controller()?.enabled&&
   JSON.parse(window.render_game_to_text()).connected,null,{timeout:25000});
+ // V212: actual stationary mobile gameplay and actual GM title tap.
+ // The directory response is a deterministic fixture; no production privileges
+ // or server writes are involved. The real renderer keeps running.
+ await page.evaluate(()=>{
+  const ui=templeTest.ui;window.gmProbe={self:ui.self,emit:ui.emit,known:ui.gmKnownPlayers,data:ui.gmPresenceData,requests:0};
+  ui.self={...ui.self,profile:{...ui.self.profile,admin:true}};
+  ui.syncGmTitle();
+  ui.emit=function(type,detail){if(type==='gm-presence-request'){gmProbe.requests++;return;}return gmProbe.emit.call(this,type,detail);};
+ });
+ for(let cycle=0;cycle<5;cycle++){
+  await page.locator('#gm-title').tap();
+  await page.locator('.gm-admin').waitFor({state:'visible'});
+  const result=await page.evaluate(async()=>{
+   const ui=templeTest.ui,content=ui.content,admin=content.querySelector('.gm-admin'),search=content.querySelector('[data-gm-player-search]');
+   const collapsed=content.querySelectorAll('[data-gm-volume]').length;
+   search.value='player';search.dispatchEvent(new Event('input',{bubbles:true}));
+   const payload={online:[{key:'test-0',name:'player 0',role:'fighter'}],events:Array.from({length:200},(_,i)=>({name:'player '+i,role:'fighter',event:'online',time:1700000000000+i})),knownPlayers:Array.from({length:1000},(_,i)=>({key:'test-'+i,name:'player '+i,level:1,persistent:true}))};
+   ui.setGmPresence(payload);
+   const log=content.querySelector('[data-gm-presence-log]'),first=log.firstElementChild;
+   ui.requestGmPresence();ui.setGmPresence(structuredClone(payload));
+   const stable=admin===content.querySelector('.gm-admin')&&first===log.firstElementChild&&search===content.querySelector('[data-gm-player-search]')&&search.value==='player';
+   const weapon=content.querySelector('details[data-gm-audio="weapon"]');weapon.open=true;
+   await new Promise(resolve=>setTimeout(resolve,100));
+   const expected=(await import('/src/shared/catalog.js')).ITEMS.filter(i=>i.slot==='weapon').length;
+   const opened=weapon.querySelectorAll('[data-gm-volume]').length;
+   ui.renderGm();
+   const preserved=weapon===content.querySelector('details[data-gm-audio="weapon"]')&&weapon.open;
+   const checkpoint=window.templeRenderDiagnostics.gmMemory;
+   return {stable,collapsed,opened,expected,preserved,history:log.children.length,recipients:content.querySelectorAll('[data-gm-recipient]').length,stage:checkpoint?.stage,decoderWorkers:checkpoint?.decoderWorkers,contextLost:templeTest.renderer.getContext().isContextLost()};
+  });
+  assert.equal(result.collapsed,0);assert.equal(result.opened,result.expected);assert.ok(result.stable&&result.preserved);
+  assert.equal(result.history,200);assert.ok(result.recipients<=40);assert.equal(result.stage,'presence-applied');assert.equal(result.decoderWorkers,0);assert.equal(result.contextLost,false);
+  await page.locator('#panel-close').tap();
+  assert.equal(await page.locator('#panel-content > *').count(),0);
+ }
+ const gmMemory=await page.evaluate(()=>{
+  const ui=templeTest.ui;ui.self=gmProbe.self;ui.emit=gmProbe.emit;ui.gmKnownPlayers=gmProbe.known;ui.gmPresenceData=gmProbe.data;ui.syncGmTitle();
+  return {requests:gmProbe.requests,checkpoint:window.templeRenderDiagnostics.gmMemory};
+ });
+ assert.equal(gmMemory.requests,10);assert.equal(gmMemory.checkpoint.stage,'closed');
+ console.log('V212_STATIONARY_GM_MEMORY='+JSON.stringify(gmMemory));
  // Photo mode must preserve the existing canvas input routes on touch devices.
  const photoBox=await page.locator('#photo-button').boundingBox(),guideBox=await page.locator('#gallery-guide').boundingBox(),logoBox=await page.locator('#gm-title').boundingBox();
  assert.ok(photoBox&&guideBox&&logoBox,'Photo, guide and logo are visible');

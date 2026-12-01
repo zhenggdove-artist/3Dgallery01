@@ -36,6 +36,28 @@ try{
  assert.ok(!(await page.locator('#entry-form').isVisible()),
   'Character naming is gated behind Google authentication');
  const loaded=await page.evaluate(()=>window.templeLoadTimings);
+ // V212: decode a real compressed production asset again after the idle
+ // decoder was released. Verify identical vertex/index data, no dead worker
+ // references, and actual WebKit-native worker lifecycle.
+ const decodeLifecycle=await page.evaluate(async()=>{
+  const arena=templeTest.arena;arena.releaseIdleModelDecoder();
+  const before={workers:arena.dracoLoader.workerPool.length,released:arena.decoderWorkersReleased};
+  const original=arena.coinAsset.scene;
+  const source=await (await fetch('/temple-assets/coin_small.temple.glb')).arrayBuffer();
+  const parsed=await arena.parseArtworkModel(source);
+  // Allow Draco's task cleanup microtask to settle before the idle check.
+  await Promise.resolve();arena.releaseIdleModelDecoder();
+  function meshArrays(root){const rows=[];root.traverse(o=>{if(o.geometry){rows.push({index:o.geometry.index?.array,attributes:Object.entries(o.geometry.attributes).map(([k,v])=>[k,v.array])});}});return rows;}
+  const a=meshArrays(original),b=meshArrays(parsed.scene);
+  const equals=(x,y)=>x===y||!!x&&!!y&&x.length===y.length&&x.every((v,i)=>v===y[i]);
+  const identical=a.length===b.length&&a.every((r,i)=>equals(r.index,b[i].index)&&r.attributes.length===b[i].attributes.length&&r.attributes.every(([k,v],j)=>k===b[i].attributes[j][0]&&equals(v,b[i].attributes[j][1])));
+  const materials=new Set(),textures=new Set(),geometry=new Set();parsed.scene.traverse(o=>{if(o.geometry)geometry.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){materials.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});for(const g of geometry)g.dispose();for(const m of materials)m.dispose();for(const t of textures)t.dispose();
+  return {before,after:{workers:arena.dracoLoader.workerPool.length,released:arena.decoderWorkersReleased},identical};
+ });
+ console.log('V212_WEBKIT_DRACO='+JSON.stringify(decodeLifecycle));
+ assert.equal(decodeLifecycle.before.workers,0);assert.ok(decodeLifecycle.before.released>0);
+ assert.equal(decodeLifecycle.after.workers,0);assert.ok(decodeLifecycle.after.released>decodeLifecycle.before.released);assert.equal(decodeLifecycle.identical,true);
+
  // Safari/iPhone is the affected engine. Exercise the exact original
  // 00GameDevs shaders with a low rear camera, lowered wand and elevated reticle.
  // Module boot alone is NOT evidence that an Arc Ray/Charged Beam is visible.
