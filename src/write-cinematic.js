@@ -187,7 +187,7 @@ export class WriteCinematic{
   if(r.confirmedFrames>=2&&now-r.confirmedPresentedAt>=3000){this.finish();return;}
   // A concurrent deletion or failed model build must not lock the camera.
   if(!target&&!this.arena.adventure.revealPlant&&now-r.confirmedAt>=3000)this.finish();
-  else if(r.confirmedPresentedAt==null&&now-r.confirmedAt>=15000){this.ui.toast('WRITE saved; plant preview unavailable');this.finish();}
+  else if(r.confirmedFrames<2&&now-r.confirmedAt>=15000){this.ui.toast('WRITE saved; plant preview unavailable');this.finish();}
  }
  markPresented(){
   const r=this.reveal;
