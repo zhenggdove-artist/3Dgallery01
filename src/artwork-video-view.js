@@ -187,6 +187,7 @@ export function retireArtworkVideoScratch(s,now,manager){
  if(s.capture||now-s.scratchFarSince<15000)return false;
  if(s.canvas){
   const retire=()=>{s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;};
+  if(manager?.deferSceneRetirement){manager.queueSceneRetirement(s,'videoScratch',retire,()=>!s.disposed&&!s.copyVisible&&!s.capture&&!!s.canvas);return false;}
   if(manager)return manager.retire('videoScratch',retire);
   retire();return true;
  }
@@ -194,6 +195,7 @@ export function retireArtworkVideoScratch(s,now,manager){
  // Keep native pixels and playback clock; the next visible draw reuploads.
  if(!s.texture||s.gpuDormant)return false;
  const retire=()=>{s.texture.dispose();s.gpuDormant=true;};
+ if(manager?.deferSceneRetirement){manager.queueSceneRetirement(s,'videoTexture',retire,()=>!s.disposed&&!s.copyVisible&&!s.capture&&!s.gpuDormant&&!!s.texture);return false;}
  if(manager)return manager.retire('videoTexture',retire);
  retire();return true;
 }
