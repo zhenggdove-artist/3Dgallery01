@@ -182,14 +182,15 @@ export class IslandEnemies{
    if(delta.lengthSq()>.00025)root.rotation.y=Math.atan2(delta.x,delta.z);
   }
  }
- update(dt,now,viewport,camera){
+ update(dt,now,viewport,camera,vitalFor=null){
   if(this.current&&this.state?.active)this.placeModel(this.current,this.state,dt,now);
   this.updateModel(this.current,this.state,dt,now);
   const sources=[this.state?.active?this.state:null];
   for(const {root,state} of this.extraLive){
    this.placeModel(root,state,dt,now);
    this.updateModel(root,state,dt,now);
-   setHealthBar(root,state.hp,state.maxHp,ENEMY_HEIGHT+.65);
+   const vital=vitalFor?.(state.id,state)||state;
+   setHealthBar(root,vital.hp,vital.maxHp,ENEMY_HEIGHT+.65);
    if(camera)faceHealthBar(root,camera);
    sources.push(state);
   }
