@@ -266,7 +266,10 @@ class GrassVisibility{
   }}
   this.active.set(this.next);this.covered=covered;this.repack();
  }
- attach(mesh){if(!this.staticTiles)return;this.host=mesh;this.geometry.setDrawRange(0,0);this.rebuildTiles();}
+ attach(mesh){if(!this.staticTiles)return;this.host=mesh;this.geometry.setDrawRange(0,0);
+  const full=this.geometry.index,coarse=this.geometry.userData.coarseIndex;this.fullIndexCount=full.count;
+  if(coarse){const joined=new Uint16Array(full.count+coarse.count);joined.set(full.array);joined.set(coarse.array,full.count);this.staticIndex=new THREE.BufferAttribute(joined,1);this.coarseIndexCount=coarse.count;}else this.staticIndex=full;
+  this.rebuildTiles();}
  // All tiles share ONE immutable GPU instance buffer per vegetation type.
  // WebGL attribute offsets address their contiguous ranges without a copy.
  // Only the ordinary scene-graph visibility flag changes on camera rotation.
@@ -276,20 +279,21 @@ class GrassVisibility{
   const array=this.density===1?this.packed:this.filtered;
   this.buffer=new THREE.InstancedInterleavedBuffer(array||new Float32Array(0),6,1).setUsage(THREE.StaticDrawUsage);
   const base=this.geometry;
+  // The filtered allocation may have spare capacity after a GM slider change.
+  // The shared buffer uploads the live prefix only.
   for(const [name,size,offset] of [['aOffset',2,0],['aHeight',1,2],['aAngle',1,3],['aPhase',1,4],['aShade',1,5]])base.setAttribute(name,new THREE.InterleavedBufferAttribute(this.buffer,size,offset));
   for(let i=0;i<this.boxes.length;i++){
    const tile=this.boxes[i],selected=tile.selected;if(!selected.length)continue;
-   const g=new THREE.InstancedBufferGeometry();g.setIndex(base.index);g.setAttribute('position',base.getAttribute('position'));g.setAttribute('uv',base.getAttribute('uv'));
+   const g=new THREE.InstancedBufferGeometry();g.setIndex(this.staticIndex);g.setDrawRange(0,this.fullIndexCount);g.setAttribute('position',base.getAttribute('position'));g.setAttribute('uv',base.getAttribute('uv'));
    const start=(selected.byteOffset-array.byteOffset)/4;
    for(const [name,size,offset] of [['aOffset',2,0],['aHeight',1,2],['aAngle',1,3],['aPhase',1,4],['aShade',1,5]])g.setAttribute(name,new THREE.InterleavedBufferAttribute(this.buffer,size,start+offset));
    g.instanceCount=selected.length/6;const child=new THREE.Mesh(g,this.host.material);child.frustumCulled=false;child.visible=!!this.active[i];this.host.add(child);tile.mesh=child;
   }
   this.next.set(this.active);this.applyTiles();
  }
- applyTiles(){let instances=0,draws=0;for(let i=0;i<this.boxes.length;i++){const tile=this.boxes[i];if(!tile.mesh)continue;const show=!!this.next[i];if(tile.mesh.visible!==show)tile.mesh.visible=show;if(show){instances+=tile.mesh.geometry.instanceCount;draws++;}}this.active.set(this.next);this.geometry.instanceCount=instances;this.visibleDraws=draws;}
+ applyTiles(){let instances=0,draws=0;for(let i=0;i<this.boxes.length;i++){const tile=this.boxes[i];if(!tile.mesh)continue;const show=!!this.next[i];if(tile.mesh.visible!==show)tile.mesh.visible=show;if(show){instances+=tile.mesh.geometry.instanceCount;draws++;}}this.active.set(this.next);this.geometry.instanceCount=instances;this.visibleDraws=draws;this.submittedTriangles=instances*this.fullIndexCount/3;this.simplifiedInstances=0;}
  updateTileLod(camera,pixelHeight,uniforms){
-  const full=this.geometry.index,coarse=this.geometry.userData.coarseIndex;
-  if(!this.staticTiles||!coarse)return;
+  if(!this.staticTiles||!this.coarseIndexCount)return;
   const e=camera.matrixWorldInverse.elements,scale=Math.abs(camera.projectionMatrix.elements[5])*pixelHeight*.5;
   // Max interpolation error of the original quadratic leaf/wind bend,
   // plus taper deviation; no LOD in a tile affected by a player.
@@ -299,11 +303,12 @@ class GrassVisibility{
    const b=tile.box,depth=-(e[2]*(e[2]>=0?b.max.x:b.min.x)+e[6]*(e[6]>=0?b.max.y:b.min.y)+e[10]*(e[10]>=0?b.max.z:b.min.z)+e[14]);
    // The minimum camera-space depth covers the entire tile. Conservative
    // factor for projection at the edges of the horizontal/vertical FOV.
-   const threshold=mesh.geometry.index===coarse?.9:.65;
+   const threshold=mesh.geometry.drawRange.start===this.fullIndexCount ? .9 : .65;
    const use=Number.isFinite(scale)&&scale>0&&depth>45&&!tile.pushes&&error*scale*1.35/depth<=threshold;
-   const index=use?coarse:full;if(mesh.geometry.index!==index)mesh.geometry.setIndex(index);
+   const start=use?this.fullIndexCount:0,count=use?this.coarseIndexCount:this.fullIndexCount;
+   if(mesh.geometry.drawRange.start!==start)mesh.geometry.setDrawRange(start,count);
    if(use)simplified+=mesh.geometry.instanceCount;
-   triangles+=mesh.geometry.instanceCount*index.count/3;
+   triangles+=mesh.geometry.instanceCount*count/3;
   }
   this.simplifiedInstances=simplified;this.submittedTriangles=triangles;
  }
