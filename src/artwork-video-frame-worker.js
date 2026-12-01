@@ -1,6 +1,7 @@
 // Only the video frame crosses the worker boundary. No game state or renderer.
 let canvas=null,ctx=null,row=null;
-self.onmessage=({data:{id,source,width,height}})=>{
+self.onmessage=({data:{id,source,width,height,retireScratch}})=>{
+ if(retireScratch){if(canvas)canvas.width=canvas.height=0;canvas=ctx=row=null;return;}
  try{
   if(!canvas){canvas=new OffscreenCanvas(width,height);ctx=canvas.getContext('2d',{alpha:true,willReadFrequently:true});}
   if(!ctx)throw Error('Offscreen video frame extraction unavailable');
