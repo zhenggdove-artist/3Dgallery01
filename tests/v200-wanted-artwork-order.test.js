@@ -8,6 +8,9 @@ test('artist order changes the public picker only and survives serialization',()
  const w=fixture();assert.deepEqual(ids(w),['first','second','third']);assert.equal(setWantedArtworkOrder(w,'a',['second','first','third']),true);
  assert.deepEqual(wantedPage(w).entries.find(p=>p.key==='a').artworkIds,['second','first','third']);
  assert.deepEqual(wantedArtworkSummaries(w,'a').map(a=>a.title),['Second','First','Third']);
+ assert.deepEqual(wantedPage(w).entries.find(p=>p.key==='a').artworkTitles,{second:'Second',first:'First',third:'Third'});
+ w.artworkLayout={second:{title:'Renamed <Second>'}};
+ assert.equal(wantedPage(w).entries.find(p=>p.key==='a').artworkTitles.second,'Renamed <Second>');
  assert.deepEqual(ids(JSON.parse(JSON.stringify(w))),['second','first','third']);assert.deepEqual(ids(w,'b'),['other']);
  assert.equal(setWantedArtworkOrder(w,'a',['second','first','third']),false);
  assert.deepEqual(w.customArtworks.map(a=>a.id),['first','second','third','other']);

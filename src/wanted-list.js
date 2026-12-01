@@ -161,10 +161,13 @@ export function bindWantedList(ui,network,jump,action){
   s.ids=ids;
   if(!ids.includes(s.target))s.target=ids[0]||null;
   const index=ids.indexOf(s.target);
+  const titles=data?.entries?.find(v=>v.key===s.key)?.artworkTitles;
+  // Resolve by selected ID, not by position or the blue/current dot.
+  const title=index<0?'':ui.world?.artworkLayout?.[s.target]?.title||ui.world?.customArtworks?.find(a=>a.id===s.target)?.title||titles?.[s.target]||'Untitled';
   s.node.innerHTML='<button type="button" data-wanted-step="-1" aria-label="Previous artwork" '+(ids.length<2||jumping?'disabled':'')+'>&lt;</button><div class="wanted-art-dots" role="group" aria-label="Artwork selection">'+ids.map((id,i)=>{
    const current=id===lastArtwork,target=id===s.target;
    return '<span class="wanted-art-dot'+(current?' is-current':'')+(target?' is-target':'')+'" aria-label="Artwork '+(i+1)+(current?' · current':'')+(target?' · selected':'')+'"></span>';
-  }).join('')+'</div><button type="button" data-wanted-step="1" aria-label="Next artwork" '+(ids.length<2||jumping?'disabled':'')+'>&gt;</button><small class="wanted-art-index" aria-live="polite">'+(index<0?'0':index+1)+' / '+ids.length+'</small>';
+  }).join('')+'</div><button type="button" data-wanted-step="1" aria-label="Next artwork" '+(ids.length<2||jumping?'disabled':'')+'>&gt;</button><small class="wanted-art-target-title" title="'+esc(title)+'" aria-live="polite">'+esc(title)+'</small><small class="wanted-art-index" aria-live="polite">'+(index<0?'0':index+1)+' / '+ids.length+'</small>';
  }
  function openSelection(button,key){
   clearSelection();
