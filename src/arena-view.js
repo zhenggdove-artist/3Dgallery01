@@ -1,5 +1,5 @@
 import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
-import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireVideoWorkerScratch,videoScratchDiagnostics,artworkVideoGain,setArtworkVideoAudio} from './artwork-video-view.js';
+import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireVideoWorkerScratch,videoScratchDiagnostics,sampleArtworkVideoAudio,setArtworkVideoAudio} from './artwork-video-view.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {registerRenderOwner} from './shared-render-resources.js';
@@ -569,9 +569,14 @@ export class TempleArena{
      if(enabled&&root.visible&&!document.hidden&&viewerRoot){
       const volume=audioSettings?.volumes?.[root.userData.platformId]??1;
       if(audioNow>=(video.nextAudioAt||0)||video.audioRadius!==radius||video.audioVolume!==volume){
-       video.nextAudioAt=audioNow+100;video.audioRadius=radius;video.audioVolume=volume;
-       video.desiredAudio=artworkVideoGain(viewerRoot.position.distanceToSquared(root.position),radius,volume);
-       video.audible=setArtworkVideoAudio(video,video.desiredAudio,this.gameAudio);
+       video.nextAudioAt=audioNow+100;
+       const state=this.world?.artworks?.[root.userData.platformId],pos=root.position;
+       // Ordinary artwork bobbing is decorative, not audible movement.
+       // Held, thrown and edited works use the real current coordinates.
+       const fixed=!state?.holder&&!state?.throwEvent&&!root.userData.editing&&!this.localArtworkFlights.has(root.userData.platformId);
+       const y=fixed?(this.world?.artworkLayout?.[root.userData.platformId]?.position?.[1]??root.userData.base?.[1]??pos.y):pos.y;
+       const gain=sampleArtworkVideoAudio(video,viewerRoot.position,pos.x,y,pos.z,radius,volume);
+       video.audible=setArtworkVideoAudio(video,gain,this.gameAudio);
       }
      }else if(video.audioGain||video.audible){setArtworkVideoAudio(video,0,this.gameAudio);video.audible=false;video.nextAudioAt=0;}
      const wanted=root.visible&&!document.hidden&&(camera.position.distanceToSquared(root.position)<900||video.audible);
@@ -647,7 +652,7 @@ export class TempleArena{
   retireIdleMediaScratch(now,manager){return retireVideoWorkerScratch(now,manager);}
   videoScratchDiagnostics(){return videoScratchDiagnostics();}
   pauseArtworkVideos(){for(const roots of [this.artworks.values(),this.buildPreview?.children||[]])for(const root of roots){const video=artworkVideoOwners.get(root);if(video){setArtworkVideoAudio(video,0,this.gameAudio);video.audible=false;video.nextAudioAt=0;setArtworkVideoPlaying(video,false,performance.now());updateArtworkVideoFrame(video,false);}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
-  artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.width,height:s.height,route:s.route,pending:!!s.capture,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,error:s.error}]:[];});}
+  artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.width,height:s.height,route:s.route,pending:!!s.capture,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,audioLevel:s.audioLevel||0,audioDistanceSamples:s.audioDistanceSamples||0,audioError:s.audioError||null,error:s.error}]:[];});}
   artworkRenderDefinitions(){
    // Only custom artwork definitions and layout affect this render cache.
    // HP, combat, coin and other world revisions do not invalidate it.

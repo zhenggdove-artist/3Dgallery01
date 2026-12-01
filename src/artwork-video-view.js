@@ -135,6 +135,16 @@ export function artworkVideoGain(distanceSquared,radius,volume){
  const t=1-Math.sqrt(Math.max(0,distanceSquared))/radius;
  return Math.min(1,Math.max(0,volume))*t*t*(3-2*t);
 }
+// Cache stable coordinates and GM controls. An idle player near an idle
+// exhibit does not perform another distance calculation or gain write.
+export function sampleArtworkVideoAudio(s,listener,x,y,z,radius,volume){
+ const lx=listener.x,ly=listener.y,lz=listener.z;
+ if(s.audioX===x&&s.audioY===y&&s.audioZ===z&&s.listenerX===lx&&s.listenerY===ly&&s.listenerZ===lz&&s.audioRadius===radius&&s.audioVolume===volume)return s.desiredAudio;
+ s.audioX=x;s.audioY=y;s.audioZ=z;s.listenerX=lx;s.listenerY=ly;s.listenerZ=lz;s.audioRadius=radius;s.audioVolume=volume;
+ s.desiredAudio=artworkVideoGain((lx-x)**2+(ly-y)**2+(lz-z)**2,radius,volume);
+ s.audioDistanceSamples=(s.audioDistanceSamples||0)+1;
+ return s.desiredAudio;
+}
 export function setArtworkVideoAudio(s,gain,audio){
  if(!s||s.disposed)return false;
  gain=Math.round(Math.max(0,Math.min(1,gain))*1000)/1000;

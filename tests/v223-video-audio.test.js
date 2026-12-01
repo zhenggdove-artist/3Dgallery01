@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {artworkVideoGain,setArtworkVideoAudio,createArtworkVideo,releaseArtworkVideo,artworkVideoOwners} from '../src/artwork-video-view.js';
+import {artworkVideoGain,sampleArtworkVideoAudio,setArtworkVideoAudio,createArtworkVideo,releaseArtworkVideo,artworkVideoOwners} from '../src/artwork-video-view.js';
 import {RenderMemoryManager} from '../src/render-residency.js';
 test('V223 distance gain is smooth, bounded and zero at radius',()=>{
  assert.equal(artworkVideoGain(0,20,.8),.8);assert.equal(artworkVideoGain(100,20,.8),.4);assert.equal(artworkVideoGain(400,20,1),0);assert.equal(artworkVideoGain(500,20,1),0);
@@ -24,3 +24,5 @@ test('V223 retirement candidates survive skipped frames and clear at next visibi
  assert.equal(m.advanceSceneRetirement(1),1);assert.equal(released,1);
  m.queueSceneRetirement(key,'video',()=>released++,()=>true);m.beginVisibilityPass();assert.equal(m.advanceSceneRetirement(1),0);
 });
+
+test('V223 half-hour stationary audio sample does not recompute distance',()=>{const s={},p={x:10,y:0,z:0};for(let i=0;i<18000;i++)assert.equal(sampleArtworkVideoAudio(s,p,0,0,0,20,1),.5);assert.equal(s.audioDistanceSamples,1);p.x=20;assert.equal(sampleArtworkVideoAudio(s,p,0,0,0,20,1),0);assert.equal(s.audioDistanceSamples,2);});
