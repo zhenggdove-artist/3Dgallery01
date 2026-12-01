@@ -1093,7 +1093,7 @@ export class OuterCity{
   if(this.cityLastView?.equals(matrix))return;
   (this.cityLastView??=new THREE.Matrix4()).copy(matrix);
   if(!frustum)frustum=(this.cityVisibleFrustum??=new THREE.Frustum()).setFromProjectionMatrix(matrix);
-  for(const batch of this.visibilityBatches)batch.prepare(frustum);
+  for(const batch of this.visibilityBatches)batch.prepare(frustum,sharedView?.guardFrustum);
  }
  updateRubbleResidency(camera){
   if(!camera||!this.chunks.size)return;
