@@ -19,11 +19,11 @@ export function labelLocalDeltaFromScreen(dx,dy,basis){
 export class ArtworkEditor{
   constructor({scene,camera,canvas,arena,player,isGM,ownerKey=()=>null,send,control,toast,focusArtwork=()=>{},onClose=()=>{}}){
     Object.assign(this,{scene,camera,canvas,arena,player,isGM,ownerKey,send,control,toast,focusArtwork,onClose});this.selected=null;this.mode=null;this.dirty=false;this.ray=new THREE.Raycaster();this.pointer=new THREE.Vector2();this.box=new THREE.Box3();this.panel=document.getElementById('art-editor');this.handles=document.getElementById('art-handles');this.labelHandles=document.getElementById('art-label-handles');this.floatingPanel=new FloatingGmEditorPanel(this.panel);
-    this.handles.innerHTML='<svg aria-hidden="true"><polygon/></svg><div class="art-drag-target" data-art-drag-target aria-label="長按拖曳作品"></div>'+handleCoordinates.map(([x,y],i)=>`<button type="button" class="art-handle ${x*y===0?'midpoint':''}" data-handle="${i}" aria-label="${x*y===0?'非等比':'等比'} resize ${i+1}"></button>`).join('');this.polygon=this.handles.querySelector('polygon');this.artDragSurface=this.handles.querySelector('[data-art-drag-target]');
-    this.labelHandles.innerHTML='<svg aria-hidden="true"><polygon/></svg><div class="label-drag-target" data-label-drag-target title="長按約 0.6 秒，拖曳移動名稱框" aria-label="長按拖曳移動作品名稱條"></div>'+handleCoordinates.map(([x,y],i)=>`<button type="button" class="label-handle ${x*y===0?'midpoint':''}" data-label-handle="${i}" aria-label="${x*y===0?'單邊':'等比'} 調整名稱底色框"></button>`).join('');this.labelPolygon=this.labelHandles.querySelector('polygon');this.labelDragSurface=this.labelHandles.querySelector('[data-label-drag-target]');
-    this.gizmo=new TransformControls(camera,canvas);this.gizmo.setSpace('local');this.gizmo.setSize(.8);scene.add(this.gizmo);this.gizmo.addEventListener('dragging-changed',e=>this.control(!e.value&&!this.mode));this.gizmo.addEventListener('objectChange',()=>{this.dirty=true;this.status('尚未儲存');this.updateFields();});
+    this.handles.innerHTML='<svg aria-hidden="true"><polygon/></svg><div class="art-drag-target" data-art-drag-target aria-label="Hold and drag artwork"></div>'+handleCoordinates.map(([x,y],i)=>`<button type="button" class="art-handle ${x*y===0?'midpoint':''}" data-handle="${i}" aria-label="${x*y===0?'Non-proportional':'Proportional'} resize ${i+1}"></button>`).join('');this.polygon=this.handles.querySelector('polygon');this.artDragSurface=this.handles.querySelector('[data-art-drag-target]');
+    this.labelHandles.innerHTML='<svg aria-hidden="true"><polygon/></svg><div class="label-drag-target" data-label-drag-target title="Hold for 0.6 s, then drag label" aria-label="Hold and drag artwork label"></div>'+handleCoordinates.map(([x,y],i)=>`<button type="button" class="label-handle ${x*y===0?'midpoint':''}" data-label-handle="${i}" aria-label="${x*y===0?'Single-edge':'Proportional'} resize label"></button>`).join('');this.labelPolygon=this.labelHandles.querySelector('polygon');this.labelDragSurface=this.labelHandles.querySelector('[data-label-drag-target]');
+    this.gizmo=new TransformControls(camera,canvas);this.gizmo.setSpace('local');this.gizmo.setSize(.8);scene.add(this.gizmo);this.gizmo.addEventListener('dragging-changed',e=>this.control(!e.value&&!this.mode));this.gizmo.addEventListener('objectChange',()=>{this.dirty=true;this.status('Unsaved');this.updateFields();});
     let press=null;canvas.addEventListener('pointerdown',e=>{if(!document.body.classList.contains('photo-mode')&&this.isGM()&&e.button===0)press={x:e.clientX,y:e.clientY};});canvas.addEventListener('pointerup',e=>{if(!press||!this.isGM()||document.body.classList.contains('photo-mode'))return;const distance=Math.hypot(press.x-e.clientX,press.y-e.clientY);press=null;if(e.templePlayerPicked||distance>4||this.gizmo.axis||this.mode)return;this.raycast(e);const hits=this.ray.intersectObjects([...arena.artworks.values()].filter(o=>o.visible),true);for(const hit of hits){let root=hit.object;while(root&&!root.userData.platformId)root=root.parent;if(root){const clickedLabel=hit.object===root.userData.titlePlate||hit.object.parent===root.userData.titlePlate;this.select(root);if(clickedLabel)this.edit('label');break;}}});
-    addEventListener('keydown',e=>{if(document.body.classList.contains('photo-mode')||(!this.isGM()&&!this.selected)||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName))return;if(e.shiftKey&&['KeyT','KeyR','KeyG'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation();if(!this.selected)return this.toast('請先點選作品');this.edit({KeyT:'scale',KeyR:'rotate',KeyG:'translate'}[e.code]);}if(e.code==='Escape'&&this.selected){e.stopImmediatePropagation();this.close();}},{capture:true});
+    addEventListener('keydown',e=>{if(document.body.classList.contains('photo-mode')||(!this.isGM()&&!this.selected)||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName))return;if(e.shiftKey&&['KeyT','KeyR','KeyG'].includes(e.code)){e.preventDefault();e.stopImmediatePropagation();if(!this.selected)return this.toast('Select an artwork first');this.edit({KeyT:'scale',KeyR:'rotate',KeyG:'translate'}[e.code]);}if(e.code==='Escape'&&this.selected){e.stopImmediatePropagation();this.close();}},{capture:true});
     this.handles.addEventListener('pointerdown',e=>this.beginArtworkMove(e));this.handles.addEventListener('pointermove',e=>this.dragArtworkMove(e));for(const type of ['pointerup','pointercancel','lostpointercapture'])this.handles.addEventListener(type,e=>this.endArtworkMove(e));
     this.handles.addEventListener('pointerdown',e=>this.beginResize(e));this.handles.addEventListener('pointermove',e=>this.resize(e));this.handles.addEventListener('pointerup',()=>this.drag=null);this.handles.addEventListener('pointercancel',()=>this.drag=null);
     this.labelHandles.addEventListener('pointerdown',e=>this.beginLabelMove(e));
@@ -34,7 +34,7 @@ export class ArtworkEditor{
     this.labelHandles.addEventListener('pointermove',e=>this.resizeLabel(e));
     for(const type of ['pointerup','pointercancel','lostpointercapture'])
      this.labelHandles.addEventListener(type,()=>{this.labelDrag=null;});
-    this.panel.addEventListener('click',e=>{const action=e.target.dataset.action;if(action==='follow'){if(this.mode==='follow'){this.mode=null;this.control(true);}else if(this.selected&&this.player()){this.followOffset=this.selected.position.clone().sub(this.player().position);this.mode='follow';this.gizmo.detach();this.handles.hidden=true;this.control(true);}this.status(this.mode==='follow'?'正在跟隨 GM · 再次點擊停止':'已停止跟隨');}if(action==='save')this.save();if(action==='apply-own-labels')void this.applyOwnLabels();if(action==='label-resize')this.edit('label');if(action==='label-center')this.centerLabel();if(action==='cancel')this.close();if(['scale','rotate','translate','move'].includes(action))this.edit(action);if(action==='export')this.export();});
+    this.panel.addEventListener('click',e=>{const action=e.target.dataset.action;if(action==='follow'){if(this.mode==='follow'){this.mode=null;this.control(true);}else if(this.selected&&this.player()){this.followOffset=this.selected.position.clone().sub(this.player().position);this.mode='follow';this.gizmo.detach();this.handles.hidden=true;this.control(true);}this.status(this.mode==='follow'?'Following GM · Click again to stop':'Stopped following');}if(action==='save')this.save();if(action==='apply-own-labels')void this.applyOwnLabels();if(action==='label-resize')this.edit('label');if(action==='label-center')this.centerLabel();if(action==='cancel')this.close();if(['scale','rotate','translate','move'].includes(action))this.edit(action);if(action==='export')this.export();});
     this.panel.addEventListener('input',e=>{
      if(!this.selected)return;
      const target=e.target;
@@ -42,10 +42,10 @@ export class ArtworkEditor{
       this.title=target.value.slice(0,120);
       this.selected.userData.editTitleDraft=this.title;
       applyArtworkAppearance(this.selected,this.appearance);
-      this.panel.querySelector('[data-art-name]').textContent=this.title||'未命名作品';
-      this.dirty=true;this.status('作品名稱尚未儲存');return;
+      this.panel.querySelector('[data-art-name]').textContent=this.title||'Untitled';
+      this.dirty=true;this.status('Artwork title unsaved');return;
      }
-     if(target.hasAttribute('data-art-author')){this.author=target.value.slice(0,100);this.selected.userData.editAuthorDraft=this.author;applyArtworkAppearance(this.selected,this.appearance);this.dirty=true;this.status('作者姓名尚未儲存');return;}
+     if(target.hasAttribute('data-art-author')){this.author=target.value.slice(0,100);this.selected.userData.editAuthorDraft=this.author;applyArtworkAppearance(this.selected,this.appearance);this.dirty=true;this.status('Artist name unsaved');return;}
      const key=target.dataset.appearance;
      if(!key)return;
      const value=target.type==='color'?target.value:Number(target.value);
@@ -66,18 +66,18 @@ export class ArtworkEditor{
       if(key==='labelNearMinOpacity'){
        const output=this.panel.querySelector('[data-label-opacity-output]');if(output)output.textContent=Math.round(value*100)+'%';
       }
-      this.dirty=true;this.status(key==='labelNearFadeDistance'||key==='labelNearMinOpacity'?'近距離淡出已調整 · 儲存並關閉後生效':'名稱及外觀即時預覽 · 尚未儲存');
+      this.dirty=true;this.status(key==='labelNearFadeDistance'||key==='labelNearMinOpacity'?'Near fade updated · Save and close to apply':'Live label and appearance preview · Unsaved');
      if(this.mode==='label')this.updateLabelHandles();
     });
-    this.panel.addEventListener('change',e=>{if(!this.selected)return;if(e.target.hasAttribute('data-platform-radius')){const n=Number(e.target.value);if(!Number.isFinite(n)||n<1.5||n>14){this.status('圓盤半徑限 1.5–14');return;}this.platformRadius=n;this.selected.userData.previewPlatformRadius=n;this.arena.displayPlatforms.sync();this.dirty=true;this.status('圓盤尺寸尚未儲存');return;}if(e.target.dataset.appearance)return;if(!e.target.dataset.axis)return;const [prop,index]=e.target.dataset.axis.split('-'),n=Number(e.target.value);if(!Number.isFinite(n))return;this.selected[prop].setComponent?this.selected[prop].setComponent(+index,n):this.selected.rotation[['x','y','z'][index]]=THREE.MathUtils.degToRad(n);this.dirty=true;this.status('尚未儲存');});
+    this.panel.addEventListener('change',e=>{if(!this.selected)return;if(e.target.hasAttribute('data-platform-radius')){const n=Number(e.target.value);if(!Number.isFinite(n)||n<1.5||n>14){this.status('Disc radius must be 1.5–14');return;}this.platformRadius=n;this.selected.userData.previewPlatformRadius=n;this.arena.displayPlatforms.sync();this.dirty=true;this.status('Disc size unsaved');return;}if(e.target.dataset.appearance)return;if(!e.target.dataset.axis)return;const [prop,index]=e.target.dataset.axis.split('-'),n=Number(e.target.value);if(!Number.isFinite(n))return;this.selected[prop].setComponent?this.selected[prop].setComponent(+index,n):this.selected.rotation[['x','y','z'][index]]=THREE.MathUtils.degToRad(n);this.dirty=true;this.status('Unsaved');});
   }
   raycast(e){const rect=this.canvas.getBoundingClientRect();this.pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);this.ray.setFromCamera(this.pointer,this.camera);}
   canEdit(root){return !!root&&(this.isGM()||(this.arena.world?.customArtworks||[]).some(a=>a.id===root.userData.platformId&&a.owner===this.ownerKey()));}
-  select(root){if(!this.canEdit(root))return this.toast('只能編輯自己上傳的作品');if(this.selected===root)return;const state=this.arena.world?.artworks?.[root.userData.platformId];if(!this.isGM()&&(state?.holder||state?.availableAt>Date.now()))return this.toast('作品返回後再編輯');if(this.dirty)return this.toast('請先儲存或取消目前編輯');this.close();this.selected=root;const platform=artworkDefinitions(this.arena.world).find(p=>p.id===root.userData.platformId),layout=this.arena.world?.artworkLayout?.[platform.id]||this.arena.defaultLayout[platform.id]||{position:platform.artPosition,rotation:[0,platform.artYaw,0],scale:[1,1,1]};this.expectedRevision=this.arena.world?.artworkLayout?.[platform.id]?.revision||0;this.original=structuredClone(layout);this.supportsPlatform=!(this.arena.world?.customArtworks||[]).some(a=>a.id===platform.id);this.platformRadius=layout.platformRadius??this.arena.displayPlatforms.discs.find(d=>d.display&&d.artwork===platform.id)?.radius??3;this.appearance={...artworkAppearanceDefaults(root.userData.record),...layout.appearance};this.title=String(layout.title??root.userData.record.title??'').slice(0,120);this.originalTitle=String(root.userData.record.title??'');this.originalAuthor=String(root.userData.record.author??'');this.author=String(layout.author??this.originalAuthor).slice(0,100);root.userData.editAuthorDraft=this.author;root.userData.editTitleDraft=this.title;root.userData.editing=true;root.position.fromArray(layout.position);root.rotation.set(...layout.rotation);root.scale.fromArray(layout.scale);root.updateMatrixWorld(true);addArtworkTitlePlate(root,this.title,this.appearance.labelBackground,this.appearance);
+  select(root){if(!this.canEdit(root))return this.toast('You can only edit your own uploads');if(this.selected===root)return;const state=this.arena.world?.artworks?.[root.userData.platformId];if(!this.isGM()&&(state?.holder||state?.availableAt>Date.now()))return this.toast('Wait for the artwork to return before editing');if(this.dirty)return this.toast('Save or cancel the current edit first');this.close();this.selected=root;const platform=artworkDefinitions(this.arena.world).find(p=>p.id===root.userData.platformId),layout=this.arena.world?.artworkLayout?.[platform.id]||this.arena.defaultLayout[platform.id]||{position:platform.artPosition,rotation:[0,platform.artYaw,0],scale:[1,1,1]};this.expectedRevision=this.arena.world?.artworkLayout?.[platform.id]?.revision||0;this.original=structuredClone(layout);this.supportsPlatform=!(this.arena.world?.customArtworks||[]).some(a=>a.id===platform.id);this.platformRadius=layout.platformRadius??this.arena.displayPlatforms.discs.find(d=>d.display&&d.artwork===platform.id)?.radius??3;this.appearance={...artworkAppearanceDefaults(root.userData.record),...layout.appearance};this.title=String(layout.title??root.userData.record.title??'').slice(0,120);this.originalTitle=String(root.userData.record.title??'');this.originalAuthor=String(root.userData.record.author??'');this.author=String(layout.author??this.originalAuthor).slice(0,100);root.userData.editAuthorDraft=this.author;root.userData.editTitleDraft=this.title;root.userData.editing=true;root.position.fromArray(layout.position);root.rotation.set(...layout.rotation);root.scale.fromArray(layout.scale);root.updateMatrixWorld(true);addArtworkTitlePlate(root,this.title,this.appearance.labelBackground,this.appearance);
     const inverse=root.matrixWorld.clone().invert();this.box.makeEmpty();root.traverse(o=>{if(!o.geometry||o.isSprite)return;o.geometry.computeBoundingBox();this.box.union(o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse,o.matrixWorld)));});
-    this.panel.hidden=false;this.panel.classList.toggle('player-art-editor',!this.isGM());this.floatingPanel.force=!this.isGM();this.panel.innerHTML=editorPanelMarkup(this.appearance,this.platformRadius,this.supportsPlatform,this.title,this.author,!this.isGM());this.panel.querySelector('[data-art-name]').textContent=this.title;this.floatingPanel.open();if(!this.isGM()){this.floatingPanel.setCollapsed(false);this.focusArtwork(root);this.edit('scale',false);}updateArtworkTitleVisibility(root,this.camera.position,true);this.updateFields();this.toast('已選取作品 · Shift+T 縮放／Shift+R 旋轉');
+    this.panel.hidden=false;this.panel.classList.toggle('player-art-editor',!this.isGM());this.floatingPanel.force=!this.isGM();this.panel.innerHTML=editorPanelMarkup(this.appearance,this.platformRadius,this.supportsPlatform,this.title,this.author,!this.isGM());this.panel.querySelector('[data-art-name]').textContent=this.title;this.floatingPanel.open();if(!this.isGM()){this.floatingPanel.setCollapsed(false);this.focusArtwork(root);this.edit('scale',false);}updateArtworkTitleVisibility(root,this.camera.position,true);this.updateFields();this.toast('Artwork selected · Shift+T Scale / Shift+R Rotate');
   }
-  edit(mode,collapse=true){if(!this.canEdit(this.selected))return;this.endLabelMove();this.endArtworkMove();this.mode=mode;this.control(false);this.handles.hidden=!['scale','move'].includes(mode);this.labelHandles.hidden=mode!=='label';if(['scale','label','move'].includes(mode))this.gizmo.detach();else{this.gizmo.attach(this.selected);this.gizmo.setMode(mode);}this.status(mode==='move'?'長按作品約 0.6 秒後拖曳移動':mode==='label'?'名稱底色框：四角等比、四邊中點單邊拉伸；文字保持置中':mode==='scale'?'四角：等比縮放 · 邊中點：單軸拉伸':mode==='rotate'?'拖曳紅／綠／藍圓環以三軸旋轉':'拖曳紅／綠／藍箭頭移動');if(collapse&&this.isGM())this.floatingPanel.collapseForScene();this.update();}
+  edit(mode,collapse=true){if(!this.canEdit(this.selected))return;this.endLabelMove();this.endArtworkMove();this.mode=mode;this.control(false);this.handles.hidden=!['scale','move'].includes(mode);this.labelHandles.hidden=mode!=='label';if(['scale','label','move'].includes(mode))this.gizmo.detach();else{this.gizmo.attach(this.selected);this.gizmo.setMode(mode);}this.status(mode==='move'?'Hold artwork for 0.6 s, then drag':mode==='label'?'Label: corners scale proportionally; edge handles stretch one side. Text stays centered.':mode==='scale'?'Corners: proportional scale · Edges: single-axis stretch':mode==='rotate'?'Drag red, green or blue rings to rotate':'Drag red, green or blue arrows to move');if(collapse&&this.isGM())this.floatingPanel.collapseForScene();this.update();}
   point(index){const [x,y]=handleCoordinates[index],center=this.box.getCenter(new THREE.Vector3());return new THREE.Vector3(x<0?this.box.min.x:x>0?this.box.max.x:center.x,y<0?this.box.min.y:y>0?this.box.max.y:center.y,this.box.max.z);}
   // The title sprite is camera-facing. Project its four billboard corners
   // rather than using artwork geometry: handle positions match the actual
@@ -158,7 +158,7 @@ export class ArtworkEditor{
     if(this.labelMove!==pending||this.mode!=='label')return;
     pending.active=true;
     this.labelDragSurface.classList.add('label-moving');
-    this.status('拖曳名稱條：上下／左右移動 · 尚未儲存');
+    this.status('Drag label in any direction · Unsaved');
    },LABEL_LONG_PRESS_MS);
   }
   dragLabelMove(e){
@@ -184,7 +184,7 @@ export class ArtworkEditor{
    }
    move.moved=true;
    this.dirty=true;
-   this.status('已移動作品名稱條 · 尚未儲存');
+   this.status('Label moved · Unsaved');
    this.updateLabelHandles();
   }
   endLabelMove(e){
@@ -209,7 +209,7 @@ export class ArtworkEditor{
    // Keep vertical position as edited; reset only horizontal artwork centering.
    applyArtworkAppearance(this.selected,this.appearance);
    updateArtworkTitleVisibility(this.selected,this.camera.position,true);
-   this.dirty=true;this.status('名稱條已水平對齊作品中心 · 尚未儲存');
+   this.dirty=true;this.status('Label centered horizontally · Unsaved');
    if(this.mode==='label')this.updateLabelHandles();
   }
   beginLabelResize(e){
@@ -260,7 +260,7 @@ export class ArtworkEditor{
     const input=this.panel.querySelector('[data-appearance="'+key+'"]');
     if(input)input.value=String(Number(this.appearance[key].toFixed(3)));
    }
-   this.dirty=true;this.status('名稱底色框即時變形 · 尚未儲存');
+   this.dirty=true;this.status('Live label resize · Unsaved');
    this.updateLabelHandles();
   }
   async applyOwnLabels(){
@@ -279,8 +279,8 @@ export class ArtworkEditor{
      this.expectedRevision++;
      this.original.appearance={...this.original.appearance,...style};
     }
-    this.status('已套用名稱樣式至自己上傳的 '+result.updatedCount+' 件作品');
-   }catch(error){this.status('批次套用失敗：'+(error?.message||'未知錯誤'));}
+    this.status('Label style applied to '+result.updatedCount+' of your artworks');
+   }catch(error){this.status('Could not apply label style: '+(error?.message||'Unknown error'));}
   }
 
   beginArtworkMove(e){
@@ -291,30 +291,30 @@ export class ArtworkEditor{
    if(!hit)return;
    const move=this.artMove={pointer:e.pointerId,x:e.clientX,y:e.clientY,origin,plane,hit,target:e.target,active:false};
    try{move.target.setPointerCapture(e.pointerId);}catch{}
-   move.timer=setTimeout(()=>{if(this.artMove===move){move.active=true;this.status('拖曳移動作品');}},LABEL_LONG_PRESS_MS);
+   move.timer=setTimeout(()=>{if(this.artMove===move){move.active=true;this.status('Drag to move artwork');}},LABEL_LONG_PRESS_MS);
   }
   dragArtworkMove(e){
    const move=this.artMove;if(!move||move.pointer!==e.pointerId)return;
    if(!move.active){if(Math.hypot(e.clientX-move.x,e.clientY-move.y)>10)this.endArtworkMove(e);return;}
    e.preventDefault();e.stopPropagation();this.raycast(e);
    const hit=this.ray.ray.intersectPlane(move.plane,new THREE.Vector3());if(!hit)return;
-   this.selected.position.copy(move.origin).add(hit.sub(move.hit));this.dirty=true;this.status('作品位置尚未儲存');this.updateFields();
+   this.selected.position.copy(move.origin).add(hit.sub(move.hit));this.dirty=true;this.status('Artwork position unsaved');this.updateFields();
   }
   endArtworkMove(e){
    const move=this.artMove;if(!move||e&&e.pointerId!==move.pointer)return;
    this.artMove=null;clearTimeout(move.timer);try{if(move.target.hasPointerCapture(move.pointer))move.target.releasePointerCapture(move.pointer);}catch{}
   }
   beginResize(e){if(this.mode!=='scale'||!e.target.dataset.handle)return;e.preventDefault();const i=+e.target.dataset.handle,p=this.point(i),anchor=this.point((i+4)%8),root=this.selected;root.updateMatrixWorld(true);const q=root.getWorldQuaternion(new THREE.Quaternion()),normal=new THREE.Vector3(0,0,1).applyQuaternion(q);this.drag={i,p,anchor,scale:root.scale.clone(),matrix:root.matrixWorld.clone(),inverse:root.matrixWorld.clone().invert(),quaternion:q,anchorWorld:anchor.clone().applyMatrix4(root.matrixWorld),plane:new THREE.Plane().setFromNormalAndCoplanarPoint(normal,p.clone().applyMatrix4(root.matrixWorld)),pointer:e.pointerId};e.target.setPointerCapture(e.pointerId);}
-  resize(e){const drag=this.drag;if(!drag||e.pointerId!==drag.pointer)return;this.raycast(e);const hit=this.ray.ray.intersectPlane(drag.plane,new THREE.Vector3());if(!hit)return;hit.applyMatrix4(drag.inverse);const [x,y]=handleCoordinates[drag.i],rx=x?(hit.x-drag.anchor.x)/(drag.p.x-drag.anchor.x):1,ry=y?(hit.y-drag.anchor.y)/(drag.p.y-drag.anchor.y):1,scale=drag.scale.clone();const bomb=(this.arena.world?.customArtworks||[]).some(a=>a.id===this.selected.userData.platformId&&a.bomb),min=bomb?1:.05,max=bomb?3:20;if(x&&y){const factor=THREE.MathUtils.clamp((rx+ry)/2,min/Math.min(scale.x,scale.y,scale.z),max/Math.max(scale.x,scale.y,scale.z));scale.multiplyScalar(factor);}else if(x)scale.x=THREE.MathUtils.clamp(scale.x*Math.max(.05,rx),min,max);else scale.y=THREE.MathUtils.clamp(scale.y*Math.max(.05,ry),min,max);this.selected.scale.copy(scale);this.selected.position.copy(drag.anchorWorld).sub(drag.anchor.clone().multiply(scale).applyQuaternion(drag.quaternion));this.dirty=true;this.status('尚未儲存');this.updateFields();}
+  resize(e){const drag=this.drag;if(!drag||e.pointerId!==drag.pointer)return;this.raycast(e);const hit=this.ray.ray.intersectPlane(drag.plane,new THREE.Vector3());if(!hit)return;hit.applyMatrix4(drag.inverse);const [x,y]=handleCoordinates[drag.i],rx=x?(hit.x-drag.anchor.x)/(drag.p.x-drag.anchor.x):1,ry=y?(hit.y-drag.anchor.y)/(drag.p.y-drag.anchor.y):1,scale=drag.scale.clone();const bomb=(this.arena.world?.customArtworks||[]).some(a=>a.id===this.selected.userData.platformId&&a.bomb),min=bomb?1:.05,max=bomb?3:20;if(x&&y){const factor=THREE.MathUtils.clamp((rx+ry)/2,min/Math.min(scale.x,scale.y,scale.z),max/Math.max(scale.x,scale.y,scale.z));scale.multiplyScalar(factor);}else if(x)scale.x=THREE.MathUtils.clamp(scale.x*Math.max(.05,rx),min,max);else scale.y=THREE.MathUtils.clamp(scale.y*Math.max(.05,ry),min,max);this.selected.scale.copy(scale);this.selected.position.copy(drag.anchorWorld).sub(drag.anchor.clone().multiply(scale).applyQuaternion(drag.quaternion));this.dirty=true;this.status('Unsaved');this.updateFields();}
   update(){if(this.selected)updateArtworkTitleVisibility(this.selected,this.camera.position,true);if(this.selected&&this.mode==='follow'&&this.player()){this.selected.position.copy(this.player().position).add(this.followOffset);this.dirty=true;this.updateFields();return;}if(!this.selected)return;if(this.mode==='label'){this.updateLabelHandles();return;}if(!['scale','move'].includes(this.mode))return;this.selected.updateMatrixWorld(true);const points=handleCoordinates.map((_,i)=>this.point(i).applyMatrix4(this.selected.matrixWorld).project(this.camera));const visible=points.every(p=>p.z>-1&&p.z<1);this.handles.hidden=!visible;if(!visible)return;const rect=previewLocalRect(this.canvas.getBoundingClientRect());points.forEach((p,i)=>{const element=this.handles.querySelector(`[data-handle="${i}"]`);element.hidden=this.mode==='move';element.style.left=`${rect.left+(p.x+1)*rect.width/2}px`;element.style.top=`${rect.top+(1-p.y)*rect.height/2}px`;});const xs=points.map(p=>rect.left+(p.x+1)*rect.width/2),ys=points.map(p=>rect.top+(1-p.y)*rect.height/2);Object.assign(this.artDragSurface.style,{left:Math.min(...xs)+'px',top:Math.min(...ys)+'px',width:(Math.max(...xs)-Math.min(...xs))+'px',height:(Math.max(...ys)-Math.min(...ys))+'px'});this.polygon.setAttribute('points',[0,2,4,6].map(i=>`${rect.left+(points[i].x+1)*rect.width/2},${rect.top+(1-points[i].y)*rect.height/2}`).join(' '));}
   updateFields(){if(!this.selected)return;for(const input of this.panel.querySelectorAll('[data-axis]')){if(document.activeElement===input)continue;const [property,index]=input.dataset.axis.split('-'),value=this.selected[property][['x','y','z'][index]];input.value=(property==='rotation'?THREE.MathUtils.radToDeg(value):value).toFixed(3);}}
   status(text){const target=this.panel.querySelector('[data-status]');if(target)target.textContent=text;}
   async save(){
     if(!this.canEdit(this.selected)||this.saving)return;
-    if(!this.title?.trim())return this.status('作品名稱不可留空');
+    if(!this.title?.trim())return this.status('Artwork title is required');
     this.saving=true;
     if(this.mode==='follow'){this.mode=null;this.control(true);}
-    this.status('正在儲存到伺服器…');
+    this.status('Saving to server…');
     const root=this.selected,platformId=root.userData.platformId;
     const isStuck22=this.isGM()&&(isArtwork22(root.userData.record)||
       (this.arena.world?.customArtworks||[]).some(a=>a.id===platformId&&isArtwork22(a)));
@@ -340,22 +340,22 @@ export class ArtworkEditor{
         this.expectedRevision=repaired.artworkLayout.revision;
         result=await sendLayout();
       }
-      if(!result?.artworkLayout)throw new Error('伺服器沒有確認作品配置已儲存');
+      if(!result?.artworkLayout)throw new Error('Server did not confirm artwork layout save');
       this.expectedRevision=result.artworkLayout.revision;
       this.original=structuredClone(result.artworkLayout);
       if(this.supportsPlatform){root.userData.titleOverride=this.title.trim();}else{this.originalTitle=this.title.trim();root.userData.record.title=this.originalTitle;}root.userData.editTitleDraft=this.title.trim();this.originalAuthor=this.author.trim();root.userData.record.author=this.originalAuthor;root.userData.editAuthorDraft=this.originalAuthor;
       delete root.userData.previewPlatformRadius;
       this.arena.displayPlatforms.sync();
       this.dirty=false;
-      this.status('已儲存，所有玩家及下次進入皆生效');
+      this.status('Saved · Applies to all players and future sessions');
       return result;
     }catch(error){
       const reason=error?.message||'Unknown server error';
-      this.status('儲存失敗：'+reason);
-      this.toast('作品儲存失敗：'+reason);
+      this.status('Save failed: '+reason);
+      this.toast('Artwork save failed: '+reason);
     }finally{this.saving=false;}
   }
   close(){const hadSelection=!!this.selected;this.endLabelMove();this.endArtworkMove();this.gizmo.detach();this.drag=null;if(this.selected){this.selected.position.fromArray(this.original.position);this.selected.rotation.set(...this.original.rotation);this.selected.scale.fromArray(this.original.scale);this.selected.userData.record.title=this.originalTitle;this.selected.userData.titleOverride=this.original.title;delete this.selected.userData.editTitleDraft;this.selected.userData.record.author=this.originalAuthor;this.selected.userData.authorOverride=this.original.author;delete this.selected.userData.editAuthorDraft;applyArtworkAppearance(this.selected,this.original.appearance);this.selected.userData.editing=false;delete this.selected.userData.previewPlatformRadius;this.arena.displayPlatforms.sync();}this.selected=null;this.mode=null;this.dirty=false;this.handles.hidden=this.labelHandles.hidden=this.panel.hidden=true;this.focusArtwork(null);this.control(true);if(hadSelection)this.onClose?.();}
-  export(){if(!this.isGM())return;if(this.dirty)return this.toast('請先儲存修改');const layout={...this.arena.defaultLayout,...this.arena.world?.artworkLayout},blob=new Blob([JSON.stringify({version:1,artworkLayout:layout,floatingPlatforms:this.arena.world?.floatingPlatforms||[]},null,2)],{type:'application/json'}),link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='temple-artwork-layout.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);}
+  export(){if(!this.isGM())return;if(this.dirty)return this.toast('Save changes first');const layout={...this.arena.defaultLayout,...this.arena.world?.artworkLayout},blob=new Blob([JSON.stringify({version:1,artworkLayout:layout,floatingPlatforms:this.arena.world?.floatingPlatforms||[]},null,2)],{type:'application/json'}),link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='temple-artwork-layout.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);}
   state(){return {selected:this.selected?.userData.platformId||null,mode:this.mode,dirty:this.dirty,handles:this.mode==='scale'?8:0};}
 }
