@@ -276,7 +276,7 @@ class GrassVisibility{
  rebuildTiles(){
   if(!this.host)return;
   this.disposeTiles();
-  const array=this.density===1?this.packed:this.filtered;
+  const array=this.density===1?this.packed:this.filtered?.subarray(0,this.boxes.reduce((n,t)=>n+t.selected.length,0));
   this.buffer=new THREE.InstancedInterleavedBuffer(array||new Float32Array(0),6,1).setUsage(THREE.StaticDrawUsage);
   const base=this.geometry;
   // The filtered allocation may have spare capacity after a GM slider change.
@@ -287,7 +287,7 @@ class GrassVisibility{
    const g=new THREE.InstancedBufferGeometry();g.setIndex(this.staticIndex);g.setDrawRange(0,this.fullIndexCount);g.setAttribute('position',base.getAttribute('position'));g.setAttribute('uv',base.getAttribute('uv'));
    const start=(selected.byteOffset-array.byteOffset)/4;
    for(const [name,size,offset] of [['aOffset',2,0],['aHeight',1,2],['aAngle',1,3],['aPhase',1,4],['aShade',1,5]])g.setAttribute(name,new THREE.InterleavedBufferAttribute(this.buffer,size,start+offset));
-   g.instanceCount=selected.length/6;const child=new THREE.Mesh(g,this.host.material);child.frustumCulled=false;child.visible=!!this.active[i];this.host.add(child);tile.mesh=child;
+   g.instanceCount=selected.length/6;const child=new THREE.Mesh(g,this.host.material);child.matrixAutoUpdate=false;child.frustumCulled=false;child.visible=!!this.active[i];this.host.add(child);tile.mesh=child;
   }
   this.next.set(this.active);this.applyTiles();
  }
