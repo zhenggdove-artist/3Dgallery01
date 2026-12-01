@@ -40,6 +40,6 @@ export class CityVisibleIndices{
   const next=this.nextSpans;next.length=0;
   for(const run of this.runs){run.active=run.boxIndex<0||this.visibleBoxes[run.boxIndex]===1;if(run.active)next.push(run.view);}
   this.geometry.setDrawRange(0,repackVisibleSpans(this.geometry.index,this.packedSpans,next));
-  this.nextSpans=this.packedSpans;this.packedSpans=next;
+  this.nextSpans=this.packedSpans;this.packedSpans=next;this.nextSpans.length=0;
  }
 }
