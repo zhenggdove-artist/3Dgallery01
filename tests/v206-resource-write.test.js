@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {SharedRenderResources,wearableResourceSnapshot} from '../src/shared-render-resources.js';
+import {RenderMemoryManager} from '../src/render-residency.js';
+import {createArtworkVideo,artworkVideoOwners,setArtworkVideoPlaying,retireArtworkVideoScratch,releaseArtworkVideo} from '../src/artwork-video-view.js';
+import {WriteCinematic} from '../src/write-cinematic.js';
+import {AdventureView} from '../src/adventure-view.js';
+import * as THREE from 'three';
+
+test('shared texture ownership is counted once and released only at last lease',()=>{
+ const start=wearableResourceSnapshot().sharedTexture.active,registry=new SharedRenderResources();
+ let disposed=0;const create=()=>({}),dispose=()=>disposed++;
+ const a=registry.acquire('a',create,dispose),b=registry.acquire('a',create,dispose);
+ assert.equal(a,b);assert.equal(wearableResourceSnapshot().sharedTexture.active,start+1);
+ registry.release('a',a);assert.equal(disposed,0);
+ registry.release('a',b);assert.equal(disposed,1);assert.equal(registry.release('a',b),false);
+ assert.equal(wearableResourceSnapshot().sharedTexture.active,start);
+});
+test('video scratch uses shared maintenance budget and late playback cannot revive a released owner',async()=>{
+ const start=wearableResourceSnapshot().video.active,root={};
+ let resolvePlay;
+ const video={videoWidth:4,videoHeight:2,currentTime:0,paused:true,play(){return new Promise(r=>resolvePlay=r);},pause(){this.paused=true;}};
+ const texture=await createArtworkVideo(root,video,async()=>new Uint8Array(32));
+ const s=artworkVideoOwners.get(root),manager=new RenderMemoryManager({mobile:true}),canvas={width:4,height:2};
+ s.canvas=canvas;s.ctx={};s.copyVisible=false;
+ assert.equal(wearableResourceSnapshot().video.active,start+1);
+ assert.equal(retireArtworkVideoScratch(s,0,manager),false);
+ assert.equal(retireArtworkVideoScratch(s,14999,manager),false);
+ manager.frameRetires=manager.retireLimit;
+ assert.equal(retireArtworkVideoScratch(s,15000,manager),false);
+ manager.beginFrame();assert.equal(retireArtworkVideoScratch(s,15000,manager),true);
+ assert.equal(canvas.width,0);assert.equal(s.canvas,null);assert.equal(texture.image.data.byteLength,32);
+ assert.equal(manager.snapshot().retired.videoScratch,1);
+ setArtworkVideoPlaying(s,true,0);releaseArtworkVideo(root);video.paused=false;resolvePlay();await Promise.resolve();
+ assert.equal(video.paused,true);assert.equal(texture.image.data,null);
+ assert.equal(wearableResourceSnapshot().video.active,start);
+});
+test('WRITE waits for delayed receipt and confirmed submitted frames without changing base minimum',async()=>{
+ const w=Object.create(WriteCinematic.prototype),plant={id:'confirmed',position:[1,0,2],text:'message',createdAt:Date.now()};
+ let resolve,pinned=null,finished=0;
+ const target=new THREE.Group();target.add(new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial()));
+ const camera=new THREE.PerspectiveCamera(),halo=new THREE.Mesh(new THREE.RingGeometry(),new THREE.MeshBasicMaterial());
+ Object.assign(w,{phase:'showcase',controller:()=>({camera}),plantHalo:halo,arena:{adventure:{plants:new Map(),pinRevealPlant(p){pinned=p;this.revealPlant=p;}}},send:()=>new Promise(r=>resolve=r),ui:{toast(){}},finish(){finished++;}});
+ const r=w.reveal={started:performance.now()-6000,position:[0,0,0],plantId:null,savePending:true,confirmedPresentedAt:null,confirmedFrames:0};
+ const save=w.saveLandingPlant({requestId:'same'},r);
+ w.showcase();assert.equal(finished,0);
+ resolve({plant});await save;assert.equal(r.savePending,false);assert.equal(pinned,plant);
+ w.showcase();assert.equal(finished,0);w.markPresented();assert.equal(r.confirmedFrames,0);
+ w.arena.adventure.plants.set(plant.id,target);w.markPresented();assert.equal(r.confirmedFrames,1);w.showcase();assert.equal(finished,0);
+ r.confirmedPresentedAt=performance.now()-3100;w.markPresented();w.showcase();assert.equal(finished,1);
+ target.children[0].geometry.dispose();target.children[0].material.dispose();halo.geometry.dispose();halo.material.dispose();
+});
+test('confirmed WRITE plant pin is retired on authoritative deletion or reveal completion',()=>{
+ const view=Object.create(AdventureView.prototype);view.world={plants:[],groundDrops:[]};view.loot=new Map();
+ const plant={id:'x',position:[0,0,0]};
+ view.pinRevealPlant(plant);assert.equal(view.revealPlant,plant);assert.equal(view.revealPlantSeen,false);
+ view.sync({plants:[plant],groundDrops:[]});assert.equal(view.revealPlantSeen,true);
+ view.sync({plants:[],groundDrops:[]});assert.equal(view.revealPlant,null);
+ view.pinRevealPlant(plant);view.unpinRevealPlant('x');assert.equal(view.revealPlant,null);
+});
