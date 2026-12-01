@@ -584,10 +584,10 @@ ui.addEventListener('gm-platform-tool',event=>{
 ui.addEventListener('gm-artwork-select',async event=>{
  if(!gmEditingEnabled(self?.profile)||!controller)return;
  const {id,repair}=event.detail;
- if(artEditor.dirty)return ui.toast('請先儲存或取消目前作品修改');
+ if(artEditor.dirty)return ui.toast('Save or cancel the current artwork edit first');
  if(repair){
   const position=controller.buildPosition(4);
-  if(!position)return ui.toast('無法取得 GM 前方位置');
+  if(!position)return ui.toast('Could not locate a position in front of GM');
   position[1]=Math.max(0,position[1])+1.5;
   const result=await sendAction('repair-artwork',{platformId:id,position});
   if(!result)return;
@@ -598,7 +598,7 @@ ui.addEventListener('gm-artwork-select',async event=>{
   try{await arena.loadCustomArtworks(world?.customArtworks||[],network.base,{onlyId:id});}catch(error){ui.toast(error.message);return;}
   root=arena.artworks.get(id);
  }
- if(!root)return ui.toast('作品模型尚未載入：'+id);
+ if(!root)return ui.toast('Artwork model not loaded: '+id);
  artEditor.select(root);
 });
 ui.addEventListener('own-artwork-delete',async event=>{const {id,button}=event.detail;try{if(!(world?.customArtworks||[]).some(a=>a.id===id&&a.owner===self?.key))return;const result=await sendAction('delete-own-artwork',{id});if(result?.removedArtworks&&ui.panelName==='build'&&ui.buildTab==='manage')ui.renderPanel();}finally{if(button?.isConnected)button.disabled=false;}});
@@ -606,7 +606,7 @@ ui.addEventListener('own-artwork-select',async event=>{
  if(self?.role!=='fighter'||!controller)return ui.toast('JOIN AS A FIGHTER TO EDIT');
  if(artworkWork||artBombUploading||buildPlacement)return ui.toast('Finish the current artwork operation first');
  const id=event.detail.id;if(!(world?.customArtworks||[]).some(a=>a.id===id&&a.owner===self.key))return;
- if(artEditor.dirty)return ui.toast('請先儲存或取消目前作品修改');
+ if(artEditor.dirty)return ui.toast('Save or cancel the current artwork edit first');
  if(artEditor.selected)artEditor.close();
  let work;
  try{
@@ -615,7 +615,7 @@ ui.addEventListener('own-artwork-select',async event=>{
   let root=arena.artworks.get(id);
   if(!root){await arena.loadCustomArtworks(world.customArtworks,network.base,{onlyId:id});root=arena.artworks.get(id);}
   if(artworkWork!==work)throw Error('Artwork operation cancelled');
-  if(!root)throw Error('作品尚未載入');
+  if(!root)throw Error('Artwork not loaded');
   ui.closePanel();artEditor.select(root);
   if(artEditor.selected!==root)throw Error('Artwork is unavailable for editing');
  }catch(error){if(work)endArtworkWork(work);ui.toast(error.message);}
@@ -638,7 +638,7 @@ ui.addEventListener('apply-my-label-style',async event=>{
   const revision=result.revisions?.[id];
   if(Number.isFinite(revision))form.querySelector('[name="revision"]').value=String(revision);
  }
- ui.toast('已將名稱樣式套用至自己上傳的 '+result.updatedCount+' 件作品');
+ ui.toast('Label style applied to '+result.updatedCount+' of your artworks');
 });
 ui.addEventListener('panel',event=>{
  if(event.detail?.open)return;
@@ -669,26 +669,26 @@ ui.addEventListener('art-bomb-upload',async event=>{
  if(artBombUploading||artworkWork||buildPlacement)return;
  if(!ui.world?.profile?.wanted?.name)return ui.toast('Register in the Wanted List before uploading artwork.');
  const {files,size,title,author,labelBackground}=event.detail;
- if(!title?.trim())return ui.toast('請輸入作品名稱');
- if(!Number.isFinite(size)||size<1||size>3)return ui.toast('藝術品尺寸只能設定 1–3 倍');
+ if(!title?.trim())return ui.toast('Enter an artwork title');
+ if(!Number.isFinite(size)||size<1||size>3)return ui.toast('Artwork size must be 1–3×');
  artBombUploading=true;
  const button=ui.content.querySelector('[data-form="art-bomb-upload"] button[type="submit"]');
  if(button)button.disabled=true;
  try{
   await beginArtworkWork('upload');
   const work=artworkWork;
-  ui.toast('上傳中：驗證檔案並確認 Cloudflare 已儲存…');
+  ui.toast('Uploading: validating files and confirming storage…');
   const upload={...await uploadArtwork(network,files,{maxBytes:8*1024*1024}),title:title.trim().slice(0,100),author:String(author||'').slice(0,100),labelBackground};
   if(artworkWork!==work||work.until<=Date.now())throw Error('Artwork protection expired');
   ui.closePanel();
   startBuildPlacement({...upload,size,previewFile:files.find(f=>f.type.startsWith('image/'))||null});
   arena.setBuildPreview('art-bomb',controller.buildPosition(3.2),controller.root.rotation.y,true,size,files.find(f=>f.type.startsWith('image/'))||null);
-  arena.previewUploadedArtwork({...upload,size},network.base).catch(error=>ui.toast('預覽讀取失敗：'+error.message));
-  ui.toast('Cloudflare 已儲存 · 移動角色攜帶作品，再按 PLACE');
+  arena.previewUploadedArtwork({...upload,size},network.base).catch(error=>ui.toast('Could not load preview: '+error.message));
+  ui.toast('Upload saved · Move to position the artwork, then press PLACE');
  }catch(error){ui.toast(error.message);}
  finally{artBombUploading=false;if(!buildPlacement&&artworkWork?.mode==='upload')endArtworkWork();if(button)button.disabled=false;}
 });
-ui.addEventListener('upload-artwork',async event=>{if(!gmEditingEnabled(self?.profile)||artBombUploading||buildPlacement?.publishing)return;artBombUploading=true;const button=ui.content.querySelector('[data-upload-submit]');if(button)button.disabled=true;try{ui.toast('正在驗證藝術品…');const upload={...await uploadArtwork(network,event.detail.files,{maxBytes:32*1024*1024}),title:event.detail.title.trim().slice(0,100),author:String(event.detail.author||'').slice(0,100)},position=controller.buildPosition(4);position[1]+=2;const result=await sendAction('add-artwork',{artwork:{...upload,position,appearance:{labelBackground:event.detail.labelBackground||'#000000'}}});if(!result)throw Error('Artwork was not published. Retry after checking the connection.');await arena.loadCustomArtworks(world.customArtworks,network.base,{onlyId:result.artwork.id});ui.closePanel();artEditor.select(arena.artworks.get(result.artwork.id));ui.toast('藝術品已發布 · 可調整位置及表面');}catch(error){ui.toast(error.message);const status=ui.content.querySelector('[data-upload-status]');if(status)status.textContent=error.message;}finally{artBombUploading=false;if(button)button.disabled=false;}});
+ui.addEventListener('upload-artwork',async event=>{if(!gmEditingEnabled(self?.profile)||artBombUploading||buildPlacement?.publishing)return;artBombUploading=true;const button=ui.content.querySelector('[data-upload-submit]');if(button)button.disabled=true;try{ui.toast('Validating artwork…');const upload={...await uploadArtwork(network,event.detail.files,{maxBytes:32*1024*1024}),title:event.detail.title.trim().slice(0,100),author:String(event.detail.author||'').slice(0,100)},position=controller.buildPosition(4);position[1]+=2;const result=await sendAction('add-artwork',{artwork:{...upload,position,appearance:{labelBackground:event.detail.labelBackground||'#000000'}}});if(!result)throw Error('Artwork was not published. Retry after checking the connection.');await arena.loadCustomArtworks(world.customArtworks,network.base,{onlyId:result.artwork.id});ui.closePanel();artEditor.select(arena.artworks.get(result.artwork.id));ui.toast('Artwork published · Adjust position and appearance');}catch(error){ui.toast(error.message);const status=ui.content.querySelector('[data-upload-status]');if(status)status.textContent=error.message;}finally{artBombUploading=false;if(button)button.disabled=false;}});
 ui.addEventListener('use-item',event=>{const item=itemById(event.detail);if(item&&controller)ui.toast('Use this material in BAG → FUSION');});
 ui.addEventListener('original-action',event=>sendAction(event.detail.action,event.detail));
 // Safari's AudioContext must be resumed during the trusted jump touch gesture.
@@ -990,8 +990,8 @@ ui.addEventListener('terrain-save',async event=>{
  catch(error){if(status)status.textContent=error.message;ui.toast(error.message);}finally{terrainSaving=false;if(button)button.disabled=false;}
 });
 ui.addEventListener('panel',()=>{if(ui.panelName!=='terrain-style'&&terrainPreview!==null){terrainPreview=null;applyTerrain(savedTerrain());}});
-ui.addEventListener('gm-artwork-retry',()=>{if(!gmEditingEnabled(self?.profile))return;arena.failedArtworkMedia?.clear();void arena.loadCustomArtworks(world?.customArtworks||[],network.base,{background:true});ui.toast('重新嘗試讀取未載入作品');});
-ui.addEventListener('gm-artwork-jump',async event=>{const {id,button}=event.detail;try{if(!gmEditingEnabled(self?.profile)||!controller)return;if(artEditor.dirty)throw Error('請先儲存或取消作品修改');if(artEditor.mode)artEditor.close();const result=await network.request('/api/wanted',{method:'POST',body:{action:'gm-artwork-jump',id},timeoutMs:8000});await navigateArtwork(result.destination);if(result.destination?.savedLocation)ui.toast('作品被持有或尚未復位，已定位至原展出位置');}catch(error){ui.toast(error.message);}finally{if(button?.isConnected)button.disabled=false;}});
+ui.addEventListener('gm-artwork-retry',()=>{if(!gmEditingEnabled(self?.profile))return;arena.failedArtworkMedia?.clear();void arena.loadCustomArtworks(world?.customArtworks||[],network.base,{background:true});ui.toast('Retrying failed artwork loads');});
+ui.addEventListener('gm-artwork-jump',async event=>{const {id,button}=event.detail;try{if(!gmEditingEnabled(self?.profile)||!controller)return;if(artEditor.dirty)throw Error('Save or cancel the artwork edit first');if(artEditor.mode)artEditor.close();const result=await network.request('/api/wanted',{method:'POST',body:{action:'gm-artwork-jump',id},timeoutMs:8000});await navigateArtwork(result.destination);if(result.destination?.savedLocation)ui.toast('Artwork is held or unavailable · Moved to its saved exhibition position');}catch(error){ui.toast(error.message);}finally{if(button?.isConnected)button.disabled=false;}});
 ui.addEventListener('gm-remove-artworks',async event=>{
  if(!gmEditingEnabled(self?.profile))return;
  if(artEditor.selected&&event.detail.ids.includes(artEditor.selected.userData.platformId))artEditor.close();
@@ -1414,7 +1414,7 @@ function recordRenderHealth(now){
  renderMemory.advancePoolRetirement();renderMemory.advanceAccounting();
  if(now-lastHealthSampleAt<5000)return;lastHealthSampleAt=now;
  const vfx=arena.presentation.vfx,poolSize=map=>Array.from(map.values()).reduce((n,v)=>n+v.length,0);
- const sample={version:'V206',time:Date.now(),fps:Math.round(fps),gpuPending:gpuFrames.pending.length,gpuPeak:gpuFrames.peak,gpuSkipped:gpuFrames.skipped,gpuFenceFailures:gpuFrames.failures,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,points:renderer.info.render.points,bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height,grassInstances:arena.grass?.visibilityPairs?.map(([mesh])=>mesh.geometry.instanceCount)||[],fogDistance:camera.far,cityIndices:arena.outerCity?.visibilityBatches?.map(b=>b.geometry.drawRange.count)||[],programs:renderer.info.programs?.length||0,activeVfx:vfx.active.length+vfx.numberedEffects.active.length+vfx.particleSkills.active.length+vfx.signatureEffects.active.length,pooledVfx:poolSize(vfx.pools)+poolSize(vfx.numberedEffects.prewarmed)+vfx.particleSkills.pooledCount+poolSize(vfx.orbPools)+vfx.signatureEffects.recycledCount,cityRuins:arena.outerCity?.chunks.size||0,spacePaint:wallPainter.space.residencyStats(),wallPaintSurfaces:arena.outerCity?.wallPaint?.surfaces.size||0,discPaintSurfaces:arena.displayPlatforms?.paint.slots.size||0,artworkCount:arena.artworks.size,artworkVideos:arena.artworkVideoDiagnostics(),contextLosses:renderDiagnostics.contextLosses,renderFaults:renderDiagnostics.renderFaults};
+ const sample={version:'V207',time:Date.now(),fps:Math.round(fps),gpuPending:gpuFrames.pending.length,gpuPeak:gpuFrames.peak,gpuSkipped:gpuFrames.skipped,gpuFenceFailures:gpuFrames.failures,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,points:renderer.info.render.points,bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height,grassInstances:arena.grass?.visibilityPairs?.map(([mesh])=>mesh.geometry.instanceCount)||[],fogDistance:camera.far,cityIndices:arena.outerCity?.visibilityBatches?.map(b=>b.geometry.drawRange.count)||[],programs:renderer.info.programs?.length||0,activeVfx:vfx.active.length+vfx.numberedEffects.active.length+vfx.particleSkills.active.length+vfx.signatureEffects.active.length,pooledVfx:poolSize(vfx.pools)+poolSize(vfx.numberedEffects.prewarmed)+vfx.particleSkills.pooledCount+poolSize(vfx.orbPools)+vfx.signatureEffects.recycledCount,cityRuins:arena.outerCity?.chunks.size||0,spacePaint:wallPainter.space.residencyStats(),wallPaintSurfaces:arena.outerCity?.wallPaint?.surfaces.size||0,discPaintSurfaces:arena.displayPlatforms?.paint.slots.size||0,artworkCount:arena.artworks.size,artworkVideos:arena.artworkVideoDiagnostics(),contextLosses:renderDiagnostics.contextLosses,renderFaults:renderDiagnostics.renderFaults};
  // Use one shared maintenance budget across scene owners and idle VFX.
  arena.retireUnusedBuildTextures(renderMemory);
  arena.retireIdleMediaScratch(now,renderMemory);
@@ -1422,7 +1422,7 @@ function recordRenderHealth(now){
  sample.cameraStages=takeCameraStages();sample.buildTextures=arena.buildTextureCount();
  sample.memoryManager=renderMemory.snapshot();sample.state='playing';sample.sessionStartedAt=renderDiagnostics.sessionStartedAt;sample.uptimeMs=Date.now()-sample.sessionStartedAt;sample.estimatedVhsBufferBytes=sample.bufferWidth*sample.bufferHeight*12;sample.portraitContext=!!portraitViewport.renderer;renderDiagnostics.latest=sample;const history=renderDiagnostics.samples;history.push({time:sample.time,textures:sample.textures,geometries:sample.geometries,programs:sample.programs,memoryManager:sample.memoryManager,gpuPending:sample.gpuPending});if(history.length>8)history.shift();persistRenderHealth({...sample,recent:history});
 }
-canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;gpuFrames.reset();renderDiagnostics.contextLosses++;renderDiagnostics.lastError='WebGL context lost';try{localStorage.setItem(runtimeHealthKey,JSON.stringify({...renderDiagnostics.latest,version:'V206',time:Date.now(),contextLosses:renderDiagnostics.contextLosses,lastError:renderDiagnostics.lastError}));}catch{}});
+canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;gpuFrames.reset();renderDiagnostics.contextLosses++;renderDiagnostics.lastError='WebGL context lost';try{localStorage.setItem(runtimeHealthKey,JSON.stringify({...renderDiagnostics.latest,version:'V207',time:Date.now(),contextLosses:renderDiagnostics.contextLosses,lastError:renderDiagnostics.lastError}));}catch{}});
 canvas.addEventListener('webglcontextrestored',()=>{contextLost=false;gpuFrames.restore(renderer.getContext());wallPainter.space.restoreSurfaceTextures();renderDiagnostics.contextRestores++;last=performance.now();});
 function frame(now){requestAnimationFrame(frame);const elapsed=now-last,dt=Math.min(.10,elapsed/1000);last=now;if(!assetsReady||!joined||document.hidden||contextLost)return;const started=performance.now();renderMemory.beginFrame();if(arena.outerCity)arena.outerCity.memoryManager=renderMemory;
  // An unexpected model/animation exception cannot prevent the render pass.
