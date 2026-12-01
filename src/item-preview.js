@@ -275,6 +275,7 @@ export function cropCreatureOutfitPortrait(source){
  return result;
 }
 
+export function releaseIdleItemPreviewRenderer(){if(!pending.size&&!warmingPreviews){clearTimeout(previewIdleTimer);releasePreviewRenderer();}}
 function releasePreviewRenderer(){
  if(!renderer)return;
  const surface=renderer.domElement;
