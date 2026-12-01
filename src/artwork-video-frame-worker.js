@@ -5,7 +5,8 @@ self.onmessage=({data:{id,source,width,height,retireScratch}})=>{
  try{
   if(!canvas){canvas=new OffscreenCanvas(width,height);ctx=canvas.getContext('2d',{alpha:true,willReadFrequently:true});}
   if(!ctx)throw Error('Offscreen video frame extraction unavailable');
-  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  // Keep the shared backing store if it already fits this native frame.
+  if(canvas.width<width||canvas.height<height){canvas.width=0;canvas.height=height;canvas.width=width;}
   ctx.globalCompositeOperation='copy';ctx.drawImage(source,0,0,width,height);
   const pixels=ctx.getImageData(0,0,width,height).data,stride=width*4;
   if(!row||row.length!==stride)row=new Uint8Array(stride);
