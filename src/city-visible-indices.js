@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import {repackVisibleSpans} from './visible-spans.js';
+import {repackVisibleSpans,StableSpanStream,flushStableRanges} from './visible-spans.js';
 // Keep the authored vertex buffers, lot IDs, shader deformation and collision
 // data intact. Only draw indices of batches that can intersect the camera.
 export class CityVisibleIndices{
- constructor(geometry,mesh=null){
+ constructor(geometry,mesh=null,stable=false){
   this.geometry=geometry;
   const index=geometry.index,positions=geometry.attributes.position,ids=geometry.attributes.cityLotId;
   this.source=index.array.slice();this.runs=[];const bounds=new Map();
@@ -23,7 +23,7 @@ export class CityVisibleIndices{
    while(end<this.source.length&&ids.getX(this.source[end])===id)end+=3;
    const box=bounds.get(id);const boxIndex=boxIndices.get(box)??-1;this.runs.push({start,end,view:this.source.subarray(start,end),box,boxIndex,active:true});if(boxIndex>=0){this.weights[boxIndex]+=end-start;this.covered+=end-start;}start=end;
   }
-  index.setUsage(THREE.DynamicDrawUsage);geometry.setDrawRange(0,this.source.length);this.packedSpans=this.runs.map(run=>run.view);
+  index.setUsage(THREE.DynamicDrawUsage);geometry.setDrawRange(0,this.source.length);this.packedSpans=this.runs.map(run=>run.view);if(stable){this.stream=new StableSpanStream(this.packedSpans);this.dirtyRanges=[];}
   // Rendering compaction must not change picking/raycast results. The full
   // CPU index view is restored for raycasts only; never uploaded to the GPU.
   if(mesh){const raycast=mesh.raycast,full=new THREE.BufferAttribute(this.source,1);mesh.raycast=function(raycaster,hits){const draw=geometry.drawRange,count=draw.count,start=draw.start,renderIndex=geometry.index;geometry.index=full;geometry.setDrawRange(0,full.count);try{return raycast.call(this,raycaster,hits);}finally{geometry.index=renderIndex;geometry.setDrawRange(start,count);}};}
@@ -49,7 +49,9 @@ export class CityVisibleIndices{
   this.visibleBoxes.set(required);this.covered=covered;
   const next=this.nextSpans;next.length=0;
   for(const run of this.runs){run.active=run.boxIndex<0||this.visibleBoxes[run.boxIndex]===1;if(run.active)next.push(run.view);}
-  this.stats.repacks++;this.geometry.setDrawRange(0,repackVisibleSpans(this.geometry.index,this.packedSpans,next,this.stats));
+  this.stats.repacks++;
+  if(this.stream){const count=this.stream.pack(this.geometry.index,next,0,this.dirtyRanges,this.stats);flushStableRanges(this.geometry.index,this.dirtyRanges,this.stats);this.geometry.setDrawRange(0,count);}
+  else this.geometry.setDrawRange(0,repackVisibleSpans(this.geometry.index,this.packedSpans,next,this.stats));
   this.nextSpans=this.packedSpans;this.packedSpans=next;this.nextSpans.length=0;
  }
 }

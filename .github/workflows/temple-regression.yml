@@ -271,3 +271,6 @@ jobs:
 
       - name: Compare V213 mobile vegetation actual WebGL pixels, uploads and geometry
         run: node tests/v213-meadow-browser.mjs
+
+      - name: Verify V214 stable combined city and meadow GPU uploads during rotation
+        run: node tests/v214-rotation-browser.mjs
