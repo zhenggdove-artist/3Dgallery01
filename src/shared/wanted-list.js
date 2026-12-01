@@ -55,7 +55,7 @@ export function wantedPage(world,page=0,seed=0){
  // Sample the first six without replacement; preserve the remaining order.
  if(profiles.length>WANTED_PAGE_SIZE){let state=(Number(seed)>>>0)||0x9e3779b9;const pool=[...profiles],first=[];for(let i=0;i<WANTED_PAGE_SIZE;i++){state=(Math.imul(state,1664525)+1013904223)>>>0;first.push(pool.splice(Math.floor(state/4294967296*pool.length),1)[0]);}profiles.splice(0,profiles.length,...first,...pool);}
  const pages=Math.max(1,Math.ceil(profiles.length/WANTED_PAGE_SIZE)),index=Math.max(0,Math.min(pages-1,Math.floor(Number(page)||0)));
- return {page:index,pages,total:profiles.length,entries:profiles.slice(index*WANTED_PAGE_SIZE,(index+1)*WANTED_PAGE_SIZE).map(p=>{const works=wantedArtworks(world,p.key);return {key:p.key,...p.wanted,level:p.level||1,kills:p.wantedKills||0,deaths:p.wantedDeaths||0,hasArtwork:works.length>0,artworkIds:works.map(a=>a.id).filter(id=>typeof id==='string'&&id.length)};}),settings:wantedSettings(world)};
+ return {page:index,pages,total:profiles.length,entries:profiles.slice(index*WANTED_PAGE_SIZE,(index+1)*WANTED_PAGE_SIZE).map(p=>{const works=wantedArtworkSummaries(world,p.key),navigable=works.filter(a=>typeof a.id==='string'&&a.id.length);return {key:p.key,...p.wanted,level:p.level||1,kills:p.wantedKills||0,deaths:p.wantedDeaths||0,hasArtwork:works.length>0,artworkIds:navigable.map(a=>a.id),artworkTitles:Object.fromEntries(navigable.map(a=>[a.id,a.title]))};}),settings:wantedSettings(world)};
 }
 export function wantedProfile(input,previous,now){
  const name=String(input.name||'').trim(),website=String(input.website||'').trim(),quote=String(input.quote||'').trim();
