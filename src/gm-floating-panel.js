@@ -93,7 +93,7 @@ export class FloatingGmEditorPanel{
   this.panel.dataset.gmCollapsed=String(this.collapsed);
   const toggle=this.panel.querySelector('[data-gm-panel-toggle]');
   if(toggle){
-   toggle.textContent=this.collapsed?'展開':'收合';
+   toggle.textContent=this.collapsed?'Show':'Hide';
    toggle.setAttribute('aria-expanded',String(!this.collapsed));
   }
  }
