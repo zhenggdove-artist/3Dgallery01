@@ -1083,13 +1083,16 @@ export class OuterCity{
   // Ruined buildings are already grounded; the fragment pools handle all
   // falling motion without iterating through every destroyed house each frame.
  }
- prepareVisibility(camera){
+ prepareVisibility(camera,sharedView=null){
   if(!this.visibilityBatches)return;
-  camera.updateWorldMatrix(true,false);
-  const matrix=this.cityVisibleMatrix??=new THREE.Matrix4(),frustum=this.cityVisibleFrustum??=new THREE.Frustum();
-  matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  let matrix=sharedView?.matrix,frustum=sharedView?.frustum;
+  if(!matrix){
+   camera.updateWorldMatrix(true,false);
+   matrix=(this.cityVisibleMatrix??=new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  }
   if(this.cityLastView?.equals(matrix))return;
-  (this.cityLastView??=new THREE.Matrix4()).copy(matrix);frustum.setFromProjectionMatrix(matrix);
+  (this.cityLastView??=new THREE.Matrix4()).copy(matrix);
+  if(!frustum)frustum=(this.cityVisibleFrustum??=new THREE.Frustum()).setFromProjectionMatrix(matrix);
   for(const batch of this.visibilityBatches)batch.prepare(frustum);
  }
  updateRubbleResidency(camera){

@@ -190,7 +190,7 @@ class GrassVisibility{
   this.buffer=new THREE.InstancedInterleavedBuffer(this.packed.slice(),6,1).setUsage(THREE.DynamicDrawUsage);
   for(const [name,size,offset] of [['aOffset',2,0],['aHeight',1,2],['aAngle',1,3],['aPhase',1,4],['aShade',1,5]])
    geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(this.buffer,size,offset));
-  geometry.instanceCount=count;this.density=1;this.packedSpans=this.boxes.map(tile=>tile.selected);
+  geometry.instanceCount=count;this.density=1;this.packedSpans=this.boxes.map(tile=>tile.selected);this.nextSpans=[];
  }
  setDensity(density){
   if(density===this.density)return;this.density=density;
@@ -209,10 +209,10 @@ class GrassVisibility{
   this.repack();this.lastView=null;
  }
  prepare(frustum,length,pad){
-  let needed=0,uncovered=false;
+  let needed=0,uncovered=false;const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad;
   for(let i=0;i<this.boxes.length;i++){
    const tile=this.boxes[i],{box,count}=tile;
-   if(this.boundsLength!==length||this.boundsPad!==pad){box.min.set(tile.minX-pad,-.1,tile.minZ-pad);box.max.set(tile.maxX+pad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+pad);}
+   if(boundsChanged){box.min.set(tile.minX-pad,-.1,tile.minZ-pad);box.max.set(tile.maxX+pad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+pad);}
    const visible=frustum.intersectsBox(box);this.next[i]=+visible;
    if(visible){needed+=count;uncovered||=!this.active[i];}
   }
@@ -223,9 +223,10 @@ class GrassVisibility{
   this.active.set(this.next);this.covered=needed;this.repack();
  }
  repack(){
-  const {geometry,buffer,active,boxes}=this,next=[];
+  const {geometry,buffer,active,boxes}=this,next=this.nextSpans;next.length=0;
   for(let i=0;i<boxes.length;i++)if(active[i]&&boxes[i].selected.length)next.push(boxes[i].selected);
-  geometry.instanceCount=repackVisibleSpans(buffer,this.packedSpans,next)/6;this.packedSpans=next;
+  geometry.instanceCount=repackVisibleSpans(buffer,this.packedSpans,next)/6;
+  this.nextSpans=this.packedSpans;this.packedSpans=next;
  }
 }
 // One tileable mipmapped texture encodes soil granules, compacted earth,
@@ -310,13 +311,17 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   this.visibilityPairs=[[this.mesh,this.innerVisibility],[this.outerMesh,this.outerVisibility],[this.flowerMesh,this.flowerVisibility],[this.outerFlowerMesh,this.outerFlowerVisibility]];
   this.setTerrainStyle({});
  }
- prepareVisibility(camera){
+ prepareVisibility(camera,sharedView=null){
   // Called after the final camera position/screen shake and before uploading
   // attributes. It does not change the animation uniforms or grass shader.
-  camera.updateWorldMatrix(true,false);
-  const view=this.visibilityView??=new THREE.Matrix4(),local=this.visibilityLocal??=new THREE.Matrix4();
+  const local=this.visibilityLocal??=new THREE.Matrix4();
+  let view=sharedView?.matrix,worldFrustum=sharedView?.frustum;
+  if(!view){
+   camera.updateWorldMatrix(true,false);
+   view=(this.visibilityView??=new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+   worldFrustum=(this.visibilityWorldFrustum??=new THREE.Frustum()).setFromProjectionMatrix(view);
+  }
   const frustum=this.visibilityFrustum??=new THREE.Frustum();
-  view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   for(const [mesh,data] of this.visibilityPairs){
    if(data.density===0)continue;
    const u=mesh.material.uniforms,length=u.uGrassLength.value;
@@ -327,7 +332,8 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
    local.multiplyMatrices(view,mesh.matrixWorld);
    if(data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad)continue;
    (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;
-   frustum.setFromProjectionMatrix(local);data.prepare(frustum,length,pad);
+   // Identity world transforms share the exact camera frustum.
+   data.prepare(local.equals(view)?worldFrustum:frustum.setFromProjectionMatrix(local),length,pad);
   }
  }
  setDistanceFog(fog){const u=this.mesh.material.uniforms;fog.color.getRGB(u.uDistanceFogColor.value,THREE.SRGBColorSpace);u.uDistanceFogDensity.value=fog.density;}

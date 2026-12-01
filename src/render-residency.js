@@ -5,7 +5,7 @@ import {outfitTextureResources,wearableResourceSnapshot} from './shared-render-r
 // is independent of the actual camera far plane: large fog distances must not
 // pin every offscreen artwork/paint texture in GPU memory.
 const sphere=new THREE.Sphere(),matrix=new THREE.Matrix4(),frustum=new THREE.Frustum(),eye=new THREE.Vector3();
-const view={frustum,eye,distance:0};
+const view={matrix,frustum,eye,distance:0};
 const sampleRef=value=>typeof WeakRef==='function'?new WeakRef(value):value;
 const sampleNode=ref=>typeof WeakRef==='function'&&ref instanceof WeakRef?ref.deref():ref;
 export function residencyView(camera,retirementDistance=Infinity){
