@@ -6,6 +6,17 @@ import {registerRenderOwner,releaseWearable} from './shared-render-resources.js'
 export const artworkVideoOwners=new WeakMap();
 let worker=null,serial=0,owners=0,workerUnavailable=false,workerScratchAt=null;
 const jobs=new Map();
+// Canvas2D readback is synchronous after the asynchronous source capture.
+// One scratch surface is enough for every fallback video, and returned RGBA
+// arrays own their pixels. Never share the displayed textures or decoder.
+const fallbackScratch={canvas:null,ctx:null,row:null,lastUsed:null};
+function clearFallbackScratch(){
+ const s=fallbackScratch;if(s.canvas)s.canvas.width=s.canvas.height=0;
+ s.canvas=s.ctx=s.row=null;s.lastUsed=null;
+}
+export function videoScratchDiagnostics(){
+ const s=fallbackScratch;return {fallbackBytes:(s.canvas?.width||0)*(s.canvas?.height||0)*4+(s.row?.byteLength||0),workerJobs:jobs.size,videoOwners:owners};
+}
 function stopWorker(error){
  worker?.terminate();worker=null;workerScratchAt=null;
  for(const job of jobs.values()){clearTimeout(job.timer);job.reject(error);}
@@ -49,8 +60,8 @@ async function workerPixels(s,width,height,generation){
  const source=await captureBitmap(s.video);if(captureObsolete(s,generation)){source.close();throw Error('Video frame superseded');}
  const pixels=await postFrame(w,source,width,height);s.sourceKind='bitmap';return pixels;
 }
-export function flipVideoRows(pixels,width,height){
- const stride=width*4,row=new Uint8Array(stride);
+export function flipVideoRows(pixels,width,height,scratch=null){
+ const stride=width*4,row=scratch?.length===stride?scratch:new Uint8Array(stride);
  for(let y=0;y<Math.floor(height/2);y++){const a=y*stride,b=(height-1-y)*stride;row.set(pixels.subarray(a,a+stride));pixels.copyWithin(a,b,b+stride);pixels.set(row,b);}
  return new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);
 }
@@ -62,12 +73,14 @@ async function fallbackPixels(s,width,height,generation){
  try{
   await new Promise(resolve=>setTimeout(resolve,0));
   if(captureObsolete(s,generation))throw Error('Video frame superseded');
-  const canvas=s.canvas??=document.createElement('canvas');
+  const scratch=fallbackScratch,canvas=scratch.canvas??=document.createElement('canvas');
   if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
-  const ctx=s.ctx??=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
+  const ctx=scratch.ctx??=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
   if(!ctx)throw Error('Video fallback canvas unavailable');
+  scratch.lastUsed=performance.now();
   ctx.globalCompositeOperation='copy';ctx.drawImage(bitmap||s.video,0,0,width,height);
-  return flipVideoRows(ctx.getImageData(0,0,width,height).data,width,height);
+  if(scratch.row?.length!==width*4)scratch.row=new Uint8Array(width*4);
+  return flipVideoRows(ctx.getImageData(0,0,width,height).data,width,height,scratch.row);
  }finally{bitmap?.close();}
 }
 async function readPixels(s,width,height,generation){
@@ -135,7 +148,7 @@ export function updateArtworkVideoFrame(s,visible){
  scheduleCapture(s);
  const ready=s.ready;if(!ready)return false;s.ready=null;
  if(ready.width!==s.width||ready.height!==s.height){s.texture.dispose();s.width=ready.width;s.height=ready.height;}
- s.texture.image={data:ready.pixels,width:s.width,height:s.height};s.texture.needsUpdate=true;s.copies++;return true;
+ const image=s.texture.image;image.data=ready.pixels;image.width=s.width;image.height=s.height;s.texture.needsUpdate=true;s.copies++;return true;
 }
 // Retire only redundant extraction scratch, never the current displayed pixels,
 // decoder clock, playback state or visible GPU texture.
@@ -148,10 +161,17 @@ export function retireArtworkVideoScratch(s,now,manager){
  retire();return true;
 }
 export function retireVideoWorkerScratch(now,manager){
- if(!worker||jobs.size||workerScratchAt==null||now-workerScratchAt<15000)return false;
- const retire=()=>{worker.postMessage({retireScratch:true});workerScratchAt=null;};
- if(manager)return manager.retire('videoWorkerScratch',retire);
- retire();return true;
+ let retired=false;
+ if(fallbackScratch.lastUsed!=null&&now-fallbackScratch.lastUsed>=15000){
+  if(manager)retired=manager.retire('videoFallbackScratch',clearFallbackScratch);
+  else{clearFallbackScratch();retired=true;}
+ }
+ if(worker&&jobs.size===0&&workerScratchAt!=null&&now-workerScratchAt>=15000){
+  const retire=()=>{worker.postMessage({retireScratch:true});workerScratchAt=null;};
+  if(manager)retired=manager.retire('videoWorkerScratch',retire)||retired;
+  else{retire();retired=true;}
+ }
+ return retired;
 }
 export function releaseArtworkVideo(root){
  const s=artworkVideoOwners.get(root);if(!s)return null;
@@ -160,7 +180,7 @@ export function releaseArtworkVideo(root){
   s.disposed=true;s.wanted=false;cancelFrame(s);s.video.pause();s.ready=null;
   s.texture?.dispose();if(s.texture)s.texture.image={data:null,width:0,height:0};
   if(s.canvas)s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;
-  if(--owners===0)stopWorker(Error('No remaining video artworks'));
+  if(--owners===0){stopWorker(Error('No remaining video artworks'));clearFallbackScratch();}
  });
  return s.texture;
 }
