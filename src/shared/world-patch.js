@@ -62,6 +62,7 @@ export function applyWorldPatch(previous,patch){
 // Catalog updates are independent of combat revisions. A previously queued
 // world packet may contain an older full catalog; never drop newer definitions.
 export function mergeWingCatalog(previous=[],incoming=[]){
+ if(previous===incoming||!incoming.length)return previous;
  const map=new Map(previous.map(w=>[w.id,w]));let changed=false;
  const time=w=>Math.max(w?.createdAt||0,w?.updatedAt||0,w?.retiredAt||0);
  for(const item of incoming){
@@ -95,7 +96,7 @@ export function equalHttpSceneValue(a,b){
  for(let i=0;i<ka.length;i++)if(ka[i]!==kb[i]||!equalHttpSceneValue(a[ka[i]],b[kb[i]]))return false;
  return true;
 }
-export function reuseHttpSceneFields(previous,next){
+export function reuseHttpSceneFields(previous,next,aliases=null){
  if(!previous||!next)return next;
  let result=next;
  for(const key of sceneSnapshotKeys){
@@ -105,7 +106,19 @@ export function reuseHttpSceneFields(previous,next){
   // Identical valid revisions allow reuse without serializing the archive.
   const revisionKey=key==='spacePaint'?'spacePaintRevision':key==='spacePaintSurface'?'spacePaintSurfaceRevision':null;
   const unchanged=revisionKey&&Number.isSafeInteger(previous[revisionKey])&&previous[revisionKey]===next[revisionKey];
-  if(unchanged||equalHttpSceneValue(old,fresh)){if(result===next)result={...next};result[key]=old;}
+  if(unchanged||aliases?.get(fresh)===old||equalHttpSceneValue(old,fresh)){if(result===next)result={...next};result[key]=old;aliases?.set(fresh,old);}
+ }
+ // The private profile is still authoritative. Share only JSON-equal
+ // immutable nested inputs to inventory/equipment presentation.
+ const oldProfile=previous.profile,newProfile=next.profile;
+ if(oldProfile&&newProfile&&oldProfile!==newProfile){
+  let profile=newProfile;
+  for(const key of ['inventory','equipment','equippedInstanceIds','inventoryInstances','fusion','quickSlots','stats']){
+   const old=oldProfile[key],fresh=newProfile[key];
+   if(old===fresh||old==null||fresh==null||typeof old!=='object'||typeof fresh!=='object')continue;
+   if(aliases?.get(fresh)===old||equalHttpSceneValue(old,fresh)){if(profile===newProfile)profile={...newProfile};profile[key]=old;aliases?.set(fresh,old);}
+  }
+  if(profile!==newProfile){if(result===next)result={...next};result.profile=profile;}
  }
  return result;
 }
