@@ -12,24 +12,25 @@ export function wantedArtworks(world,key){
  const originals=PLATFORMS.filter(p=>!removed.has(p.id)).map(p=>({id:p.id,position:p.artPosition,original:true,platform:p}));
  const custom=(world.customArtworks||[]).filter(a=>!removed.has(a.id));
  const credited=[],legacy=[],all=[...originals,...custom];
- // A specific exhibition credit includes the artist's real name in parentheses,
- // while the registered Wanted handle does not. Keep the displayed credit and
- // uploader ownership intact; only resolve this exact, uniquely identifiable work.
+ // Resolve the known exhibition credit to its unique registered handle,
+ // independently of title. Navigation does not transfer ownership or edit rights.
  const aliasCredit='e_missed(daria zhernakova)',aliasHandle='e_missed';
  const aliasName=v=>authorKey(v).replace(/\s*\(\s*/g,'(').replace(/\s*\)\s*/g,')');
- let linkedId=null;
+ let linkAlias=false,otherCredits=null;
  if(name===aliasHandle){
   const profiles=Object.values(world.profiles||{});
   const handles=profiles.filter(p=>authorKey(p.wanted?.name)===aliasHandle);
   const hasExactCredit=profiles.some(p=>aliasName(p.wanted?.name)===aliasCredit);
-  if(handles.length===1&&handles[0]===profile&&!hasExactCredit){
-   const matches=all.filter(a=>{const layout=world.artworkLayout?.[a.id];return aliasName(layout?.author??a.author)===aliasCredit&&authorKey(layout?.title||a.title||a.platform?.title)==='unattainable';});
-   if(matches.length===1)linkedId=matches[0].id;
-  }
+  linkAlias=handles.length===1&&handles[0]===profile&&!hasExactCredit;
+  if(linkAlias)otherCredits=new Set(profiles.filter(p=>p!==profile&&p.wanted).map(p=>aliasName(p.wanted.name)));
  }
  for(const art of all){
   const layout=world.artworkLayout?.[art.id],author=authorKey(layout?.author??art.author);
-  if(author&&name&&(author===name||art.id===linkedId))credited.push(art);
+  const credit=linkAlias?aliasName(author):author;
+  // Include this artist's own older-credit uploads, but never override
+  // another registered artist's explicit credit.
+  if(author&&name&&(author===name||linkAlias&&(credit===aliasCredit||
+     art.owner===key&&!otherCredits.has(credit))))credited.push(art);
   else if(!author&&(art.owner===key||art.original&&profile?.admin===true))legacy.push(art);
  }
  // Explicit displayed credit takes priority. Original uncredited gallery works
