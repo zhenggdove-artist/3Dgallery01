@@ -15,8 +15,8 @@ try{
   const {residencyView}=await import('/src/render-residency.js'),{createVHS}=await import('/src/reletter-vhs.js');
   const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true}),gl=renderer.getContext();
   const vhs=createVHS(renderer),camera=new T.PerspectiveCamera(55,1,.1,400);
-  const setup=(Grass,staticTiles)=>{const scene=new T.Scene();scene.background=new T.Color('#191939');return {scene,grass:new Grass(scene,{mobile:true,staticTiles})};};
-  const old=setup(Old,false),fresh=setup(New,true),actor={visible:true,position:new T.Vector3()},players=new Map([['p',actor]]);
+  const setup=(Grass,lod)=>{const scene=new T.Scene();scene.background=new T.Color('#191939');return {scene,grass:new Grass(scene,{mobile:true,lod})};};
+  const old=setup(Old,false),exact=setup(New,true),fresh=setup(New,true),actor={visible:true,position:new T.Vector3()},players=new Map([['p',actor]]);
   const rows=[],times={baseline:[],exact:[],lod:[]};let image=null,exactWorst=0,lodWorst=0,exactChanged=0,lodChanged=0;
   function render(field,height,label,time,compare=false){
    field.grass.update(time,players);const start=performance.now();field.grass.prepareVisibility(camera,residencyView(camera),height);
@@ -31,26 +31,27 @@ try{
    return {prepareMs,renderMs,triangles:renderer.info.render.triangles,calls:renderer.info.render.calls,instances:sum('instances'),simplified:sum('simplifiedInstances')};
   }
   try{
-   for(const [width,height] of [[390,220],[390,844]]){
-    renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();
+   for(const [width,height,distance] of [[390,220,180],[390,844,180],[390,220,400]]){
+    renderer.setSize(width,height,false);camera.aspect=width/height;camera.far=distance;camera.updateProjectionMatrix();for(const f of [old,exact,fresh])f.grass.setDistanceFog(new T.FogExp2('#12284d',Math.sqrt(Math.log(1000))/distance));
     for(let i=0;i<12;i++){
      const angle=i*Math.PI/6,x=i<6?40:150,z=34,time=10+i/60;
      camera.position.set(x,3,z);camera.lookAt(x+Math.sin(angle)*60,1,z+Math.cos(angle)*60);actor.position.set(x+.2,0,z-2);
-     const a=render(old,0,'baseline',time),b=render(fresh,0,'exact',time,true),c=render(fresh,height,'lod',time,true);
+     const a=render(old,0,'baseline',time),b=render(exact,0,'exact',time,true),c=render(fresh,height,'lod',time,true);
      if(i>=2){rows.push({height,a,b,c});times.baseline.push(a.renderMs);times.exact.push(b.renderMs);times.lod.push(c.renderMs);}
     }
    }
    const sums=key=>rows.reduce((out,r)=>{for(const k of ['a','b','c'])out[k]+=r[k][key];return out;},{a:0,b:0,c:0});
    const summarize=f=>f.grass.visibilityDiagnostics().reduce((out,d)=>{for(const key of ['sourceBytes','streamBytes','filterBytes','repacks','copiedBytes','dirtyBytes'])out[key]=(out[key]||0)+d[key];return out;},{});
-   return {frames:rows.length,triangles:sums('triangles'),calls:sums('calls'),instances:sums('instances'),simplified:sums('simplified'),prepareMs:sums('prepareMs'),renderMs:sums('renderMs'),baseline:summarize(old),static:summarize(fresh),exactWorst,exactChanged,lodWorst,lodChanged};
-  }finally{old.grass.dispose();fresh.grass.dispose();renderer.dispose();renderer.forceContextLoss();}
+   return {frames:rows.length,triangles:sums('triangles'),calls:sums('calls'),instances:sums('instances'),simplified:sums('simplified'),prepareMs:sums('prepareMs'),renderMs:sums('renderMs'),baseline:summarize(old),candidate:summarize(fresh),exactWorst,exactChanged,lodWorst,lodChanged};
+  }finally{old.grass.dispose();exact.grass.dispose();fresh.grass.dispose();renderer.dispose();renderer.forceContextLoss();}
  });
  console.log('V213_MEADOW='+JSON.stringify(result));
  assert.deepEqual(faults,[]);
- assert.equal(result.static.copiedBytes,0);assert.equal(result.static.dirtyBytes,0);assert.equal(result.static.streamBytes,0);
+ assert.equal(result.candidate.streamBytes,result.baseline.streamBytes,'two draws share the original buffer');
  assert.ok(result.baseline.copiedBytes>0);
  assert.ok(result.exactWorst<.08&&result.exactChanged<.001,'exact tile submission must preserve visible pixels');
  assert.ok(result.lodWorst<.6&&result.lodChanged<.015,'projected-error LOD must remain visually close');
  assert.ok(result.simplified.c>0,'at least some distant grass uses simplified geometry');
  assert.ok(result.triangles.c<result.triangles.a,'new route must submit fewer triangles than baseline');
+ assert.ok(result.calls.c<=result.calls.a+result.frames*2,'no more than two extra draws per frame');
 }finally{await browser.close();}
