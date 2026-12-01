@@ -265,3 +265,6 @@ jobs:
 
       - name: Measure camera rotation against V209 with identical visible pixels
         run: node tests/v210-rotation-browser.mjs
+
+      - name: Verify actual native skill pixels against all original vendor modules
+        run: node tests/v211-runtime-pixel-parity.mjs
