@@ -274,3 +274,6 @@ jobs:
 
       - name: Verify V214 stable combined city and meadow GPU uploads during rotation
         run: node tests/v214-rotation-browser.mjs
+
+      - name: Compare V218 full VHS pixels against V217 (normal and dizzy)
+        run: node tests/v218-vhs-browser.mjs

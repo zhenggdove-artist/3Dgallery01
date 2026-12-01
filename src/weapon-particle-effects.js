@@ -343,7 +343,7 @@ function populate(recipe,amount,range,palette){
  return {positions,seed,colors};
 }
 export class WeaponParticleEffects{
- constructor(scene){this.scene=scene;this.active=[];this.charger=null;this.maxActive=14;this.pools=new Map();this.pooledCount=0;this.warmReserve=new Map();}
+ constructor(scene){this.scene=scene;this.active=[];this.charger=null;this.maxActive=14;this.pools=new Map();this.pooledCount=0;this.warmReserve=new Map();this.particleGeometryLeases=new Map();}
  async warm(renderer,camera){
   // Compile, GPU-upload and RETAIN every native particle silhouette and
   // normal/ultimate count variant before live play. Ranges and item IDs are
@@ -359,8 +359,8 @@ export class WeaponParticleEffects{
   }
   try{
    await renderer.compileAsync(stage,camera);
-   const target=new THREE.WebGLRenderTarget(32,32),prior=renderer.getRenderTarget();
-   try{renderer.setRenderTarget(target);renderer.render(stage,camera);}
+   const target=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),prior=renderer.getRenderTarget();
+   try{renderer.setRenderTarget(target);await renderer.compileAsync(stage,camera,this.scene);renderer.render(stage,camera);}
    finally{renderer.setRenderTarget(prior);target.dispose();}
   }finally{
    for(const e of entries){
@@ -383,11 +383,20 @@ export class WeaponParticleEffects{
    e.material.uniforms.uCharge.value=charge;e.material.uniforms.uReach.value=range;e.material.uniforms.uLooping.value=0;
    return e;
   }
-  const palette=recipePalette(recipe,item),data=populate(recipe,count,range,palette);
-  const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.BufferAttribute(data.positions,3));
-  geometry.setAttribute('seed',new THREE.BufferAttribute(data.seed,3));
-  geometry.setAttribute('pigment',new THREE.BufferAttribute(data.colors,3));
+  const palette=recipePalette(recipe,item);
+  // Deterministic immutable attributes: keep every warmed emitter and its
+  // private animation uniforms, but identical recipes/ranges/palettes need
+  // only one CPU array set and one WebGL geometry buffer set.
+  const geometryKey=JSON.stringify([recipe,count,range,palette.map(c=>[c.r,c.g,c.b])]);
+  let lease=this.particleGeometryLeases.get(geometryKey);
+  if(!lease){
+   const data=populate(recipe,count,range,palette),geometry=new THREE.BufferGeometry();
+   geometry.setAttribute('position',new THREE.BufferAttribute(data.positions,3));
+   geometry.setAttribute('seed',new THREE.BufferAttribute(data.seed,3));
+   geometry.setAttribute('pigment',new THREE.BufferAttribute(data.colors,3));
+   lease={geometry,refs:0};this.particleGeometryLeases.set(geometryKey,lease);
+  }
+  lease.refs++;const geometry=lease.geometry;
   const material=new THREE.ShaderMaterial({
     uniforms:{uAge:{value:0},uDuration:{value:duration},uReach:{value:range},uBakedReach:{value:range},uMode:{value:modeFor(recipe)},uRadius:{value:2},uCharge:{value:charge},uStyle:{value:styleFor(recipe)},uLooping:{value:0}},
     vertexShader:vertex,fragmentShader:fragment,
@@ -395,7 +404,13 @@ export class WeaponParticleEffects{
   });
   const root=registerRenderOwner(new THREE.Points(geometry,material),'effect');
   root.name='Fine particle '+recipe+' skill';root.frustumCulled=false;root.renderOrder=24;
-  return {root,age:0,duration,recipe,material,geometry,poolKey:key};
+  return {root,age:0,duration,recipe,material,geometry,poolKey:key,geometryKey,geometryLease:lease};
+ }
+ disposeEntry(entry){
+  const lease=entry.geometryLease;if(!lease){disposeOwnedVisual(entry.root);return;}
+  entry.geometryLease=null;
+  try{disposeOwnedVisual(entry.root,{borrowGeometry:g=>g===lease.geometry});}
+  finally{if(--lease.refs===0){this.particleGeometryLeases.delete(entry.geometryKey);lease.geometry.dispose();}}
  }
  add(entry){
   if(this.active.length>=this.maxActive)this.remove(this.active[0]);
@@ -497,7 +512,7 @@ export class WeaponParticleEffects{
    }catch(error){
     const index=this.active.indexOf(entry);if(index>=0)this.active.splice(index,1);
     if(this.charger===entry)this.charger=null;
-    try{disposeOwnedVisual(entry.root);}catch{}
+    try{this.disposeEntry(entry);}catch{}
     this.failedParticleEffects??=new Set();
     if(!this.failedParticleEffects.has(entry.recipe)){
      this.failedParticleEffects.add(entry.recipe);
@@ -517,19 +532,19 @@ export class WeaponParticleEffects{
   if(list.length<reserve&&this.pooledCount>=96){
    for(const [key,other] of this.pools){
     if(other.length<=(this.warmReserve.get(key)||0))continue;
-    const old=other.pop();this.pooledCount--;disposeOwnedVisual(old.root);break;
+    const old=other.pop();this.pooledCount--;this.disposeEntry(old);break;
    }
   }
   if(list.length<reserve||(list.length<3&&this.pooledCount<96)){list.push(entry);this.pooledCount++;}
-  else{disposeOwnedVisual(entry.root);}
+  else{this.disposeEntry(entry);}
  }
- idlePoolGroups(){return Array.from(this.pools,([key,list])=>({kind:'particleVfx',list,keep:Math.max(1,this.warmReserve.get(key)||0),idleMs:30000,root:e=>e.root,since:e=>e.idleSince,dispose:e=>{this.pooledCount--;disposeOwnedVisual(e.root);}}));}
+ idlePoolGroups(){return Array.from(this.pools,([key,list])=>({kind:'particleVfx',list,keep:Math.max(1,this.warmReserve.get(key)||0),idleMs:30000,root:e=>e.root,since:e=>e.idleSince,dispose:e=>{this.pooledCount--;this.disposeEntry(e);}}));}
  trimIdlePools(now=performance.now()){
   for(const g of this.idlePoolGroups())for(let i=g.list.length-1;i>=g.keep;i--){const e=g.list[i],since=g.since(e);if(!g.root(e)?.parent&&Number.isFinite(since)&&now-since>=g.idleMs){g.list.splice(i,1);g.dispose(e);}}
  }
  dispose(){
   for(const entry of [...this.active])this.remove(entry);
-  for(const list of this.pools.values())for(const entry of list)disposeOwnedVisual(entry.root);
+  for(const list of this.pools.values())for(const entry of list)this.disposeEntry(entry);
   this.pools.clear();this.warmReserve.clear();this.pooledCount=0;
  }
 }
