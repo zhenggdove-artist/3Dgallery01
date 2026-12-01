@@ -44,8 +44,8 @@ export class Minimap{
   const me=roots.get(selfKey),origin=mapPosition(me?.position);
   if(origin){
    // Center on the avatar so other players, enemies and nearby artwork remain visible.
-   this.svg.setAttribute('viewBox',
-    (origin.x-VIEW_SPAN/2)+' '+(origin.z-VIEW_SPAN/2)+' '+VIEW_SPAN+' '+VIEW_SPAN);
+   const viewBox=(origin.x-VIEW_SPAN/2)+' '+(origin.z-VIEW_SPAN/2)+' '+VIEW_SPAN+' '+VIEW_SPAN;
+   if(this.svg.getAttribute('viewBox')!==viewBox)this.svg.setAttribute('viewBox',viewBox);
   }
   for(const id of this.playerColors.keys())if(!roots.has(id))this.playerColors.delete(id);
   const points=[];

@@ -9,7 +9,7 @@ let bugMesh=null;
 
 function rebuildBugMesh(){
   // Remove old mesh
-  if(bugMesh){bugGroup.remove(bugMesh);bugMesh.geometry.dispose();bugMesh.material.dispose()}
+  if(bugMesh){bugGroup.remove(bugMesh);bugMesh.geometry.dispose();bugMesh.material.dispose();bugMesh=null;}
   if(bugs.length===0)return;
   const pts=[],cols=[];
   for(const b of bugs){
@@ -40,7 +40,6 @@ function spawnBugsAt(cx,cz,count){
       color:bc
     });
   }
-  rebuildBugMesh();
 }
 
 function updateBugs(t){
@@ -74,5 +73,5 @@ function updateBugs(t){
 }
 
 
-let signature='';return {update:updateBugs,sync(plants){const selected=plants.slice(-24),key=selected.map(p=>p.id).join('|');if(key===signature)return;signature=key;bugs.length=0;spawnBugsAt(0,0,30);for(const p of selected)spawnBugsAt(p.position[0],p.position[2],6);}};
+let signature='';return {update:updateBugs,sync(plants){const selected=plants.slice(-24),key=selected.map(p=>p.id).join('|');if(key===signature)return;signature=key;bugs.length=0;spawnBugsAt(0,0,30);for(const p of selected)spawnBugsAt(p.position[0],p.position[2],6);rebuildBugMesh();}};
 }
