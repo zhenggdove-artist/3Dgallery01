@@ -24,12 +24,18 @@ export function repackVisibleSpans(attribute,previous,next,stats=null){
 // Near and far streams can grow from opposite ends of ONE buffer.
 export class StableSpanStream{
  constructor(spans=[],start=0){
-  this.segments=[];this.sources=new Set(spans);let offset=start;
+  this.segments=[];this.sources=new Set(spans);this.start=start;let offset=start;
   for(const source of spans){if(source.length)this.segments.push({source,from:0,start:offset,length:source.length});offset+=source.length;}
  }
  pack(attribute,spans,start,dirty,stats=null){
   const sources=new Set(spans);let total=0;for(const s of sources)total+=s.length;
+  if(start===this.start&&sources.size===this.sources.size&&spans.every(s=>this.sources.has(s)))return total;
   const end=start+total,kept=[],pending=[];
+  // Fragment metadata is bounded by active tile count, not session length.
+  if(this.segments.length>sources.size*4+128){
+   this.segments=[];let offset=start;for(const source of spans){if(!source.length)continue;attribute.array.set(source,offset);dirty.push({start:offset,count:source.length});if(stats)stats.copiedBytes+=source.byteLength;this.segments.push({source,from:0,start:offset,length:source.length});offset+=source.length;}
+   this.sources=sources;this.start=start;return total;
+  }
   for(const r of this.segments){
    if(!sources.has(r.source))continue;
    const a=Math.max(start,r.start),b=Math.min(end,r.start+r.length);
@@ -54,7 +60,7 @@ export class StableSpanStream{
   fill(end);if(pi!==pending.length)throw Error('Stable stream unused source data');
   // Coalesce adjacent pieces to bound metadata growth during long sessions.
   let n=0;for(const r of result){const p=result[n-1];if(p&&p.source===r.source&&p.from+p.length===r.from&&p.start+p.length===r.start)p.length+=r.length;else result[n++]=r;}
-  result.length=n;this.segments=result;this.sources=sources;return total;
+  result.length=n;this.segments=result;this.sources=sources;this.start=start;return total;
  }
 }
 // Merge overlapping dirty ranges, then merge the cheapest gaps to cap
@@ -65,7 +71,13 @@ export function flushStableRanges(attribute,dirty,stats=null,limit=8){
  dirty.sort((a,b)=>a.start-b.start);
  let n=0;for(const r of dirty){const p=dirty[n-1];if(p&&p.start+p.count>=r.start)p.count=Math.max(p.count,r.start+r.count-p.start);else dirty[n++]=r;}
  dirty.length=n;
- while(dirty.length>limit){let at=0,gap=Infinity;for(let i=1;i<dirty.length;i++){const g=dirty[i].start-dirty[i-1].start-dirty[i-1].count;if(g<gap){gap=g;at=i-1;}}const a=dirty[at],b=dirty[at+1];a.count=b.start+b.count-a.start;dirty.splice(at+1,1);}
+ if(dirty.length>limit){
+  // Keep the largest gaps, merging the others in one linear pass. Avoid a
+  // quadratic search/splice loop during a full 360-degree camera turn.
+  const gaps=[];for(let i=1;i<dirty.length;i++)gaps.push({i,size:dirty[i].start-dirty[i-1].start-dirty[i-1].count});
+  gaps.sort((a,b)=>b.size-a.size||a.i-b.i);const keep=new Set(gaps.slice(0,limit-1).map(g=>g.i));
+  let j=1;for(let i=1;i<dirty.length;i++){const r=dirty[i],p=dirty[j-1];if(keep.has(i))dirty[j++]=r;else p.count=r.start+r.count-p.start;}dirty.length=j;
+ }
  attribute.clearUpdateRanges();for(const r of dirty){attribute.addUpdateRange(r.start,r.count);if(stats)stats.dirtyBytes+=r.count*attribute.array.BYTES_PER_ELEMENT;}
  attribute.needsUpdate=true;dirty.length=0;
 }
