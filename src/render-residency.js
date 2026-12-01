@@ -32,7 +32,7 @@ export function farMesh(mesh,v,margin=12){
  sphere.radius+=margin;return !v.frustum.intersectsSphere(sphere);
 }
 export function updateResidency(state,far,now,suspend,resume,allowSuspend=true,manager=null,kind='scene',isLive=null){
- if(!far){manager?.cancelSceneRetirement(state);state.farSince=null;if(state.dormant){resume();state.dormant=false;manager?.recordWake(kind);}return false;}
+ if(!far){manager?.cancelSceneRetirement?.(state);state.farSince=null;if(state.dormant){resume();state.dormant=false;manager?.recordWake(kind);}return false;}
  if(state.farSince==null)state.farSince=now;
  if(!state.dormant&&allowSuspend&&now-state.farSince>=15000){if(manager?.deferSceneRetirement){const since=state.farSince;manager.queueSceneRetirement(state,kind,()=>{suspend();state.dormant=true;},()=>!state.dormant&&state.farSince===since&&(!isLive||isLive()));return false;}if(manager&&!manager.retire(kind,suspend))return false;if(!manager)suspend();state.dormant=true;return true;}
  return false;
