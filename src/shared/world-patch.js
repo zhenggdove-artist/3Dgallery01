@@ -78,7 +78,7 @@ export function mergeWingCatalog(previous=[],incoming=[]){
 // A full HTTP response has fresh JSON identities even for unchanged scene
 // data. Retain only equal, already-rendered sections; never reuse a changed
 // field, invent a revision or alter the socket's independent patch baseline.
-const sceneSnapshotKeys=['environment','audioSettings','customArtworks','artworks','artworkLayout','floatingPlatforms','customPedestals','platformOverrides','removedPlatformIds','structures','cityDamage','wallPaint','discPaint','spacePaint','spacePaintSurface','groundDrops','coins','equipmentTuning','shopPrices','delistedShopItems','removedShopAssets','wantedSettings','entrySettings','chatDefault','artworkPromptPositions','collector'];
+const sceneSnapshotKeys=['environment','audioSettings','customArtworks','artworks','artworkLayout','removedArtworkIds','plants','floatingPlatforms','customPedestals','platformOverrides','removedPlatformIds','structures','cityDamage','wallPaint','discPaint','spacePaint','spacePaintSurface','groundDrops','coins','pickupReceipts','equipmentTuning','shopPrices','delistedShopItems','removedShopAssets','wantedSettings','entrySettings','chatDefault','artworkPromptPositions','collector','monster','monsters'];
 // HTTP world fields are JSON values. Compare them directly instead of
 // allocating two full serialized copies of artwork/paint/city archives on
 // an attack response. Match key order as JSON.stringify did; fall back for
