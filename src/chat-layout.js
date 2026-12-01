@@ -1,6 +1,6 @@
 import {viewWidth,viewHeight,viewVisualViewport,gmMobilePreviewActive,previewLocalRect,viewScale} from './gm-mobile-preview.js';
 // Three-step chat sizing: max -> two-line medium -> + only -> max.
-// Tap + to expand and − to reduce size; drag 5px or hold 180ms to move it. The expanded panel keeps its 1s hold.
+// Tap +/− to cycle size. Drag the toggle 5px at any size; the panel body retains its existing long-press gesture.
 // The manual-position key is stable across game releases. Default placement
 // is CSS-anchored above the quickbar and never stored as a manual drag.
 export function bindChatLayout(){
@@ -44,17 +44,28 @@ export function bindChatLayout(){
   if(!panel.offsetWidth||!panel.offsetHeight)return false;
   const b=bounds(),w=panel.offsetWidth,h=panel.offsetHeight,obs=blocking();
   const x=limit(left,b.left,b.right),y=limit(top,b.top,b.bottom);
-  const xs=[x,b.left,b.right],ys=[y,b.top,b.bottom];
-  for(const o of obs){xs.push(limit(o.left-w-9,b.left,b.right),limit(o.right+9,b.left,b.right));ys.push(limit(o.top-h-9,b.top,b.bottom),limit(o.bottom+9,b.top,b.bottom));}
+  const target={left:x,top:y,right:x+w,bottom:y+h};
+  // Most pointer moves already land in a free area. Do not run the entire
+  // obstacle grid search in that case. If a large window cannot fit, honor
+  // the user's explicit drag instead of making the window immovable.
+  if(!obs.some(o=>collide(target,o)))return place(target);
+  const xs=new Set([x,b.left,b.right]),ys=new Set([y,b.top,b.bottom]);
+  for(const o of obs){xs.add(limit(o.left-w-9,b.left,b.right));xs.add(limit(o.right+9,b.left,b.right));ys.add(limit(o.top-h-9,b.top,b.bottom));ys.add(limit(o.bottom+9,b.top,b.bottom));}
   let best=null,distance=Infinity;
   for(const px of xs)for(const py of ys){
    const r={left:px,top:py,right:px+w,bottom:py+h};
    if(obs.some(o=>collide(r,o)))continue;
    const d=(px-x)**2+(py-y)**2;if(d<distance){best=r;distance=d;}
   }
-  if(!best)return false;
-  panel.style.setProperty('left',best.left+'px','important');panel.style.setProperty('top',best.top+'px','important');panel.style.right='auto';
-  panel.style.setProperty('bottom','auto','important');panel.style.transform='none';
+  // Prefer nearby obstacle-free positions, but do not snap a large window
+  // back to its only legal slot. Keep it in viewport even on crowded phones.
+  return place(!best||size!=='min'&&distance>24*24?target:best);
+ }
+ function place(r){
+  const style=panel.style;
+  const write=(key,value,priority='')=>{if(style.getPropertyValue?.(key)!==value||style.getPropertyPriority?.(key)!==priority)style.setProperty(key,value,priority);};
+  write('left',r.left+'px','important');write('top',r.top+'px','important');
+  write('right','auto');write('bottom','auto','important');write('transform','none');
   return true;
  }
  const save=()=>{if(!manualPosition)return;try{const r=previewLocalRect(panel.getBoundingClientRect());
@@ -62,7 +73,7 @@ export function bindChatLayout(){
   if(!gmMobilePreviewActive())localStorage.setItem(STORAGE_KEY,JSON.stringify({...manualAnchor,revision:globalRevision}));}catch{}};
  function fitSafely(){
   if(!panel.offsetWidth||!panel.offsetHeight||panel.closest('[hidden]')||getComputedStyle(panel).visibility==='hidden')return;
-  if(active?.mode==='move'||miniDrag?.mode==='move')return;
+  if(active||miniDrag)return;
   if(document.body.classList.contains('chat-typing')){const b=bounds(),r=previewLocalRect(panel.getBoundingClientRect());panel.style.setProperty('left',limit(r.left,b.left,b.right)+'px','important');panel.style.setProperty('top',limit(r.top,b.top,b.bottom)+'px','important');panel.style.setProperty('bottom','auto','important');panel.style.right='auto';panel.style.transform='none';return;}
   const anchor=manualPosition?manualAnchor:gmMobilePreviewActive()&&size==='min'?{x:.94,y:.586}:globalDefault;
   // Fit must never change the selected size or search for a different HUD
@@ -70,9 +81,7 @@ export function bindChatLayout(){
   // Obstacle avoidance remains available only during an explicit drag.
   if(!anchor){clearInline();return;}
   const b=bounds();
-  panel.style.setProperty('left',(b.left+(b.right-b.left)*anchor.x)+'px','important');
-  panel.style.setProperty('top',(b.top+(b.bottom-b.top)*anchor.y)+'px','important');
-  panel.style.right='auto';panel.style.setProperty('bottom','auto','important');panel.style.transform='none';
+  place({left:b.left+(b.right-b.left)*anchor.x,top:b.top+(b.bottom-b.top)*anchor.y});
  }
  function applyDefault(value){
   const revision=Number(value?.revision)||0;
@@ -112,7 +121,7 @@ export function bindChatLayout(){
   cycleSize();
  });
  // The same + control works at all three sizes. The compact states retain
- // their quick drag response; the expanded state retains its one-second hold.
+ // their quick drag response; all three sizes now arm on movement, while stationary holds retain their existing timers.
  let miniDrag=null,miniTimer=null;
  toggle.addEventListener('pointerdown',e=>{
   if(e.button!==0||miniDrag)return;
@@ -129,7 +138,7 @@ export function bindChatLayout(){
   if(!miniDrag||miniDrag.id!==e.pointerId)return;
   const dx=(e.clientX-miniDrag.x)/viewScale(),dy=(e.clientY-miniDrag.y)/viewScale();
   if(Math.hypot(dx,dy)>=MINI_DRAG_SLOP)miniDrag.moved=true;
-  if(!miniDrag.expanded&&miniDrag.mode==='pending'&&Math.hypot(dx,dy)>=MINI_DRAG_SLOP){
+  if(miniDrag.mode==='pending'&&Math.hypot(dx,dy)>=MINI_DRAG_SLOP){
    clearTimeout(miniTimer);miniDrag.mode='move';panel.classList.add('chat-dragging');
   }
   if(miniDrag.mode==='move'&&miniDrag.moved){
@@ -227,6 +236,6 @@ export function bindChatLayout(){
  // The HUD starts hidden at login. Refit only when layout dimensions change,
  // not on world snapshots or game frames.
  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(scheduleFit);observer.observe(panel);for(const el of document.querySelectorAll(obstacleSelector))observer.observe(el);}
- if(typeof MutationObserver==='function'){const observer=new MutationObserver(scheduleFit);for(const el of [document.body,document.getElementById('hud'),...document.querySelectorAll(obstacleSelector)])if(el)observer.observe(el,{attributes:true,attributeFilter:el===document.body||el.id==='hud'?['hidden','class']:['hidden']});}
+ if(typeof MutationObserver==='function'){const observer=new MutationObserver(records=>{if(records.some(r=>r.target.getAttribute(r.attributeName)!==r.oldValue))scheduleFit();});for(const el of [document.body,document.getElementById('hud'),...document.querySelectorAll(obstacleSelector)])if(el)observer.observe(el,{attributes:true,attributeOldValue:true,attributeFilter:el===document.body||el.id==='hud'?['hidden','class']:['hidden']});}
  return {incoming:()=>{if(size==='min'){unread=Math.min(9,unread+1);refreshUnread();}},clearUnread:()=>{unread=0;refreshUnread();},applyDefault,refit:scheduleFit,position:()=>{const r=previewLocalRect(panel.getBoundingClientRect());return anchorAt(r.left,r.top);},prepare:()=>{setSize('medium');}};
 }
