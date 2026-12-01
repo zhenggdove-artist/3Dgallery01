@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {repackVisibleSpans} from './visible-spans.js';
+import {repackVisibleSpans,StableSpanStream,flushStableRanges} from './visible-spans.js';
 import {visibilityGuard} from './render-residency.js';
 import {CITY_INNER_RADIUS,CITY_OUTER_RADIUS} from './shared/city-layout.js';
 import {TERRAIN_DEFAULTS,terrainStyle,terrainColorDelta} from './shared/terrain-style.js';
@@ -177,8 +177,8 @@ export function tilePushCount(tile,players,count,radius){
  return n;
 }
 class GrassVisibility{
- constructor(geometry,seed,count,lod=false){
-  this.geometry=geometry;this.count=count;this.lod=lod&&!!geometry.userData.coarseIndex;const tileOf=new Uint16Array(count);
+ constructor(geometry,seed,count,lod=false,stable=false){
+  this.geometry=geometry;this.count=count;this.stable=stable;this.lod=lod&&!!geometry.userData.coarseIndex;const tileOf=new Uint16Array(count);
   const position=geometry.getAttribute('position');this.maxT=0;this.maxR=0;
   for(let i=0;i<position.count;i++){this.maxT=Math.max(this.maxT,position.getY(i));this.maxR=Math.max(this.maxR,Math.hypot(position.getX(i),position.getZ(i)));}
   this.boxes=[];this.covered=count;
@@ -209,6 +209,7 @@ class GrassVisibility{
   for(const [name,size,offset] of [['aOffset',2,0],['aHeight',1,2],['aAngle',1,3],['aPhase',1,4],['aShade',1,5]])
    geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(this.buffer,size,offset));
   geometry.instanceCount=count;this.instances=count;this.density=1;this.packedSpans=this.boxes.map(tile=>tile.selected);this.nextSpans=[];this.stats={repacks:0,copiedBytes:0,dirtyBytes:0};this.pushTiles=0;
+  if(stable){this.nearStream=new StableSpanStream(this.packedSpans);this.farStream=new StableSpanStream();this.farSpans=[];this.dirtyRanges=[];}
  }
  setDensity(density){
   if(density===this.density)return;this.density=density;
@@ -294,11 +295,21 @@ class GrassVisibility{
   const {geometry,buffer,active,boxes}=this,next=this.nextSpans;next.length=0;
   let near=0;
   for(let i=0;i<boxes.length;i++)if(active[i]&&boxes[i].selected.length&&(!this.lod||!boxes[i].lod)){next.push(boxes[i].selected);near+=boxes[i].selected.length;}
-  if(this.lod)for(let i=0;i<boxes.length;i++)if(active[i]&&boxes[i].selected.length&&boxes[i].lod)next.push(boxes[i].selected);
+  let total,farOffset=near;
   this.stats.repacks++;
-  const total=repackVisibleSpans(buffer,this.packedSpans,next,this.stats);
+  if(this.stable){
+   const far=this.farSpans;far.length=0;let farSize=0;
+   if(this.lod)for(let i=0;i<boxes.length;i++)if(active[i]&&boxes[i].selected.length&&boxes[i].lod){far.push(boxes[i].selected);farSize+=boxes[i].selected.length;}
+   farOffset=buffer.array.length-farSize;
+   this.nearStream.pack(buffer,next,0,this.dirtyRanges,this.stats);
+   this.farStream.pack(buffer,far,farOffset,this.dirtyRanges,this.stats);
+   flushStableRanges(buffer,this.dirtyRanges,this.stats);total=near+farSize;
+  }else{
+   if(this.lod)for(let i=0;i<boxes.length;i++)if(active[i]&&boxes[i].selected.length&&boxes[i].lod)next.push(boxes[i].selected);
+   total=repackVisibleSpans(buffer,this.packedSpans,next,this.stats);
+  }
   geometry.instanceCount=near/6;this.instances=total/6;
-  if(this.farMesh){const far=(total-near)/6;this.farMesh.visible=far>0;this.farMesh.geometry.instanceCount=far;if(far>0)this.setFarOffset(near);this.simplifiedInstances=far;this.submittedTriangles=near/6*geometry.index.count/3+far*this.farMesh.geometry.index.count/3;}
+  if(this.farMesh){const far=(total-near)/6;this.farMesh.visible=far>0;this.farMesh.geometry.instanceCount=far;if(far>0)this.setFarOffset(farOffset);this.simplifiedInstances=far;this.submittedTriangles=near/6*geometry.index.count/3+far*this.farMesh.geometry.index.count/3;}
   this.nextSpans=this.packedSpans;this.packedSpans=next;this.nextSpans.length=0;
  }
  disposeLod(){if(this.farMesh){this.farMesh.removeFromParent();this.farMesh.geometry.dispose();this.farMesh=null;}}
@@ -322,10 +333,10 @@ export function meadowGroundTexture(size=512){
  const t=new THREE.DataTexture(bytes,size,size,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
 export class GrassField{
- constructor(scene,{mobile=false,count,lod=false}={}){
+ constructor(scene,{mobile=false,count,lod=false,stable=false}={}){
   this.count=count??(mobile?MEADOW_COUNTS.mobile:MEADOW_COUNTS.desktop);
   const geo=bladeGeometry(),seed=grassPositions(this.count);
-  this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod);
+  this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,
    uniforms:{uTime:{value:0},uPlayers:{value:positions},uPlayerCount:{value:0},uPlayerBounds:{value:new THREE.Vector4()},uDistanceFogColor:{value:new THREE.Color()},uDistanceFogDensity:{value:0},uGrassLength:{value:1},uPlantWidth:{value:1},uWindSpeed:{value:1},uWindStrength:{value:1},uPushRadius:{value:2.4},uPushStrength:{value:1},uGrassDelta:{value:new THREE.Vector3()}}});
@@ -337,7 +348,7 @@ export class GrassField{
   this.outerCount=mobile?MEADOW_COUNTS.outerMobile:MEADOW_COUNTS.outerDesktop;
   const cityGeo=bladeGeometry({segments:2,blades:3}),city=grassPositions(this.outerCount,73917,
    CITY_INNER_RADIUS-.5,CITY_OUTER_RADIUS+.5);
-  this.outerVisibility=new GrassVisibility(cityGeo,city,this.outerCount,lod);
+  this.outerVisibility=new GrassVisibility(cityGeo,city,this.outerCount,lod,stable);
   this.outerMesh=new THREE.Mesh(cityGeo,material);
   this.outerMesh.name='Dense living wind-blown city grass - full ruined district';
   this.outerMesh.frustumCulled=false;scene.add(this.outerMesh);
@@ -349,7 +360,7 @@ export class GrassField{
   const addFlowers=(count,seed,inner,outer)=>{
    const g=flowerGeometry(),samples=grassPositions(count,seed,inner,outer);
    for(let i=0;i<count;i++){const shade=samples.shades[i];samples.heights[i]=(.38+samples.heights[i]*.75)*(shade>=.3333&&shade<.6667?1.12:.82);}
-   const visibility=new GrassVisibility(g,samples,count),mesh=new THREE.Mesh(g,flowerMaterial);
+   const visibility=new GrassVisibility(g,samples,count,false,stable),mesh=new THREE.Mesh(g,flowerMaterial);
    mesh.name='Interactive instanced wildflowers';mesh.frustumCulled=false;scene.add(mesh);return {mesh,visibility};
   };
   const innerFlowers=addFlowers(Math.ceil(this.count*.11),48119,11,CITY_INNER_RADIUS-2);
