@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {CityVisibleIndices} from '../src/city-visible-indices.js';
+
+test('camera movement with unchanged lot coverage does not touch city index runs',()=>{
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,1,0,0,0,1,0,10,0,0,11,0,0,10,1,0],3));
+ geo.setAttribute('cityLotId',new THREE.Float32BufferAttribute([0,0,0,1,1,1],1));
+ geo.setIndex([0,1,2,3,4,5,0,1,2]);
+ const batch=new CityVisibleIndices(geo);
+ const full=Array.from(geo.index.array);
+ const initialVersion=geo.index.version;
+ let scans=0;
+ const runs=batch.runs;
+ batch.runs={*[Symbol.iterator](){scans++;yield* runs;}};
+ batch.prepare({intersectsBox:()=>true});
+ assert.equal(scans,0);
+ assert.equal(geo.index.version,initialVersion);
+ assert.deepEqual(Array.from(geo.index.array),full);
+ let calls=0;
+ batch.prepare({intersectsBox:()=>++calls===1});
+ assert.equal(scans,1);
+ assert.equal(geo.drawRange.count,6);
+ assert.deepEqual(Array.from(geo.index.array.slice(0,6)),[0,1,2,0,1,2]);
+ const pending=JSON.stringify(geo.index.updateRanges),version=geo.index.version;
+ calls=0;batch.prepare({intersectsBox:()=>++calls===1});
+ assert.equal(scans,1);
+ assert.equal(geo.index.version,version);
+ assert.equal(JSON.stringify(geo.index.updateRanges),pending);
+ batch.prepare({intersectsBox:()=>true});
+ assert.equal(scans,2);
+ assert.equal(geo.drawRange.count,9);
+ assert.deepEqual(Array.from(geo.index.array),full);
+ geo.dispose();
+});
