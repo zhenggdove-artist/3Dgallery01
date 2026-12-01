@@ -78,6 +78,23 @@ export function mergeWingCatalog(previous=[],incoming=[]){
 // data. Retain only equal, already-rendered sections; never reuse a changed
 // field, invent a revision or alter the socket's independent patch baseline.
 const sceneSnapshotKeys=['environment','audioSettings','customArtworks','artworks','artworkLayout','floatingPlatforms','customPedestals','platformOverrides','removedPlatformIds','structures','cityDamage','wallPaint','discPaint','spacePaint','spacePaintSurface','groundDrops','coins','equipmentTuning','shopPrices','delistedShopItems','removedShopAssets','wantedSettings','entrySettings','chatDefault','artworkPromptPositions','collector'];
+// HTTP world fields are JSON values. Compare them directly instead of
+// allocating two full serialized copies of artwork/paint/city archives on
+// an attack response. Match key order as JSON.stringify did; fall back for
+// non-JSON objects rather than treating them as empty records.
+export function equalHttpSceneValue(a,b){
+ if(a===b)return true;
+ if(a===null||b===null||typeof a!==typeof b||typeof a!=='object')return false;
+ const aa=Array.isArray(a),ab=Array.isArray(b);
+ if(aa!==ab)return false;
+ if(aa){if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(!equalHttpSceneValue(a[i],b[i]))return false;return true;}
+ const pa=Object.getPrototypeOf(a),pb=Object.getPrototypeOf(b);
+ if((pa!==Object.prototype&&pa!==null)||(pb!==Object.prototype&&pb!==null))return JSON.stringify(a)===JSON.stringify(b);
+ const ka=Object.keys(a),kb=Object.keys(b);
+ if(ka.length!==kb.length)return false;
+ for(let i=0;i<ka.length;i++)if(ka[i]!==kb[i]||!equalHttpSceneValue(a[ka[i]],b[kb[i]]))return false;
+ return true;
+}
 export function reuseHttpSceneFields(previous,next){
  if(!previous||!next)return next;
  let result=next;
@@ -88,7 +105,7 @@ export function reuseHttpSceneFields(previous,next){
   // Identical valid revisions allow reuse without serializing the archive.
   const revisionKey=key==='spacePaint'?'spacePaintRevision':key==='spacePaintSurface'?'spacePaintSurfaceRevision':null;
   const unchanged=revisionKey&&Number.isSafeInteger(previous[revisionKey])&&previous[revisionKey]===next[revisionKey];
-  if(unchanged||JSON.stringify(old)===JSON.stringify(fresh)){if(result===next)result={...next};result[key]=old;}
+  if(unchanged||equalHttpSceneValue(old,fresh)){if(result===next)result={...next};result[key]=old;}
  }
  return result;
 }

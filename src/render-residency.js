@@ -114,9 +114,10 @@ export class RenderMemoryManager{
  }
  // Finish already eligible retirement over later frames, not only at 5-second
  // sampling boundaries. Revalidate pool membership, age and reserved count.
- advancePoolRetirement(limit=Infinity){
-  let retired=0;
-  while(retired<limit&&this.retireCandidates.length&&this.frameRetires<this.retireLimit&&this.frameMaintenanceMs<this.maintenanceMs){
+ advancePoolRetirement(limit=Infinity,maxChecks=Infinity){
+  let retired=0,checks=0;
+  while(retired<limit&&checks<maxChecks&&this.retireCandidates.length&&this.frameRetires<this.retireLimit&&this.frameMaintenanceMs<this.maintenanceMs){
+   checks++;
    const {g,ref,since}=this.retireCandidates[0],e=sampleNode(ref),i=e?g.list.indexOf(e):-1;
    if(i<0||(g.isReserved?g.isReserved(i):i<g.keep)||g.root(e)?.parent||g.since(e)!==since){this.retireCandidates.shift();continue;}
    if(!this.retire(g.kind,()=>{g.list.splice(i,1);g.dispose(e);}))break;

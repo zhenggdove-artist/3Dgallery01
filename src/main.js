@@ -1416,7 +1416,7 @@ ui.addEventListener('gm-memory-stage',event=>{
   if(portraitViewport.renderer&&!playerSocial.portrait())portraitViewport.close();
   releaseIdleItemPreviewRenderer();arena.releaseIdleModelDecoder();
  }
- const checkpoint={version:'V214',stage,time:Date.now(),textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,programs:renderer.info.programs?.length||0,decoderWorkers:arena.dracoLoader.workerPool.length,decoderWorkersReleased:arena.decoderWorkersReleased};
+ const checkpoint={version:'V215',stage,time:Date.now(),textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,programs:renderer.info.programs?.length||0,decoderWorkers:arena.dracoLoader.workerPool.length,decoderWorkersReleased:arena.decoderWorkersReleased};
  renderDiagnostics.gmMemory=checkpoint;
  try{localStorage.setItem(gmMemoryKey,JSON.stringify(checkpoint));}catch{}
 });
@@ -1436,21 +1436,21 @@ function runRenderMaintenance(deadline){
 function runRenderMaintenanceWork(deadline){
  if(!assetsReady||!joined||document.hidden||contextLost)return;
  const now=performance.now();
- // A timeout may reclaim cold resources even under sustained load. Never
- // start diagnostics on a forced deadline or on a saturated GPU.
+ // A timeout may reclaim one already discovered cold resource under load.
+ // Never discover/sort an entire effect pool or sample diagnostics on a forced deadline.
  const ample=!deadline.didTimeout&&deadline.timeRemaining()>=4;
  if(!ample&&!deadline.didTimeout)return;
  lastMaintenanceAt=now;renderMemory.beginMaintenance();
  renderMemory.advanceSceneRetirement(ample?Infinity:1);
- if(ample||renderMemory.frameRetires===0)renderMemory.advancePoolRetirement(ample?Infinity:1);
- if((ample||renderMemory.frameRetires===0)&&now-lastPoolSweepAt>=5000){lastPoolSweepAt=now;
+ if(ample||renderMemory.frameRetires===0)renderMemory.advancePoolRetirement(ample?Infinity:1,ample?64:16);
+ if(ample&&deadline.timeRemaining()>=4&&gpuFrames.pending.length<gpuFrames.limit&&now-lastPoolSweepAt>=5000){lastPoolSweepAt=now;
   const vfx=arena.presentation.vfx;
   if(ample){arena.releaseIdleModelDecoder();arena.retireUnusedBuildTextures(renderMemory);arena.retireIdleMediaScratch(now,renderMemory);}
   const account=ample&&detailRequested;
   renderMemory.sweepPools(vfx.idlePoolGroups().concat(statusVisuals.idlePoolGroups()),now,account?scene:null,account,ample?Infinity:1);
   if(account)detailRequested=false;
  }
- if(ample&&gpuFrames.pending.length<gpuFrames.limit){renderMemory.advanceAccounting();recordRenderHealth(now);}
+ if(ample&&deadline.timeRemaining()>=2&&gpuFrames.pending.length<gpuFrames.limit){renderMemory.advanceAccounting();if(deadline.timeRemaining()>=2)recordRenderHealth(now);}
 }
 function scheduleRenderMaintenance(now){
  if(maintenanceHandle!==null||!(renderMemory.hasPendingMaintenance()||detailRequested||now-lastPoolSweepAt>=5000||now-lastHealthSampleAt>=5000))return;
@@ -1459,14 +1459,20 @@ function scheduleRenderMaintenance(now){
   maintenanceHandle=setTimeout(()=>{const remaining=Math.max(0,8-(performance.now()-last));runRenderMaintenance({didTimeout:remaining<4&&performance.now()-lastMaintenanceAt>=1000,timeRemaining:()=>remaining});},0);
  }
 }
+function summarizeFrameIntervals(){
+ const n=frameSamples.length;if(!n)return {samples:0,p50Ms:0,p95Ms:0,p99Ms:0,maxMs:0,over33Ms:0,over50Ms:0};
+ const ordered=frameSamples.slice().sort((a,b)=>a-b),round=v=>Math.round(v*100)/100;
+ let over33Ms=0,over50Ms=0;for(const ms of ordered){if(ms>1000/30)over33Ms++;if(ms>50)over50Ms++;}
+ return {samples:n,p50Ms:round(ordered[Math.ceil(n*.50)-1]),p95Ms:round(ordered[Math.ceil(n*.95)-1]),p99Ms:round(ordered[Math.ceil(n*.99)-1]),maxMs:round(ordered[n-1]),over33Ms,over50Ms};
+}
 function recordRenderHealth(now){
  if(now-lastHealthSampleAt<5000)return;lastHealthSampleAt=now;
  const vfx=arena.presentation.vfx,poolSize=map=>Array.from(map.values()).reduce((n,v)=>n+v.length,0);
- const sample={version:'V214',time:Date.now(),fps:Math.round(fps),gpuPending:gpuFrames.pending.length,gpuPeak:gpuFrames.peak,gpuSkipped:gpuFrames.skipped,gpuFenceFailures:gpuFrames.failures,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,points:renderer.info.render.points,bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height,grassInstances:arena.grass?.visibilityPairs?.map(([,data])=>data.instances)||[],fogDistance:camera.far,cityIndices:arena.outerCity?.visibilityBatches?.map(b=>b.geometry.drawRange.count)||[],programs:renderer.info.programs?.length||0,activeVfx:vfx.active.length+vfx.numberedEffects.active.length+vfx.particleSkills.active.length+vfx.signatureEffects.active.length,pooledVfx:poolSize(vfx.pools)+poolSize(vfx.numberedEffects.prewarmed)+vfx.particleSkills.pooledCount+poolSize(vfx.orbPools)+vfx.signatureEffects.recycledCount,cityRuins:arena.outerCity?.chunks.size||0,spacePaint:wallPainter.space.residencyStats(),wallPaintSurfaces:arena.outerCity?.wallPaint?.surfaces.size||0,discPaintSurfaces:arena.displayPlatforms?.paint.slots.size||0,artworkCount:arena.artworks.size,artworkVideos:arena.artworkVideoDiagnostics(),contextLosses:renderDiagnostics.contextLosses,renderFaults:renderDiagnostics.renderFaults};
- sample.cameraStages=takeCameraStages();sample.meadowVisibility=arena.grass?.visibilityDiagnostics();sample.cityVisibility=arena.outerCity?.visibilityBatches?.map(b=>({indices:b.geometry.drawRange.count,sourceBytes:b.source.byteLength,...b.stats}));sample.videoScratch=arena.videoScratchDiagnostics();sample.buildTextures=arena.buildTextureCount();
+ const sample={version:'V215',time:Date.now(),fps:Math.round(fps),gpuPending:gpuFrames.pending.length,gpuPeak:gpuFrames.peak,gpuSkipped:gpuFrames.skipped,gpuFenceFailures:gpuFrames.failures,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,points:renderer.info.render.points,bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height,grassInstances:arena.grass?.visibilityPairs?.map(([,data])=>data.instances)||[],fogDistance:camera.far,cityIndices:arena.outerCity?.visibilityBatches?.map(b=>b.geometry.drawRange.count)||[],programs:renderer.info.programs?.length||0,activeVfx:vfx.active.length+vfx.numberedEffects.active.length+vfx.particleSkills.active.length+vfx.signatureEffects.active.length,pooledVfx:poolSize(vfx.pools)+poolSize(vfx.numberedEffects.prewarmed)+vfx.particleSkills.pooledCount+poolSize(vfx.orbPools)+vfx.signatureEffects.recycledCount,cityRuins:arena.outerCity?.chunks.size||0,spacePaint:wallPainter.space.residencyStats(),wallPaintSurfaces:arena.outerCity?.wallPaint?.surfaces.size||0,discPaintSurfaces:arena.displayPlatforms?.paint.slots.size||0,artworkCount:arena.artworks.size,artworkVideos:arena.artworkVideoDiagnostics(),contextLosses:renderDiagnostics.contextLosses,renderFaults:renderDiagnostics.renderFaults};
+ sample.frameTiming=summarizeFrameIntervals();sample.cameraStages=takeCameraStages();sample.meadowVisibility=arena.grass?.visibilityDiagnostics();sample.cityVisibility=arena.outerCity?.visibilityBatches?.map(b=>({indices:b.geometry.drawRange.count,sourceBytes:b.source.byteLength,...b.stats}));sample.videoScratch=arena.videoScratchDiagnostics();sample.buildTextures=arena.buildTextureCount();
  sample.memoryManager=renderMemory.snapshot();sample.state='playing';sample.sessionStartedAt=renderDiagnostics.sessionStartedAt;sample.uptimeMs=Date.now()-sample.sessionStartedAt;sample.estimatedVhsBufferBytes=sample.bufferWidth*sample.bufferHeight*12;sample.portraitContext=!!portraitViewport.renderer;renderDiagnostics.latest=sample;const history=renderDiagnostics.samples;history.push({time:sample.time,textures:sample.textures,geometries:sample.geometries,programs:sample.programs,memoryManager:sample.memoryManager,gpuPending:sample.gpuPending});if(history.length>8)history.shift();persistRenderHealth({...sample,recent:history});
 }
-canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;gpuFrames.reset();renderDiagnostics.contextLosses++;renderDiagnostics.lastError='WebGL context lost';try{localStorage.setItem(runtimeHealthKey,JSON.stringify({...renderDiagnostics.latest,version:'V214',time:Date.now(),contextLosses:renderDiagnostics.contextLosses,lastError:renderDiagnostics.lastError}));}catch{}});
+canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;gpuFrames.reset();renderDiagnostics.contextLosses++;renderDiagnostics.lastError='WebGL context lost';try{localStorage.setItem(runtimeHealthKey,JSON.stringify({...renderDiagnostics.latest,version:'V215',time:Date.now(),contextLosses:renderDiagnostics.contextLosses,lastError:renderDiagnostics.lastError}));}catch{}});
 canvas.addEventListener('webglcontextrestored',()=>{contextLost=false;gpuFrames.restore(renderer.getContext());wallPainter.space.restoreSurfaceTextures();renderDiagnostics.contextRestores++;last=performance.now();});
 function frame(now){requestAnimationFrame(frame);const elapsed=now-last,dt=Math.min(.10,elapsed/1000);last=now;if(!assetsReady||!joined||document.hidden||contextLost)return;const started=performance.now();renderMemory.beginFrame();if(arena.outerCity)arena.outerCity.memoryManager=renderMemory;
  // An unexpected model/animation exception cannot prevent the render pass.
@@ -1475,13 +1481,18 @@ function frame(now){requestAnimationFrame(frame);const elapsed=now-last,dt=Math.
   if(now-lastFrameFaultAt>2000){lastFrameFaultAt=now;console.error('Gameplay update fault; render frame preserved',error);}
  }
  const updated=performance.now();
+ // Record every active RAF interval, including GPU backpressure skips. A
+ // skipped submission is not a successful frame and must not hide latency.
+ performanceSamples.frame.push(elapsed);if(performanceSamples.frame.length>240)performanceSamples.frame.shift();
+ performanceSamples.logic.push(updated-started);if(performanceSamples.logic.length>240)performanceSamples.logic.shift();
+ frameSamples.push(elapsed);if(frameSamples.length>180)frameSamples.shift();
  // Logic, controls, authoritative events and animations still advance above.
  // If two GPU frames are outstanding, do not submit a third stale frame.
  if(!gpuFrames.canSubmit()){
   if(now-fpsAt>1000){fps=fpsFrames*1000/(now-fpsAt);fpsFrames=0;fpsAt=now;}
   scheduleRenderMaintenance(now);return;
  }
- refreshEquipmentPortrait();vhs.setDizzy(world?.profile?.effects?.dazzle?.until>Date.now()?1:0);const shake=gun.mode===2?0:Math.max(0,(screenShakeUntil-performance.now())/350),savedPosition=shake>0?camera.position.clone():null;if(shake>0){camera.position.x+=(Math.random()-.5)*shake*.16;camera.position.y+=(Math.random()-.5)*shake*.10;}try{let stage=performance.now();const residency=residencyView(camera,appleTouch?75:Infinity);arena.grass?.prepareVisibility(camera,residency,renderer.domElement.height);stage=recordCameraStage(0,stage);arena.outerCity?.prepareVisibility(camera,residency);stage=recordCameraStage(1,stage);if(world?.environment?.spacePaintSuspended!==true)wallPainter.space.updateResidency(residency,now,renderMemory);arena.outerCity?.wallPaint?.updateResidency(residency,now,renderMemory);arena.displayPlatforms?.paint.updateResidency(residency,now,renderMemory);arena.updateImageResidency(residency,now,renderMemory);stage=recordCameraStage(2,stage);vhs.render(scene,camera,performance.now()/1000,(gl,world,view)=>arena.presentation.vfx.numberedEffects.render(gl,world,view));recordCameraStage(3,stage);arena.presentation.vfx.markPresented();writer.markPresented();for(const entry of window.templeAttackInputDiagnostics||[])if(entry.submittedAt===null)entry.submittedAt=performance.now();}catch(error){renderDiagnostics.renderFaults++;renderDiagnostics.lastError=String(error?.message||error);if(now-lastRenderFaultAt>2000){lastRenderFaultAt=now;console.error('Render fault',error);}}finally{if(savedPosition)camera.position.copy(savedPosition);gpuFrames.submitted();}const ended=performance.now();for(const [key,value] of [['frame',elapsed],['logic',updated-started],['submit',ended-updated]]){performanceSamples[key].push(value);if(performanceSamples[key].length>240)performanceSamples[key].shift();}frameSamples.push(elapsed);if(frameSamples.length>180)frameSamples.shift();fpsFrames++;if(now-fpsAt>1000){fps=fpsFrames*1000/(now-fpsAt);fpsFrames=0;fpsAt=now;}scheduleRenderMaintenance(now);}
+ refreshEquipmentPortrait();vhs.setDizzy(world?.profile?.effects?.dazzle?.until>Date.now()?1:0);const shake=gun.mode===2?0:Math.max(0,(screenShakeUntil-performance.now())/350),savedPosition=shake>0?camera.position.clone():null;if(shake>0){camera.position.x+=(Math.random()-.5)*shake*.16;camera.position.y+=(Math.random()-.5)*shake*.10;}try{let stage=performance.now();const residency=residencyView(camera,appleTouch?75:Infinity);arena.grass?.prepareVisibility(camera,residency,renderer.domElement.height);stage=recordCameraStage(0,stage);arena.outerCity?.prepareVisibility(camera,residency);stage=recordCameraStage(1,stage);if(world?.environment?.spacePaintSuspended!==true)wallPainter.space.updateResidency(residency,now,renderMemory);arena.outerCity?.wallPaint?.updateResidency(residency,now,renderMemory);arena.displayPlatforms?.paint.updateResidency(residency,now,renderMemory);arena.updateImageResidency(residency,now,renderMemory);stage=recordCameraStage(2,stage);vhs.render(scene,camera,performance.now()/1000,(gl,world,view)=>arena.presentation.vfx.numberedEffects.render(gl,world,view));recordCameraStage(3,stage);arena.presentation.vfx.markPresented();writer.markPresented();for(const entry of window.templeAttackInputDiagnostics||[])if(entry.submittedAt===null)entry.submittedAt=performance.now();}catch(error){renderDiagnostics.renderFaults++;renderDiagnostics.lastError=String(error?.message||error);if(now-lastRenderFaultAt>2000){lastRenderFaultAt=now;console.error('Render fault',error);}}finally{if(savedPosition)camera.position.copy(savedPosition);gpuFrames.submitted();}const ended=performance.now();performanceSamples.submit.push(ended-updated);if(performanceSamples.submit.length>240)performanceSamples.submit.shift();fpsFrames++;if(now-fpsAt>1000){fps=fpsFrames*1000/(now-fpsAt);fpsFrames=0;fpsAt=now;}scheduleRenderMaintenance(now);}
 requestAnimationFrame(frame);
 
 function playAttackAudio(item,gain,ultimate,local){audio.playWeapon(item,gain,ultimate);if(local&&(item?.firstPerson||item?.id==='calico-cat'))gun.kick(item);}
