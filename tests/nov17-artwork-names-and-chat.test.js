@@ -5,8 +5,8 @@ import {createInitialWorld,applyAction} from '../src/shared/temple-rules.js';
 const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 test('player and GM upload require artist-provided artwork titles',()=>{
  const ui=source('src/ui.js'),main=source('src/main.js');
- assert.ok(ui.includes('<form data-form="art-bomb-upload"><label>作品名稱<input type="text" name="title" maxlength="100" required'));
- assert.ok(ui.includes('data-form="upload-artwork"')&&ui.includes('<label>作品名稱<input name="title" type="text" maxlength="100" required'));
+ assert.ok(ui.includes('<form data-form="art-bomb-upload"><label>Artwork Title<input type="text" name="title" maxlength="100" required'));
+ assert.ok(ui.includes('data-form="upload-artwork"')&&ui.includes('<label>Artwork Title<input name="title" type="text" maxlength="100" required'));
  assert.ok(ui.includes("this.emit('art-bomb-upload',{files,title,size"));
  assert.ok(main.includes('title:title.trim().slice(0,100)'));
  assert.ok(main.includes('title:event.detail.title.trim().slice(0,100)'));
