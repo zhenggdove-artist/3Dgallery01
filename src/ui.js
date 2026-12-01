@@ -31,6 +31,8 @@ import {comfortCashImage} from './comfort-cash-art.js';
 import {OperationPromptLayout} from './operation-prompt-layout.js';
 
 const GM_ROSTER_PAGE=40;
+let gmDateFormatter;
+function gmDate(time){const ms=Number(time);if(!Number.isFinite(ms))return '—';gmDateFormatter??=new Intl.DateTimeFormat('zh-TW',{year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric',hour12:false});return gmDateFormatter.format(ms);}
 const gmSearchText=value=>String(value??'').normalize('NFKC').toLocaleLowerCase();
 export function filterGmTargets(targets,query='',filter='all'){
  const terms=gmSearchText(query).trim().split(/\s+/).filter(Boolean);
@@ -812,13 +814,18 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
   }
   refreshGmControls(admin,targets=null){
     const data=this.gmPresenceData,online=data?.online||this.players||[],events=data?.events||[];
-    const date=time=>{const ms=Number(time);return Number.isFinite(ms)?new Date(ms).toLocaleString('zh-TW',{hour12:false}):'—';};
+    const date=gmDate;
     const node=selector=>admin.querySelector(selector);
     const text=(selector,value)=>{const el=node(selector);if(el&&el.textContent!==value)el.textContent=value;};
     const error=(selector,value)=>{const el=node(selector);if(el){if(el.textContent!==value)el.textContent=value;el.hidden=!value;}};
     // Update only a changed section, never replace the whole GM panel for
     // request start, response, chat page or authoritative settings.
-    const markup=(selector,html)=>{const el=node(selector);if(el&&el.gmMarkup!==html){const scroll=el.scrollTop;el.innerHTML=html;el.gmMarkup=html;el.scrollTop=scroll;}};
+    const markup=(selector,rows,fields,empty,render)=>{
+      const el=node(selector);if(!el)return;
+      const previous=el.gmRows;
+      if(previous&&previous.length===rows.length&&(rows.length?previous===rows||rows.every((r,i)=>fields.every(k=>r[k]===previous[i][k])):el.gmEmpty===empty))return;
+      const scroll=el.scrollTop;el.innerHTML=rows.length?rows.map(render).join(''):empty;el.gmRows=rows;el.gmEmpty=empty;el.scrollTop=scroll;
+    };
     targets??=this.gmPlayerTargets();
     text('[data-gm-self-level-label]','自身等級 · LV '+targets[0].level);
     text('[data-gm-action="spectator-test"]',this.self.gmSpectatorPreview?'結束測試／返回 GM':'以觀眾模式遊玩（實際測試）');
@@ -832,9 +839,9 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     const chance=node('[data-gm-fusion-chance]');if(chance&&document.activeElement!==chance){const value=Math.round((this.world?.profile?.gmFusionChance??1)*100);chance.value=String(value);chance.nextElementSibling.value=value+'%';}
     const volumes=this.world?.audioSettings||{};
     for(const el of admin.querySelectorAll('[data-gm-volume]'))if(document.activeElement!==el){const value=Math.max(0,Math.min(2,Number(volumes[el.dataset.gmVolume]??1)));if(Number(el.value)!==value){el.value=String(value);el.nextElementSibling.value=Math.round(value*100)+'%';}}
-    markup('.gm-presence-live',online.map(p=>`<span>${escape(p.name)} · ${p.role==='fighter'?'玩家':'觀眾'}</span>`).join('')||'<small>目前沒有在線玩家</small>');
-    markup('[data-gm-presence-log]',events.map(e=>`<div class="gm-presence-row"><strong>${escape(e.name)} · ${e.event==='online'?'上線':'下線'} · ${e.role==='fighter'?'玩家':'觀眾'}</strong><time>${escape(date(e.time))}</time></div>`).join('')||(this.gmPresenceLoading?'<p>正在取得紀錄…</p>':'<p>目前沒有可顯示的上下線紀錄。</p>'));
-    markup('[data-gm-chat-log]',(this.gmChatMessages||[]).map(m=>`<div class="gm-presence-row"><strong>${escape(m.name)} · ${escape(m.text)}</strong><time>${escape(date(m.time))}</time></div>`).join('')||(this.gmChatLoaded?'<small>沒有聊天紀錄。</small>':'<small>點擊讀取歷史紀錄。</small>'));
+    markup('.gm-presence-live',online,['name','role'],'<small>目前沒有在線玩家</small>',p=>`<span>${escape(p.name)} · ${p.role==='fighter'?'玩家':'觀眾'}</span>`);
+    markup('[data-gm-presence-log]',events,['name','event','role','time'],this.gmPresenceLoading?'<p>正在取得紀錄…</p>':'<p>目前沒有可顯示的上下線紀錄。</p>',e=>`<div class="gm-presence-row"><strong>${escape(e.name)} · ${e.event==='online'?'上線':'下線'} · ${e.role==='fighter'?'玩家':'觀眾'}</strong><time>${escape(date(e.time))}</time></div>`);
+    markup('[data-gm-chat-log]',this.gmChatMessages||[],['name','text','time'],this.gmChatLoaded?'<small>沒有聊天紀錄。</small>':'<small>點擊讀取歷史紀錄。</small>',m=>`<div class="gm-presence-row"><strong>${escape(m.name)} · ${escape(m.text)}</strong><time>${escape(date(m.time))}</time></div>`);
     const status=node('[data-gm-player-status]');if(status&&this.gmPlayerActionMessage)status.textContent=this.gmPlayerActionMessage;
     const selfAction=node('[data-gm-action="self-level"]');if(selfAction)selfAction.disabled=!!this.gmPlayerActionPending;
     this.refreshGmPlayerTargets(targets);
