@@ -262,3 +262,6 @@ jobs:
         run: npm run start > /tmp/temple-meadow-static.log 2>&1 &
       - name: Verify unchanged meadow and VHS pixels against V207
         run: node tests/v208-meadow-pixel-parity.mjs
+
+      - name: Measure camera rotation against V209 with identical visible pixels
+        run: node tests/v210-rotation-browser.mjs
