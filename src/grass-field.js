@@ -22,12 +22,16 @@ export function grassPositions(count=97500,seed=17331,inner=11,outer=CITY_INNER_
 }
 // Tapered, curved leaves with staggered crowns and distinct blade silhouettes.
 function bladeGeometry({segments=3,blades=4}={}){
- const positions=[],indices=[],uvs=[];
+ const positions=[],indices=[],uvs=[],coarse=[];
  for(let j=0;j<blades;j++){
   const phi=j*2.39996,cs=Math.cos(phi),sn=Math.sin(phi);
   const lean=.19+.23*(.5+.5*Math.sin(j*4.17)),yScale=[.52,.79,1.05,.66][j%4];
   const spread=.06+.07*(j%3);
   const base=positions.length/3;
+  // Reuse the exact existing base/tip vertices, and for the inner meadow
+  // retain the upper bend. No new blade, seed, material or texture.
+  if(segments===3){const mid=base+4;coarse.push(base,base+1,mid,base+1,mid+1,mid,mid,mid+1,base+6);}
+  else if(segments===2)coarse.push(base,base+1,base+4);
   for(let i=0;i<=segments;i++){
    const t=i/segments,w=(1-t)**1.07*(.12+.045*Math.cos(j*2.7)),drift=spread+lean*t*t;
    if(i===segments){positions.push(-drift*sn,t*yScale,drift*cs);uvs.push(.5,t);const b=base+(i-1)*2;indices.push(b,b+1,b+2);continue;}
@@ -43,6 +47,7 @@ function bladeGeometry({segments=3,blades=4}={}){
  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
  geo.setIndex(indices);
+ if(coarse.length){geo.userData.coarseIndex=new THREE.Uint16BufferAttribute(coarse,1);geo.userData.lodErrorFactor=segments===3?1/9:1/4;}
  return geo;
 }
 // Small individual wildflowers, with crossed stems, leaves, faceted petals and a raised centre.
@@ -282,6 +287,26 @@ class GrassVisibility{
   this.next.set(this.active);this.applyTiles();
  }
  applyTiles(){let instances=0,draws=0;for(let i=0;i<this.boxes.length;i++){const tile=this.boxes[i];if(!tile.mesh)continue;const show=!!this.next[i];if(tile.mesh.visible!==show)tile.mesh.visible=show;if(show){instances+=tile.mesh.geometry.instanceCount;draws++;}}this.active.set(this.next);this.geometry.instanceCount=instances;this.visibleDraws=draws;}
+ updateTileLod(camera,pixelHeight,uniforms){
+  const full=this.geometry.index,coarse=this.geometry.userData.coarseIndex;
+  if(!this.staticTiles||!coarse)return;
+  const e=camera.matrixWorldInverse.elements,scale=Math.abs(camera.projectionMatrix.elements[5])*pixelHeight*.5;
+  // Max interpolation error of the original quadratic leaf/wind bend,
+  // plus taper deviation; no LOD in a tile affected by a player.
+  const error=this.geometry.userData.lodErrorFactor*(.42*uniforms.uPlantWidth.value+.34*uniforms.uWindStrength.value*this.maxT**2)+.025*uniforms.uPlantWidth.value;
+  let simplified=0,triangles=0;
+  for(const tile of this.boxes){const mesh=tile.mesh;if(!mesh?.visible)continue;
+   const b=tile.box,depth=-(e[2]*(e[2]>=0?b.max.x:b.min.x)+e[6]*(e[6]>=0?b.max.y:b.min.y)+e[10]*(e[10]>=0?b.max.z:b.min.z)+e[14]);
+   // The minimum camera-space depth covers the entire tile. Conservative
+   // factor for projection at the edges of the horizontal/vertical FOV.
+   const threshold=mesh.geometry.index===coarse?.9:.65;
+   const use=Number.isFinite(scale)&&scale>0&&depth>45&&!tile.pushes&&error*scale*1.35/depth<=threshold;
+   const index=use?coarse:full;if(mesh.geometry.index!==index)mesh.geometry.setIndex(index);
+   if(use)simplified+=mesh.geometry.instanceCount;
+   triangles+=mesh.geometry.instanceCount*index.count/3;
+  }
+  this.simplifiedInstances=simplified;this.submittedTriangles=triangles;
+ }
  disposeTiles(){for(const tile of this.boxes){if(!tile.mesh)continue;tile.mesh.removeFromParent();tile.mesh.geometry.dispose();delete tile.mesh;}}
  repack(){
   const {geometry,buffer,active,boxes}=this,next=this.nextSpans;next.length=0;
@@ -375,7 +400,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   for(const [mesh,data] of this.visibilityPairs)data.attach(mesh);
   this.setTerrainStyle({});
  }
- prepareVisibility(camera,sharedView=null){
+ prepareVisibility(camera,sharedView=null,pixelHeight=0){
   // Called after the final camera position/screen shake and before uploading
   // attributes. It does not change the animation uniforms or grass shader.
   const local=this.visibilityLocal??=new THREE.Matrix4();
@@ -399,12 +424,13 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
    const influence=this.tileInfluence;
    influence.count=u.uPlayerCount.value;influence.radius=u.uPushRadius.value;influence.revision=this.influenceRevision;
    influence.basePad=basePad;influence.perPlayerPad=perPlayerPad;
-   if(data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad&&data.basePad===basePad&&data.perPlayerPad===perPlayerPad&&data.influenceRevision===influence.revision&&data.influenceRadius===influence.radius)continue;
-   (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;
+   if(data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad&&data.basePad===basePad&&data.perPlayerPad===perPlayerPad&&data.influenceRevision===influence.revision&&data.influenceRadius===influence.radius&&data.lastPixelHeight===pixelHeight)continue;
+   (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;data.lastPixelHeight=pixelHeight;
    // Identity world transforms share the exact camera frustum.
    const identity=local.equals(view),exact=identity?worldFrustum:frustum.setFromProjectionMatrix(local);
    const guard=identity&&sharedView?.guardFrustum?sharedView.guardFrustum:visibilityGuard(local,guardMatrix,guardFrustum);
    data.prepare(exact,length,pad,influence,guard);
+   if(data.staticTiles)data.updateTileLod(camera,pixelHeight,u);
   }
  }
  setDistanceFog(fog){const u=this.mesh.material.uniforms;fog.color.getRGB(u.uDistanceFogColor.value,THREE.SRGBColorSpace);u.uDistanceFogDensity.value=fog.density;}
@@ -433,6 +459,6 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   if(changed||uniform.uPlayerCount.value!==i)this.influenceRevision++;
   uniform.uPlayerCount.value=i;uniform.uPlayerBounds.value.set(i?minX:0,i?minZ:0,i?maxX:0,i?maxZ:0);
  }
- visibilityDiagnostics(){return this.visibilityPairs.map(([mesh,d])=>({name:mesh.name,instances:mesh.geometry.instanceCount,tiles:d.boxes.length,pushTiles:d.pushTiles,sourceBytes:d.packed.byteLength,streamBytes:d.staticTiles?0:d.buffer.array.byteLength,filterBytes:d.filtered?.byteLength||0,staticTiles:d.staticTiles,visibleDraws:d.visibleDraws||0,...d.stats}));}
+ visibilityDiagnostics(){return this.visibilityPairs.map(([mesh,d])=>({name:mesh.name,instances:mesh.geometry.instanceCount,tiles:d.boxes.length,pushTiles:d.pushTiles,sourceBytes:d.packed.byteLength,streamBytes:d.staticTiles?0:d.buffer.array.byteLength,filterBytes:d.filtered?.byteLength||0,staticTiles:d.staticTiles,visibleDraws:d.visibleDraws||0,simplifiedInstances:d.simplifiedInstances||0,submittedTriangles:d.submittedTriangles??mesh.geometry.instanceCount*mesh.geometry.index.count/3,...d.stats}));}
  dispose(){for(const [,data] of this.visibilityPairs)data.disposeTiles();this.flowerMesh.removeFromParent();this.flowerMesh.geometry.dispose();this.outerFlowerMesh.removeFromParent();this.outerFlowerMesh.geometry.dispose();this.flowerMesh.material.dispose();this.mesh.removeFromParent();this.mesh.geometry.dispose();this.outerMesh.removeFromParent();this.outerMesh.geometry.dispose();this.mesh.material.dispose();this.canopy.removeFromParent();this.canopy.geometry.dispose();this.outerCanopy.removeFromParent();this.outerCanopy.geometry.dispose();this.canopy.material.dispose();this.groundTexture.dispose();}
 }
