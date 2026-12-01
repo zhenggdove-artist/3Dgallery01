@@ -244,7 +244,10 @@ export class NumberedWeaponEffects {
           fx.group.userData.templeNativeDetail=options.detail;fx.group.userData.templeNativeDensity=options.density;
           const stage=new THREE.Scene();stage.add(fx.group);fx.group.visible=true;
           fx.update(spec.number===47?.68:.016);
-          await renderer.compileAsync(stage,view);
+          // Compile under the actual gameplay render target and scene light/fog
+          // context. Detached warmup alone does not cover that program key.
+          renderer.setRenderTarget(target);
+          try{await renderer.compileAsync(stage,view,this.scene);}finally{renderer.setRenderTarget(previousTarget);}
           // Force one real GPU draw while the loading overlay is visible;
           // shader compilation alone does not upload first-use buffers.
           renderer.setRenderTarget(target);
