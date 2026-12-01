@@ -17,3 +17,55 @@ export function repackVisibleSpans(attribute,previous,next,stats=null){
  }
  return end;
 }
+
+// Dense range packing for opaque primitives. Retain the intersection of
+// surviving spans with the next draw range; fill only holes and newly exposed
+// tails. All writes read immutable source views, never overlapping GPU data.
+// Near and far streams can grow from opposite ends of ONE buffer.
+export class StableSpanStream{
+ constructor(spans=[],start=0){
+  this.segments=[];this.sources=new Set(spans);let offset=start;
+  for(const source of spans){if(source.length)this.segments.push({source,from:0,start:offset,length:source.length});offset+=source.length;}
+ }
+ pack(attribute,spans,start,dirty,stats=null){
+  const sources=new Set(spans);let total=0;for(const s of sources)total+=s.length;
+  const end=start+total,kept=[],pending=[];
+  for(const r of this.segments){
+   if(!sources.has(r.source))continue;
+   const a=Math.max(start,r.start),b=Math.min(end,r.start+r.length);
+   if(b<=a){pending.push({source:r.source,from:r.from,length:r.length});continue;}
+   if(a>r.start)pending.push({source:r.source,from:r.from,length:a-r.start});
+   kept.push({source:r.source,from:r.from+a-r.start,start:a,length:b-a});
+   if(b<r.start+r.length)pending.push({source:r.source,from:r.from+b-r.start,length:r.start+r.length-b});
+  }
+  for(const source of sources)if(!this.sources.has(source)&&source.length)pending.push({source,from:0,length:source.length});
+  const result=[];let pos=start,pi=0,used=0;
+  const fill=limit=>{
+   while(pos<limit){
+    const p=pending[pi];if(!p)throw Error('Stable stream missing source data');
+    const n=Math.min(limit-pos,p.length-used),from=p.from+used;
+    attribute.array.set(p.source.subarray(from,from+n),pos);
+    dirty.push({start:pos,count:n});if(stats)stats.copiedBytes+=n*attribute.array.BYTES_PER_ELEMENT;
+    result.push({source:p.source,from,start:pos,length:n});pos+=n;used+=n;
+    if(used===p.length){pi++;used=0;}
+   }
+  };
+  for(const r of kept){fill(r.start);result.push(r);pos=r.start+r.length;}
+  fill(end);if(pi!==pending.length)throw Error('Stable stream unused source data');
+  // Coalesce adjacent pieces to bound metadata growth during long sessions.
+  let n=0;for(const r of result){const p=result[n-1];if(p&&p.source===r.source&&p.from+p.length===r.from&&p.start+p.length===r.start)p.length+=r.length;else result[n++]=r;}
+  result.length=n;this.segments=result;this.sources=sources;return total;
+ }
+}
+// Merge overlapping dirty ranges, then merge the cheapest gaps to cap
+// driver calls. Keep previous unsubmitted changes (e.g. skipped GPU frame).
+export function flushStableRanges(attribute,dirty,stats=null,limit=8){
+ if(!dirty.length)return;
+ for(const r of attribute.updateRanges||[])dirty.push({start:r.start,count:r.count});
+ dirty.sort((a,b)=>a.start-b.start);
+ let n=0;for(const r of dirty){const p=dirty[n-1];if(p&&p.start+p.count>=r.start)p.count=Math.max(p.count,r.start+r.count-p.start);else dirty[n++]=r;}
+ dirty.length=n;
+ while(dirty.length>limit){let at=0,gap=Infinity;for(let i=1;i<dirty.length;i++){const g=dirty[i].start-dirty[i-1].start-dirty[i-1].count;if(g<gap){gap=g;at=i-1;}}const a=dirty[at],b=dirty[at+1];a.count=b.start+b.count-a.start;dirty.splice(at+1,1);}
+ attribute.clearUpdateRanges();for(const r of dirty){attribute.addUpdateRange(r.start,r.count);if(stats)stats.dirtyBytes+=r.count*attribute.array.BYTES_PER_ELEMENT;}
+ attribute.needsUpdate=true;dirty.length=0;
+}
