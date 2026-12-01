@@ -176,6 +176,28 @@ export function tilePushCount(tile,players,count,radius){
  }
  return n;
 }
+// Exact broad phase for the existing tilePushCount rectangle test. A blade
+// never leaves its seed tile; only tiles within the padded player rectangle
+// can contribute. Large radii use the original scan instead of a huge grid.
+export function fillTilePushCounts(tiles,index,out,players,count,radius){
+ out.fill(0);
+ if(!Number.isFinite(radius)||radius<0||!Number.isInteger(count)||count<0||count>6){out.fill(6);return out;}
+ for(let i=0;i<count;i++){const p=players[i];if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)){out.fill(6);return out;}}
+ const r=radius+.02;
+ for(let i=0;i<count;i++){
+  const p=players[i],x0=Math.floor((p.x-r)/GRASS_TILE),x1=Math.floor((p.x+r)/GRASS_TILE),z0=Math.floor((p.z-r)/GRASS_TILE),z1=Math.floor((p.z+r)/GRASS_TILE);
+  if(![x0,x1,z0,z1].every(Number.isSafeInteger)||(x1-x0+1)*(z1-z0+1)>tiles.length){
+   for(let j=0;j<tiles.length;j++)out[j]=tilePushCount(tiles[j],players,count,radius);
+   return out;
+  }
+  for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
+   const j=index.get(x+':'+z);if(j===undefined)continue;
+   const t=tiles[j];
+   if(p.x>=t.minX-r&&p.x<=t.maxX+r&&p.z>=t.minZ-r&&p.z<=t.maxZ+r)out[j]++;
+  }
+ }
+ return out;
+}
 class GrassVisibility{
  constructor(geometry,seed,count,lod=false,stable=false){
   this.geometry=geometry;this.count=count;this.stable=stable;this.lod=lod&&!!geometry.userData.coarseIndex;const tileOf=new Uint16Array(count);
@@ -196,6 +218,7 @@ class GrassVisibility{
    tileOf[i]=tile;const b=this.boxes[tile];b.count++;
    const px=seed.points[i*2],pz=seed.points[i*2+1];b.minX=Math.min(b.minX,px);b.maxX=Math.max(b.maxX,px);b.minZ=Math.min(b.minZ,pz);b.maxZ=Math.max(b.maxZ,pz);b.maxHeight=Math.max(b.maxHeight,seed.heights[i]);
   }
+  this.tileIndex=index;this.pushCounts=new Uint8Array(this.boxes.length);
   this.active=new Uint8Array(this.boxes.length);this.active.fill(1);
   this.next=new Uint8Array(this.boxes.length);
   // Group instances by spatial tile once. Within each tile the seed order is stable.
@@ -238,9 +261,10 @@ class GrassVisibility{
   let needed=0,uncovered=false,pushTiles=0;
   const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad||this.basePad!==influence?.basePad||this.perPlayerPad!==influence?.perPlayerPad;
   const influenceChanged=this.influenceRevision!==influence?.revision||this.influenceRadius!==influence?.radius||boundsChanged;
+  if(influenceChanged){if(!influence)this.pushCounts.fill(6);else if(influence.perPlayerPad>0)fillTilePushCounts(this.boxes,this.tileIndex,this.pushCounts,influence.players,influence.count,influence.radius);else this.pushCounts.fill(0);}
   for(let i=0;i<this.boxes.length;i++){
    const tile=this.boxes[i],{box,count}=tile;
-   const pushes=influenceChanged?(influence?(influence.perPlayerPad>0?tilePushCount(tile,influence.players,influence.count,influence.radius):0):6):tile.pushes;
+   const pushes=influenceChanged?this.pushCounts[i]:tile.pushes;
    if(boundsChanged||tile.pushes!==pushes){
     const localPad=influence?Math.min(pad,influence.basePad+pushes*influence.perPlayerPad):pad;
     box.min.set(tile.minX-localPad,-.1,tile.minZ-localPad);box.max.set(tile.maxX+localPad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+localPad);

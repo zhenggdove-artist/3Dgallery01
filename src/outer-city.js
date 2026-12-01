@@ -589,6 +589,8 @@ export class OuterCity{
   // exceed the fixed 12/32-slot LRU. The prior loop evicted an ACTIVE house
   // on every frame, recomputed its expensive three-buffer deformation basis
   // on the next frame, and caused recurring animation slow motion.
+  const baseCap=this.mobile?12:32;
+  if(this.deformationBasis.size<=baseCap)return;
   const pinned=new Set([
    ...this.collapseAnimations.keys(),...this.shakes.keys()
   ]);
@@ -607,9 +609,17 @@ export class OuterCity{
   if(!camera?.position||typeof requestIdleCallback!=='function')return;
   if(this.collapseAnimations.size||this.pendingEjections.length||this.debris.length)return;
   const now=performance.now();
-  if(now-this.basisLastNearby<1500)return;
-  this.basisLastNearby=now;
-  const x=camera.position.x,z=camera.position.z;
+  if(now-this.basisLastNearby<1500||this.nearbyBasisHandle!=null)return;
+  // Selection is speculative, not an attack or animation dependency. Keep
+  // the sort off the gameplay frame and never run it on a forced deadline.
+  this.nearbyBasisHandle=requestIdleCallback(deadline=>{
+   this.nearbyBasisHandle=null;
+   if(this.basisDisposed||this.collapseAnimations.size||this.pendingEjections.length||this.debris.length||deadline.timeRemaining()<8)return;
+   this.basisLastNearby=performance.now();
+   this.selectNearbyBasis(camera.position.x,camera.position.z);
+  });
+ }
+ selectNearbyBasis(x,z){
   const nearest=this.lots.map(lot=>({index:lot.index,dist:(lot.x-x)**2+(lot.z-z)**2}))
    .sort((a,b)=>a.dist-b.dist).slice(0,this.mobile?12:32);
   this.basisIdleQueue=(this.gpuPose?[]:nearest).map(item=>item.index)
@@ -1120,6 +1130,7 @@ export class OuterCity{
  }
  dispose(){
   this.basisDisposed=true;this.basisIdleQueue.length=0;this.fixtureWarmQueue.length=0;
+  if(this.nearbyBasisHandle!=null&&typeof cancelIdleCallback==='function')cancelIdleCallback(this.nearbyBasisHandle);this.nearbyBasisHandle=null;
   if(this.basisIdleHandle!==null&&typeof cancelIdleCallback==='function')
    cancelIdleCallback(this.basisIdleHandle);
   this.basisIdleHandle=null;this.deformationBasis.clear();
