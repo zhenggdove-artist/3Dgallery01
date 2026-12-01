@@ -1,5 +1,5 @@
 import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
-import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame} from './artwork-video-view.js';
+import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireVideoWorkerScratch} from './artwork-video-view.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {farMesh,updateResidency} from './render-residency.js';
@@ -586,7 +586,7 @@ export class TempleArena{
   updateImageResidency(view,now,manager=null){
    for(const root of this.artworks.values()){
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
-    if(video){const p=d.depthParts;root.updateWorldMatrix(true,true);const visible=root.visible&&!document.hidden&&p&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateArtworkVideoFrame(video,!!visible);continue;}
+    if(video){const p=d.depthParts;root.updateWorldMatrix(true,true);const visible=root.visible&&!document.hidden&&p&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateArtworkVideoFrame(video,!!visible);retireArtworkVideoScratch(video,now,manager);continue;}
     if(gif){const p=d.depthParts;root.updateWorldMatrix(true,true);const visible=root.visible&&p&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateResidency(gif,!visible&&!d.editing,now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif');tickGif(gif,now,visible||!!d.editing);continue;}
     const image=artworkImageResidency.get(root);if(!image)continue;
     const p=d.depthParts;
@@ -595,6 +595,7 @@ export class TempleArena{
    }
    for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden);}}
   }
+  retireIdleMediaScratch(now,manager){return retireVideoWorkerScratch(now,manager);}
   pauseArtworkVideos(){for(const roots of [this.artworks.values(),this.buildPreview?.children||[]])for(const root of roots){const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,false,performance.now());updateArtworkVideoFrame(video,false);}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
   artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.width,height:s.height,route:s.route,pending:!!s.capture,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,error:s.error}]:[];});}
   artworkRenderDefinitions(){
