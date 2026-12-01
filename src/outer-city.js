@@ -463,7 +463,7 @@ export class OuterCity{
     mesh.frustumCulled=false; // The vertex positions change during staged structural collapse.
     installDeformation(mesh,this.gpuPose);
    }
-  this.visibilityBatches=[this.walls,this.signs,this.graffiti].map(mesh=>new CityVisibleIndices(mesh.geometry,mesh));
+  this.visibilityBatches=[this.walls,this.signs,this.graffiti].map(mesh=>new CityVisibleIndices(mesh.geometry,mesh,mobile&&!mesh.material.transparent));
   this.root.add(this.walls,this.signs,this.graffiti,wires(this.lots));
   this.wallPaint=new CityWallPaint(this.root,this);
   const rand=random(78142),bins=mobile?16:30;
