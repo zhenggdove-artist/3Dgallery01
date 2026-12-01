@@ -45,7 +45,7 @@ export class CityVisibleIndices{
   // Diagonal corner displacement <= sqrt(2)*2.65, shear <= .35,
   // plus shake. Hidden faces are moved down to -120 by the existing system.
   for(const box of bounds.values()){box.expandByScalar(8);box.min.y=Math.min(-128,box.min.y);}
-  const boxIndices=new Map();this.boxes=[];for(const box of bounds.values()){boxIndices.set(box,this.boxes.length);this.boxes.push(box);}this.visibleBoxes=new Uint8Array(this.boxes.length);this.visibleBoxes.fill(1);this.requiredBoxes=new Uint8Array(this.boxes.length);this.visibilityTree=new CityVisibilityTree(this.boxes);this.guardBoxes=new Uint8Array(this.boxes.length);this.weights=new Uint32Array(this.boxes.length);this.covered=0;this.stats={repacks:0,copiedBytes:0,dirtyBytes:0};this.nextSpans=[];
+  const boxIndices=new Map();this.boxes=[];for(const box of bounds.values()){boxIndices.set(box,this.boxes.length);this.boxes.push(box);}this.visibleBoxes=new Uint8Array(this.boxes.length);this.visibleBoxes.fill(1);this.requiredBoxes=new Uint8Array(this.boxes.length);this.visibilityTree=new CityVisibilityTree(this.boxes);this.weights=new Uint32Array(this.boxes.length);this.covered=0;this.stats={repacks:0,copiedBytes:0,dirtyBytes:0};this.nextSpans=[];
    for(let start=0;start<this.source.length;){
    const id=ids.getX(this.source[start]);let end=start+3;
    while(end<this.source.length&&ids.getX(this.source[end])===id)end+=3;
@@ -70,8 +70,8 @@ export class CityVisibleIndices{
   // The guard is bounded by index count rather than number of buildings.
   if(guard&&!uncovered&&needed>=this.covered*.90)return;
   let covered=needed;
-  if(guard&&needed>0){const limit=needed*1.10;this.visibilityTree.mark(guard,this.guardBoxes);for(let i=0;i<this.boxes.length;i++){
-   if(!required[i]&&covered+this.weights[i]<=limit&&this.guardBoxes[i]){required[i]=1;covered+=this.weights[i];}
+  if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length;i++){
+   if(!required[i]&&covered+this.weights[i]<=limit&&guard.intersectsBox(this.boxes[i])){required[i]=1;covered+=this.weights[i];}
   }}
   let same=true;for(let i=0;i<required.length;i++)if(required[i]!==this.visibleBoxes[i]){same=false;break;}
   if(same)return;

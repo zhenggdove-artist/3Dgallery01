@@ -623,7 +623,11 @@ export class TempleArena{
     const image=artworkImageResidency.get(root);if(!image)continue;
     const p=d.depthParts;
     let far=false;
-    if(!d.editing&&p){updateArtworkDepthMatrices(root,p);far=farMesh(p.front,view,12,true)&&farMesh(p.back,view,12,true)&&farMesh(p.side,view,12,true);}
+    if(!d.editing&&p){
+     root.updateWorldMatrix(true,false);
+     const partFar=mesh=>{mesh.updateWorldMatrix(mesh.parent!==root,false);return farMesh(mesh,view,12,true);};
+     far=partFar(p.front)&&partFar(p.back)&&partFar(p.side);
+    }
     updateResidency(image,far,now,()=>{image.texture.dispose();},()=>{image.texture.needsUpdate=true;},true,manager,'artwork',()=>artworkImageResidency.get(root)===image&&!d.editing);
    }
    for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden);}}
