@@ -266,10 +266,10 @@ export class TempleUI extends EventTarget{
      this.content.addEventListener('change',event=>{const el=event.target.closest('[data-gm-video-volume],[data-gm-video-distance]');if(!el||!this.isGM())return;const value=Number(el.value);this.emit('gm-video-audio',el.hasAttribute('data-gm-video-distance')?{value}:{id:el.dataset.gmVideoVolume,value:value/100});});
       this.content.addEventListener('change',event=>{const el=event.target.closest('[data-gm-volume]');if(!el||!this.isGM())return;const value=Math.max(0,Math.min(2,Number(el.value)||0));this.emit('gm-audio-setting',{key:el.dataset.gmVolume,value});});
      this.content.addEventListener('input',event=>{
-  const el=event.target.closest('[data-gm-volume],[data-gm-fusion-chance]');
+  const el=event.target.closest('[data-gm-volume],[data-gm-fusion-chance],[data-gm-artwork-edit-damage]');
   if(!el)return;
   const label=el.parentElement.querySelector('output');
-  if(label)label.value=el.hasAttribute('data-gm-fusion-chance')?el.value+'%':Math.round(Number(el.value)*100)+'%';
+  if(label)label.value=(el.hasAttribute('data-gm-fusion-chance')||el.hasAttribute('data-gm-artwork-edit-damage'))?el.value+'%':Math.round(Number(el.value)*100)+'%';
  });
  this.content.addEventListener('input',event=>{
   if(!this.isGM())return;
@@ -279,6 +279,8 @@ export class TempleUI extends EventTarget{
  this.content.addEventListener('change',event=>{
   if(!this.isGM())return;
   if(event.target.matches('[data-gm-player-filter]')){this.gmTargetKey='';this.gmTargetPage=0;this.refreshGmPlayerTargets();return;}
+  const editDamage=event.target.closest('[data-gm-artwork-edit-damage]');
+  if(editDamage){this.emit('gm-artwork-edit-damage',{percent:Number(editDamage.value)});return;}
   const chance=event.target.closest('[data-gm-fusion-chance]');
   if(chance){this.emit('gm-fusion-chance',{percent:Number(chance.value)});return;}
   const invincible=event.target.closest('[data-gm-invincible]');
@@ -798,6 +800,11 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       <div class="gm-tools"><button type="button" data-gm-action="gm-chat-refresh" ${this.gmChatLoading?'disabled':''}>讀取／重新整理聊天紀錄</button><button type="button" data-gm-action="gm-chat-older" ${!this.gmChatCursor||this.gmChatLoading?'disabled':''}>載入更早紀錄</button></div>
       <p role="alert" data-gm-chat-error hidden></p>
       <div class="gm-presence-list" role="log" data-gm-chat-log style="max-height:320px;overflow:auto;overflow-wrap:anywhere"></div>
+      <h3>全服作品編輯保護</h3>
+      <label style="display:grid;grid-template-columns:7em 1fr 4em;align-items:center;gap:8px">承受傷害
+       <input data-gm-artwork-edit-damage type="range" min="0" max="100" step="1" value="${this.world?.artworkEditDamagePercent??0}">
+       <output>${this.world?.artworkEditDamagePercent??0}%</output>
+      </label><small>0% 完全免疫，100% 正常承受傷害；僅限編輯作品期間，上傳保護不變。</small>
       <h3>GM 個人設定</h3>
        <label style="display:flex;gap:10px;align-items:center"><input data-gm-invincible type="checkbox" ${this.world?.profile?.gmInvincible!==false?'checked':''}>自身無敵（可關閉以接受正常傷害）</label>
        <label style="display:grid;grid-template-columns:7em 1fr 4em;align-items:center;gap:8px">合成成功率
@@ -855,6 +862,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     const refresh=node('[data-gm-action="gm-chat-refresh"]'),older=node('[data-gm-action="gm-chat-older"]');
     if(refresh)refresh.disabled=!!this.gmChatLoading;if(older)older.disabled=!this.gmChatCursor||!!this.gmChatLoading;
     const invincible=node('[data-gm-invincible]');if(invincible)invincible.checked=this.world?.profile?.gmInvincible!==false;
+    const editDamage=node('[data-gm-artwork-edit-damage]');if(editDamage&&document.activeElement!==editDamage){const value=this.world?.artworkEditDamagePercent??0;if(Number(editDamage.value)!==value){editDamage.value=String(value);editDamage.nextElementSibling.value=value+'%';}}
     const chance=node('[data-gm-fusion-chance]');if(chance&&document.activeElement!==chance){const value=Math.round((this.world?.profile?.gmFusionChance??1)*100);chance.value=String(value);chance.nextElementSibling.value=value+'%';}
     const volumes=this.world?.audioSettings||{};
     for(const el of admin.querySelectorAll('[data-gm-volume]'))if(document.activeElement!==el){const value=Math.max(0,Math.min(2,Number(volumes[el.dataset.gmVolume]??1)));if(Number(el.value)!==value){el.value=String(value);el.nextElementSibling.value=Math.round(value*100)+'%';}}

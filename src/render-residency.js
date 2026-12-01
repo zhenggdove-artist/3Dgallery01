@@ -65,7 +65,7 @@ export function unpackAtlas(packed,side,tile){
  */
 export class RenderMemoryManager{
  constructor({mobile=false,deferSceneRetirement=false}={}){
-  this.deferSceneRetirement=deferSceneRetirement;this.sceneRetirements=new Map();this.frameSerial=0;this.retirementQueued=0;this.retirementCancelled=0;
+  this.deferSceneRetirement=deferSceneRetirement;this.sceneRetirements=new Map();this.frameSerial=0;this.retirementQueued=0;this.retirementCancelled=0;this.visibilityEpoch=0;this.visibilityOpen=false;
   this.retireLimit=mobile?2:4;this.maintenanceMs=mobile?1.5:3;
   this.counts=Object.create(null);this.wakes=Object.create(null);
   this.poolSnapshot={idle:0,reserved:0,surplus:0,eligible:0,estimatedBufferBytes:0};
@@ -75,17 +75,22 @@ export class RenderMemoryManager{
  beginFrame(){this.frameSerial++;this.beginMaintenance();}
  // A skipped GPU frame observes no new visibility. Keep the latest valid
  // candidates until the next actual visibility pass rather than losing them.
- beginVisibilityPass(){this.sceneRetirements.clear();}
+ beginVisibilityPass(){if(this.visibilityOpen)this.endVisibilityPass();this.visibilityEpoch++;this.visibilityOpen=true;}
+ endVisibilityPass(){if(!this.visibilityOpen)return;this.visibilityOpen=false;for(const [key,job] of this.sceneRetirements)if(job.epoch!==this.visibilityEpoch)this.cancelSceneRetirement(key);}
  beginMaintenance(){this.frameRetires=0;this.frameMaintenanceMs=0;}
  // Observed candidates are scoped to the last live frame, never a long-lived
  // queue of resources that could become visible or be deleted in the meantime.
  queueSceneRetirement(key,kind,dispose,valid){
   if(this.sceneRetirements.size>=32&&!this.sceneRetirements.has(key))return false;
-  if(!this.sceneRetirements.has(key))this.retirementQueued++;
-  this.sceneRetirements.set(key,{kind,dispose,valid});return true;
+  const job=this.sceneRetirements.get(key);
+  // Preserve FIFO order and reuse the entry if the same cold resource is
+  // observed again. Stale visibility is removed at the end of the pass.
+  if(job){job.kind=kind;job.dispose=dispose;job.valid=valid;job.epoch=this.visibilityEpoch;}
+  else{this.retirementQueued++;this.sceneRetirements.set(key,{kind,dispose,valid,epoch:this.visibilityEpoch});}
+  return true;
  }
  cancelSceneRetirement(key){if(this.sceneRetirements.delete(key))this.retirementCancelled++;}
- advanceSceneRetirement(limit=Infinity){let n=0;for(const [key,job] of this.sceneRetirements){
+ advanceSceneRetirement(limit=Infinity){this.endVisibilityPass();let n=0;for(const [key,job] of this.sceneRetirements){
   if(n>=limit)break;
   if(!job.valid()){this.cancelSceneRetirement(key);continue;}
   if(!this.retire(job.kind,job.dispose))break;
