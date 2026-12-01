@@ -66,8 +66,12 @@ export function updateArtworkTitleVisibility(root,viewerPosition,force=false){
  const distance=viewerPosition?.isVector3?
   root.getWorldPosition(titleArtWorld).distanceTo(viewerPosition):Infinity;
  const appearance=root.userData.appearance;
- const alpha=force||root.userData.editing?1:
+ const reveal=THREE.MathUtils.clamp(Number(appearance?.labelRevealDistance)||LABEL_STYLE_DEFAULTS.labelRevealDistance,3,80);
+ const alpha=force||root.userData.editing?1:distance>=reveal?0:
   titleOpacityByDistance(distance,appearance?.labelRevealDistance,appearance?.labelNearFadeDistance,appearance?.labelNearMinOpacity,titleDistanceToAvatar(plate,viewerPosition));
+ // Zero opacity sprites still enter Three's render lists and issue draws.
+ // The full plate and lettering remain resident and immediately reappear.
+ plate.visible=alpha>0;
  if(plate.material.opacity!==alpha)plate.material.opacity=alpha;
  const text=plate.userData.textSprite;
  if(text?.material&&text.material.opacity!==alpha)text.material.opacity=alpha;

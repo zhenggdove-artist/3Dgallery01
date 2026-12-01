@@ -489,23 +489,31 @@ export class TempleUI extends EventTarget{
   updateQuickCooldown(){let active=false;for(const b of document.querySelectorAll('#comfort-hotbar [data-quick-use]')){const overlay=b.querySelector('.comfort-cooldown');if(!overlay)continue;const remaining=Math.max(0,(this.quickCooldownUntil?.[Number(b.dataset.quickUse)]||0)-Date.now());active||=remaining>0;overlay.hidden=!remaining;overlay.textContent=remaining?(remaining/1000).toFixed(1):'';b.disabled=!!remaining||b.classList.contains('depleted');}if(!active)clearInterval(this.quickCooldownTimer);}
   renderRoster(){
     const box=$('player-roster');if(!box)return;
-    const team=this.teamKeys||new Set(),signature=JSON.stringify(this.players.map(p=>[p.key,p.name,p.role,p.profile?.hp,p.profile?.maxHp,team.has(p.key)]));
-    if(this.rosterSignature===signature)return;this.rosterSignature=signature;
-    box.replaceChildren();
-    for(const p of this.players.filter(player=>player.role==='fighter').sort((a,b)=>Number(team.has(b.key))-Number(team.has(a.key))).slice(0,4)){
-      const max=Math.max(1,Number(p.profile?.maxHp)||100),hp=Math.max(0,Number(p.profile?.hp)||0);
-      const row=document.createElement('div');row.className='roster-player'+(p.key===this.self?.key?' roster-self':'');
-      const label=document.createElement('div');label.className='roster-title';
-      const name=document.createElement('span');name.className='roster-name';name.textContent=p.name||'PLAYER';
-      const score=document.createElement('small');score.textContent=p.role==='spectator'?'SPECTATOR':Math.ceil(hp)+' / '+max;
-      label.append(name,score);
-      const track=document.createElement('div');track.className='roster-track';
-      track.setAttribute('role','progressbar');track.setAttribute('aria-label',(p.name||'PLAYER')+' health');
-      track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax',String(max));track.setAttribute('aria-valuenow',String(hp));
-      const fill=document.createElement('i');fill.style.width=(p.role==='spectator'?0:Math.min(100,hp/max*100))+'%';
-      if(team.has(p.key))fill.style.background='#399bff';else if(hp/max<.25)fill.className='critical';track.append(fill);row.append(label,track);box.append(row);
+    const team=this.teamKeys,players=this.players.filter(p=>p.role==='fighter').sort((a,b)=>Number(!!team?.has(b.key))-Number(!!team?.has(a.key))).slice(0,4);
+    const rows=this.rosterRows??=new Map(),live=new Set();let layoutChanged=false;
+    const setAttr=(node,key,value)=>{const text=String(value);if(node.getAttribute(key)!==text)node.setAttribute(key,text);};
+    for(let i=0;i<players.length;i++){
+      const p=players[i];live.add(p.key);let e=rows.get(p.key);
+      if(!e){
+        const row=document.createElement('div'),label=document.createElement('div'),name=document.createElement('span'),score=document.createElement('small'),track=document.createElement('div'),fill=document.createElement('i');
+        label.className='roster-title';name.className='roster-name';track.className='roster-track';track.setAttribute('role','progressbar');track.setAttribute('aria-valuemin','0');label.append(name,score);track.append(fill);row.append(label,track);
+        e={row,name,score,track,fill};rows.set(p.key,e);layoutChanged=true;
+      }
+      if(box.children[i]!==e.row){box.insertBefore(e.row,box.children[i]||null);layoutChanged=true;}
+      const label=p.name||'PLAYER',className='roster-player'+(p.key===this.self?.key?' roster-self':''),max=Math.max(1,Number(p.profile?.maxHp)||100),hp=Math.max(0,Number(p.profile?.hp)||0),score=Math.ceil(hp)+' / '+max;
+      if(e.row.className!==className)e.row.className=className;
+      if(e.name.textContent!==label)e.name.textContent=label;
+      if(e.score.textContent!==score)e.score.textContent=score;
+      setAttr(e.track,'aria-label',label+' health');setAttr(e.track,'aria-valuemax',max);setAttr(e.track,'aria-valuenow',hp);
+      const width=Math.min(100,hp/max*100)+'%',isTeam=!!team?.has(p.key);
+      if(e.lastWidth!==width){e.fill.style.width=width;e.lastWidth=width;}
+      if(e.team!==isTeam){e.fill.style.background=isTeam?'#399bff':'';e.team=isTeam;}
+      e.fill.classList.toggle('critical',!isTeam&&hp/max<.25);
     }
-    this.scheduleRosterLayout();
+    for(const [key,e] of rows)if(!live.has(key)){e.row.remove();rows.delete(key);layoutChanged=true;}
+    // All rows have fixed height/width and single-line labels. HP changes
+    // cannot alter roster bounds, so no forced layout or node replacement.
+    if(layoutChanged)this.scheduleRosterLayout();
   }
   scheduleRosterLayout(){
     cancelAnimationFrame(this.rosterLayoutFrame||0);
