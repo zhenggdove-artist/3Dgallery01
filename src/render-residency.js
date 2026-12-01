@@ -82,7 +82,8 @@ export class RenderMemoryManager{
   this.sceneRetirements.set(key,{kind,dispose,valid});return true;
  }
  cancelSceneRetirement(key){if(this.sceneRetirements.delete(key))this.retirementCancelled++;}
- advanceSceneRetirement(){let n=0;for(const [key,job] of this.sceneRetirements){
+ advanceSceneRetirement(limit=Infinity){let n=0;for(const [key,job] of this.sceneRetirements){
+  if(n>=limit)break;
   if(!job.valid()){this.cancelSceneRetirement(key);continue;}
   if(!this.retire(job.kind,job.dispose))break;
   this.sceneRetirements.delete(key);n++;
@@ -94,7 +95,7 @@ export class RenderMemoryManager{
   this.counts[kind]=(this.counts[kind]||0)+1;return true;
  }
  recordWake(kind){this.wakes[kind]=(this.wakes[kind]||0)+1;}
- sweepPools(groups,now,scene=null,account=true){
+ sweepPools(groups,now,scene=null,account=true,limit=Infinity){
   const candidates=[];let idle=0,reserved=0;
   for(const g of groups){
    idle+=g.list.length;reserved+=Math.min(g.keep,g.list.length);
@@ -107,15 +108,15 @@ export class RenderMemoryManager{
   candidates.sort((a,b)=>a.since-b.since);
   this.retireCandidates=candidates;
   this.poolSnapshot={...this.poolSnapshot,idle,reserved,surplus:Math.max(0,idle-reserved),eligible:candidates.length};
-  const retired=this.advancePoolRetirement();
+  const retired=this.advancePoolRetirement(limit);
   if(account&&!this.accounting){const roots=[];for(const g of groups)for(const e of g.list){const root=g.root(e);if(root&&!root.parent)roots.push(sampleRef(root));}this.accounting={stack:roots,seen:new WeakSet(),bytes:0,nodes:0,scene,phase:'pools',textures:new WeakSet(),textureCount:0,textureBytes:0};}
   return retired;
  }
  // Finish already eligible retirement over later frames, not only at 5-second
  // sampling boundaries. Revalidate pool membership, age and reserved count.
- advancePoolRetirement(){
+ advancePoolRetirement(limit=Infinity){
   let retired=0;
-  while(this.retireCandidates.length&&this.frameRetires<this.retireLimit&&this.frameMaintenanceMs<this.maintenanceMs){
+  while(retired<limit&&this.retireCandidates.length&&this.frameRetires<this.retireLimit&&this.frameMaintenanceMs<this.maintenanceMs){
    const {g,ref,since}=this.retireCandidates[0],e=sampleNode(ref),i=e?g.list.indexOf(e):-1;
    if(i<0||(g.isReserved?g.isReserved(i):i<g.keep)||g.root(e)?.parent||g.since(e)!==since){this.retireCandidates.shift();continue;}
    if(!this.retire(g.kind,()=>{g.list.splice(i,1);g.dispose(e);}))break;
