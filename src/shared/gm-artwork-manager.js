@@ -5,7 +5,7 @@ export function gmArtworkGroups(world,players=[],known=new Map()){
  const groups=new Map(),removed=new Set(world?.removedArtworkIds||[]);
  const records=[...PLATFORMS.map((p,i)=>({id:p.id,title:'Original '+(i+1),original:true})),...(world?.customArtworks||[])];
  for(const a of records){if(removed.has(a.id))continue;const key=a.original?'original':a.owner?'owner:'+a.owner:'unknown';
-  const label=a.original?'預設作品':names.get(a.owner)?.name||a.uploaderName||'未知上傳者';
+  const label=a.original?'Original Artworks':names.get(a.owner)?.name||a.uploaderName||'Unknown Uploader';
   let group=groups.get(key);if(!group)groups.set(key,group={key,label,works:[]});
   const l=world?.artworkLayout?.[a.id];group.works.push({id:a.id,title:l?.title??a.title,author:l?.author??a.author??'',original:!!a.original});
  }
