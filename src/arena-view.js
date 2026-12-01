@@ -1,5 +1,5 @@
 import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
-import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireVideoWorkerScratch,videoScratchDiagnostics} from './artwork-video-view.js';
+import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireVideoWorkerScratch,videoScratchDiagnostics,artworkVideoGain,setArtworkVideoAudio} from './artwork-video-view.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {registerRenderOwner} from './shared-render-resources.js';
@@ -562,8 +562,20 @@ export class TempleArena{
     for(const root of this.artworks.values()){
      if(root.userData.titlePlate)updateArtworkTitleVisibility(root,viewerRoot?.position);
      const video=artworkVideoOwners.get(root);if(!video)continue;
-     const wanted=root.visible&&!document.hidden&&camera.position.distanceToSquared(root.position)<900;
-     setArtworkVideoPlaying(video,wanted,performance.now());
+     const audioSettings=this.world?.audioSettings?.artworkVideo;
+     const audioNow=performance.now(),radius=audioSettings?.distance??20;
+     const enabled=root.userData.record?.audioEnabled===true;
+     // Reuse existing traversal; silent uploads never compute audio distance.
+     if(enabled&&root.visible&&!document.hidden&&viewerRoot){
+      const volume=audioSettings?.volumes?.[root.userData.platformId]??1;
+      if(audioNow>=(video.nextAudioAt||0)||video.audioRadius!==radius||video.audioVolume!==volume){
+       video.nextAudioAt=audioNow+100;video.audioRadius=radius;video.audioVolume=volume;
+       video.desiredAudio=artworkVideoGain(viewerRoot.position.distanceToSquared(root.position),radius,volume);
+       video.audible=setArtworkVideoAudio(video,video.desiredAudio,this.gameAudio);
+      }
+     }else if(video.audioGain||video.audible){setArtworkVideoAudio(video,0,this.gameAudio);video.audible=false;video.nextAudioAt=0;}
+     const wanted=root.visible&&!document.hidden&&(camera.position.distanceToSquared(root.position)<900||video.audible);
+     setArtworkVideoPlaying(video,wanted,audioNow);
     }
     if(this.monster?.visible&&this.world?.monster?.position){
       const before=this.monster.position.clone();
@@ -634,7 +646,7 @@ export class TempleArena{
   }
   retireIdleMediaScratch(now,manager){return retireVideoWorkerScratch(now,manager);}
   videoScratchDiagnostics(){return videoScratchDiagnostics();}
-  pauseArtworkVideos(){for(const roots of [this.artworks.values(),this.buildPreview?.children||[]])for(const root of roots){const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,false,performance.now());updateArtworkVideoFrame(video,false);}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
+  pauseArtworkVideos(){for(const roots of [this.artworks.values(),this.buildPreview?.children||[]])for(const root of roots){const video=artworkVideoOwners.get(root);if(video){setArtworkVideoAudio(video,0,this.gameAudio);video.audible=false;video.nextAudioAt=0;setArtworkVideoPlaying(video,false,performance.now());updateArtworkVideoFrame(video,false);}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
   artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.width,height:s.height,route:s.route,pending:!!s.capture,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,error:s.error}]:[];});}
   artworkRenderDefinitions(){
    // Only custom artwork definitions and layout affect this render cache.

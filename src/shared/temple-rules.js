@@ -661,6 +661,18 @@ export function applyAction(world,actor,body,context={}){
   if(body.action==='delete-own-artwork')return removeOwnArtwork(world,actor,body.id);
   if(body.action==='gm-remove-artworks')return removeSelectedArtworks(world,profile.admin&&actor.admin===true,body.ids);
   if(body.action==='reset-player-artworks')return resetPlayerArtworks(world,profile.admin,now);
+   if(body.action==='gm-video-audio'){
+    if(!profile.admin||actor.admin!==true)return {error:'GM only'};
+    const current=world.audioSettings?.artworkVideo||{},value=body.value;
+    if(typeof value!=='number'||!Number.isFinite(value))return {error:'Invalid video audio value'};
+    const videos=(world.customArtworks||[]).filter(a=>a.type==='video');
+    const volumes=Object.fromEntries(videos.filter(a=>Object.hasOwn(current.volumes||{},a.id)).map(a=>[a.id,current.volumes[a.id]]));
+    let distance=current.distance??20;
+    if(body.id===undefined){if(value<3||value>80)return {error:'Video sound distance must be 3–80'};distance=value;}
+    else{if(!videos.some(a=>a.id===body.id)||value<0||value>1)return {error:'Invalid video artwork or volume'};volumes[body.id]=Math.round(value*100)/100;}
+    world.audioSettings??={};world.audioSettings.artworkVideo={distance,volumes};world.revision=(world.revision||0)+1;
+    return {notice:'Video audio saved'};
+   }
    if(body.action==='gm-audio-setting'){
     if(!profile.admin)return {error:'GM only'};
     const key=String(body.key||'');const value=Number(body.value);

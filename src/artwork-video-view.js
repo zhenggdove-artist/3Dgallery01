@@ -129,6 +129,29 @@ function observeFrame(s){
  try{s.request=s.video.requestVideoFrameCallback(()=>{s.request=null;if(s.disposed||!s.wanted||!s.copyVisible)return;s.dirty=true;s.decoded=true;scheduleCapture(s);observeFrame(s);});}
  catch{s.callbackFailed=true;}
 }
+// One source/gain per opted-in video, sharing the game's audio context.
+export function artworkVideoGain(distanceSquared,radius,volume){
+ if(!(radius>0)||!(volume>0)||distanceSquared>=radius*radius)return 0;
+ const t=1-Math.sqrt(Math.max(0,distanceSquared))/radius;
+ return Math.min(1,Math.max(0,volume))*t*t*(3-2*t);
+}
+export function setArtworkVideoAudio(s,gain,audio){
+ if(!s||s.disposed)return false;
+ gain=Math.round(Math.max(0,Math.min(1,gain))*1000)/1000;
+ const ctx=audio?.context;
+ if(gain>0&&!s.audioGain&&!s.audioError&&ctx?.state==='running'&&audio.master){
+  try{
+   const node=ctx.createGain();node.gain.value=0;
+   const source=ctx.createMediaElementSource(s.video);
+   source.connect(node);node.connect(audio.master);
+   s.audioSource=source;s.audioGain=node;s.audioLevel=0;
+  }catch(error){s.audioError=String(error.message||error);}
+ }
+ if(!s.audioGain){if(!s.video.muted)s.video.muted=true;return false;}
+ if(gain!==s.audioLevel){s.audioGain.gain.setTargetAtTime(gain,ctx.currentTime,.06);s.audioLevel=gain;}
+ if(s.video.muted)s.video.muted=false;
+ return gain>0;
+}
 export function setArtworkVideoPlaying(s,wanted,now){
  if(!s||s.disposed)return;const v=s.video;
  if(!wanted){if(s.wanted||!v.paused){s.wanted=false;cancelFrame(s);v.pause();}return;}
@@ -218,6 +241,7 @@ export function releaseArtworkVideo(root){
  artworkVideoOwners.delete(root);
  releaseWearable(s,()=>{
   s.disposed=true;s.wanted=false;cancelFrame(s);s.video.pause();s.ready=null;
+  s.audioSource?.disconnect();s.audioGain?.disconnect();s.audioSource=s.audioGain=null;s.video.muted=true;
   s.texture?.dispose();if(s.texture)s.texture.image={data:null,width:0,height:0};
   if(s.canvas)s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;
   if(--owners===0){stopWorker(Error('No remaining video artworks'));clearFallbackScratch();}
