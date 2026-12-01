@@ -38,7 +38,7 @@ const EMPTY_CITY_DAMAGE=Object.freeze({}),EMPTY_PLANTS=Object.freeze([]);
 
 export class TempleArena{
   constructor(scene,renderer){
-    this.scene=scene;this.renderer=renderer;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
+    this.scene=scene;this.renderer=renderer;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
     this.heartDrops=new Map();this.artworks=new Map();this.localArtworkFlights=new Map();this.coinMesh=null;this.dropMesh=null;this.dropIds=[];this.dropCoinFlights=[];this.coinFlights=new Map();this.pickupPreviews=new PickupPreviewLedger(entry=>this.cancelPickupPreview(entry));this.structureGroup=new THREE.Group();this.structureGroup.name='Persistent structures';scene.add(this.structureGroup);this.plantGroup=new THREE.Group();this.plantGroup.name='Permanent message plants';scene.add(this.plantGroup);
     this.mixers=[];this.lightPool=[];this.lastLightUpdate=0;this.stairs=[];this.shared={};this.monster=null;this.monsterMixer=null;this.throwClones=[];this.buildPreview=null;this.debrisBursts=[];this.collapsingShells=[];this.destroyedEffects=new Set();this.structureHitTimes=new Map();this.seenStructureHits=new Set();this.presentation=new ReletterPresentation(scene);this.grass=null;this.defaultLayout={};this.adventure=new AdventureView(scene,id=>this.pickupPreviews.has('pickup-drop',id));this.islandEnemies=new IslandEnemies(scene);
   }
@@ -49,7 +49,27 @@ export class TempleArena{
       this.loader.loadAsync('./temple-assets/character.temple.glb'),this.loader.loadAsync('./temple-assets/coin_small.temple.glb'),this.islandEnemies.load(),artTask
     ]);
     character.animations=character.animations.map(inPlaceLocomotion);
-    this.characterAsset=character;this.coinAsset=coin;this.createCoinInstances();progress(.85,'All models loaded');
+    this.characterAsset=character;this.coinAsset=coin;this.createCoinInstances();this.bootModelsLoaded=true;this.releaseIdleModelDecoder();progress(.85,'All models loaded');
+  }
+  // GLTFLoader resolves only after its meshes have been decoded and the
+  // transferred typed arrays belong to the geometry. Terminate idle Draco
+  // WASM workers instead of keeping their native linear memory for gameplay.
+  // A fresh decoder is installed for subsequent uploads; never terminate a
+  // decoder while any model parse is still using it.
+  releaseIdleModelDecoder(){
+    const old=this.dracoLoader;
+    if(!this.bootModelsLoaded||this.modelDecodeJobs||!old?.decoderPending)return 0;
+    const count=old.workerPool.length;
+    old.dispose();
+    this.decoderWorkersReleased+=count;
+    this.dracoLoader=new DRACOLoader().setDecoderPath('./vendor/three/examples/jsm/libs/draco/');
+    this.loader.setDRACOLoader(this.dracoLoader);
+    return count;
+  }
+  async parseArtworkModel(buffer){
+    this.modelDecodeJobs++;
+    try{return await this.loader.parseAsync(buffer,'');}
+    finally{this.modelDecodeJobs--;this.releaseIdleModelDecoder();}
   }
   buildEnvironment(){
     this.insects=createPlantInsects(this.scene);
