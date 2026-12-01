@@ -158,6 +158,20 @@ void main(){
 }`;
 const GRASS_TILE=24,GRASS_BOUND_PAD=13;
 export const MEADOW_COUNTS=Object.freeze({mobile:37500,desktop:97500,outerMobile:110000,outerDesktop:250000});
+// The shader only pushes a blade if its root is within uPushRadius of a
+// player. Count only players that could influence this tile, using a padded
+// rectangle (never an approximate distance to its center). The old global
+// six-player envelope remains the upper bound and invalid inputs fall back
+// to it. All blade/flower coordinates, order and shader arithmetic stay intact.
+export function tilePushCount(tile,players,count,radius){
+ if(!Number.isFinite(radius)||radius<0||!Number.isInteger(count)||count<0||count>6)return 6;
+ const r=radius+.02;let n=0;
+ for(let i=0;i<count;i++){
+  const p=players[i];if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z))return 6;
+  if(p.x>=tile.minX-r&&p.x<=tile.maxX+r&&p.z>=tile.minZ-r&&p.z<=tile.maxZ+r)n++;
+ }
+ return n;
+}
 class GrassVisibility{
  constructor(geometry,seed,count){
   this.geometry=geometry;this.count=count;const tileOf=new Uint16Array(count);
@@ -190,33 +204,49 @@ class GrassVisibility{
   this.buffer=new THREE.InstancedInterleavedBuffer(this.packed.slice(),6,1).setUsage(THREE.DynamicDrawUsage);
   for(const [name,size,offset] of [['aOffset',2,0],['aHeight',1,2],['aAngle',1,3],['aPhase',1,4],['aShade',1,5]])
    geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(this.buffer,size,offset));
-  geometry.instanceCount=count;this.density=1;this.packedSpans=this.boxes.map(tile=>tile.selected);this.nextSpans=[];
+  geometry.instanceCount=count;this.density=1;this.packedSpans=this.boxes.map(tile=>tile.selected);this.nextSpans=[];this.stats={repacks:0,copiedBytes:0,dirtyBytes:0};this.pushTiles=0;
  }
  setDensity(density){
   if(density===this.density)return;this.density=density;
   // Density changes only on GM settings, not each camera frame.
   // Keep the selection deterministic and nested as density increases.
-  if(density>0&&density<1&&!this.filtered)this.filtered=new Float32Array(this.packed.length);
+  const selected=i=>(Math.imul(i/6+1,0x9e3779b1)>>>0)/4294967296<density;
+  if(density>0&&density<1){
+   let size=0;for(let i=0;i<this.packed.length;i+=6)if(selected(i))size+=6;
+   // A density filter is not a second full meadow. Keep only selected records;
+   // reuse capacity for small GM slider changes and drop it when disabled/full.
+   if(!this.filtered||this.filtered.length<size||this.filtered.length>size*2)this.filtered=new Float32Array(size);
+  }else this.filtered=null;
+  let n=0;
   for(const tile of this.boxes){
    if(density===1){tile.selected=tile.full;continue;}
    if(density===0){tile.selected=tile.full.subarray(0,0);continue;}
-   let n=tile.start;
-   for(let i=tile.start;i<tile.cursor;i+=6)if((Math.imul(i/6+1,0x9e3779b1)>>>0)/4294967296<density){
+   const start=n;
+   for(let i=tile.start;i<tile.cursor;i+=6)if(selected(i)){
     for(let k=0;k<6;k++)this.filtered[n+k]=this.packed[i+k];n+=6;
    }
-   tile.selected=this.filtered.subarray(tile.start,n);
+   tile.selected=this.filtered.subarray(start,n);
   }
   this.repack();this.lastView=null;
  }
- prepare(frustum,length,pad){
-  let needed=0,uncovered=false;const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad;
+ prepare(frustum,length,pad,influence=null){
+  let needed=0,uncovered=false,pushTiles=0;
+  const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad||this.basePad!==influence?.basePad||this.perPlayerPad!==influence?.perPlayerPad;
+  const influenceChanged=this.influenceRevision!==influence?.revision||this.influenceRadius!==influence?.radius||boundsChanged;
   for(let i=0;i<this.boxes.length;i++){
    const tile=this.boxes[i],{box,count}=tile;
-   if(boundsChanged){box.min.set(tile.minX-pad,-.1,tile.minZ-pad);box.max.set(tile.maxX+pad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+pad);}
+   const pushes=influenceChanged?(influence?(influence.perPlayerPad>0?tilePushCount(tile,influence.players,influence.count,influence.radius):0):6):tile.pushes;
+   if(boundsChanged||tile.pushes!==pushes){
+    const localPad=influence?Math.min(pad,influence.basePad+pushes*influence.perPlayerPad):pad;
+    box.min.set(tile.minX-localPad,-.1,tile.minZ-localPad);box.max.set(tile.maxX+localPad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+localPad);
+    tile.pushes=pushes;
+   }
+   if(pushes)pushTiles++;
    const visible=frustum.intersectsBox(box);this.next[i]=+visible;
    if(visible){needed+=count;uncovered||=!this.active[i];}
   }
-  this.boundsLength=length;this.boundsPad=pad;
+  this.boundsLength=length;this.boundsPad=pad;this.basePad=influence?.basePad;this.perPlayerPad=influence?.perPlayerPad;
+  this.influenceRevision=influence?.revision;this.influenceRadius=influence?.radius;this.pushTiles=pushTiles;
   // A previous superset is safe when it still contains the visible tiles.
   // Don't upload new buffers for minor movement while turning or shaking.
   if(!uncovered&&needed>=this.covered*.74)return;
@@ -225,8 +255,9 @@ class GrassVisibility{
  repack(){
   const {geometry,buffer,active,boxes}=this,next=this.nextSpans;next.length=0;
   for(let i=0;i<boxes.length;i++)if(active[i]&&boxes[i].selected.length)next.push(boxes[i].selected);
-  geometry.instanceCount=repackVisibleSpans(buffer,this.packedSpans,next)/6;
-  this.nextSpans=this.packedSpans;this.packedSpans=next;
+  this.stats.repacks++;
+  geometry.instanceCount=repackVisibleSpans(buffer,this.packedSpans,next,this.stats)/6;
+  this.nextSpans=this.packedSpans;this.packedSpans=next;this.nextSpans.length=0;
  }
 }
 // One tileable mipmapped texture encodes soil granules, compacted earth,
@@ -308,6 +339,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   this.outerCanopy.name='Full city meadow and textured natural soil';
   this.outerCanopy.rotation.x=-Math.PI/2;this.outerCanopy.position.y=.007;scene.add(this.outerCanopy);
   // The grass edge meets the full-sphere nebula directly. No ocean or horizon mesh.
+  this.influenceRevision=0;this.tileInfluence={players:positions,count:0,radius:0,basePad:0,perPlayerPad:0,revision:0};
   this.visibilityPairs=[[this.mesh,this.innerVisibility],[this.outerMesh,this.outerVisibility],[this.flowerMesh,this.flowerVisibility],[this.outerFlowerMesh,this.outerFlowerVisibility]];
   this.setTerrainStyle({});
  }
@@ -327,13 +359,17 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
    const u=mesh.material.uniforms,length=u.uGrassLength.value;
    // Exact conservative displacement envelope: blade width + maximum wind +
    // six simultaneous pushes, multiplied by the highest authored bend weight.
-   const pad=data.maxR*u.uPlantWidth.value+(.34*u.uWindStrength.value+6*1.05*u.uPushStrength.value)*data.maxT**2+.06;
+   const bend=data.maxT**2,basePad=data.maxR*u.uPlantWidth.value+.34*u.uWindStrength.value*bend+.06,perPlayerPad=1.05*u.uPushStrength.value*bend;
+   const pad=data.maxR*u.uPlantWidth.value+(.34*u.uWindStrength.value+6*1.05*u.uPushStrength.value)*bend+.06;
    mesh.updateWorldMatrix(true,false);
    local.multiplyMatrices(view,mesh.matrixWorld);
-   if(data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad)continue;
+   const influence=this.tileInfluence;
+   influence.count=u.uPlayerCount.value;influence.radius=u.uPushRadius.value;influence.revision=this.influenceRevision;
+   influence.basePad=basePad;influence.perPlayerPad=perPlayerPad;
+   if(data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad&&data.basePad===basePad&&data.perPlayerPad===perPlayerPad&&data.influenceRevision===influence.revision&&data.influenceRadius===influence.radius)continue;
    (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;
    // Identity world transforms share the exact camera frustum.
-   data.prepare(local.equals(view)?worldFrustum:frustum.setFromProjectionMatrix(local),length,pad);
+   data.prepare(local.equals(view)?worldFrustum:frustum.setFromProjectionMatrix(local),length,pad,influence);
   }
  }
  setDistanceFog(fog){const u=this.mesh.material.uniforms;fog.color.getRGB(u.uDistanceFogColor.value,THREE.SRGBColorSpace);u.uDistanceFogDensity.value=fog.density;}
@@ -353,13 +389,15 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
  }
  update(time,roots){
   const uniform=this.mesh.material.uniforms;uniform.uTime.value=time;
-  let i=0,minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
+  let i=0,minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity,changed=false;
   for(const root of roots.values()){
    if(i>=6)break;if(!root?.visible)continue;
-   const pos=root.position;uniform.uPlayers.value[i].copy(pos);i++;
+   const pos=root.position,previous=uniform.uPlayers.value[i];if(previous.x!==pos.x||previous.z!==pos.z)changed=true;previous.copy(pos);i++;
    minX=Math.min(minX,pos.x);minZ=Math.min(minZ,pos.z);maxX=Math.max(maxX,pos.x);maxZ=Math.max(maxZ,pos.z);
   }
+  if(changed||uniform.uPlayerCount.value!==i)this.influenceRevision++;
   uniform.uPlayerCount.value=i;uniform.uPlayerBounds.value.set(i?minX:0,i?minZ:0,i?maxX:0,i?maxZ:0);
  }
+ visibilityDiagnostics(){return this.visibilityPairs.map(([mesh,d])=>({name:mesh.name,instances:mesh.geometry.instanceCount,tiles:d.boxes.length,pushTiles:d.pushTiles,sourceBytes:d.packed.byteLength,streamBytes:d.buffer.array.byteLength,filterBytes:d.filtered?.byteLength||0,...d.stats}));}
  dispose(){this.flowerMesh.removeFromParent();this.flowerMesh.geometry.dispose();this.outerFlowerMesh.removeFromParent();this.outerFlowerMesh.geometry.dispose();this.flowerMesh.material.dispose();this.mesh.removeFromParent();this.mesh.geometry.dispose();this.outerMesh.removeFromParent();this.outerMesh.geometry.dispose();this.mesh.material.dispose();this.canopy.removeFromParent();this.canopy.geometry.dispose();this.outerCanopy.removeFromParent();this.outerCanopy.geometry.dispose();this.canopy.material.dispose();this.groundTexture.dispose();}
 }
