@@ -35,7 +35,7 @@ test('scene retirement never runs in the render path, stale and visible candidat
  assert.equal(sleeps,0);assert.equal(manager.sceneRetirements.size,1);
  run(false,15001);manager.beginMaintenance();assert.equal(manager.advanceSceneRetirement(),0);assert.equal(sleeps,0);
  run(true,15002);run(true,30002);live=false;manager.beginMaintenance();assert.equal(manager.advanceSceneRetirement(),0);
- live=true;run(true,30003);manager.beginFrame();assert.equal(manager.advanceSceneRetirement(),0);
+ live=true;run(true,30003);manager.beginFrame();manager.beginVisibilityPass();assert.equal(manager.advanceSceneRetirement(),0);
  run(true,30004);manager.beginMaintenance();assert.equal(manager.advanceSceneRetirement(1),1);assert.equal(sleeps,1);assert.equal(state.dormant,true);
  run(false,30005);assert.equal(wakes,1);assert.equal(state.dormant,false);
 });

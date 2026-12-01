@@ -38,6 +38,7 @@ export function publishArtBomb(world,profile,actor,body,now=Date.now()){
   type:media.type.startsWith('image/')?'image':media.type.startsWith('video/')?'video':'model',
   mime:media.type,position:[...p],createdAt:now,owner:actor.key,uploaderName:String(profile.name||actor.name||'').slice(0,100),version:1,bomb:true
  };
+ if(entry.type==='video')entry.audioEnabled=record.audioEnabled===true;
  world.customArtworks.push(entry);
  world.artworks??={};world.artworks[id]={availableAt:0,holder:null,throwEvent:null};
  world.artworkLayout??={};world.artworkLayout[id]={position:[...p],rotation:[0,0,0],scale:[size,size,size],appearance,revision:1,updatedAt:now};

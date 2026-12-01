@@ -72,7 +72,10 @@ export class RenderMemoryManager{
   this.accountNodeLimit=mobile?48:96;this.accounting=null;this.accountedNodes=0;this.sceneSnapshot=null;this.retireCandidates=[];this.poolScan=null;
   this.beginFrame();
  }
- beginFrame(){this.frameSerial++;this.sceneRetirements.clear();this.beginMaintenance();}
+ beginFrame(){this.frameSerial++;this.beginMaintenance();}
+ // A skipped GPU frame observes no new visibility. Keep the latest valid
+ // candidates until the next actual visibility pass rather than losing them.
+ beginVisibilityPass(){this.sceneRetirements.clear();}
  beginMaintenance(){this.frameRetires=0;this.frameMaintenanceMs=0;}
  // Observed candidates are scoped to the last live frame, never a long-lived
  // queue of resources that could become visible or be deleted in the meantime.
