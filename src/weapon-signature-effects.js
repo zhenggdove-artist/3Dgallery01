@@ -40,7 +40,15 @@ export class WeaponSignatureEffects {
   const index=this.active.indexOf(e);if(index<0)return;
   this.active.splice(index,1);e.obj.removeFromParent();
   let list=this.recycled.get(e.key);
-  if(e.key&&(!list||list.length<3)&&this.recycledCount<15){
+  const reserve=this.warmReserve.get(e.key)||0;
+  if(e.key&&(list?.length||0)<reserve&&this.recycledCount>=15){
+   for(const [key,other] of this.recycled){if(other.length<=(this.warmReserve.get(key)||0))continue;
+    this.recycledCount--;this.disposeGroup(other.pop());break;
+   }
+  }
+  // A first-use buffer must return to its own reserve even if other skills
+  // filled the shared idle pool while it was active.
+  if(e.key&&((list?.length||0)<reserve||(!list||list.length<3)&&this.recycledCount<15)){
    if(!list){list=[];this.recycled.set(e.key,list);}
    e.obj.userData.templeIdleSince=performance.now();list.push(e.obj);this.recycledCount++;return;
   }
@@ -66,7 +74,7 @@ export class WeaponSignatureEffects {
    await renderer.compileAsync(stage,camera);
    if(typeof renderer.getRenderTarget==='function'&&typeof renderer.setRenderTarget==='function'&&typeof renderer.render==='function'){
     const target=new THREE.WebGLRenderTarget(32,32),prior=renderer.getRenderTarget();
-    try{renderer.setRenderTarget(target);renderer.render(stage,camera);}finally{renderer.setRenderTarget(prior);target.dispose();}
+    try{renderer.setRenderTarget(target);await renderer.compileAsync(stage,camera,this.scene);renderer.render(stage,camera);}finally{renderer.setRenderTarget(prior);target.dispose();}
    }
   }finally{
    for(const e of [...this.active])this.remove(e);
