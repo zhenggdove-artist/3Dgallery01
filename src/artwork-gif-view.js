@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {registerRenderOwner,releaseWearable} from './shared-render-resources.js';
 import {parseArtworkGif,GifCompositor,GIF_MAX_BYTES} from './shared/artwork-gif.js';
 export const artworkGifOwners=new WeakMap();
 export async function loadGifArtwork(root,url,signal){
@@ -9,7 +10,7 @@ export async function loadGifArtwork(root,url,signal){
  texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;
  const state={gif,canvas,texture,farSince:null,dormant:false,compositor:null,ctx:null,image:null,index:0,repeats:0,nextAt:null,finished:false};
  try{wakeGif(state);}catch(e){texture.dispose();canvas.width=canvas.height=0;throw e;}
- artworkGifOwners.set(root,state);return {texture,width:gif.width,height:gif.height};
+ registerRenderOwner(state,'gif');artworkGifOwners.set(root,state);return {texture,width:gif.width,height:gif.height};
 }
 function wakeGif(s){
  s.canvas.width=s.gif.width;s.canvas.height=s.gif.height;s.ctx=s.canvas.getContext('2d',{alpha:true});
@@ -20,7 +21,7 @@ function wakeGif(s){
 export function pauseGif(s){s.nextAt=null;}
 export function retireGif(s){if(!s.compositor)return;s.texture.dispose();s.canvas.width=s.canvas.height=0;s.compositor=s.image=s.ctx=null;s.nextAt=null;}
 export function resumeGif(s){wakeGif(s);}
-export function releaseGifArtwork(root){const s=artworkGifOwners.get(root);if(!s)return;artworkGifOwners.delete(root);retireGif(s);s.gif=null;}
+export function releaseGifArtwork(root){const s=artworkGifOwners.get(root);if(!s)return;artworkGifOwners.delete(root);releaseWearable(s,()=>{retireGif(s);s.gif=null;});}
 // Called by the existing render/residency frame, never by a private RAF/timer.
 // Bound catch-up work to two frames; pause the playback clock off-screen.
 export function tickGif(s,now,visible){

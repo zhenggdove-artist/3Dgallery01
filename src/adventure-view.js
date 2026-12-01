@@ -30,7 +30,11 @@ export class AdventureView{
  beforeAnimation(){}
  takeLoot(id,drop=null){let mesh=this.loot.get(id);if(mesh)this.loot.delete(id);else if(drop&&itemById(drop.itemId)){mesh=createVisibleDrop(itemById(drop.itemId),this.original);mesh.position.fromArray(drop.position);mesh.position.y+=mesh.userData.weaponDrop?.95:1.2;}return mesh;}
  syncLoot(world=this.world){if(!world)return;this.lootSource=world.groundDrops;this.reconcile(this.loot,(world.groundDrops||[]).filter(d=>groundDropVisualKind(d)==='equipment'&&!this.hidden(d.id)),d=>{const o=createVisibleDrop(itemById(d.itemId),this.original);o.userData.drop=d;this.scene.add(o);return o;});}
- sync(world){const previous=this.world;this.world=world;if(previous&&previous.groundDrops===world.groundDrops)return;const active=new Set((world.groundDrops||[]).map(d=>d.id));for(const [id,mesh] of this.loot)if(!active.has(id)){disposeGardenModel(mesh);this.loot.delete(id);}}
+ sync(world){const previous=this.world;this.world=world;if(this.revealPlant){const present=world.plants?.some(p=>p.id===this.revealPlant.id);if(present)this.revealPlantSeen=true;else if(this.revealPlantSeen)this.revealPlant=null;}if(previous&&previous.groundDrops===world.groundDrops)return;const active=new Set((world.groundDrops||[]).map(d=>d.id));for(const [id,mesh] of this.loot)if(!active.has(id)){disposeGardenModel(mesh);this.loot.delete(id);}}
+ // Keep the confirmed WRITE plant inside the existing 24-model working set.
+ // A receipt can precede the world snapshot; never create a persistent duplicate.
+ pinRevealPlant(record){if(!record?.id||!Array.isArray(record.position))return;this.revealPlant=record;this.revealPlantSeen=!!this.world?.plants?.some(p=>p.id===record.id);this.nextSync=0;}
+ unpinRevealPlant(id){if(this.revealPlant?.id===id){this.revealPlant=null;this.revealPlantSeen=false;this.nextSync=0;}}
  reconcile(cache,records,create,remove=disposeGardenModel){const live=new Set();for(const record of records){live.add(record.id);if(!cache.has(record.id))cache.set(record.id,create(record));}for(const [id,o] of cache)if(!live.has(id)){remove(o);cache.delete(id);}}
  update(dt,time,roots,camera){
   if(!this.world)return;
@@ -42,6 +46,7 @@ export class AdventureView{
    // Same nearest 24 entries, but compute distance once per entry instead
    // of allocating two Vector3 instances on every sort comparison.
    const near=this.world.plants.map(p=>({p,distance:distance(p)})).sort((a,b)=>a.distance-b.distance).slice(0,24).map(e=>e.p);
+   if(this.revealPlant&&!near.some(p=>p.id===this.revealPlant.id)){if(near.length===24)near.pop();near.push(this.revealPlant);}
    this.reconcile(this.plants,near,p=>{const o=makePlant(p.text||p.id);o.position.fromArray(p.position);o.userData.entry=p;o.userData.growDur=3100;
     o.userData.growStart=performance.now()-Math.max(0,(this.world.serverTime||Date.now())-(p.createdAt||0));
     o.userData.fullScale=o.scale.clone();o.scale.setScalar(.001);

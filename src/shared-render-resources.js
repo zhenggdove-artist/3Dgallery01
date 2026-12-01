@@ -4,12 +4,12 @@ export class SharedRenderResources{
  constructor(){this.entries=new Map();this.refs=0;}
  acquire(key,create,dispose,bytes=()=>0){
   let entry=this.entries.get(key);
-  if(!entry){const value=create();entry={value,dispose,bytes:Math.max(0,Number(bytes(value))||0),refs:0};this.entries.set(key,entry);}
+  if(!entry){const value=create();entry={value,dispose,bytes:Math.max(0,Number(bytes(value))||0),refs:0};registerRenderOwner(entry,'sharedTexture');this.entries.set(key,entry);}
   entry.refs++;this.refs++;return entry.value;
  }
  release(key,value){
   const e=this.entries.get(key);if(!e||e.value!==value||e.refs<=0)return false;
-  e.refs--;this.refs--;if(e.refs===0){this.entries.delete(key);e.dispose(e.value);}return true;
+  e.refs--;this.refs--;if(e.refs===0){this.entries.delete(key);releaseWearable(e,()=>e.dispose(e.value));}return true;
  }
  snapshot(){let bytes=0;for(const e of this.entries.values())bytes+=e.bytes;return {entries:this.entries.size,references:this.refs,estimatedPixelBytes:bytes};}
 }
@@ -18,10 +18,11 @@ export function disposeOutfitTexture(t){t.dispose();if(t.isCanvasTexture&&t.imag
 export function acquireOutfitTexture(key,create){return outfitTextureResources.acquire(key,create,disposeOutfitTexture,t=>(t.image?.width||0)*(t.image?.height||0)*4);}
 export function releaseOutfitTexture(key,t){return outfitTextureResources.release(key,t);}
 
-// One ownership contract for headwear, outfits, their nested headpieces and previews.
+// One ownership contract for owned models, effects, media and texture leases.
+// Legacy wearable exports remain compatible; no resource class may guess shared ownership.
 // Weak keys never retain an abandoned model; counts are diagnostic, not an eviction policy.
 const wearableOwners=new WeakMap();
-const wearableCounts=Object.fromEntries(['head','outfit','wing','weapon','effect','shield','pickup'].map(kind=>[kind,{active:0,created:0,released:0}]));
+const wearableCounts=Object.fromEntries(['head','outfit','wing','weapon','effect','shield','pickup','artwork','video','gif','sharedTexture','buildTexture'].map(kind=>[kind,{active:0,created:0,released:0}]));
 export function registerWearable(owner,kind){
  if(!owner||!wearableCounts[kind])throw Error('Invalid wearable owner');
  if(wearableOwners.has(owner))throw Error('Wearable registered twice');

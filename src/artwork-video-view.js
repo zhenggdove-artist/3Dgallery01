@@ -1,12 +1,13 @@
 import * as THREE from 'three';
+import {registerRenderOwner,releaseWearable} from './shared-render-resources.js';
 // The live media surface must never be imported by the WebGL renderer.
 // Prefer a transferable VideoFrame and off-thread sRGB RGBA extraction.
 // The render loop only swaps an already completed native-resolution buffer.
 export const artworkVideoOwners=new WeakMap();
-let worker=null,serial=0,owners=0,workerUnavailable=false;
+let worker=null,serial=0,owners=0,workerUnavailable=false,workerScratchAt=null;
 const jobs=new Map();
 function stopWorker(error){
- worker?.terminate();worker=null;
+ worker?.terminate();worker=null;workerScratchAt=null;
  for(const job of jobs.values()){clearTimeout(job.timer);job.reject(error);}
  jobs.clear();
 }
@@ -31,7 +32,7 @@ function captureBitmap(video){
 }
 function postFrame(w,source,width,height){
  if(w!==worker){source.close?.();return Promise.reject(Error('Video worker retired'));}
- const id=++serial;
+ const id=++serial;workerScratchAt=performance.now();
  return new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>{jobs.delete(id);reject(Error('Video frame worker timed out'));workerUnavailable=true;stopWorker(Error('Video frame worker timed out'));},5000);
   jobs.set(id,{resolve,reject,timer});
@@ -78,7 +79,7 @@ async function readPixels(s,width,height,generation){
 }
 export async function createArtworkVideo(root,video,read=readPixels){
  const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read};
- owners++;artworkVideoOwners.set(root,state);
+ owners++;registerRenderOwner(state,'video');artworkVideoOwners.set(root,state);
  try{
   const pixels=await read(state,state.width,state.height);
   if(state.disposed)throw Error('Video disposed');
@@ -100,7 +101,7 @@ export function setArtworkVideoPlaying(s,wanted,now){
  if(!v.paused||s.playPending||now<s.retryAt)return;
  let result;try{result=v.play();}catch{s.retryAt=now+1000;return;}
  const pending=Promise.resolve(result);s.playPending=pending;
- pending.then(()=>{if(!s.disposed&&!s.wanted)v.pause();},()=>{if(!s.disposed&&s.wanted)s.retryAt=performance.now()+1000;}).finally(()=>{if(s.playPending===pending)s.playPending=null;});
+ pending.then(()=>{if(s.disposed||!s.wanted)v.pause();},()=>{if(!s.disposed&&s.wanted)s.retryAt=performance.now()+1000;}).finally(()=>{if(s.playPending===pending)s.playPending=null;});
 }
 // One asynchronous extraction and one completed frame per artwork maximum.
 // No frame rate or resolution limit; obsolete frames are never queued.
@@ -124,6 +125,7 @@ function scheduleCapture(s){
 export function updateArtworkVideoFrame(s,visible){
  if(!s||s.disposed)return false;const was=s.copyVisible;s.copyVisible=visible;
  if(!visible){cancelFrame(s);if(was){s.generation++;s.ready=null;s.lastTime=null;s.lastFrame=null;}return false;}
+ s.scratchFarSince=null;
  if(!was){s.dirty=true;if(s.generation)s.decoded=true;}
  const v=s.video;if(s.wanted)observeFrame(s);else cancelFrame(s);
  if(v.readyState>=2&&(typeof v.requestVideoFrameCallback!=='function'||s.callbackFailed)){
@@ -135,11 +137,30 @@ export function updateArtworkVideoFrame(s,visible){
  if(ready.width!==s.width||ready.height!==s.height){s.texture.dispose();s.width=ready.width;s.height=ready.height;}
  s.texture.image={data:ready.pixels,width:s.width,height:s.height};s.texture.needsUpdate=true;s.copies++;return true;
 }
+// Retire only redundant extraction scratch, never the current displayed pixels,
+// decoder clock, playback state or visible GPU texture.
+export function retireArtworkVideoScratch(s,now,manager){
+ if(!s||s.disposed||s.copyVisible){if(s)s.scratchFarSince=null;return false;}
+ if(s.scratchFarSince==null)s.scratchFarSince=now;
+ if(!s.canvas||s.capture||now-s.scratchFarSince<15000)return false;
+ const retire=()=>{s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;};
+ if(manager)return manager.retire('videoScratch',retire);
+ retire();return true;
+}
+export function retireVideoWorkerScratch(now,manager){
+ if(!worker||jobs.size||workerScratchAt==null||now-workerScratchAt<15000)return false;
+ const retire=()=>{worker.postMessage({retireScratch:true});workerScratchAt=null;};
+ if(manager)return manager.retire('videoWorkerScratch',retire);
+ retire();return true;
+}
 export function releaseArtworkVideo(root){
  const s=artworkVideoOwners.get(root);if(!s)return null;
- artworkVideoOwners.delete(root);s.disposed=true;s.wanted=false;cancelFrame(s);s.video.pause();s.ready=null;
- s.texture?.dispose();if(s.texture)s.texture.image={data:null,width:0,height:0};
- if(s.canvas)s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;
- if(--owners===0)stopWorker(Error('No remaining video artworks'));
+ artworkVideoOwners.delete(root);
+ releaseWearable(s,()=>{
+  s.disposed=true;s.wanted=false;cancelFrame(s);s.video.pause();s.ready=null;
+  s.texture?.dispose();if(s.texture)s.texture.image={data:null,width:0,height:0};
+  if(s.canvas)s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;
+  if(--owners===0)stopWorker(Error('No remaining video artworks'));
+ });
  return s.texture;
 }
