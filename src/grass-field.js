@@ -174,8 +174,8 @@ export function tilePushCount(tile,players,count,radius){
  return n;
 }
 class GrassVisibility{
- constructor(geometry,seed,count){
-  this.geometry=geometry;this.count=count;const tileOf=new Uint16Array(count);
+ constructor(geometry,seed,count,staticTiles=false){
+  this.geometry=geometry;this.count=count;this.staticTiles=staticTiles;const tileOf=new Uint16Array(count);
   const position=geometry.getAttribute('position');this.maxT=0;this.maxR=0;
   for(let i=0;i<position.count;i++){this.maxT=Math.max(this.maxT,position.getY(i));this.maxR=Math.max(this.maxR,Math.hypot(position.getX(i),position.getZ(i)));}
   this.boxes=[];this.covered=count;
@@ -202,7 +202,7 @@ class GrassVisibility{
   for(let i=0;i<count;i++){const tile=this.boxes[tileOf[i]],j=tile.cursor;tile.cursor+=6;
    this.packed[j]=seed.points[i*2];this.packed[j+1]=seed.points[i*2+1];this.packed[j+2]=seed.heights[i];this.packed[j+3]=seed.angles[i];this.packed[j+4]=seed.phases[i];this.packed[j+5]=seed.shades[i];}
   for(const tile of this.boxes){tile.full=this.packed.subarray(tile.start,tile.cursor);tile.selected=tile.full;}
-  this.buffer=new THREE.InstancedInterleavedBuffer(this.packed.slice(),6,1).setUsage(THREE.DynamicDrawUsage);
+  this.buffer=new THREE.InstancedInterleavedBuffer(staticTiles?this.packed:this.packed.slice(),6,1).setUsage(staticTiles?THREE.StaticDrawUsage:THREE.DynamicDrawUsage);
   for(const [name,size,offset] of [['aOffset',2,0],['aHeight',1,2],['aAngle',1,3],['aPhase',1,4],['aShade',1,5]])
    geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(this.buffer,size,offset));
   geometry.instanceCount=count;this.density=1;this.packedSpans=this.boxes.map(tile=>tile.selected);this.nextSpans=[];this.stats={repacks:0,copiedBytes:0,dirtyBytes:0};this.pushTiles=0;
@@ -228,7 +228,7 @@ class GrassVisibility{
    }
    tile.selected=this.filtered.subarray(start,n);
   }
-  this.repack();this.lastView=null;
+  if(this.staticTiles)this.rebuildTiles();else this.repack();this.lastView=null;
  }
  prepare(frustum,length,pad,influence=null,guard=null){
   let needed=0,uncovered=false,pushTiles=0;
@@ -248,6 +248,7 @@ class GrassVisibility{
   }
   this.boundsLength=length;this.boundsPad=pad;this.basePad=influence?.basePad;this.perPlayerPad=influence?.perPlayerPad;
   this.influenceRevision=influence?.revision;this.influenceRadius=influence?.radius;this.pushTiles=pushTiles;
+  if(this.staticTiles){this.applyTiles();return;}
   // A previous superset is safe when it still contains the visible tiles.
   // Don't upload new buffers for minor movement while turning or shaking.
   if(!uncovered&&needed>=this.covered*.74)return;
@@ -260,6 +261,28 @@ class GrassVisibility{
   }}
   this.active.set(this.next);this.covered=covered;this.repack();
  }
+ attach(mesh){if(!this.staticTiles)return;this.host=mesh;this.geometry.setDrawRange(0,0);this.rebuildTiles();}
+ // All tiles share ONE immutable GPU instance buffer per vegetation type.
+ // WebGL attribute offsets address their contiguous ranges without a copy.
+ // Only the ordinary scene-graph visibility flag changes on camera rotation.
+ rebuildTiles(){
+  if(!this.host)return;
+  this.disposeTiles();
+  const array=this.density===1?this.packed:this.filtered;
+  this.buffer=new THREE.InstancedInterleavedBuffer(array||new Float32Array(0),6,1).setUsage(THREE.StaticDrawUsage);
+  const base=this.geometry;
+  for(const [name,size,offset] of [['aOffset',2,0],['aHeight',1,2],['aAngle',1,3],['aPhase',1,4],['aShade',1,5]])base.setAttribute(name,new THREE.InterleavedBufferAttribute(this.buffer,size,offset));
+  for(let i=0;i<this.boxes.length;i++){
+   const tile=this.boxes[i],selected=tile.selected;if(!selected.length)continue;
+   const g=new THREE.InstancedBufferGeometry();g.setIndex(base.index);g.setAttribute('position',base.getAttribute('position'));g.setAttribute('uv',base.getAttribute('uv'));
+   const start=(selected.byteOffset-array.byteOffset)/4;
+   for(const [name,size,offset] of [['aOffset',2,0],['aHeight',1,2],['aAngle',1,3],['aPhase',1,4],['aShade',1,5]])g.setAttribute(name,new THREE.InterleavedBufferAttribute(this.buffer,size,start+offset));
+   g.instanceCount=selected.length/6;const child=new THREE.Mesh(g,this.host.material);child.frustumCulled=false;child.visible=!!this.active[i];this.host.add(child);tile.mesh=child;
+  }
+  this.next.set(this.active);this.applyTiles();
+ }
+ applyTiles(){let instances=0,draws=0;for(let i=0;i<this.boxes.length;i++){const tile=this.boxes[i];if(!tile.mesh)continue;const show=!!this.next[i];if(tile.mesh.visible!==show)tile.mesh.visible=show;if(show){instances+=tile.mesh.geometry.instanceCount;draws++;}}this.active.set(this.next);this.geometry.instanceCount=instances;this.visibleDraws=draws;}
+ disposeTiles(){for(const tile of this.boxes){if(!tile.mesh)continue;tile.mesh.removeFromParent();tile.mesh.geometry.dispose();delete tile.mesh;}}
  repack(){
   const {geometry,buffer,active,boxes}=this,next=this.nextSpans;next.length=0;
   for(let i=0;i<boxes.length;i++)if(active[i]&&boxes[i].selected.length)next.push(boxes[i].selected);
@@ -287,10 +310,10 @@ export function meadowGroundTexture(size=512){
  const t=new THREE.DataTexture(bytes,size,size,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
 export class GrassField{
- constructor(scene,{mobile=false,count}={}){
+ constructor(scene,{mobile=false,count,staticTiles=false}={}){
   this.count=count??(mobile?MEADOW_COUNTS.mobile:MEADOW_COUNTS.desktop);
   const geo=bladeGeometry(),seed=grassPositions(this.count);
-  this.innerVisibility=new GrassVisibility(geo,seed,this.count);
+  this.innerVisibility=new GrassVisibility(geo,seed,this.count,staticTiles);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,
    uniforms:{uTime:{value:0},uPlayers:{value:positions},uPlayerCount:{value:0},uPlayerBounds:{value:new THREE.Vector4()},uDistanceFogColor:{value:new THREE.Color()},uDistanceFogDensity:{value:0},uGrassLength:{value:1},uPlantWidth:{value:1},uWindSpeed:{value:1},uWindStrength:{value:1},uPushRadius:{value:2.4},uPushStrength:{value:1},uGrassDelta:{value:new THREE.Vector3()}}});
@@ -302,7 +325,7 @@ export class GrassField{
   this.outerCount=mobile?MEADOW_COUNTS.outerMobile:MEADOW_COUNTS.outerDesktop;
   const cityGeo=bladeGeometry({segments:2,blades:3}),city=grassPositions(this.outerCount,73917,
    CITY_INNER_RADIUS-.5,CITY_OUTER_RADIUS+.5);
-  this.outerVisibility=new GrassVisibility(cityGeo,city,this.outerCount);
+  this.outerVisibility=new GrassVisibility(cityGeo,city,this.outerCount,staticTiles);
   this.outerMesh=new THREE.Mesh(cityGeo,material);
   this.outerMesh.name='Dense living wind-blown city grass - full ruined district';
   this.outerMesh.frustumCulled=false;scene.add(this.outerMesh);
@@ -314,7 +337,7 @@ export class GrassField{
   const addFlowers=(count,seed,inner,outer)=>{
    const g=flowerGeometry(),samples=grassPositions(count,seed,inner,outer);
    for(let i=0;i<count;i++){const shade=samples.shades[i];samples.heights[i]=(.38+samples.heights[i]*.75)*(shade>=.3333&&shade<.6667?1.12:.82);}
-   const visibility=new GrassVisibility(g,samples,count),mesh=new THREE.Mesh(g,flowerMaterial);
+   const visibility=new GrassVisibility(g,samples,count,staticTiles),mesh=new THREE.Mesh(g,flowerMaterial);
    mesh.name='Interactive instanced wildflowers';mesh.frustumCulled=false;scene.add(mesh);return {mesh,visibility};
   };
   const innerFlowers=addFlowers(Math.ceil(this.count*.11),48119,11,CITY_INNER_RADIUS-2);
@@ -349,6 +372,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   // The grass edge meets the full-sphere nebula directly. No ocean or horizon mesh.
   this.influenceRevision=0;this.tileInfluence={players:positions,count:0,radius:0,basePad:0,perPlayerPad:0,revision:0};
   this.visibilityPairs=[[this.mesh,this.innerVisibility],[this.outerMesh,this.outerVisibility],[this.flowerMesh,this.flowerVisibility],[this.outerFlowerMesh,this.outerFlowerVisibility]];
+  for(const [mesh,data] of this.visibilityPairs)data.attach(mesh);
   this.setTerrainStyle({});
  }
  prepareVisibility(camera,sharedView=null){
@@ -409,6 +433,6 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   if(changed||uniform.uPlayerCount.value!==i)this.influenceRevision++;
   uniform.uPlayerCount.value=i;uniform.uPlayerBounds.value.set(i?minX:0,i?minZ:0,i?maxX:0,i?maxZ:0);
  }
- visibilityDiagnostics(){return this.visibilityPairs.map(([mesh,d])=>({name:mesh.name,instances:mesh.geometry.instanceCount,tiles:d.boxes.length,pushTiles:d.pushTiles,sourceBytes:d.packed.byteLength,streamBytes:d.buffer.array.byteLength,filterBytes:d.filtered?.byteLength||0,...d.stats}));}
- dispose(){this.flowerMesh.removeFromParent();this.flowerMesh.geometry.dispose();this.outerFlowerMesh.removeFromParent();this.outerFlowerMesh.geometry.dispose();this.flowerMesh.material.dispose();this.mesh.removeFromParent();this.mesh.geometry.dispose();this.outerMesh.removeFromParent();this.outerMesh.geometry.dispose();this.mesh.material.dispose();this.canopy.removeFromParent();this.canopy.geometry.dispose();this.outerCanopy.removeFromParent();this.outerCanopy.geometry.dispose();this.canopy.material.dispose();this.groundTexture.dispose();}
+ visibilityDiagnostics(){return this.visibilityPairs.map(([mesh,d])=>({name:mesh.name,instances:mesh.geometry.instanceCount,tiles:d.boxes.length,pushTiles:d.pushTiles,sourceBytes:d.packed.byteLength,streamBytes:d.staticTiles?0:d.buffer.array.byteLength,filterBytes:d.filtered?.byteLength||0,staticTiles:d.staticTiles,visibleDraws:d.visibleDraws||0,...d.stats}));}
+ dispose(){for(const [,data] of this.visibilityPairs)data.disposeTiles();this.flowerMesh.removeFromParent();this.flowerMesh.geometry.dispose();this.outerFlowerMesh.removeFromParent();this.outerFlowerMesh.geometry.dispose();this.flowerMesh.material.dispose();this.mesh.removeFromParent();this.mesh.geometry.dispose();this.outerMesh.removeFromParent();this.outerMesh.geometry.dispose();this.mesh.material.dispose();this.canopy.removeFromParent();this.canopy.geometry.dispose();this.outerCanopy.removeFromParent();this.outerCanopy.geometry.dispose();this.canopy.material.dispose();this.groundTexture.dispose();}
 }
