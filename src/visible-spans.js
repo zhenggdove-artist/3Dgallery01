@@ -24,33 +24,34 @@ export function repackVisibleSpans(attribute,previous,next,stats=null){
 // Near and far streams can grow from opposite ends of ONE buffer.
 export class StableSpanStream{
  constructor(spans=[],start=0){
-  this.segments=[];this.sources=new Set(spans);this.start=start;let offset=start;
+  this.segments=[];this.sources=new Set(spans);this.nextSources=new Set();this.kept=[];this.pending=[];this.nextSegments=[];this.start=start;let offset=start;
   for(const source of spans){if(source.length)this.segments.push({source,from:0,start:offset,length:source.length});offset+=source.length;}
  }
  pack(attribute,spans,start,dirty,stats=null){
-  const sources=new Set(spans);let total=0;for(const s of sources)total+=s.length;
-  if(start===this.start&&sources.size===this.sources.size&&spans.every(s=>this.sources.has(s)))return total;
-  const end=start+total,kept=[],pending=[];
+  const sources=this.nextSources;sources.clear();let total=0,same=start===this.start;
+  for(const source of spans){if(!sources.has(source)){sources.add(source);total+=source.length;if(!this.sources.has(source))same=false;}}
+  if(same&&sources.size===this.sources.size){sources.clear();return total;}
+  const end=start+total,kept=this.kept,pending=this.pending;kept.length=pending.length=0;
   // Fragment metadata is bounded by active tile count, not session length.
   if(this.segments.length>sources.size*4+128){
-   this.segments=[];let offset=start;for(const source of spans){if(!source.length)continue;attribute.array.set(source,offset);dirty.push({start:offset,count:source.length});if(stats)stats.copiedBytes+=source.byteLength;this.segments.push({source,from:0,start:offset,length:source.length});offset+=source.length;}
-   this.sources=sources;this.start=start;return total;
+   this.segments.length=0;let offset=start;for(const source of spans){if(!source.length)continue;attribute.array.set(source,offset);dirty.push({start:offset,count:source.length});if(stats)stats.copiedBytes+=source.byteLength;this.segments.push({source,from:0,start:offset,length:source.length});offset+=source.length;}
+   this.nextSources=this.sources;this.sources=sources;this.nextSources.clear();this.start=start;return total;
   }
   for(const r of this.segments){
    if(!sources.has(r.source))continue;
    const a=Math.max(start,r.start),b=Math.min(end,r.start+r.length);
    if(b<=a){pending.push({source:r.source,from:r.from,length:r.length});continue;}
    if(a>r.start)pending.push({source:r.source,from:r.from,length:a-r.start});
-   kept.push({source:r.source,from:r.from+a-r.start,start:a,length:b-a});
+   kept.push(a===r.start&&b===r.start+r.length?r:{source:r.source,from:r.from+a-r.start,start:a,length:b-a});
    if(b<r.start+r.length)pending.push({source:r.source,from:r.from+b-r.start,length:r.start+r.length-b});
   }
   for(const source of sources)if(!this.sources.has(source)&&source.length)pending.push({source,from:0,length:source.length});
-  const result=[];let pos=start,pi=0,used=0;
+  const result=this.nextSegments;result.length=0;let pos=start,pi=0,used=0;
   const fill=limit=>{
    while(pos<limit){
     const p=pending[pi];if(!p)throw Error('Stable stream missing source data');
     const n=Math.min(limit-pos,p.length-used),from=p.from+used;
-    attribute.array.set(p.source.subarray(from,from+n),pos);
+    attribute.array.set(from===0&&n===p.source.length?p.source:p.source.subarray(from,from+n),pos);
     dirty.push({start:pos,count:n});if(stats)stats.copiedBytes+=n*attribute.array.BYTES_PER_ELEMENT;
     result.push({source:p.source,from,start:pos,length:n});pos+=n;used+=n;
     if(used===p.length){pi++;used=0;}
@@ -60,7 +61,7 @@ export class StableSpanStream{
   fill(end);if(pi!==pending.length)throw Error('Stable stream unused source data');
   // Coalesce adjacent pieces to bound metadata growth during long sessions.
   let n=0;for(const r of result){const p=result[n-1];if(p&&p.source===r.source&&p.from+p.length===r.from&&p.start+p.length===r.start)p.length+=r.length;else result[n++]=r;}
-  result.length=n;this.segments=result;this.sources=sources;this.start=start;return total;
+  result.length=n;this.nextSegments=this.segments;this.segments=result;this.nextSegments.length=0;kept.length=pending.length=0;this.nextSources=this.sources;this.sources=sources;this.nextSources.clear();this.start=start;return total;
  }
 }
 // Merge overlapping dirty ranges, then merge the cheapest gaps to cap

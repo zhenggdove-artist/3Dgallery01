@@ -31,7 +31,8 @@ test('V215 frame intervals precede backpressure early return and forced maintena
  assert.ok(frame.indexOf('frameSamples.push(elapsed)')<frame.indexOf('if(!gpuFrames.canSubmit())'));
  assert.equal(frame.match(/frameSamples\.push\(elapsed\)/g)?.length,1);
  const maintenance=main.slice(main.indexOf('function runRenderMaintenanceWork'),main.indexOf('function scheduleRenderMaintenance'));
- assert.ok(maintenance.includes('if(ample&&deadline.timeRemaining()>=4&&gpuFrames.pending.length<gpuFrames.limit&&now-lastPoolSweepAt>=5000)'));
+ assert.ok(maintenance.includes('renderMemory.advancePoolScan(ample&&deadline.timeRemaining()>=2?64:16)'));
+ assert.ok(maintenance.includes('if(ample&&deadline.timeRemaining()>=4&&gpuFrames.pending.length<gpuFrames.limit&&(detailRequested||now-lastNativeSweepAt>=5000))'));
  assert.ok(maintenance.includes('advancePoolRetirement(ample?Infinity:1,ample?64:16)'));
  assert.ok(main.includes('sample.frameTiming=summarizeFrameIntervals()'));
 });

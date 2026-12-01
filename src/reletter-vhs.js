@@ -28,11 +28,17 @@ const VHSShader={
       vec2 uv=vUv;
       // Local victim only: the dizzy spell twists the entire view for 3s.
       vec2 centered=uv-vec2(.5);
-      float radius=length(centered);
-      float spin=dizzy*(1.0-smoothstep(.05,.72,radius))*
-        (1.75+sin(time*9.0)*.65);
-      float cs=cos(spin),sn=sin(spin);
-      uv=vec2(centered.x*cs-centered.y*sn,centered.x*sn+centered.y*cs)+vec2(.5);
+      // Uniform branch: a normal frame has no dizzy rotation. Preserve the
+      // original recentering arithmetic and the full authored dizzy path.
+      if(dizzy==0.0){
+        uv=centered+vec2(.5);
+      }else{
+        float radius=length(centered);
+        float spin=dizzy*(1.0-smoothstep(.05,.72,radius))*
+          (1.75+sin(time*9.0)*.65);
+        float cs=cos(spin),sn=sin(spin);
+        uv=vec2(centered.x*cs-centered.y*sn,centered.x*sn+centered.y*cs)+vec2(.5);
+      }
 
       // === 波浪扭曲（慢） ===
       // 12.0=波浪密度（越大波紋越密）  2.5=晃動速度  0.0021=扭曲幅度（越大越歪）

@@ -69,7 +69,7 @@ export class RenderMemoryManager{
   this.retireLimit=mobile?2:4;this.maintenanceMs=mobile?1.5:3;
   this.counts=Object.create(null);this.wakes=Object.create(null);
   this.poolSnapshot={idle:0,reserved:0,surplus:0,eligible:0,estimatedBufferBytes:0};
-  this.accountNodeLimit=mobile?48:96;this.accounting=null;this.accountedNodes=0;this.sceneSnapshot=null;this.retireCandidates=[];
+  this.accountNodeLimit=mobile?48:96;this.accounting=null;this.accountedNodes=0;this.sceneSnapshot=null;this.retireCandidates=[];this.poolScan=null;
   this.beginFrame();
  }
  beginFrame(){this.frameSerial++;this.sceneRetirements.clear();this.beginMaintenance();}
@@ -88,15 +88,40 @@ export class RenderMemoryManager{
   if(!this.retire(job.kind,job.dispose))break;
   this.sceneRetirements.delete(key);n++;
  }return n;}
- hasPendingMaintenance(){return this.sceneRetirements.size>0||this.retireCandidates.length>0||!!this.accounting;}
+ hasPendingMaintenance(){return this.sceneRetirements.size>0||this.retireCandidates.length>0||!!this.accounting||!!this.poolScan;}
  retire(kind,dispose){
   if(this.frameRetires>=this.retireLimit||this.frameMaintenanceMs>=this.maintenanceMs)return false;
   const t=performance.now();try{dispose();}finally{this.frameMaintenanceMs+=performance.now()-t;this.frameRetires++;}
   this.counts[kind]=(this.counts[kind]||0)+1;return true;
  }
  recordWake(kind){this.wakes[kind]=(this.wakes[kind]||0)+1;}
+ // Incremental discovery cannot starve while the GPU is saturated. A forced
+ // slice inspects at most the caller's number of entries/groups. No global
+ // sorting or accounting walk; reserved and active objects are never retired.
+ beginPoolScan(groups,now){
+  if(this.poolScan)return false;
+  this.poolScan={groups,now,group:0,index:0,idle:0,reserved:0,candidates:[]};
+  return true;
+ }
+ advancePoolScan(maxChecks=32){
+  const s=this.poolScan;if(!s)return 0;let checks=0;
+  while(s.group<s.groups.length&&checks<maxChecks){
+   const g=s.groups[s.group];
+   if(s.index===0){s.idle+=g.list.length;s.reserved+=Math.min(g.keep,g.list.length);}
+   if(s.index>=g.list.length){s.group++;s.index=0;checks++;continue;}
+   const i=s.index++,e=g.list[i];checks++;
+   if((g.isReserved?g.isReserved(i):i<g.keep)||g.root(e)?.parent)continue;
+   const since=g.since(e);if(Number.isFinite(since)&&s.now-since>=g.idleMs)s.candidates.push({g,ref:sampleRef(e),since});
+  }
+  if(s.group>=s.groups.length){
+   this.retireCandidates=s.candidates;
+   this.poolSnapshot={...this.poolSnapshot,idle:s.idle,reserved:s.reserved,surplus:Math.max(0,s.idle-s.reserved),eligible:s.candidates.length};
+   this.poolScan=null;
+  }
+  return checks;
+ }
  sweepPools(groups,now,scene=null,account=true,limit=Infinity){
-  const candidates=[];let idle=0,reserved=0;
+  this.poolScan=null;const candidates=[];let idle=0,reserved=0;
   for(const g of groups){
    idle+=g.list.length;reserved+=Math.min(g.keep,g.list.length);
    for(let i=0;i<g.list.length;i++){

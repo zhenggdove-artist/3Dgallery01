@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {chromium} from 'playwright';
+const site=process.env.TEMPLE_SITE||'http://127.0.0.1:8000';
+const baseline=execFileSync('git',['show','4abb133a8281fd761b8e9793b9be08e6ccf2f368:src/reletter-vhs.js'],{encoding:'utf8'});
+for(let i=0;i<80;i++){try{if((await fetch(site)).ok)break;}catch{}await new Promise(r=>setTimeout(r,250));}
+const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']});
+try{
+ const page=await browser.newPage();await page.route('**/v218-vhs.html',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script>'}));
+ await page.route('**/src/reletter-vhs.js?v217-baseline',r=>r.fulfill({contentType:'text/javascript',body:baseline}));
+ await page.goto(site+'/v218-vhs.html');
+ const result=await page.evaluate(async()=>{
+  const T=await import('three'),{createVHS:old}=await import('/src/reletter-vhs.js?v217-baseline'),{createVHS:fresh}=await import('/src/reletter-vhs.js');
+  const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(390,220,false);
+  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.82;
+  const gl=renderer.getContext(),scene=new T.Scene(),camera=new T.Camera();
+  const geometry=new T.PlaneGeometry(2,2),material=new T.ShaderMaterial({vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:'varying vec2 v;void main(){gl_FragColor=vec4(v.x,v.y,.5+.5*sin(v.x*100.),1.);}'});
+  scene.add(new T.Mesh(geometry,material));const a=old(renderer),b=fresh(renderer);
+  const pixels=new Uint8Array(390*220*4),q=new Uint8Array(pixels.length);let worst=0,max=0;
+  for(const dizzy of [0,1])for(const time of [0,1.25,10.1,123.4]){
+   a.setDizzy(dizzy);b.setDizzy(dizzy);a.render(scene,camera,time);gl.readPixels(0,0,390,220,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+   b.render(scene,camera,time);gl.readPixels(0,0,390,220,gl.RGBA,gl.UNSIGNED_BYTE,q);
+   let total=0;for(let i=0;i<pixels.length;i++){const d=Math.abs(pixels[i]-q[i]);total+=d;max=Math.max(max,d);}
+   worst=Math.max(worst,total/pixels.length);
+  }
+  renderer.dispose();renderer.forceContextLoss();return {worst,max};
+ });
+ console.log('V218_VHS_PARITY='+JSON.stringify(result));assert.ok(result.worst<.01&&result.max<=2);
+}finally{await browser.close();}
