@@ -46,9 +46,9 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024}={}){
  try{
   const response=await fetch(network.base+'/health',{cache:'no-store'});
   health=response.ok?await response.json():null;
- }catch(error){throw Error('Cloudflare Worker 無法連線，無法上傳作品：'+error.message);}
+ }catch(error){throw Error('Could not connect to the artwork upload server: '+error.message);}
  if(health?.features?.artMediaUpload!==true||health?.features?.artBombPlace!==true)
-  throw Error('Cloudflare Worker 後端仍是舊版本，尚未部署作品上傳 API。請在 GitHub Actions 設定 CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID，執行 Deploy Temple Worker。');
+  throw Error('Artwork upload API is not available on the deployed server. Please try again after deployment.');
  const {blob,title}=await prepareArtwork(files,{maxBytes});
  if(blob.type==='image/gif'&&health?.features?.artworkGifDeleteV164!==true)throw Error('GIF upload requires the V164 backend');
  let response;
