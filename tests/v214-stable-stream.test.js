@@ -37,6 +37,10 @@ test('stable range upload only changes entering or displaced data; pending chang
 test('initial loading version is hardcoded before entry and matches release token',()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  const version=html.match(/const release = '\d+-v(\d+)-/)[1];
- assert.ok(html.match(new RegExp('id="loading-version"[^>]*>V'+version+'<')));
- assert.ok(html.match(new RegExp('id="entry-version"[^>]*>V'+version+'<')));
+ for(const id of ['loading-version','entry-version']){
+  const tag=html.match(new RegExp('id="'+id+'"[^>]*>GGTEMPLE V'+version+'<'));
+  assert.ok(tag,id+' must be plain version text');
+  assert.match(tag[0],/color:#fff;background:none;border:0;box-shadow:none/);
+ }
+ assert.match(html,/<\/section><span id="loading-version"/,'version must sit outside the progress window');
 });
