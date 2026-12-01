@@ -5,7 +5,10 @@ import {registerRenderOwner,releaseWearable} from './shared-render-resources.js'
 // The render loop only swaps an already completed native-resolution buffer.
 export const artworkVideoOwners=new WeakMap();
 let worker=null,serial=0,owners=0,workerUnavailable=false,workerScratchAt=null;
-const jobs=new Map();
+const jobs=new Map(),pendingBitmaps=new WeakSet();
+// One extraction lane for the one shared scratch/worker. Queue only owner
+// metadata, never a captured native frame or bitmap. No timer-based FPS cap.
+let extractionTail=Promise.resolve(),queuedExtractions=0,activeExtractions=0,peakExtractions=0;
 // Canvas2D readback is synchronous after the asynchronous source capture.
 // One scratch surface is enough for every fallback video, and returned RGBA
 // arrays own their pixels. Never share the displayed textures or decoder.
@@ -15,7 +18,7 @@ function clearFallbackScratch(){
  s.canvas=s.ctx=s.row=null;s.lastUsed=null;
 }
 export function videoScratchDiagnostics(){
- const s=fallbackScratch;return {fallbackBytes:(s.canvas?.width||0)*(s.canvas?.height||0)*4+(s.row?.byteLength||0),workerJobs:jobs.size,videoOwners:owners};
+ const s=fallbackScratch;return {fallbackBytes:(s.canvas?.width||0)*(s.canvas?.height||0)*4+(s.row?.byteLength||0),workerJobs:jobs.size,videoOwners:owners,queuedExtractions,activeExtractions,peakExtractions};
 }
 function stopWorker(error){
  worker?.terminate();worker=null;workerScratchAt=null;
@@ -36,9 +39,13 @@ function frameWorker(){
 }
 function captureBitmap(video){
  if(typeof createImageBitmap!=='function')return Promise.reject(Error('ImageBitmap unavailable'));
+ // A JS timeout cannot cancel WebKit's native capture. Never start a second
+ // one for this video until the first actually settles (even after timeout).
+ if(pendingBitmaps.has(video))return Promise.reject(Error('Previous ImageBitmap capture still pending'));
+ pendingBitmaps.add(video);
  return new Promise((resolve,reject)=>{
   let done=false;const timer=setTimeout(()=>{done=true;reject(Error('ImageBitmap capture timed out'));},5000);
-  Promise.resolve().then(()=>createImageBitmap(video)).then(bitmap=>{if(done){bitmap.close();return;}done=true;clearTimeout(timer);resolve(bitmap);},error=>{if(done)return;done=true;clearTimeout(timer);reject(error);});
+  Promise.resolve().then(()=>createImageBitmap(video)).then(bitmap=>{pendingBitmaps.delete(video);if(done){bitmap.close();return;}done=true;clearTimeout(timer);resolve(bitmap);},error=>{pendingBitmaps.delete(video);if(done)return;done=true;clearTimeout(timer);reject(error);});
  });
 }
 function postFrame(w,source,width,height){
@@ -68,13 +75,17 @@ export function flipVideoRows(pixels,width,height,scratch=null){
 // Fallback for older browsers: capture asynchronously when possible, and
 // execute any Canvas2D work in a separate task, never inside arena.render.
 async function fallbackPixels(s,width,height,generation){
+ if(captureObsolete(s,generation))throw Error('Video frame superseded');
  let bitmap=null;
  if(typeof createImageBitmap==='function'){try{bitmap=await captureBitmap(s.video);}catch{}}
  try{
   await new Promise(resolve=>setTimeout(resolve,0));
   if(captureObsolete(s,generation))throw Error('Video frame superseded');
   const scratch=fallbackScratch,canvas=scratch.canvas??=document.createElement('canvas');
-  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  // Reuse a backing surface whenever the requested rectangle fits. V208's
+  // exact-size resizing recreated it every time unequal videos alternated.
+  // Zero one dimension first to avoid an intermediate oversized allocation.
+  if(canvas.width<width||canvas.height<height){canvas.width=0;canvas.height=height;canvas.width=width;}
   const ctx=scratch.ctx??=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
   if(!ctx)throw Error('Video fallback canvas unavailable');
   scratch.lastUsed=performance.now();
@@ -83,15 +94,26 @@ async function fallbackPixels(s,width,height,generation){
   return flipVideoRows(ctx.getImageData(0,0,width,height).data,width,height,scratch.row);
  }finally{bitmap?.close();}
 }
-async function readPixels(s,width,height,generation){
+async function readPixelsNow(s,width,height,generation){
  if(s.route!=='fallback'){
   try{const pixels=await workerPixels(s,width,height,generation);s.route='worker';return pixels;}
   catch(error){if(captureObsolete(s,generation))throw error;s.route='fallback';}
  }
  return fallbackPixels(s,width,height,generation);
 }
+function readPixels(s,width,height,generation){
+ queuedExtractions++;
+ const task=extractionTail.then(async()=>{
+  queuedExtractions--;
+  if(captureObsolete(s,generation))throw Error('Video frame superseded');
+  activeExtractions++;peakExtractions=Math.max(peakExtractions,activeExtractions);
+  try{return await readPixelsNow(s,width,height,generation);}finally{activeExtractions--;}
+ });
+ extractionTail=task.then(()=>{},()=>{});
+ return task;
+}
 export async function createArtworkVideo(root,video,read=readPixels){
- const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read};
+ const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,gpuDormant:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read};
  owners++;registerRenderOwner(state,'video');artworkVideoOwners.set(root,state);
  try{
   const pixels=await read(state,state.width,state.height);
@@ -119,7 +141,7 @@ export function setArtworkVideoPlaying(s,wanted,now){
 // One asynchronous extraction and one completed frame per artwork maximum.
 // No frame rate or resolution limit; obsolete frames are never queued.
 function scheduleCapture(s){
- if(s.disposed||!s.copyVisible||s.capture||!s.dirty||s.video.readyState<2)return;
+ if(s.disposed||!s.copyVisible||s.capture||s.ready||!s.dirty||s.video.readyState<2)return;
  const v=s.video,decoded=s.decoded,width=v.videoWidth,height=v.videoHeight,time=v.currentTime,frame=v.getVideoPlaybackQuality?.().totalVideoFrames??null;
  s.dirty=false;s.decoded=false;
  if(!width||!height||(!decoded&&width===s.width&&height===s.height&&time===s.lastTime&&(frame===null||frame===s.lastFrame)))return;
@@ -145,23 +167,39 @@ export function updateArtworkVideoFrame(s,visible){
   const frame=v.getVideoPlaybackQuality?.().totalVideoFrames??null,time=v.currentTime;
   if(s.wanted&&(frame!==null&&frame>0?frame!==s.lastFrame:time!==s.lastTime))s.dirty=true;
  }
- scheduleCapture(s);
- const ready=s.ready;if(!ready)return false;s.ready=null;
- if(ready.width!==s.width||ready.height!==s.height){s.texture.dispose();s.width=ready.width;s.height=ready.height;}
- const image=s.texture.image;image.data=ready.pixels;image.width=s.width;image.height=s.height;s.texture.needsUpdate=true;s.copies++;return true;
+ // The render loop is the consumer: while GPU submission is backpressured,
+ // retain a single ready frame rather than repeatedly allocating replacements
+ // which can never be presented. Resume immediately when consumed.
+ if(s.gpuDormant){s.gpuDormant=false;s.texture.needsUpdate=true;}
+ const ready=s.ready;
+ if(ready){
+  s.ready=null;
+  if(ready.width!==s.width||ready.height!==s.height){s.texture.dispose();s.width=ready.width;s.height=ready.height;}
+  const image=s.texture.image;image.data=ready.pixels;image.width=s.width;image.height=s.height;s.texture.needsUpdate=true;s.copies++;
+ }
+ scheduleCapture(s);return !!ready;
 }
-// Retire only redundant extraction scratch, never the current displayed pixels,
-// decoder clock, playback state or visible GPU texture.
+// Retire only redundant extraction scratch and invisible GPU allocations,
+// never the retained native pixels, decoder clock or visible GPU texture.
 export function retireArtworkVideoScratch(s,now,manager){
  if(!s||s.disposed||s.copyVisible){if(s)s.scratchFarSince=null;return false;}
  if(s.scratchFarSince==null)s.scratchFarSince=now;
- if(!s.canvas||s.capture||now-s.scratchFarSince<15000)return false;
- const retire=()=>{s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;};
- if(manager)return manager.retire('videoScratch',retire);
+ if(s.capture||now-s.scratchFarSince<15000)return false;
+ if(s.canvas){
+  const retire=()=>{s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;};
+  if(manager)return manager.retire('videoScratch',retire);
+  retire();return true;
+ }
+ // Identical to image residency: release only an invisible GPU allocation.
+ // Keep native pixels and playback clock; the next visible draw reuploads.
+ if(!s.texture||s.gpuDormant)return false;
+ const retire=()=>{s.texture.dispose();s.gpuDormant=true;};
+ if(manager)return manager.retire('videoTexture',retire);
  retire();return true;
 }
 export function retireVideoWorkerScratch(now,manager){
  let retired=false;
+ if(activeExtractions||queuedExtractions)return false;
  if(fallbackScratch.lastUsed!=null&&now-fallbackScratch.lastUsed>=15000){
   if(manager)retired=manager.retire('videoFallbackScratch',clearFallbackScratch);
   else{clearFallbackScratch();retired=true;}
