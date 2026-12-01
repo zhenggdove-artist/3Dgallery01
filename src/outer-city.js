@@ -1114,7 +1114,7 @@ export class OuterCity{
     const retire=()=>{const geometries=new Set(),materials=new Set();
      effect.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])materials.add(m);});
      geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());effect.gpuReleased=true;
-    };if(this.memoryManager)this.memoryManager.retire('rubble',retire);else retire();
+    };if(this.memoryManager?.deferSceneRetirement)this.memoryManager.queueSceneRetirement(effect,'rubble',retire,()=>!!effect.root.parent&&!effect.root.visible&&!effect.gpuReleased);else if(this.memoryManager)this.memoryManager.retire('rubble',retire);else retire();
    }
   }
  }

@@ -22,7 +22,17 @@ test('every first-party JS module resolves to the same cache-busted release',()=
   .filter(file=>file.endsWith('.js'))
   .map(file=>'src/'+file.replaceAll('\\','/'));
  assert.ok(sources.length>100);
- assert.equal(Object.keys(a).length,sources.length+2);
+ const aliases=['arc-ray','energy-vortex','frost-wheel','tidal-surge','revival-bloom','darkchain-detonation','black-hole','radiant-beam'];
+ assert.equal(Object.keys(a).length,sources.length+2+aliases.length+1);
+ const release=a['./src/main.js'].split('?')[1];
+ for(const id of aliases){
+  const key='./vendor/00gamedevs/source/'+id+'.js';
+  assert.equal(a[key],'./vendor/00gamedevs/runtime-exact/'+id+'.js?'+release);
+  assert.equal(a[key],b[key]);
+ }
+ const factory='./vendor/00gamedevs/runtime-exact/factory.js';
+ assert.equal(a[factory],factory+'?'+release);
+ assert.equal(a[factory],b[factory]);
  assert.equal(a.three,'./vendor/three/build/three.module.js');
  for(const file of sources){
   const key='./'+file;

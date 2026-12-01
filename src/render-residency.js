@@ -31,10 +31,10 @@ export function farMesh(mesh,v,margin=12){
  if(!Number.isFinite(sphere.radius)||mesh.frustumCulled===false||sphere.center.distanceToSquared(v.eye)<=(v.distance+margin+sphere.radius)**2)return false;
  sphere.radius+=margin;return !v.frustum.intersectsSphere(sphere);
 }
-export function updateResidency(state,far,now,suspend,resume,allowSuspend=true,manager=null,kind='scene'){
- if(!far){state.farSince=null;if(state.dormant){resume();state.dormant=false;manager?.recordWake(kind);}return false;}
+export function updateResidency(state,far,now,suspend,resume,allowSuspend=true,manager=null,kind='scene',isLive=null){
+ if(!far){manager?.cancelSceneRetirement?.(state);state.farSince=null;if(state.dormant){resume();state.dormant=false;manager?.recordWake(kind);}return false;}
  if(state.farSince==null)state.farSince=now;
- if(!state.dormant&&allowSuspend&&now-state.farSince>=15000){if(manager&&!manager.retire(kind,suspend))return false;if(!manager)suspend();state.dormant=true;return true;}
+ if(!state.dormant&&allowSuspend&&now-state.farSince>=15000){if(manager?.deferSceneRetirement){const since=state.farSince;manager.queueSceneRetirement(state,kind,()=>{suspend();state.dormant=true;},()=>!state.dormant&&state.farSince===since&&(!isLive||isLive()));return false;}if(manager&&!manager.retire(kind,suspend))return false;if(!manager)suspend();state.dormant=true;return true;}
  return false;
 }
 // Lossless per-tile packing: solid tiles need only one word. Preserve
@@ -64,21 +64,38 @@ export function unpackAtlas(packed,side,tile){
  * Owner-specific disposers and warmed reserves remain authoritative.
  */
 export class RenderMemoryManager{
- constructor({mobile=false}={}){
+ constructor({mobile=false,deferSceneRetirement=false}={}){
+  this.deferSceneRetirement=deferSceneRetirement;this.sceneRetirements=new Map();this.frameSerial=0;this.retirementQueued=0;this.retirementCancelled=0;
   this.retireLimit=mobile?2:4;this.maintenanceMs=mobile?1.5:3;
   this.counts=Object.create(null);this.wakes=Object.create(null);
   this.poolSnapshot={idle:0,reserved:0,surplus:0,eligible:0,estimatedBufferBytes:0};
   this.accountNodeLimit=mobile?48:96;this.accounting=null;this.accountedNodes=0;this.sceneSnapshot=null;this.retireCandidates=[];
   this.beginFrame();
  }
- beginFrame(){this.frameRetires=0;this.frameMaintenanceMs=0;}
+ beginFrame(){this.frameSerial++;this.sceneRetirements.clear();this.beginMaintenance();}
+ beginMaintenance(){this.frameRetires=0;this.frameMaintenanceMs=0;}
+ // Observed candidates are scoped to the last live frame, never a long-lived
+ // queue of resources that could become visible or be deleted in the meantime.
+ queueSceneRetirement(key,kind,dispose,valid){
+  if(this.sceneRetirements.size>=32&&!this.sceneRetirements.has(key))return false;
+  if(!this.sceneRetirements.has(key))this.retirementQueued++;
+  this.sceneRetirements.set(key,{kind,dispose,valid});return true;
+ }
+ cancelSceneRetirement(key){if(this.sceneRetirements.delete(key))this.retirementCancelled++;}
+ advanceSceneRetirement(limit=Infinity){let n=0;for(const [key,job] of this.sceneRetirements){
+  if(n>=limit)break;
+  if(!job.valid()){this.cancelSceneRetirement(key);continue;}
+  if(!this.retire(job.kind,job.dispose))break;
+  this.sceneRetirements.delete(key);n++;
+ }return n;}
+ hasPendingMaintenance(){return this.sceneRetirements.size>0||this.retireCandidates.length>0||!!this.accounting;}
  retire(kind,dispose){
   if(this.frameRetires>=this.retireLimit||this.frameMaintenanceMs>=this.maintenanceMs)return false;
   const t=performance.now();try{dispose();}finally{this.frameMaintenanceMs+=performance.now()-t;this.frameRetires++;}
   this.counts[kind]=(this.counts[kind]||0)+1;return true;
  }
  recordWake(kind){this.wakes[kind]=(this.wakes[kind]||0)+1;}
- sweepPools(groups,now,scene=null){
+ sweepPools(groups,now,scene=null,account=true,limit=Infinity){
   const candidates=[];let idle=0,reserved=0;
   for(const g of groups){
    idle+=g.list.length;reserved+=Math.min(g.keep,g.list.length);
@@ -91,15 +108,15 @@ export class RenderMemoryManager{
   candidates.sort((a,b)=>a.since-b.since);
   this.retireCandidates=candidates;
   this.poolSnapshot={...this.poolSnapshot,idle,reserved,surplus:Math.max(0,idle-reserved),eligible:candidates.length};
-  const retired=this.advancePoolRetirement();
-  if(!this.accounting){const roots=[];for(const g of groups)for(const e of g.list){const root=g.root(e);if(root&&!root.parent)roots.push(sampleRef(root));}this.accounting={stack:roots,seen:new WeakSet(),bytes:0,nodes:0,scene,phase:'pools',textures:new WeakSet(),textureCount:0,textureBytes:0};}
+  const retired=this.advancePoolRetirement(limit);
+  if(account&&!this.accounting){const roots=[];for(const g of groups)for(const e of g.list){const root=g.root(e);if(root&&!root.parent)roots.push(sampleRef(root));}this.accounting={stack:roots,seen:new WeakSet(),bytes:0,nodes:0,scene,phase:'pools',textures:new WeakSet(),textureCount:0,textureBytes:0};}
   return retired;
  }
  // Finish already eligible retirement over later frames, not only at 5-second
  // sampling boundaries. Revalidate pool membership, age and reserved count.
- advancePoolRetirement(){
+ advancePoolRetirement(limit=Infinity){
   let retired=0;
-  while(this.retireCandidates.length&&this.frameRetires<this.retireLimit&&this.frameMaintenanceMs<this.maintenanceMs){
+  while(retired<limit&&this.retireCandidates.length&&this.frameRetires<this.retireLimit&&this.frameMaintenanceMs<this.maintenanceMs){
    const {g,ref,since}=this.retireCandidates[0],e=sampleNode(ref),i=e?g.list.indexOf(e):-1;
    if(i<0||(g.isReserved?g.isReserved(i):i<g.keep)||g.root(e)?.parent||g.since(e)!==since){this.retireCandidates.shift();continue;}
    if(!this.retire(g.kind,()=>{g.list.splice(i,1);g.dispose(e);}))break;
@@ -134,7 +151,7 @@ export class RenderMemoryManager{
   }
   return n;
  }
- snapshot(){return {retired:{...this.counts},wakes:{...this.wakes},pools:{...this.poolSnapshot,accountingPending:!!this.accounting,accountedNodes:this.accountedNodes},sharedOutfitTextures:outfitTextureResources.snapshot(),wearables:wearableResourceSnapshot(),scene:this.sceneSnapshot};}
+ snapshot(){return {retired:{...this.counts},wakes:{...this.wakes},pools:{...this.poolSnapshot,accountingPending:!!this.accounting,accountedNodes:this.accountedNodes},pendingSceneRetirements:this.sceneRetirements.size,retirementQueued:this.retirementQueued,retirementCancelled:this.retirementCancelled,sharedOutfitTextures:outfitTextureResources.snapshot(),wearables:wearableResourceSnapshot(),scene:this.sceneSnapshot};}
 }
 
 // Estimate logical texture payload, not WebKit process memory or actual GPU allocation.
