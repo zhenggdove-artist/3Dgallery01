@@ -190,7 +190,7 @@ class GrassVisibility{
   this.buffer=new THREE.InstancedInterleavedBuffer(this.packed.slice(),6,1).setUsage(THREE.DynamicDrawUsage);
   for(const [name,size,offset] of [['aOffset',2,0],['aHeight',1,2],['aAngle',1,3],['aPhase',1,4],['aShade',1,5]])
    geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(this.buffer,size,offset));
-  geometry.instanceCount=count;this.density=1;this.packedSpans=this.boxes.map(tile=>tile.selected);
+  geometry.instanceCount=count;this.density=1;this.packedSpans=this.boxes.map(tile=>tile.selected);this.nextSpans=[];
  }
  setDensity(density){
   if(density===this.density)return;this.density=density;
@@ -209,10 +209,10 @@ class GrassVisibility{
   this.repack();this.lastView=null;
  }
  prepare(frustum,length,pad){
-  let needed=0,uncovered=false;
+  let needed=0,uncovered=false;const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad;
   for(let i=0;i<this.boxes.length;i++){
    const tile=this.boxes[i],{box,count}=tile;
-   if(this.boundsLength!==length||this.boundsPad!==pad){box.min.set(tile.minX-pad,-.1,tile.minZ-pad);box.max.set(tile.maxX+pad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+pad);}
+   if(boundsChanged){box.min.set(tile.minX-pad,-.1,tile.minZ-pad);box.max.set(tile.maxX+pad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+pad);}
    const visible=frustum.intersectsBox(box);this.next[i]=+visible;
    if(visible){needed+=count;uncovered||=!this.active[i];}
   }
@@ -223,9 +223,10 @@ class GrassVisibility{
   this.active.set(this.next);this.covered=needed;this.repack();
  }
  repack(){
-  const {geometry,buffer,active,boxes}=this,next=[];
+  const {geometry,buffer,active,boxes}=this,next=this.nextSpans;next.length=0;
   for(let i=0;i<boxes.length;i++)if(active[i]&&boxes[i].selected.length)next.push(boxes[i].selected);
-  geometry.instanceCount=repackVisibleSpans(buffer,this.packedSpans,next)/6;this.packedSpans=next;
+  geometry.instanceCount=repackVisibleSpans(buffer,this.packedSpans,next)/6;
+  this.nextSpans=this.packedSpans;this.packedSpans=next;
  }
 }
 // One tileable mipmapped texture encodes soil granules, compacted earth,
