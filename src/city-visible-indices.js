@@ -17,29 +17,39 @@ export class CityVisibleIndices{
   // Diagonal corner displacement <= sqrt(2)*2.65, shear <= .35,
   // plus shake. Hidden faces are moved down to -120 by the existing system.
   for(const box of bounds.values()){box.expandByScalar(8);box.min.y=Math.min(-128,box.min.y);}
-  const boxIndices=new Map();this.boxes=[];for(const box of bounds.values()){boxIndices.set(box,this.boxes.length);this.boxes.push(box);}this.visibleBoxes=new Uint8Array(this.boxes.length);this.visibleBoxes.fill(1);this.nextSpans=[];
+  const boxIndices=new Map();this.boxes=[];for(const box of bounds.values()){boxIndices.set(box,this.boxes.length);this.boxes.push(box);}this.visibleBoxes=new Uint8Array(this.boxes.length);this.visibleBoxes.fill(1);this.requiredBoxes=new Uint8Array(this.boxes.length);this.weights=new Uint32Array(this.boxes.length);this.covered=0;this.stats={repacks:0,copiedBytes:0,dirtyBytes:0};this.nextSpans=[];
    for(let start=0;start<this.source.length;){
    const id=ids.getX(this.source[start]);let end=start+3;
    while(end<this.source.length&&ids.getX(this.source[end])===id)end+=3;
-   const box=bounds.get(id);this.runs.push({start,end,view:this.source.subarray(start,end),box,boxIndex:boxIndices.get(box)??-1,active:true});start=end;
+   const box=bounds.get(id);const boxIndex=boxIndices.get(box)??-1;this.runs.push({start,end,view:this.source.subarray(start,end),box,boxIndex,active:true});if(boxIndex>=0){this.weights[boxIndex]+=end-start;this.covered+=end-start;}start=end;
   }
   index.setUsage(THREE.DynamicDrawUsage);geometry.setDrawRange(0,this.source.length);this.packedSpans=this.runs.map(run=>run.view);
   // Rendering compaction must not change picking/raycast results. The full
   // CPU index view is restored for raycasts only; never uploaded to the GPU.
   if(mesh){const raycast=mesh.raycast,full=new THREE.BufferAttribute(this.source,1);mesh.raycast=function(raycaster,hits){const draw=geometry.drawRange,count=draw.count,start=draw.start,renderIndex=geometry.index;geometry.index=full;geometry.setDrawRange(0,full.count);try{return raycast.call(this,raycaster,hits);}finally{geometry.index=renderIndex;geometry.setDrawRange(start,count);}};}
  }
- prepare(frustum){
-  let changed=false;
-  // Exact same lot tests and draw order. Most small camera changes keep
-  // every lot's visibility unchanged; do not scan all disjoint index runs.
+ prepare(frustum,guard=null){
+  let changed=false,uncovered=false,needed=0;
+  const required=this.requiredBoxes;
   for(let i=0;i<this.boxes.length;i++){
-   const visible=+frustum.intersectsBox(this.boxes[i]);
-   if(visible!==this.visibleBoxes[i]){this.visibleBoxes[i]=visible;changed=true;}
+   const visible=+frustum.intersectsBox(this.boxes[i]);required[i]=visible;
+   if(visible){needed+=this.weights[i];uncovered||=!this.visibleBoxes[i];}
+   if(visible!==this.visibleBoxes[i])changed=true;
   }
   if(!changed)return;
+  // Keep the current index buffer if it still covers every visible lot.
+  // The guard is bounded by index count rather than number of buildings.
+  if(guard&&!uncovered&&needed>=this.covered*.90)return;
+  let covered=needed;
+  if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length;i++){
+   if(!required[i]&&covered+this.weights[i]<=limit&&guard.intersectsBox(this.boxes[i])){required[i]=1;covered+=this.weights[i];}
+  }}
+  let same=true;for(let i=0;i<required.length;i++)if(required[i]!==this.visibleBoxes[i]){same=false;break;}
+  if(same)return;
+  this.visibleBoxes.set(required);this.covered=covered;
   const next=this.nextSpans;next.length=0;
   for(const run of this.runs){run.active=run.boxIndex<0||this.visibleBoxes[run.boxIndex]===1;if(run.active)next.push(run.view);}
-  this.geometry.setDrawRange(0,repackVisibleSpans(this.geometry.index,this.packedSpans,next));
+  this.stats.repacks++;this.geometry.setDrawRange(0,repackVisibleSpans(this.geometry.index,this.packedSpans,next,this.stats));
   this.nextSpans=this.packedSpans;this.packedSpans=next;this.nextSpans.length=0;
  }
 }
