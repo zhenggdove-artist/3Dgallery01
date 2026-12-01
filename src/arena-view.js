@@ -58,7 +58,7 @@ export class TempleArena{
   // decoder while any model parse is still using it.
   releaseIdleModelDecoder(){
     const old=this.dracoLoader;
-    if(!this.bootModelsLoaded||this.modelDecodeJobs||!old?.decoderPending)return 0;
+    if(!this.bootModelsLoaded||this.modelDecodeJobs||!old?.workerPool.length||old.workerPool.some(worker=>worker._taskLoad>0))return 0;
     const count=old.workerPool.length;
     old.dispose();
     this.decoderWorkersReleased+=count;
