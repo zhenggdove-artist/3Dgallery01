@@ -19,6 +19,12 @@ export class CityVisibilityTree{
  }
  mark(frustum,out){
   out.fill(0);let tests=0;
+  // Custom per-lot predicates need not be spatially monotonic; retain the
+  // original linear path for them and tiny batches (no tree overhead).
+  if(!(frustum instanceof THREE.Frustum)||this.boxes.length<=8){
+   for(let i=0;i<this.boxes.length;i++)out[i]=+frustum.intersectsBox(this.boxes[i]);
+   return this.boxes.length;
+  }
   const visit=node=>{
    if(!node)return;
    tests++;if(!frustum.intersectsBox(node.bounds))return;

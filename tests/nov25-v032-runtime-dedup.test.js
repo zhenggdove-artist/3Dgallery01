@@ -20,7 +20,7 @@ test('health bar still updates every changed ratio and height',()=>{
  setHealthBar(root,0,100,3);assert.equal(bar.visible,false);
 });
 test('inactive fishing is no longer ticked; organic growth remains and uses the identical distance ordering',()=>{
- const code=read('src/adventure-view.js');assert.doesNotMatch(code,/this\.original\.(sync|update|beforeAnimation)\(/);assert.match(code,/\.sort\(\(a,b\)=>a\.distance-b\.distance\)\.slice\(0,24\)/);assert.match(code,/Math\.sin\(time\*1\.1\+ph\)/);
+ const code=read('src/adventure-view.js');assert.doesNotMatch(code,/this\.original\.(sync|update|beforeAnimation)\(/);assert.match(code,/selectNearestPlants\(this\.world\.plants,x,y,z,24,/);assert.match(code,/Math\.sin\(time\*1\.1\+ph\)/);
 });
 test('artwork definitions and appearance are not invalidated by unrelated HP/world revisions',()=>{
  const code=read('src/arena-view.js');assert.match(code,/this\.artworkRenderCustom!==custom/);assert.doesNotMatch(code,/prior\.world!==this\.artworkRenderRevision/);assert.match(code,/prior\.appearance!==layout\.appearance/);assert.match(code,/prior\.draft!==d\.editTitleDraft/);
