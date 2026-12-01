@@ -26,3 +26,21 @@ test('V223 retirement candidates survive skipped frames and clear at next visibi
 });
 
 test('V223 half-hour stationary audio sample does not recompute distance',()=>{const s={},p={x:10,y:0,z:0};for(let i=0;i<18000;i++)assert.equal(sampleArtworkVideoAudio(s,p,0,0,0,20,1),.5);assert.equal(s.audioDistanceSamples,1);p.x=20;assert.equal(sampleArtworkVideoAudio(s,p,0,0,0,20,1),0);assert.equal(s.audioDistanceSamples,2);});
+
+import {createInitialWorld,ensureProfile,applyAction,worldView} from '../src/shared/temple-rules.js';
+import {addArtwork} from '../src/shared/artwork-library.js';
+import {publishArtBomb} from '../src/shared/art-bomb.js';
+test('V223 uploader opt-in, GM-only audio settings and authoritative snapshot persistence',()=>{
+ const world=createInitialWorld(),now=Date.now(),gm={key:'gm-audio',name:'GM',color:'#abcdef',admin:true,role:'fighter'},user={key:'user-audio',name:'User',color:'#abcdef',admin:false,role:'fighter'};
+ const profile=ensureProfile(world,gm.key,gm.name,gm.color,now,true);ensureProfile(world,user.key,user.name,user.color,now,false);
+ const first=addArtwork(world,world.profiles[gm.key],gm,{artwork:{title:'Sound',position:[0,2,0],audioEnabled:true,appearance:{}},verifiedArtMedia:{id:'video-one',type:'video/mp4'}},now);
+ assert.ok(!first.error,first.error);assert.equal(first.artwork.audioEnabled,true);
+ const second=publishArtBomb(world,world.profiles[user.key],user,{artwork:{title:'Silent',position:[0,2,0],appearance:{}},verifiedArtMedia:{id:'video-two',type:'video/webm'},size:1},now);
+ assert.ok(!second.error,second.error);assert.equal(second.artwork.audioEnabled,false);
+ assert.ok(applyAction(world,user,{action:'gm-video-audio',value:30}).error);
+ assert.ok(applyAction(world,gm,{action:'gm-video-audio',value:81}).error);
+ assert.ok(applyAction(world,gm,{action:'gm-video-audio',id:'unknown',value:.3}).error);
+ assert.ok(!applyAction(world,gm,{action:'gm-video-audio',value:30}).error);
+ assert.ok(!applyAction(world,gm,{action:'gm-video-audio',id:first.artwork.id,value:.4}).error);
+ assert.deepEqual(worldView(world,user.key).audioSettings.artworkVideo,{distance:30,volumes:{[first.artwork.id]:.4}});
+});
