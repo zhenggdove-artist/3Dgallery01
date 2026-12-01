@@ -5,12 +5,22 @@ import {outfitTextureResources,wearableResourceSnapshot} from './shared-render-r
 // is independent of the actual camera far plane: large fog distances must not
 // pin every offscreen artwork/paint texture in GPU memory.
 const sphere=new THREE.Sphere(),matrix=new THREE.Matrix4(),frustum=new THREE.Frustum(),eye=new THREE.Vector3();
-const view={matrix,frustum,eye,distance:0};
+const guardMatrix=new THREE.Matrix4(),guardFrustum=new THREE.Frustum();
+// A small conservative clip-space guard avoids repeated index/instance buffer
+// compaction when the camera moves by a few pixels or a skill shakes it.
+// It affects submission only, never the camera, picking or visible pixels.
+export function visibilityGuard(matrix,outMatrix,outFrustum){
+ outMatrix.copy(matrix);const e=outMatrix.elements;
+ for(let i=0;i<16;i+=4){e[i]/=1.08;e[i+1]/=1.08;}
+ return outFrustum.setFromProjectionMatrix(outMatrix);
+}
+const view={matrix,frustum,guardFrustum,eye,distance:0};
 const sampleRef=value=>typeof WeakRef==='function'?new WeakRef(value):value;
 const sampleNode=ref=>typeof WeakRef==='function'&&ref instanceof WeakRef?ref.deref():ref;
 export function residencyView(camera,retirementDistance=Infinity){
  camera.updateWorldMatrix(true,false);
  frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+ visibilityGuard(matrix,guardMatrix,guardFrustum);
  eye.setFromMatrixPosition(camera.matrixWorld);view.distance=Math.min(camera.far,retirementDistance);return view;
 }
 export function farMesh(mesh,v,margin=12){

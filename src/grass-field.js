@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {repackVisibleSpans} from './visible-spans.js';
+import {visibilityGuard} from './render-residency.js';
 import {CITY_INNER_RADIUS,CITY_OUTER_RADIUS} from './shared/city-layout.js';
 import {TERRAIN_DEFAULTS,terrainStyle,terrainColorDelta} from './shared/terrain-style.js';
 
@@ -229,7 +230,7 @@ class GrassVisibility{
   }
   this.repack();this.lastView=null;
  }
- prepare(frustum,length,pad,influence=null){
+ prepare(frustum,length,pad,influence=null,guard=null){
   let needed=0,uncovered=false,pushTiles=0;
   const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad||this.basePad!==influence?.basePad||this.perPlayerPad!==influence?.perPlayerPad;
   const influenceChanged=this.influenceRevision!==influence?.revision||this.influenceRadius!==influence?.radius||boundsChanged;
@@ -250,7 +251,14 @@ class GrassVisibility{
   // A previous superset is safe when it still contains the visible tiles.
   // Don't upload new buffers for minor movement while turning or shaking.
   if(!uncovered&&needed>=this.covered*.74)return;
-  this.active.set(this.next);this.covered=needed;this.repack();
+  // Only retain a bounded superset of the exact visible tiles. No delayed
+  // visibility or density change; any newly visible tile is included NOW.
+  // Limit speculative triangles to 10% of required instances.
+  let covered=needed;
+  if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length;i++){
+   const tile=this.boxes[i];if(!this.next[i]&&covered+tile.count<=limit&&guard.intersectsBox(tile.box)){this.next[i]=1;covered+=tile.count;}
+  }}
+  this.active.set(this.next);this.covered=covered;this.repack();
  }
  repack(){
   const {geometry,buffer,active,boxes}=this,next=this.nextSpans;next.length=0;
@@ -354,6 +362,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
    worldFrustum=(this.visibilityWorldFrustum??=new THREE.Frustum()).setFromProjectionMatrix(view);
   }
   const frustum=this.visibilityFrustum??=new THREE.Frustum();
+  const guardMatrix=this.visibilityGuardMatrix??=new THREE.Matrix4(),guardFrustum=this.visibilityGuardFrustum??=new THREE.Frustum();
   for(const [mesh,data] of this.visibilityPairs){
    if(data.density===0)continue;
    const u=mesh.material.uniforms,length=u.uGrassLength.value;
@@ -369,7 +378,9 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
    if(data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad&&data.basePad===basePad&&data.perPlayerPad===perPlayerPad&&data.influenceRevision===influence.revision&&data.influenceRadius===influence.radius)continue;
    (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;
    // Identity world transforms share the exact camera frustum.
-   data.prepare(local.equals(view)?worldFrustum:frustum.setFromProjectionMatrix(local),length,pad,influence);
+   const identity=local.equals(view),exact=identity?worldFrustum:frustum.setFromProjectionMatrix(local);
+   const guard=identity&&sharedView?.guardFrustum?sharedView.guardFrustum:visibilityGuard(local,guardMatrix,guardFrustum);
+   data.prepare(exact,length,pad,influence,guard);
   }
  }
  setDistanceFog(fog){const u=this.mesh.material.uniforms;fog.color.getRGB(u.uDistanceFogColor.value,THREE.SRGBColorSpace);u.uDistanceFogDensity.value=fog.density;}
