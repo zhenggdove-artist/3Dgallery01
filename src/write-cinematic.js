@@ -129,7 +129,7 @@ export class WriteCinematic{
   if(!this.pending){if(!this.legacy)this.send('write-finish').catch(error=>this.ui.toast(error.message));this.finish();return;}
   const payload={...this.pending,position:[...pose.position],requestId:crypto.randomUUID()};
   this.pending=null;
-  const reveal=this.reveal={started:performance.now(),position:[...pose.position],plantId:null};
+  const reveal=this.reveal={started:performance.now(),position:[...pose.position],plantId:null,savePending:true,confirmedPresentedAt:null,confirmedFrames:0};
   this.unsavedMessage=payload;
   this.plantHalo.position.set(pose.position[0],.12,pose.position[2]);
   this.plantHalo.visible=true;
@@ -139,13 +139,14 @@ export class WriteCinematic{
   // Stable requestId prevents duplicate messages when the network disconnects
   // between server commit and response. A short server/client clock skew is
   // recoverable rather than permanently losing the finished WRITE message.
-  for(let attempt=0;attempt<9;attempt++){
+  try{for(let attempt=0;attempt<9;attempt++){
    try{
     const result=await this.send('plant',payload,{throwOnError:true});
     if(!result?.plant)throw new Error('Server did not confirm message');
     reveal.plantId=result.plant.id;
     reveal.confirmedAt=performance.now();
     reveal.position=[...result.plant.position];
+    if(this.reveal===reveal)this.arena.adventure.pinRevealPlant(result.plant);
     if(this.unsavedMessage?.requestId===payload.requestId)this.unsavedMessage=null;
     return result.plant;
    }catch(error){
@@ -156,13 +157,12 @@ export class WriteCinematic{
     }
     await new Promise(resolve=>setTimeout(resolve,300+attempt*180));
    }
-  }
-
+  }}finally{reveal.savePending=false;}
  }
  finish(){
   const c=this.controller();this.active=false;this.legacy=false;this.phase='';this.fallCameraActive=false;
   this.disc.visible=false;this.plantHalo.visible=false;this.drinkLight.intensity=0;
-  this.clearMouthText();this.mouthBone=null;this.reveal=null;
+  this.clearMouthText();this.mouthBone=null;if(this.reveal?.plantId)this.arena.adventure.unpinRevealPlant(this.reveal.plantId);this.reveal=null;
   c?.root&&(c.root.userData.plantHiddenUntil=0);
   if(c){c.cameraLocked=false;c.setEnabled(!this.ui.panelName);c.updateCamera(.2);}
  }
@@ -176,12 +176,26 @@ export class WriteCinematic{
   this.plantHalo.rotation.z+=.016;this.plantHalo.material.opacity=.3+.32*Math.sin(t*5)**2;
   this.plantHalo.scale.setScalar(1+Math.sin(t*4)*.08);
   const center=this.plantHalo.position;
-  const radius=4.2-t*.16;
+  const radius=4.2-Math.min(t,duration/1000)*.16;
   c.camera.position.set(center.x+Math.sin(angle)*radius,center.y+1.6+Math.sin(t*.8)*.18,center.z+Math.cos(angle)*radius);
   c.camera.lookAt(center.x,center.y+.8,center.z);
-  // Under high scene load or slow network acknowledgements, do not retire the
-  // reveal before the just-persisted plant has been shown for at least 3s.
-  if(t>=duration/1000&&(!this.reveal.plantId||performance.now()-(this.reveal.confirmedAt||this.reveal.started)>=3000))this.finish();
+  // Keep the original minimum duration. Do not finish while the server
+  // receipt is outstanding or before a confirmed model has been presented.
+  const r=this.reveal,now=performance.now();
+  if(t<duration/1000||r.savePending)return;
+  if(!r.plantId){this.finish();return;}
+  if(r.confirmedFrames>=2&&now-r.confirmedPresentedAt>=3000){this.finish();return;}
+  // A concurrent deletion or failed model build must not lock the camera.
+  if(!target&&!this.arena.adventure.revealPlant&&now-r.confirmedAt>=3000)this.finish();
+  else if(r.confirmedPresentedAt==null&&now-r.confirmedAt>=15000){this.ui.toast('WRITE saved; plant preview unavailable');this.finish();}
+ }
+ markPresented(){
+  const r=this.reveal;
+  if(this.phase!=='showcase'||!r?.plantId||!this.plantHalo.visible)return;
+  const target=this.arena.adventure.plants.get(r.plantId);
+  if(!target?.visible||target.children[0]?.geometry?.drawRange.count===0)return;
+  if(r.confirmedPresentedAt==null)r.confirmedPresentedAt=performance.now();
+  r.confirmedFrames++;
  }
  update(){
   if(!this.active)return;
