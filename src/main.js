@@ -81,6 +81,7 @@ const levelUp=new LevelUpEffect(scene);
 function syncLevel(root,profile){if(observeLevel(root,profile?.level)&&root.visible&&profile.hp>0){levelUp.play(root);audio.play('level-up',root===localRoot?1:.38);}}
 const artworkThrow=new ArtworkThrow({scene,arena,controller:()=>controller,holderKey:()=>self?.key,send:sendAction,bursts,audio});
 const collectorView=new CollectorView(scene,arena,()=>audio.play('shot',.9));
+const extraCollectorViews=Array.from({length:2},()=>new CollectorView(scene,arena,()=>audio.play('shot',.9)));
 arena.artFloat=settings.artFloat??.17;
 
 let lastAppliedRespawnAt=0;
@@ -1101,8 +1102,9 @@ function syncWorld(){if(!world)return;playerSocial.sync(world);artworkComments.s
  arena.sync(world,players);
  wallPainter.sync3D(world);
  if(!previous||world.collector!==previous.collector)collectorView.sync(world.collector);
+ if(!previous||world.collectorExtras!==previous.collectorExtras)for(let i=0;i<extraCollectorViews.length;i++)extraCollectorViews[i].sync(world.collectorExtras?.[i]);
  if(!previous||world.entrySettings!==previous.entrySettings||world.wantedSettings!==previous.wantedSettings)applyEntryPresentation(world.entrySettings,network.base,world.wantedSettings?.zalgo);
- syncWantedButton(world.wantedSettings,network.base);ui.setWorld(world);ui.showCollectorSale(world.collectorSale,self?.key);ui.showKillEvents(world.killEvents);
+ syncWantedButton(world.wantedSettings,network.base);ui.setWorld(world);ui.showCollectorSale(world.collectorSales?.find(s=>s.buyer===self?.key)||world.collectorSale,self?.key);ui.showKillEvents(world.killEvents);
   // Monster deaths use the SAME purely visual golden burst as thrown artwork.
   // Server-issued IDs prevent repeats on sync/reconnect; no attack collider.
   for(const death of world.monsterDeathEvents||[]){
@@ -1301,6 +1303,7 @@ function update(dt,time,movementDt=dt){
     if(!wasGrounded&&controller.grounded)audio.play('land',.95);arena.setPlayerAnimation(localRoot,state.animation);if(!(writer.active&&writer.legacy)&&self?.role==='fighter')network.sendState(state);const remotePositionAlpha=1-Math.exp(-dt*11),remoteRotationAlpha=1-Math.exp(-dt*12);for(const [key,target] of remoteTargets){const root=roots.get(key);if(!root)continue;root.position.lerp(target.position,remotePositionAlpha);root.rotation.y=lerpAngle(root.rotation.y,target.rotation,remoteRotationAlpha);arena.setPlayerAnimation(root,target.animation);}const near=arena.nearest(localRoot.position.toArray()),holding=hasHeldArtwork(world?.artworks,self.key);if(!holding&&artworkThrow.started!==null)artworkThrow.cancel();controller.holdingArt=holding;ui.setNear(near,holding);if(buildPlacement){buildPlacement.position=controller.buildPosition(3.2);buildPlacement.valid=canPlaceArtworkAt(world,controller.root.position.toArray(),buildPlacement.position);arena.setBuildPreview(buildPlacement.kind,buildPlacement.position,buildPlacement.rotation,buildPlacement.valid,buildPlacement.artwork?.size||1,buildPlacement.artwork?.previewFile||null);}if(self?.role==='fighter')void pickups.poll(world,localRoot.position,self.key,performance.now(),nowMs);const profile=world?.profile;if(profile?.deadUntil>Date.now())ui.death(profile.deadUntil,profile.lastKilledBy?.name||'');}
   platformDelete.update();
   collectorView.update(time,camera);
+  for(const view of extraCollectorViews)view.update(time,camera);
   statusVisuals.update(dt);
   const castingItem=currentTunedWeapon();
   if(localRoot){

@@ -152,6 +152,7 @@ export class CollectorView{
   this.speechUntil=performance.now()+3000;
  }
  sync(state){
+  if(!this.root&&!state?.active)return;
   this.ensure();
   if(!this.root)return;
   const active=!!state?.active&&Array.isArray(state.position);
@@ -212,7 +213,7 @@ export class CollectorView{
   if(this.gunBone){
    this.gunBone.getWorldPosition(this.tmpHand);
    this.root.worldToLocal(this.tmpHand);
-   this.gun.position.copy(this.tmpHand).add(new THREE.Vector3(0,-.035,0));
+   this.tmpHand.y-=.035;this.gun.position.copy(this.tmpHand);
   }else this.gun.position.set(.49,1.15,.30);
   this.tmpAim.copy(this.target);this.root.worldToLocal(this.tmpAim);
   this.gun.lookAt(this.tmpAim);

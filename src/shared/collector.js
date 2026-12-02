@@ -24,6 +24,14 @@ export const COLLECTOR_REPEAT_LINES=Object.freeze([
 ]);
 export const COLLECTOR_MIN_PRICE=1;
 export const COLLECTOR_MAX_PRICE=9999;
+export const COLLECTOR_COUNT=3;
+// Keep the original range and exact zero-comment distribution.
+export function collectorOffer(sample,commentCount=0){
+ const roll=Math.max(0,Math.min(.9999999999999999,Number(sample)||0));
+ const base=COLLECTOR_MIN_PRICE+Math.floor(roll*(COLLECTOR_MAX_PRICE-COLLECTOR_MIN_PRICE+1));
+ const count=Math.max(0,Math.min(200,Math.floor(Number(commentCount)||0)));
+ return base+Math.floor((COLLECTOR_MAX_PRICE-base)*count/(count+20));
+}
 // Collector offer is an inclusive, server-authored integer [1, 9999].
 export const COLLECTOR_REVIEWS=Object.freeze([
  'An interesting idea, though it has yet to win me over.',
@@ -37,19 +45,26 @@ export function initialCollector(now=Date.now()){
  return {active:false,position:null,spawnedAt:0,nextSpawnAt:now,insideKeys:{},shots:[]};
 }
 
-function collectorPosition(world,rng){
+function collectorPosition(world,rng,others=[]){
+ const valid=p=>insideArena(p,-6)&&!insideSafeZone(p)&&
+  !PLATFORMS.some(display=>distance2d(p,display.position)<Math.max(3.5,display.size[0]/2+2.8))&&
+  !(world.structures||[]).some(s=>distance2d(p,s.position)<(s.kind==='house'?6:3.6))&&
+  !others.some(c=>c.active&&Array.isArray(c.position)&&distance2d(p,c.position)<COLLECTOR_RADIUS*2+1);
  // Generate a walkable spot, not a raised gallery disc or the WRITE hub.
  for(let attempt=0;attempt<48;attempt++){
-  const angle=Math.max(0,Math.min(.999999,Number(rng())||0))*Math.PI*2;
+  const angle=Math.max(0,Math.min(.999999,Number(rng())||0))*Math.PI*2+(others.length?attempt*2.399963229728653:0);
   const radial=Math.max(0,Math.min(.999999,Number(rng())||0));
   const radius=14+Math.sqrt(radial)*(Math.min(ARENA_RADIUS/2,92)-22);
   const p=[Math.cos(angle)*radius,0,Math.sin(angle)*radius];
-  if(!insideArena(p,-6)||insideSafeZone(p))continue;
-  if(PLATFORMS.some(display=>distance2d(p,display.position)<Math.max(3.5,display.size[0]/2+2.8)))continue;
-  if((world.structures||[]).some(s=>distance2d(p,s.position)<(s.kind==='house'?6:3.6)))continue;
-  return p.map(n=>+n.toFixed(2));
+  if(valid(p))return p.map(n=>+n.toFixed(2));
  }
- return [20,0,-34];
+ const fallback=[20,0,-34];
+ if(valid(fallback))return fallback;
+ for(const radius of [25,40,55,70,84])for(let i=0;i<24;i++){
+  const angle=i*Math.PI/12,p=[+(Math.cos(angle)*radius).toFixed(2),0,+(Math.sin(angle)*radius).toFixed(2)];
+  if(valid(p))return p;
+ }
+ return null;
 }
 
 // The Durable Object decides proximity, ownership and payment. A client
@@ -58,9 +73,7 @@ function hasCollectedArtwork(profile,artworkId){
  return !!(profile&&profile.admin!==true&&artworkId&&profile.collectorSoldArtworks?.[artworkId]);
 }
 
-export function tickCollector(world,actors,now=Date.now(),rng=Math.random,onShoot=null){
- world.collector??=initialCollector(now);
- const collector=world.collector;
+export function tickCollector(world,actors,now=Date.now(),rng=Math.random,onShoot=null,commentCount=null,collector=(world.collector??=initialCollector(now)),others=[]){
  collector.insideKeys??={};
  collector.shots??=[];
  const oldShotCount=collector.shots.length;
@@ -84,8 +97,7 @@ export function tickCollector(world,actors,now=Date.now(),rng=Math.random,onShoo
    insideKeys[actor.key]=encounter;
    if(entry&&!previouslySold){
     const [,art]=entry;
-    const sample=Math.max(0,Math.min(.9999999999999999,Number(rng())||0));
-    const price=COLLECTOR_MIN_PRICE+Math.floor(sample*(COLLECTOR_MAX_PRICE-COLLECTOR_MIN_PRICE+1));
+    const price=collectorOffer(rng(),commentCount?.(artworkId)??0);
     if(!profile.admin)profile.wallet+=price;
     world.activity??={coinMinted:0,coinBurned:0,itemsSpawned:0,itemsClaimed:0};
     world.activity.coinMinted+=price;
@@ -134,8 +146,10 @@ export function tickCollector(world,actors,now=Date.now(),rng=Math.random,onShoo
  }
  // The Collector never relocates while awaiting a genuine art purchase.
  if(!collector.active&&now>=collector.nextSpawnAt){
+  const position=collectorPosition(world,rng,others);
+  if(!position)return changed;
   collector.active=true;
-  collector.position=collectorPosition(world,rng);
+  collector.position=position;
   collector.spawnedAt=now;
   collector.nextSpawnAt=now+COLLECTOR_INTERVAL_MS;
   // If the NPC happens to appear directly on an existing fighter, do not
@@ -150,6 +164,24 @@ export function tickCollector(world,actors,now=Date.now(),rng=Math.random,onShoo
    return [actor.key,hasCollectedArtwork(profile,held)?'duplicate:'+held:'empty'];
   }));
   return true;
+ }
+ return changed;
+}
+
+// Fixed slots retain independent respawn clocks and warning-shot receipts.
+export function tickCollectors(world,actors,now,rng,onShoot,commentCount){
+ world.collector??=initialCollector(now);
+ let changed=false;
+ if(!Array.isArray(world.collectorExtras)||world.collectorExtras.length!==COLLECTOR_COUNT-1){
+  world.collectorExtras=Array.from({length:COLLECTOR_COUNT-1},(_,i)=>world.collectorExtras?.[i]||initialCollector(now));changed=true;
+ }
+ const all=[world.collector,...world.collectorExtras];
+ for(const collector of all){
+  const last=world.lastCollectorSale;
+  changed=tickCollector(world,actors,now,rng,onShoot,commentCount,collector,all.filter(c=>c!==collector))||changed;
+  if(world.lastCollectorSale&&world.lastCollectorSale!==last){
+   world.collectorSales=[world.lastCollectorSale,...(world.collectorSales||[]).filter(s=>now-s.time<10_000)].slice(0,16);
+  }
  }
  return changed;
 }

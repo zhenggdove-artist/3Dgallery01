@@ -42,7 +42,7 @@ import {insideArtSanctuary} from './arena.js';
 import {replenishHearts} from './heart-pickups.js';
 import {cleanLegacyScene} from './scene-cleanup.js';
 import {samplePanBlastPosition,PAN_BLAST_DETONATION_ADVANCE_MS} from './pan-blast-flight.js';
-import {initialCollector,tickCollector} from './collector.js';
+import {initialCollector,tickCollectors} from './collector.js';
 import {drawGmWing,drawWing,FREE_WING_TRIAL_LIMIT} from './wing-shop.js';
 import {MAX_PAINTED_WINGS,normalizePaintedWing,validWingDrawRate,totalCustomWingRates} from './custom-wings.js';
 
@@ -307,7 +307,7 @@ export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,
       id:v.id,position:clone(v.position||v.origin),direction:clone(v.direction),owner:v.owner,
        radiusScale:v.gmTuning?.radiusScale??1,consumed:clone(v.fishConsumed||[])
     })),
-    collector:clone(world.collector),collectorSale:clone(world.lastCollectorSale),
+    collector:clone(world.collector),collectorExtras:clone(world.collectorExtras||[]),collectorSale:clone(world.lastCollectorSale),collectorSales:clone((world.collectorSales||[]).filter(s=>now-s.time<10_000)),
     delistedShopItems:clone(world.delistedShopItems||{}),removedShopAssets:clone(world.removedShopAssets||{}),discPaint:scene(world.discPaint||{}),spacePaint:scene(world.spacePaint||[]),spacePaintRevision:world.spacePaintRevision||0,spacePaintSurface:scene(world.spacePaintSurface||{}),spacePaintSurfaceRevision:world.spacePaintSurfaceRevision||0,pickupReceipts:clone(world.pickupReceipts||[]),wantedSettings:wantedSettings(world),entrySettings:normalizeEntrySettings(world.entrySettings),chatDefault:clone(world.chatDefault||null),artworkPromptPositions:clone(world.artworkPromptPositions||{}),shopPrices:clone(world.shopPrices||{}),equipmentTuning:clone(world.equipmentTuning||{}),profile:worldProfileView(world,actorKey,now),
     reletter:{},economy:ECONOMY,damageEvents:clone((world.damageEvents||[]).filter(e=>now-e.time<8000)),killEvents:clone((world.killEvents||[]).filter(e=>now-e.time<8000)),monsterDeathEvents:clone((world.monsterDeathEvents||[]).filter(e=>now-e.time>=0&&now-e.time<8000))};
 }
@@ -1707,16 +1707,17 @@ export function advanceCombatContacts(world,actors,now=Date.now(),rng=Math.rando
  changed=tickTidalChannels(world,actors,now,rng)||changed;
  return changed;
 }
-export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0,actors=[],alreadyMigrated=false}={}){
+export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0,actors=[],alreadyMigrated=false,collectorCommentCount=null}={}){
   // Apply damage strictly when the server-observed artwork touches a collider.
   const artworkChanged=tickArtworkFlights(world,actors,now,rng);
   if(!alreadyMigrated)migrateWorld(world,now);
   // The same authoritative damage/death/shield pipeline used by combat
   // processes Collector bullets. Fixed 50 HP ignores armour and shields,
   // but respects respawn protection and GM invincibility.
-  let changed=tickCollector(world,actors,now,rng,(actor,from,damage)=>
+  let changed=tickCollectors(world,actors,now,rng,(actor,from,damage)=>
    damagePlayer(world,null,actor,damage,now,'collector',from,'collector-shot',
-    [actor.position[0],actor.position[1]+1.15,actor.position[2]],false,false,true)
+    [actor.position[0],actor.position[1]+1.15,actor.position[2]],false,false,true),
+   collectorCommentCount
   )||artworkChanged;
   const liveKeys=new Set(actors.map(a=>a.key));
   for(const profile of Object.values(world.profiles||{})){
