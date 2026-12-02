@@ -165,7 +165,9 @@ try{
   await page.waitForFunction(visibleShopReady,null,{timeout:12000});
  }
  await page.evaluate(y=>document.querySelector('.shop-grid').scrollTop=y,gridInfo.max);
- await page.waitForFunction(visibleShopReady,null,{timeout:12000});
+ try{await page.waitForFunction(visibleShopReady,null,{timeout:12000});}catch(error){
+  console.error('SHOP bottom-row diagnostics',await page.evaluate(()=>{const grid=document.querySelector('.shop-grid'),bounds=grid.getBoundingClientRect();return [...grid.querySelectorAll('.shop-cell')].filter(c=>{const b=c.getBoundingClientRect();return b.bottom>bounds.top&&b.top<bounds.bottom;}).map(c=>{const img=c.querySelector('img');return {key:c.dataset.shopSelect,src:!!img?.getAttribute('src'),deferred:!!img?.dataset.previewSrc,loading:img?.loading,complete:img?.complete,width:img?.naturalWidth,card:c.getBoundingClientRect().toJSON(),image:img?.getBoundingClientRect().toJSON()};});}));throw error;
+ }
  await page.evaluate(()=>document.querySelector('.shop-grid').scrollTop=0);
  await page.waitForFunction(visibleShopReady,null,{timeout:12000});
  const stableShop=await page.evaluate(()=>{

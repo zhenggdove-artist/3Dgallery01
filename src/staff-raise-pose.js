@@ -7,6 +7,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const advanceStaffRaise=(previous,casting,dt)=>
  clamp((Number(previous)||0)+(casting?1:-1)*clamp(Number(dt)||0,0,.12)/STAFF_RAISE_SECONDS,0,1);
 const smooth=t=>t*t*(3-2*t);
+const raisedPose=new THREE.Quaternion();
 
 // Both arms solve toward a physically reachable overhead grip. Unlike the old
 // root-relative 2.04m socket, the final staff grip is read BACK from the actual
@@ -16,7 +17,7 @@ export function poseOverheadStaff(root,blade,bones,restore,progress=1){
  const rightArm=bones?.get('RightArm'),leftArm=bones?.get('LeftArm');
  if(!rightHand)return;
  const weight=smooth(clamp(progress,0,1));
- root.updateWorldMatrix(true,true);
+ // World-space getters refresh their exact ancestor paths.
  const forward=new THREE.Vector3(0,0,1).applyQuaternion(
   root.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
  if(forward.lengthSq()<.001)forward.set(0,0,1);
@@ -50,7 +51,7 @@ export function poseOverheadStaff(root,blade,bones,restore,progress=1){
   if(!bone||saved.has(bone))return;
   const initial=bone.quaternion.clone();
   saved.set(bone,initial);
-  restore.push([bone,'quaternion',initial.clone()]);
+  restore.push([bone,'quaternion',initial]);
  };
  const joint=new THREE.Vector3(),handPos=new THREE.Vector3(),actual=new THREE.Vector3();
  const desired=new THREE.Vector3(),delta=new THREE.Quaternion();
@@ -71,9 +72,7 @@ export function poseOverheadStaff(root,blade,bones,restore,progress=1){
    bone.parent.getWorldQuaternion(parentQ).invert();
    bone.getWorldQuaternion(worldQ);
    bone.quaternion.copy(parentQ.multiply(delta).multiply(worldQ)).normalize();
-   // The next getWorldPosition/getWorldQuaternion refreshes its own ancestor
-   // chain. Do not visit every skinned descendant on each of the 8 IK steps.
-   bone.updateWorldMatrix(true,false);
+   // The following world-space getters refresh their ancestor chains on demand.
   }
  };
  solve('Right',rightTarget);
@@ -81,8 +80,8 @@ export function poseOverheadStaff(root,blade,bones,restore,progress=1){
  if(leftArm&&leftHand)solve('Left',solvedRight.clone().add(new THREE.Vector3(0,-.15,0)));
  // Blend from the actual walk/idle hand pose to the raised position over .1s.
  for(const [bone,initial] of saved){
-  const raised=bone.quaternion.clone();
-  bone.quaternion.copy(initial).slerp(raised,weight);
+  raisedPose.copy(bone.quaternion);
+  bone.quaternion.copy(initial).slerp(raisedPose,weight);
  }
  root.updateWorldMatrix(true,true);
  // Always lock the staff origin to the skinned right palm, including mid-raise.

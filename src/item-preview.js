@@ -122,7 +122,7 @@ export async function warmItemPreviews(items,onProgress=()=>{}){
 export function previewMarkup(item,{defer=false}={}){
  if(excludedPreview(item))return '';
  const url=item?.design==='painted-wing'?wingIcon(item):item?.slot==='consumable'?comfortCashImage(item):itemPreviewUrl(item);
- return url?'<img data-preview="'+escape(item.id)+'" '+(defer?'data-preview-src':'src')+'="'+escape(url)+'" alt="" decoding="async" loading="lazy">':
+ return url?'<img data-preview="'+escape(item.id)+'" '+(defer?'data-preview-src':'src')+'="'+escape(url)+'" alt="" decoding="async" loading="'+(defer?'eager':'lazy')+'">':
   '<span class="equipment-preview-pending" data-preview="'+escape(item.id)+'" aria-label="Loading full equipment model"></span>';
 }
 // Keep full-resolution PNGs, but do not decode an entire hidden inventory.
@@ -145,28 +145,30 @@ function observeInventoryPreviews(root){
   const observer=new IntersectionObserver(entries=>{
    if(previewObservers.get(root)?.observer!==observer||!previewRootVisible(root))return;
    for(const entry of entries){
-    const img=entry.target;if(!root.contains(img))continue;
+    const img=state.targets.get(entry.target);if(!img||!root.contains(img))continue;
     if(entry.isIntersecting)activatePreviewImage(img);
     else if(img.hasAttribute('src'))img.removeAttribute('src');
    }
   },{root:null,rootMargin:'128px'});
-  state={observer,images:new Set()};previewObservers.set(root,state);
+  state={observer,images:new Set(),targets:new Map(),byImage:new Map()};previewObservers.set(root,state);
  }
- for(const img of state.images)if(!images.has(img)){state.observer.unobserve(img);state.images.delete(img);}
+ for(const img of state.images)if(!images.has(img)){const target=state.byImage.get(img);state.observer.unobserve(target);state.targets.delete(target);state.byImage.delete(img);state.images.delete(img);}
  // Only new cells require layout measurements; old cells never lose src on selection.
  let viewport=null;const clips=new Map(),entering=[],visible=[];
  for(const img of images){
   if(state.images.has(img))continue;
   state.images.add(img);
   viewport??=root.getBoundingClientRect();
-  const box=img.getBoundingClientRect(),grid=img.closest('.shop-grid,#bag-items');
+  // A partially visible product card must load even if its image is clipped.
+  const target=img.closest('.shop-cell,.bag-cell')||img;
+  const box=target.getBoundingClientRect(),grid=img.closest('.shop-grid,#bag-items');
   let clip=viewport;if(grid){if(!clips.has(grid))clips.set(grid,grid.getBoundingClientRect());clip=clips.get(grid);}
   if(box.width&&box.height&&box.bottom>Math.max(viewport.top,clip.top)&&box.top<Math.min(viewport.bottom,clip.bottom)&&box.right>Math.max(viewport.left,clip.left)&&box.left<Math.min(viewport.right,clip.right))visible.push(img);
-  entering.push(img);
+  state.targets.set(target,img);state.byImage.set(img,target);entering.push(target);
  }
  // Batch geometry reads before src writes to avoid forced layout during opening.
  for(const img of visible)activatePreviewImage(img);
- for(const img of entering)state.observer.observe(img);
+ for(const target of entering)state.observer.observe(target);
 }
 export async function hydrateItemPreviews(root){
  if(!previewRootVisible(root))return;
@@ -188,7 +190,7 @@ export async function hydrateItemPreviews(root){
   if(!url){node.textContent='Preview unavailable';node.classList.add('equipment-preview-error');continue;}
   const img=document.createElement('img');
   img.dataset.preview=item.id;img.alt='';img.decoding='async';img.loading='lazy';
-  if(node.closest('.shop-grid,#bag-items:not(.equipment-view)'))img.dataset.previewSrc=url;
+  if(node.closest('.shop-grid,#bag-items:not(.equipment-view)')){img.loading='eager';img.dataset.previewSrc=url;}
   else img.src=url;
   node.replaceWith(img);
   img.addEventListener('error',()=>{if(!img.isConnected||!previewRootVisible(root)||!img.getAttribute('src'))return;const key=keyOf(item);if(finished.get(key)===url){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}const fallback=document.createElement('span');fallback.className='equipment-preview-pending';fallback.dataset.preview=item.id;fallback.textContent='Preview unavailable';img.replaceWith(fallback);},{once:true});

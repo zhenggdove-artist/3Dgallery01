@@ -89,13 +89,14 @@ export function installNativeCurve(fx){
  fx.group.userData.templeCurveShaderCount=patched;
  return state;
 }
+const curveDirectionScratch=new THREE.Vector3(),curveRightScratch=new THREE.Vector3();
 export function updateNativeCurve(fx,start,end,strafe=0,camera=null,shape='bow'){
  const u=fx.group.userData.templeCurve;
  if(!u)return;
- const direction=end.clone().sub(start),length=direction.length();
+ const direction=curveDirectionScratch.copy(end).sub(start),length=direction.length();
  if(length<1e-5){u.bend.value=0;return;}
  direction.divideScalar(length);
- const right=new THREE.Vector3(-direction.z,0,direction.x);
+ const right=curveRightScratch.set(-direction.z,0,direction.x);
  if(right.lengthSq()<1e-8)right.set(1,0,0);
  right.normalize();
  u.start.value.copy(start);u.direction.value.copy(direction);

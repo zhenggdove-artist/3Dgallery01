@@ -271,20 +271,23 @@ class GrassVisibility{
   // before testing their exact (possibly player-inflated) boxes.
   if(boundsChanged||!this.tileTree){
    this.tileTree=new CityVisibilityTree(this.boxes.map(tile=>new THREE.Box3(new THREE.Vector3(tile.minX-pad,-.1,tile.minZ-pad),new THREE.Vector3(tile.maxX+pad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+pad))));
-   this.broadVisible=new Uint8Array(this.boxes.length);
+   this.exactBoxes=this.boxes.map(tile=>tile.box);
   }
-  this.tileTree.mark(frustum,this.broadVisible);
-  for(let i=0;i<this.boxes.length;i++){
-   const tile=this.boxes[i],{box,count}=tile;
-   const pushes=influenceChanged?this.pushCounts[i]:tile.pushes;
+  // Refresh dynamic leaf bounds only when the displacement envelope changes.
+  if(influenceChanged)for(let i=0;i<this.boxes.length;i++){
+   const tile=this.boxes[i],{box}=tile;
+   const pushes=this.pushCounts[i];
    if(boundsChanged||tile.pushes!==pushes){
     const localPad=influence?Math.min(pad,influence.basePad+pushes*influence.perPlayerPad):pad;
     box.min.set(tile.minX-localPad,-.1,tile.minZ-localPad);box.max.set(tile.maxX+localPad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+localPad);
     tile.pushes=pushes;
    }
-   if(pushes)pushTiles++;
-   const visible=!!this.broadVisible[i]&&frustum.intersectsBox(box);this.next[i]=+visible;
-   if(visible){needed+=count;uncovered||=!this.active[i];}
+  }
+  // One exact leaf predicate, and no predicate for entirely included/excluded subtrees.
+  this.tileTree.mark(frustum,this.next,this.exactBoxes);
+  for(let i=0;i<this.boxes.length;i++){
+   const tile=this.boxes[i];if(tile.pushes)pushTiles++;
+   if(this.next[i]){needed+=tile.count;uncovered||=!this.active[i];}
   }
   this.boundsLength=length;this.boundsPad=pad;this.basePad=influence?.basePad;this.perPlayerPad=influence?.perPlayerPad;
   this.influenceRevision=influence?.revision;this.influenceRadius=influence?.radius;this.pushTiles=pushTiles;this.exactNeeded=needed;
@@ -298,7 +301,10 @@ class GrassVisibility{
   if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length;i++){
    const tile=this.boxes[i];if(!this.next[i]&&covered+tile.count<=limit&&guard.intersectsBox(tile.box)){this.next[i]=1;covered+=tile.count;}
   }}
-  this.active.set(this.next);this.covered=covered;if(this.lod)this.updateLod(lodContext);this.repack();
+  let changed=false;for(let i=0;i<this.active.length;i++)if(this.active[i]!==this.next[i]){changed=true;break;}
+  if(changed)this.active.set(this.next);this.covered=covered;
+  const lodChanged=this.lod&&this.updateLod(lodContext);
+  if(changed||lodChanged)this.repack();
  }
  attachLod(host){
   if(!this.lod)return;

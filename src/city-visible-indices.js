@@ -17,12 +17,12 @@ export class CityVisibilityTree{
   };
   this.root=build(boxes.map((_,i)=>i));
  }
- mark(frustum,out){
+ mark(frustum,out,leafBoxes=this.boxes){
   out.fill(0);let tests=0;
   // Custom per-lot predicates need not be spatially monotonic; retain the
   // original linear path for them and tiny batches (no tree overhead).
   if(!(frustum instanceof THREE.Frustum)||this.boxes.length<=8){
-   for(let i=0;i<this.boxes.length;i++)out[i]=+frustum.intersectsBox(this.boxes[i]);
+   for(let i=0;i<this.boxes.length;i++)out[i]=+frustum.intersectsBox(leafBoxes[i]);
    return this.boxes.length;
   }
   const planes=frustum.planes;
@@ -45,7 +45,7 @@ export class CityVisibilityTree{
    if(mask){tests++;mask=classify(node.bounds,mask);if(mask<0)return;}
    if(node.ids){
     if(!mask){for(const i of node.ids)out[i]=1;}
-    else for(const i of node.ids){tests++;out[i]=+(classify(this.boxes[i],mask,true)>=0);}
+    else for(const i of node.ids){tests++;out[i]=+(classify(leafBoxes[i],mask,true)>=0);}
    }else{visit(node.left,mask);visit(node.right,mask);}
   };
   visit(this.root,63);return tests;
