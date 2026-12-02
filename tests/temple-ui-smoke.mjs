@@ -85,17 +85,48 @@ try{
  await page.locator('#gm-title').click();
  await page.waitForFunction(()=>!templeTest.ui.photoMode);
  assert.equal(await page.locator('#minimap').isVisible(),true);
- // SHOP must display the complete 3D equipment models in the FIRST frame,
- // not Promise URLs, broken images, or the deleted generic RELETTER glyphs.
+ // Visible SHOP cells must display full 3D previews. Hidden rows are
+ // deliberately not decoded until they approach the scroll viewport (V233).
+ // Test every row by scrolling it into view, not by requiring all decoded
+ // images to coexist in memory.
  await page.evaluate(()=>templeTest.ui.openPanel('shop'));
- await page.waitForFunction(()=>{
-  const cards=[...document.querySelectorAll('.shop-grid .shop-cell')];
-  const images=[...document.querySelectorAll('.shop-grid .shop-cell img')];
-  return cards.length>0&&images.length===cards.length&&images.every(
-   img=>img.complete&&img.naturalWidth>0&&/^(blob:|https?:)/.test(img.currentSrc)
-  );
- },null,{timeout:12000});
+ const visibleShopReady=()=>{
+  const grid=document.querySelector('.shop-grid');if(!grid)return false;
+  const bounds=grid.getBoundingClientRect();
+  const cards=[...grid.querySelectorAll('.shop-cell')].filter(card=>{
+   const b=card.getBoundingClientRect();
+   return b.bottom>bounds.top&&b.top<bounds.bottom&&b.right>bounds.left&&b.left<bounds.right;
+  });
+  return cards.length>0&&cards.every(card=>{
+   const img=card.querySelector('img');
+   return img?.complete&&img.naturalWidth>0&&/^(blob:|https?:)/.test(img.currentSrc);
+  });
+ };
+ await page.waitForFunction(visibleShopReady,null,{timeout:12000});
  await page.screenshot({path:output+'/shop-complete-3d-previews.png'});
+ const gridInfo=await page.evaluate(()=>{
+  const grid=document.querySelector('.shop-grid');
+  return {height:grid.clientHeight,max:grid.scrollHeight-grid.clientHeight};
+ });
+ for(let y=0;y<gridInfo.max;y+=Math.max(1,gridInfo.height*.8)){
+  await page.evaluate(y=>document.querySelector('.shop-grid').scrollTop=y,y);
+  await page.waitForFunction(visibleShopReady,null,{timeout:12000});
+ }
+ await page.evaluate(y=>document.querySelector('.shop-grid').scrollTop=y,gridInfo.max);
+ await page.waitForFunction(visibleShopReady,null,{timeout:12000});
+ await page.evaluate(()=>document.querySelector('.shop-grid').scrollTop=0);
+ await page.waitForFunction(visibleShopReady,null,{timeout:12000});
+ const stableShop=await page.evaluate(()=>{
+  const grid=document.querySelector('.shop-grid'),bounds=grid.getBoundingClientRect();
+  const cells=[...grid.querySelectorAll('.shop-cell')].filter(card=>{
+   const b=card.getBoundingClientRect();return b.bottom>bounds.top&&b.top<bounds.bottom;
+  });
+  const images=cells.map(c=>c.querySelector('img')),sources=images.map(i=>i.getAttribute('src'));
+  for(const card of cells.slice(0,5))card.click();
+  return cells.length>=2&&cells.every((c,i)=>c.isConnected&&c.querySelector('img')===images[i]&&images[i].getAttribute('src')===sources[i]);
+ });
+ assert.ok(stableShop,'SHOP selection must preserve existing decoded image nodes and sources');
+ console.log('V236 SHOP visible-row decode, full scroll traversal and live selection identity verified');
 
  // The new outfit portrait must come from the fully skinned character, not
  // the removed box-doll placeholder. Confirm live suit and matching headgear
@@ -115,6 +146,11 @@ try{
   'Creature head and body must both be wearable on the original SkinnedMesh rig: '+JSON.stringify(wearable));
  await page.evaluate(()=>{
   templeTest.ui.shopTab='outfit';templeTest.ui.renderPanel();
+ });
+ await page.evaluate(()=>{
+  const card=[...document.querySelectorAll('.shop-grid .shop-cell')]
+   .find(node=>node.textContent.includes('Elephant Parade Suit'));
+  card?.scrollIntoView({block:'center'});
  });
  await page.waitForFunction(()=>{
   const card=[...document.querySelectorAll('.shop-grid .shop-cell')]

@@ -154,16 +154,19 @@ function observeInventoryPreviews(root){
  }
  for(const img of state.images)if(!images.has(img)){state.observer.unobserve(img);state.images.delete(img);}
  // Only new cells require layout measurements; old cells never lose src on selection.
- let viewport=null;const clips=new Map();
+ let viewport=null;const clips=new Map(),entering=[],visible=[];
  for(const img of images){
   if(state.images.has(img))continue;
   state.images.add(img);
   viewport??=root.getBoundingClientRect();
   const box=img.getBoundingClientRect(),grid=img.closest('.shop-grid,#bag-items');
   let clip=viewport;if(grid){if(!clips.has(grid))clips.set(grid,grid.getBoundingClientRect());clip=clips.get(grid);}
-  if(box.width&&box.height&&box.bottom>Math.max(viewport.top,clip.top)&&box.top<Math.min(viewport.bottom,clip.bottom)&&box.right>Math.max(viewport.left,clip.left)&&box.left<Math.min(viewport.right,clip.right))activatePreviewImage(img);
-  state.observer.observe(img);
+  if(box.width&&box.height&&box.bottom>Math.max(viewport.top,clip.top)&&box.top<Math.min(viewport.bottom,clip.bottom)&&box.right>Math.max(viewport.left,clip.left)&&box.left<Math.min(viewport.right,clip.right))visible.push(img);
+  entering.push(img);
  }
+ // Batch geometry reads before src writes to avoid forced layout during opening.
+ for(const img of visible)activatePreviewImage(img);
+ for(const img of entering)state.observer.observe(img);
 }
 export async function hydrateItemPreviews(root){
  if(!previewRootVisible(root))return;
@@ -180,7 +183,7 @@ export async function hydrateItemPreviews(root){
  await Promise.all(items.map(itemPreview));
  if(!previewRootVisible(root))return;
  for(const node of nodes){
-  if(!node.isConnected)return;
+  if(!node.isConnected||!root.contains(node))continue;
   const item=itemById(node.dataset.preview),url=itemPreviewUrl(item);
   if(!url){node.textContent='Preview unavailable';node.classList.add('equipment-preview-error');continue;}
   const img=document.createElement('img');
