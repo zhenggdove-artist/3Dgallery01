@@ -422,6 +422,10 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   for(const [mesh,data] of this.visibilityPairs)data.attachLod(mesh);
   this.setTerrainStyle({});
  }
+ setSceneQuality(profile){
+  const enabled=[profile.innerGrass,profile.outerGrass,profile.flowers,profile.flowers];
+  for(let i=0;i<this.visibilityPairs.length;i++){const [mesh,data]=this.visibilityPairs[i];if(mesh.visible!==enabled[i]){mesh.visible=enabled[i];data.lastView=null;}}
+ }
  prepareVisibility(camera,sharedView=null,pixelHeight=0){
   // Called after the final camera position/screen shake and before uploading
   // attributes. It does not change the animation uniforms or grass shader.
@@ -435,7 +439,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   const frustum=this.visibilityFrustum??=new THREE.Frustum();
   const guardMatrix=this.visibilityGuardMatrix??=new THREE.Matrix4(),guardFrustum=this.visibilityGuardFrustum??=new THREE.Frustum();
   for(const [mesh,data] of this.visibilityPairs){
-   if(data.density===0)continue;
+   if(!mesh.visible||data.density===0)continue;
    const u=mesh.material.uniforms,length=u.uGrassLength.value;
    // Exact conservative displacement envelope: blade width + maximum wind +
    // six simultaneous pushes, multiplied by the highest authored bend weight.
@@ -470,6 +474,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   canopy.uSoilExposure.value=s.soilExposure;
  }
  update(time,roots){
+  if(!this.mesh.visible&&!this.outerMesh.visible&&!this.flowerMesh.visible&&!this.outerFlowerMesh.visible)return;
   const uniform=this.mesh.material.uniforms;uniform.uTime.value=time;
   let i=0,minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity,changed=false;
   for(const root of roots.values()){
@@ -480,6 +485,6 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   if(changed||uniform.uPlayerCount.value!==i)this.influenceRevision++;
   uniform.uPlayerCount.value=i;uniform.uPlayerBounds.value.set(i?minX:0,i?minZ:0,i?maxX:0,i?maxZ:0);
  }
- visibilityDiagnostics(){return this.visibilityPairs.map(([mesh,d])=>({name:mesh.name,instances:d.instances,tiles:d.boxes.length,pushTiles:d.pushTiles,sourceBytes:d.packed.byteLength,streamBytes:d.buffer.array.byteLength,filterBytes:d.filtered?.byteLength||0,simplifiedInstances:d.simplifiedInstances||0,submittedTriangles:d.submittedTriangles??d.instances*mesh.geometry.index.count/3,...d.stats}));}
+ visibilityDiagnostics(){return this.visibilityPairs.map(([mesh,d])=>({name:mesh.name,instances:mesh.visible?d.instances:0,tiles:d.boxes.length,pushTiles:d.pushTiles,sourceBytes:d.packed.byteLength,streamBytes:d.buffer.array.byteLength,filterBytes:d.filtered?.byteLength||0,simplifiedInstances:d.simplifiedInstances||0,submittedTriangles:mesh.visible?(d.submittedTriangles??d.instances*mesh.geometry.index.count/3):0,...d.stats}));}
  dispose(){for(const [,data] of this.visibilityPairs)data.disposeLod();this.flowerMesh.removeFromParent();this.flowerMesh.geometry.dispose();this.outerFlowerMesh.removeFromParent();this.outerFlowerMesh.geometry.dispose();this.flowerMesh.material.dispose();this.mesh.removeFromParent();this.mesh.geometry.dispose();this.outerMesh.removeFromParent();this.outerMesh.geometry.dispose();this.mesh.material.dispose();this.canopy.removeFromParent();this.canopy.geometry.dispose();this.outerCanopy.removeFromParent();this.outerCanopy.geometry.dispose();this.canopy.material.dispose();this.groundTexture.dispose();}
 }

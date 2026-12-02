@@ -5,6 +5,15 @@ export const GRAPHICS_QUALITIES=Object.freeze([
  Object.freeze({id:'standard',label:'Standard — 100% (Original)',scale:1}),
  Object.freeze({id:'high',label:'High — 125%',scale:1.25})
 ]);
+// Local render-only settings. Simulation and player-authored content are unchanged.
+export const GRAPHICS_SCENE_PROFILES=Object.freeze({
+ low:Object.freeze({innerGrass:false,outerGrass:false,flowers:false,ambientCity:false,cityWires:false}),
+ medium:Object.freeze({innerGrass:true,outerGrass:false,flowers:false,ambientCity:false,cityWires:true}),
+ standard:Object.freeze({innerGrass:true,outerGrass:true,flowers:true,ambientCity:true,cityWires:true}),
+ high:Object.freeze({innerGrass:true,outerGrass:true,flowers:true,ambientCity:true,cityWires:true})
+});
+export function graphicsSceneProfile(value){return GRAPHICS_SCENE_PROFILES[normalizeGraphicsQuality(value)];}
+export function applySceneQuality(arena,value){const profile=graphicsSceneProfile(value);arena.grass?.setSceneQuality(profile);arena.outerCity?.setSceneQuality(profile);}
 export function normalizeGraphicsQuality(value){return GRAPHICS_QUALITIES.some(p=>p.id===value)?value:'standard';}
 export function loadGraphicsQuality(storage){try{return normalizeGraphicsQuality((storage??globalThis.localStorage).getItem(GRAPHICS_QUALITY_KEY));}catch{return 'standard';}}
 export function saveGraphicsQuality(value,storage){const id=normalizeGraphicsQuality(value);try{(storage??globalThis.localStorage).setItem(GRAPHICS_QUALITY_KEY,id);}catch{}return id;}
