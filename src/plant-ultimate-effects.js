@@ -59,8 +59,8 @@ export class PlantUltimateEffects{
     else entry.fx.update(.5);
     stage.add(entry.group);entries.push(entry);
    }
-   await renderer.compileAsync(stage,view);
    renderer.setRenderTarget(target);
+   await renderer.compileAsync(stage,view,this.scene);
    renderer.render(stage,view);
   }finally{
    renderer.setRenderTarget(previous);target.dispose();

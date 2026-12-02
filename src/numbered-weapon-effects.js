@@ -131,11 +131,29 @@ export function budgetedNativeOptions(spec,options){
  return {...options,size:Math.min(1.7,Number(options.size)||1.2),
   quantity:8,density:.18,detail:.7,panelCount:0,spread:1.5};
 }
+// Two ingredient slots can use the same native asset. Reserve the main
+// layout and both echo layouts. Fixed layouts share the same reserve.
+export function nativeWarmCopyPlan(spec){
+ if(spec.number===47)return [false];
+ if(spec.number===33)return [false,false,false,false,false,true,true];
+ if(spec.number===68||spec.number===73||spec.asset==='energy-sword-wave')return [false,false,false];
+ if(spec.number===48)return [false,false,true,true];
+ return [false,true,true];
+}
+// Boot only: an effect's active meshes must reach the GPU even if the
+// diagnostic camera misses their current bounding spheres. Do not expose
+// hidden layers, alter draw counts or retain changed culling flags.
+export function drawNativeWarmStage(renderer,stage,view){
+ const restored=[];
+ stage.traverseVisible(node=>{if(node.geometry&&node.frustumCulled){restored.push(node);node.frustumCulled=false;}});
+ try{renderer.render(stage,view);}
+ finally{for(const node of restored)node.frustumCulled=true;}
+}
 export class NumberedWeaponEffects {
  constructor(scene,muzzle=()=>null) {
   this.scene=scene;
   this.muzzle=muzzle;
-  this.active=[];this.prewarmed=new Map();this.warmReserve=new Map();
+  this.active=[];this.prewarmed=new Map();this.warmReserve=new Map();this.acquisitionStats={hits:0,misses:0,layoutFallbacks:0,maxColdMs:0};
   }
  acquire(spec,options){
   const pool=this.prewarmed.get(spec.asset);
@@ -145,7 +163,9 @@ export class NumberedWeaponEffects {
   // Do not convert a reserved main buffer into a fusion buffer or vice versa.
   const fallback=pool?.findIndex((fx,i)=>!this.isReserved(spec.asset,pool,i))??-1;
   const cached=index>=0?pool.splice(index,1)[0]:fallback>=0?pool.splice(fallback,1)[0]:null;
-  const fx=cached||this.create(spec,options);
+  let fx=cached;
+  if(cached){this.acquisitionStats.hits++;if(index<0)this.acquisitionStats.layoutFallbacks++;}
+  else{this.acquisitionStats.misses++;const started=performance.now();fx=this.create(spec,options);this.acquisitionStats.maxColdMs=Math.max(this.acquisitionStats.maxColdMs,performance.now()-started);}
   if(cached){fx.reset?.();fx.setOptions?.(options);this.scene.add(fx.group);}
   fx.group.userData.templeNativeDetail=options.detail;fx.group.userData.templeNativeDensity=options.density;
   fx.group.visible=true;
@@ -174,7 +194,7 @@ export class NumberedWeaponEffects {
   if(!pool){pool=[];this.prewarmed.set(spec.asset,pool);}
   // Keep the real 00GameDevs module and GPU resources alive between casts.
   fx.group.userData.templeIdleSince=performance.now();
-  const capacity=spec.asset==='tidal-surge'?6:spec.asset==='dimensional-rend'?1:4;
+  const capacity=spec.asset==='tidal-surge'?7:spec.asset==='dimensional-rend'?1:4;
   if(pool.length<capacity){pool.push(fx);return;}
   const key=this.layoutKey(spec.asset,fx),required=this.warmReserve.get(spec.asset)?.get(key)||0;
   const same=pool.filter(e=>this.layoutKey(spec.asset,e)===key).length;
@@ -232,17 +252,15 @@ export class NumberedWeaponEffects {
     // native instances on their first cast. Create these before entering play.
     // Reserve simultaneous native pan/whip bursts and their GPU buffers up
     // front; no geometric or particle simplification occurs at cast time.
-    const copiesByNumber={33:6,20:2,43:2,70:2,68:3,48:3};
+    // Reserve the actual maximum two same-layout fusion echoes, not one.
     let warmed=0;
     const target=new THREE.WebGLRenderTarget(32,32,{depthBuffer:true,type:THREE.HalfFloatType});
     const view=camera.clone();view.position.set(10,8,16);view.lookAt(0,1,0);
     const previousTarget=renderer.getRenderTarget();
     try{for(const spec of unique.values()){
-      const copies=copiesByNumber[spec.number]||(spec.number===47||spec.number===73?1:2);
-      for(let i=0;i<copies;i++){
+      for(const fusionCopy of nativeWarmCopyPlan(spec)){
         let fx=null;
         try{
-          const fusionCopy=i===copies-1&&copies>1;
           const options=budgetedNativeOptions(spec,{size:spec.number===73||spec.asset==='energy-sword-wave'?1:spec.number===48?2:1.2,quality:1,detail:fusionCopy?.55:1,density:fusionCopy?.3:.5,speed:spec.number===70?2:spec.number===33?.78:1,...(channelColors[spec.asset]?{color:channelColors[spec.asset]}:{}),...(spec.asset==='energy-sword-wave'?{theme:'solar',quantity:SABER_WAVE_COUNT,spread:SABER_WAVE_FAN_ANGLE_DEG/60,speed:1}:{})});
           fx=this.create(spec,options);
           fx.group.userData.templeNativeDetail=options.detail;fx.group.userData.templeNativeDensity=options.density;
@@ -259,7 +277,11 @@ export class NumberedWeaponEffects {
            // Exercise native #70/#73 full-screen postprocess passes too;
            // the first cast must not allocate or compile them in combat.
            // Avoid unsupported nested vendor full-screen render targets.
-           renderer.render(stage,view);
+           drawNativeWarmStage(renderer,stage,view);
+           // The startup phase alone leaves later beam meshes cold. Match
+           // play()'s activation of the authored native effect.
+           const start=Math.max(0,Number(fx.lifecycle?.start)||0);
+           if(fx.phase==='starting'&&start>0){fx.update(start+1/60);drawNativeWarmStage(renderer,stage,view);}
           }finally{renderer.setRenderTarget(previousTarget);}
           const key=this.layoutKey(spec.asset,fx);
           this.recycle(spec,fx);fx=null;warmed++;
