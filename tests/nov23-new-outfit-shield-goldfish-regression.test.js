@@ -27,9 +27,9 @@ function chargedGoldfish(){
 
 test('reading NEW leaves the selected item detail and its DOM untouched',()=>{
  const ui=source('src/ui.js'),bag=source('src/bag-view.js');
- assert.match(ui,/export function inventoryPanelSignature\(profile\)/);
+ assert.match(ui,/export function inventoryPanelSignature\(profile,panel='shop'\)/);
  assert.match(ui,/map\(row=>\[row.uid,row.itemId,row.shopTier\]\)/);
- assert.match(ui,/this.panelSignature!==inventoryPanelSignature\(world.profile\)/);
+ assert.match(ui,/this.panelSignature!==inventoryPanelSignature\(world.profile,this.panelName\)/);
  assert.match(bag,/querySelector\('\.bag-new-mark'\)\?\.remove\(\)/);
  assert.match(bag,/action:'inspect-item'/);
 });
