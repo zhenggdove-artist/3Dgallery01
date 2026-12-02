@@ -10,7 +10,8 @@ import {cityBlocked} from './shared/city-layout.js';
 
 const makeInvisible=root=>{root.visible=false;return root;};
 export class IslandEnemies{
- constructor(scene){
+ constructor(scene,{loadTestModel=islandModel}={}){
+  this.loadTestModel=loadTestModel;this.testModels=new Map();
   this.scene=scene;this.models=new Map();this.spells=new Map();this.current=null;this.extraModels=[];
   this.extraStates=[];this.extraLive=[];this.attackEffects=new MonsterAttackEffects(scene);
  }
@@ -75,16 +76,48 @@ export class IslandEnemies{
    if(next)next.position.fromArray(state.position);
   }
   if(next)next.visible=true;
-  this.extraStates=extras.slice(0,MONSTER_PACK_SIZE);
+  this.extraStates=extras;
   this.extraLive=[];
   for(let i=0;i<this.extraModels.length;i++){
    const root=this.extraModels[i],mob=this.extraStates[i];
    if(!root)continue;
-   root.visible=!!mob?.active;
+   root.visible=!!mob?.active&&!mob.gmTest;
    if(root.visible){
     if(root.userData.monsterId!==mob.id){root.userData.monsterId=mob.id;root.position.fromArray(mob.position);}
     this.extraLive.push({root,state:mob});
    }
+  }
+  this.syncTestModels(extras);
+ }
+ // Model clones are allocated only for real live command-spawned entities.
+ // Geometry and textures belong to the existing shared GLTF cache.
+ disposeTestModel(root){
+  this.onTestRemoved?.(root);root.removeFromParent();
+  const u=root.userData;u.mixer?.stopAllAction();if(u.mixer)u.mixer.uncacheRoot(u.mixer.getRoot());
+  for(const [material] of u.materials||[])material.dispose();
+  const skeletons=new Set();root.traverse(o=>{if(o.isSkinnedMesh&&o.skeleton)skeletons.add(o.skeleton);});
+  for(const skeleton of skeletons)skeleton.dispose();
+ }
+ syncTestModels(extras){
+  if(!this.testModels.size&&!extras.at(-1)?.gmTest)return;
+  const live=new Set();
+  for(const mob of extras){
+   if(!mob?.gmTest||!mob.active)continue;
+   live.add(mob.id);let entry=this.testModels.get(mob.id);
+   if(!entry){
+    entry={state:mob,root:null};this.testModels.set(mob.id,entry);
+    Promise.resolve().then(()=>this.loadTestModel(mob.model,ENEMY_HEIGHT)).then(root=>{
+     if(this.testModels.get(mob.id)!==entry){this.disposeTestModel(root);return;}
+     entry.root=root;root.name='GM test Art Master';root.userData.monsterId=mob.id;
+     root.position.fromArray(entry.state.position);root.visible=true;this.scene.add(root);
+     this.extraLive.push({root,state:entry.state});this.onTestAdded?.(root,entry.state);
+    }).catch(error=>console.warn('Test Art Master model:',error.message));
+   }
+   entry.state=mob;
+   if(entry.root)this.extraLive.push({root:entry.root,state:mob});
+  }
+  for(const [id,entry] of this.testModels)if(!live.has(id)){
+   this.testModels.delete(id);if(entry.root)this.disposeTestModel(entry.root);
   }
  }
  updateModel(root,state,dt,now){
