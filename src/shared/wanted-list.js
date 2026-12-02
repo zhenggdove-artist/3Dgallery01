@@ -7,11 +7,10 @@ export function normalizeWantedZoom(v){return typeof v==='number'&&Number.isFini
 export function normalizeWantedFlash(v){return {enabled:v?.enabled===true,color:/^#[0-9a-f]{6}$/i.test(v?.color||'')?v.color.toLowerCase():'#ffffff',hz:typeof v?.hz==='number'&&Number.isFinite(v.hz)?Math.max(.25,Math.min(2,Math.round(v.hz*100)/100)):1};}
 export function wantedSettings(world){const s=world.wantedSettings||{};return {label:s.label||'Wanted List',background:s.background||null,color:/^#[0-9a-f]{6}$/i.test(s.color||'')?s.color:'#422943',fontSize:Math.max(8,Math.min(30,Number(s.fontSize)||13)),backgroundCrop:normalizeWantedBackgroundCrop(s.backgroundCrop),backgroundZoom:normalizeWantedZoom(s.backgroundZoom),flash:normalizeWantedFlash(s.flash),align:normalizeWantedAlign(s.align),zalgo:normalizeZalgo(s.zalgo),revision:Math.max(0,Number(s.revision)||0)};}
 const authorKey=v=>String(v||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
-export function wantedArtworks(world,key){
- const profile=world.profiles?.[key],name=authorKey(profile?.wanted?.name),removed=new Set(world.removedArtworkIds||[]);
- const originals=PLATFORMS.filter(p=>!removed.has(p.id)).map(p=>({id:p.id,position:p.artPosition,original:true,platform:p}));
- const custom=(world.customArtworks||[]).filter(a=>!removed.has(a.id));
- const credited=[],legacy=[],all=[...originals,...custom];
+export function wantedArtworks(world,key,index=null){
+ const profile=world.profiles?.[key],name=authorKey(profile?.wanted?.name);
+ const records=index||buildWantedArtworkIndex(world);
+ const credited=[],legacy=[],all=records.all;
  // Resolve the known exhibition credit to its unique registered handle,
  // independently of title. Navigation does not transfer ownership or edit rights.
  const aliasCredit='e_missed(daria zhernakova)',aliasHandle='e_missed';
@@ -24,7 +23,11 @@ export function wantedArtworks(world,key){
   linkAlias=handles.length===1&&handles[0]===profile&&!hasExactCredit;
   if(linkAlias)otherCredits=new Set(profiles.filter(p=>p!==profile&&p.wanted).map(p=>aliasName(p.wanted.name)));
  }
- for(const art of all){
+ if(!linkAlias){
+  if(name)credited.push(...(records.byCredit.get(name)||[]));
+  if(profile?.admin===true)legacy.push(...records.originalUncredited);
+  legacy.push(...(records.byOwner.get(key)||[]));
+ }else for(const art of all){
   const layout=world.artworkLayout?.[art.id],author=authorKey(layout?.author??art.author);
   const credit=linkAlias?aliasName(author):author;
   // Include this artist's own older-credit uploads, but never override
@@ -40,6 +43,22 @@ export function wantedArtworks(world,key){
  const rank=new Map(order.map((id,i)=>[id,i]));
  return works.sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity));
 }
+// Build once per page request: no extra reads, no profile × artwork scan.
+function buildWantedArtworkIndex(world){
+ const removed=new Set(world.removedArtworkIds||[]),all=[
+  ...PLATFORMS.filter(p=>!removed.has(p.id)).map(p=>({id:p.id,position:p.artPosition,original:true,platform:p})),
+  ...(world.customArtworks||[]).filter(a=>!removed.has(a.id))
+ ];
+ const byCredit=new Map(),byOwner=new Map(),originalUncredited=[];
+ const add=(map,key,art)=>{let list=map.get(key);if(!list)map.set(key,list=[]);list.push(art);};
+ for(const art of all){
+  const credit=authorKey(world.artworkLayout?.[art.id]?.author??art.author);
+  if(credit)add(byCredit,credit,art);
+  else if(art.original)originalUncredited.push(art);
+  else add(byOwner,art.owner,art);
+ }
+ return {all,byCredit,byOwner,originalUncredited};
+}
 const artworkSummary=(world,a)=>({id:a.id,title:String(world.artworkLayout?.[a.id]?.title||a.title||a.platform?.title||a.id)});
 export function wantedArtworkSummaries(world,key){
  return wantedArtworks(world,key).map(a=>artworkSummary(world,a));
@@ -53,10 +72,13 @@ export function setWantedArtworkOrder(world,key,ids){
 }
 export function wantedPage(world,page=0,seed=0){
  const profiles=Object.values(world.profiles||{}).filter(p=>p.wanted&&!p.wanted.hidden).sort((a,b)=>a.wanted.createdAt-b.wanted.createdAt||a.key.localeCompare(b.key));
- // Sample the first six without replacement; preserve the remaining order.
- if(profiles.length>WANTED_PAGE_SIZE){let state=(Number(seed)>>>0)||0x9e3779b9;const pool=[...profiles],first=[];for(let i=0;i<WANTED_PAGE_SIZE;i++){state=(Math.imul(state,1664525)+1013904223)>>>0;first.push(pool.splice(Math.floor(state/4294967296*pool.length),1)[0]);}profiles.splice(0,profiles.length,...first,...pool);}
- const pages=Math.max(1,Math.ceil(profiles.length/WANTED_PAGE_SIZE)),index=Math.max(0,Math.min(pages-1,Math.floor(Number(page)||0)));
- return {page:index,pages,total:profiles.length,entries:profiles.slice(index*WANTED_PAGE_SIZE,(index+1)*WANTED_PAGE_SIZE).map(p=>{const works=wantedArtworks(world,p.key);return {key:p.key,...p.wanted,level:p.level||1,kills:p.wantedKills||0,deaths:p.wantedDeaths||0,hasArtwork:works.length>0,artworkIds:works.map(a=>a.id).filter(id=>typeof id==='string'&&id.length),artworkSummaries:works.filter(a=>typeof a.id==='string'&&a.id.length).map(a=>artworkSummary(world,a))};}),settings:wantedSettings(world)};
+ // Resolve credits once, before slicing. Preserve seeded random exposure
+ // among exhibiting artists; empty profiles are never in the random pool.
+ const records=buildWantedArtworkIndex(world),worksByKey=new Map(),exhibiting=[],empty=[];
+ for(const p of profiles){const works=wantedArtworks(world,p.key,records);worksByKey.set(p.key,works);(works.length?exhibiting:empty).push(p);}
+ if(exhibiting.length>WANTED_PAGE_SIZE){let state=(Number(seed)>>>0)||0x9e3779b9;const pool=[...exhibiting],first=[];for(let i=0;i<WANTED_PAGE_SIZE;i++){state=(Math.imul(state,1664525)+1013904223)>>>0;first.push(pool.splice(Math.floor(state/4294967296*pool.length),1)[0]);}exhibiting.splice(0,exhibiting.length,...first,...pool);}
+ const ordered=exhibiting.concat(empty),pages=Math.max(1,Math.ceil(ordered.length/WANTED_PAGE_SIZE)),index=Math.max(0,Math.min(pages-1,Math.floor(Number(page)||0)));
+ return {page:index,pages,total:ordered.length,entries:ordered.slice(index*WANTED_PAGE_SIZE,(index+1)*WANTED_PAGE_SIZE).map(p=>{const works=worksByKey.get(p.key);return {key:p.key,...p.wanted,level:p.level||1,kills:p.wantedKills||0,deaths:p.wantedDeaths||0,hasArtwork:works.length>0,artworkIds:works.map(a=>a.id).filter(id=>typeof id==='string'&&id.length),artworkSummaries:works.filter(a=>typeof a.id==='string'&&a.id.length).map(a=>artworkSummary(world,a))};}),settings:wantedSettings(world)};
 }
 export function wantedProfile(input,previous,now){
  const name=String(input.name||'').trim(),website=String(input.website||'').trim(),quote=String(input.quote||'').trim();

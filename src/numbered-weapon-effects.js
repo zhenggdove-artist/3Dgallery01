@@ -388,11 +388,11 @@ export class NumberedWeaponEffects {
   }
   return entry.areaLocked?entry.target.clone():entry.origin.clone();
  }
- align(entry,fx=entry.fx) {
+ align(entry,fx=entry.fx,knownOrigin=null) {
   const {spec,range}=entry;
   let dir=(entry.channel?entry.visualDirection:entry.direction).clone().normalize();
   // Steer natively without quantisation to the character's walk rotation.
-  const origin=this.muzzleAt(entry);
+  const origin=knownOrigin||this.muzzleAt(entry);
   if((spec.number===8||spec.number===29)&&typeof fx.setEndpoints==='function'){
    fx.group.position.set(0,0,0);
    fx.group.quaternion.identity();
@@ -419,11 +419,11 @@ export class NumberedWeaponEffects {
    fx.group.scale.setScalar(Math.max(.25,range/10));
    fx.group.quaternion.setFromUnitVectors(FIRE_FREE_RAY,dir);
    fx.group.position.copy(origin);
-   fx.group.updateWorldMatrix(true,true);
+   // localToWorld refreshes the nozzle's ancestor chain, not the full particle subtree.
    const authoredRoot=fx.group.userData.flameAimRoot;
    const actualNozzle=authoredRoot.localToWorld(FIRE_SOURCE.clone());
    fx.group.position.add(origin.clone().sub(actualNozzle));
-   fx.group.updateWorldMatrix(true,true);
+   // Native setAim refreshes its own world matrix before worldToLocal.
    fx.setAim(origin.clone().addScaledVector(dir,range));
    return;
   }
@@ -641,6 +641,7 @@ export class NumberedWeaponEffects {
    try{
    e.age+=dt;
    if(e.spec.number===20){this.updateVortex(e,dt,world);continue;}
+   let alignedSource=null;
    if(e.channel){
     const prism=e.item?.family==='beam'&&e.spec.number===29&&!e.fusionEcho;
     const locked=prism&&e.owner?world?.prismLocks?.[e.owner]:null;
@@ -649,7 +650,7 @@ export class NumberedWeaponEffects {
     const ray=e.root?.userData?.staffAimDirection;
     const aim=Array.isArray(ray)&&ray.length===3&&ray.every(Number.isFinite)&&!e.fusionEcho?
      new THREE.Vector3(...ray).normalize():e.direction;
-    const source=this.muzzleAt(e);
+    const source=alignedSource=this.muzzleAt(e);
     const target=e.lockedPoint?e.lockedPoint.clone().sub(source).normalize():aim;
     e.visualDirection.lerp(target,1-Math.exp(-dt*28)).normalize();
     if(e.spec.number===8||e.spec.number===29){
@@ -699,7 +700,7 @@ export class NumberedWeaponEffects {
     if(e.spec.number===20&&e.age>3.45&&!e.stopping){
      e.stopping=true;e.fx.stop?.();
     }
-   }else this.align(e);
+   }else this.align(e,e.fx,alignedSource);
    if(!e.key&&e.age>3&&!e.stopping&&typeof e.fx.stop==='function'){
     e.stopping=true;e.fx.stop();
    }
