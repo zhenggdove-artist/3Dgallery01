@@ -119,24 +119,59 @@ export async function warmItemPreviews(items,onProgress=()=>{}){
 }
 // Always creates the actual detailed preview. Entire sets are updated in one
 // DOM turn after the required assets resolve, never as a visible glyph cascade.
-export function previewMarkup(item){
+export function previewMarkup(item,{defer=false}={}){
  if(excludedPreview(item))return '';
  const url=item?.design==='painted-wing'?wingIcon(item):item?.slot==='consumable'?comfortCashImage(item):itemPreviewUrl(item);
- return url?'<img data-preview="'+escape(item.id)+'" src="'+escape(url)+'" alt="" decoding="async" loading="lazy">':
+ return url?'<img data-preview="'+escape(item.id)+'" '+(defer?'data-preview-src':'src')+'="'+escape(url)+'" alt="" decoding="async" loading="lazy">':
   '<span class="equipment-preview-pending" data-preview="'+escape(item.id)+'" aria-label="Loading full equipment model"></span>';
 }
+// Keep full-resolution PNGs, but do not decode an entire hidden inventory.
+const previewObservers=new WeakMap();
+const previewRootVisible=root=>root.isConnected&&!root.closest('#panel')?.hidden;
+export function releaseInventoryPreviews(root){
+ previewObservers.get(root)?.disconnect();previewObservers.delete(root);
+ for(const img of root.querySelectorAll('img[data-preview]'))img.removeAttribute('src');
+}
+function activatePreviewImage(img){
+ const url=img.dataset.previewSrc;
+ if(url&&img.getAttribute('src')!==url)img.setAttribute('src',url);
+}
+function observeInventoryPreviews(root){
+ previewObservers.get(root)?.disconnect();previewObservers.delete(root);
+ const images=[...root.querySelectorAll('img[data-preview-src]')];
+ if(!images.length)return;
+ if(typeof IntersectionObserver!=='function'){images.forEach(activatePreviewImage);return;}
+ const observer=new IntersectionObserver(entries=>{
+  if(previewObservers.get(root)!==observer||!previewRootVisible(root))return;
+  for(const entry of entries){
+   const img=entry.target;if(!root.contains(img))continue;
+   if(entry.isIntersecting)activatePreviewImage(img);
+   else if(img.hasAttribute('src'))img.removeAttribute('src');
+  }
+ },{root:null,rootMargin:'128px'});
+ previewObservers.set(root,observer);
+ // Visible cells are requested immediately rather than waiting for IO delivery.
+ const viewport=root.getBoundingClientRect();
+ for(const img of images){
+  const box=img.getBoundingClientRect(),grid=img.closest('.shop-grid,#bag-items'),clip=grid?.getBoundingClientRect()||viewport;
+  if(box.width&&box.height&&box.bottom>Math.max(viewport.top,clip.top)&&box.top<Math.min(viewport.bottom,clip.bottom)&&box.right>Math.max(viewport.left,clip.left)&&box.left<Math.min(viewport.right,clip.right))activatePreviewImage(img);
+  observer.observe(img);
+ }
+}
 export async function hydrateItemPreviews(root){
+ if(!previewRootVisible(root))return;
+ observeInventoryPreviews(root);
  for(const img of root.querySelectorAll('img[data-preview]')){
   if(img.dataset.previewRecovery)continue;img.dataset.previewRecovery='1';
-  const recover=()=>{if(!img.isConnected)return;const item=itemById(img.dataset.preview);if(!item)return;const key=keyOf(item),url=finished.get(key);if(url===img.getAttribute('src')){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}
+  const recover=()=>{if(!img.isConnected||!previewRootVisible(root)||!img.getAttribute('src'))return;const item=itemById(img.dataset.preview);if(!item)return;const key=keyOf(item),url=finished.get(key);if(url===img.getAttribute('src')){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}
    const placeholder=document.createElement('span');placeholder.className='equipment-preview-pending';placeholder.dataset.preview=item.id;img.replaceWith(placeholder);void hydrateItemPreviews(root);};
-  img.addEventListener('error',recover,{once:true});if(img.complete&&img.naturalWidth===0)recover();
+  img.addEventListener('error',recover,{once:true});if(img.hasAttribute('src')&&img.complete&&img.naturalWidth===0)recover();
  }
  const nodes=[...root.querySelectorAll('.equipment-preview-pending[data-preview]')];
  if(!nodes.length)return;
  const items=[...new Set(nodes.map(n=>n.dataset.preview))].map(itemById).filter(Boolean);
  await Promise.all(items.map(itemPreview));
- if(!root.isConnected)return;
+ if(!previewRootVisible(root))return;
  for(const node of nodes){
   if(!node.isConnected)return;
   const item=itemById(node.dataset.preview),url=itemPreviewUrl(item);
@@ -144,7 +179,7 @@ export async function hydrateItemPreviews(root){
   const img=document.createElement('img');
   img.dataset.preview=item.id;img.src=url;img.alt='';img.decoding='async';img.loading='lazy';
   node.replaceWith(img);
-  img.addEventListener('error',()=>{if(!img.isConnected)return;const key=keyOf(item);if(finished.get(key)===url){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}const fallback=document.createElement('span');fallback.className='equipment-preview-pending';fallback.dataset.preview=item.id;fallback.textContent='Preview unavailable';img.replaceWith(fallback);},{once:true});
+  img.addEventListener('error',()=>{if(!img.isConnected||!previewRootVisible(root)||!img.getAttribute('src'))return;const key=keyOf(item);if(finished.get(key)===url){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}const fallback=document.createElement('span');fallback.className='equipment-preview-pending';fallback.dataset.preview=item.id;fallback.textContent='Preview unavailable';img.replaceWith(fallback);},{once:true});
  }
 }
 function shapeModel(item){

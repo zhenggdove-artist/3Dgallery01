@@ -4,14 +4,15 @@ export function patchBagNode(current,next){
  if(current.isEqualNode(next))return current;
  if(current.nodeType!==next.nodeType||current.nodeName!==next.nodeName||
     current.namespaceURI!==next.namespaceURI||
-    (current.nodeName==='IMG'&&(current.getAttribute('src')!==next.getAttribute('src')||
+    (current.nodeName==='IMG'&&((current.getAttribute('data-preview-src')!==next.getAttribute('data-preview-src'))||
+      (!next.hasAttribute('data-preview-src')&&current.getAttribute('src')!==next.getAttribute('src'))||
       current.getAttribute('data-preview')!==next.getAttribute('data-preview')))){
   current.replaceWith(next);return next;
  }
  if(current.nodeType!==1){if(current.nodeValue!==next.nodeValue)current.nodeValue=next.nodeValue;return current;}
  if(current.nodeName==='CANVAS')return current;
  for(const attr of [...current.attributes])
-  if(attr.name!=='data-preview-recovery'&&!next.hasAttribute(attr.name))current.removeAttribute(attr.name);
+  if(attr.name!=='data-preview-recovery'&&!(attr.name==='src'&&current.nodeName==='IMG'&&next.hasAttribute('data-preview-src'))&&!next.hasAttribute(attr.name))current.removeAttribute(attr.name);
  for(const attr of [...next.attributes])
   if(current.getAttribute(attr.name)!==attr.value)current.setAttribute(attr.name,attr.value);
  if(current.nodeName==='IMG')return current;
