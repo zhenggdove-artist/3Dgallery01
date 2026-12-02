@@ -31,6 +31,7 @@ import {gmHouseBlocked} from './shared/arena.js';
 import {spacePaintMoveFraction,spacePaintFloor} from './shared/space-paint-collision.js';
 import {originalBuildSizes,buildGeometry,buildMaterial,houseWallMaterial,createGmHouseMesh,disposeGmHouseMesh,retireUnusedBuildTextures,buildTextureCount} from './build-style.js';
 import {inPlaceLocomotion} from './locomotion-clips.js';
+import {updateStructureInstanceBases,animateStructureInstanceHits} from './structure-instance-visuals.js';
 
 const touch=matchMedia('(pointer:coarse)').matches;
 const tempMatrix=new THREE.Matrix4(),tempPosition=new THREE.Vector3(),tempQuaternion=new THREE.Quaternion(),tempScale=new THREE.Vector3(),tempEuler=new THREE.Euler();
@@ -193,33 +194,14 @@ export class TempleArena{
   }
   animateStructureHits(){
    const now=performance.now();
-   for(const [id,h] of [...this.structureHitTimes])if(now>=h.until)this.structureHitTimes.delete(id);
+   for(const [id,h] of this.structureHitTimes)if(now>=h.until)this.structureHitTimes.delete(id);
    for(const mesh of this.structureGroup.children){
     if(mesh.userData.gmHouseId){
      const hit=this.structureHitTimes.get(mesh.userData.gmHouseId),wasHit=mesh.userData.gmHouseFlashing;
      if(hit||wasHit){const age=hit?Math.min(1,(now-hit.start)/550):1;for(const mat of mesh.userData.gmHouseMaterials||[]){if(mat.userData.damageColor)mat.color.copy(mat.userData.damageColor).lerp(new THREE.Color('#ff253d'),(1-age)*.75);}mesh.userData.gmHouseFlashing=!!hit;}
      continue;
     }
-    const records=mesh.userData?.records,bases=mesh.userData?.baseMatrices;
-    if(!records||!bases)continue;
-    let changed=false;
-    mesh.userData.lastHitIndices??=new Set();
-    for(let i=0;i<records.length;i++){
-     const hit=this.structureHitTimes.get(records[i].id),wasHit=mesh.userData.lastHitIndices.has(i);
-     if(!hit&&!wasHit)continue;
-     const age=hit?Math.min(1,(now-hit.start)/550):1;
-     tempMatrix.copy(bases[i]);
-     if(hit){
-      const jitter=Math.sin(age*26)*(1-age)*.23;
-      tempMatrix.elements[12]+=jitter;
-      tempMatrix.elements[14]+=Math.cos(age*32)*(1-age)*.13;
-      mesh.userData.lastHitIndices.add(i);
-     }else mesh.userData.lastHitIndices.delete(i);
-     mesh.setMatrixAt(i,tempMatrix);
-     const baseColor=mesh.userData.baseColors?.[i]||new THREE.Color('#ffffff');mesh.setColorAt(i,hit?new THREE.Color('#ff253d').lerp(baseColor,age):baseColor);
-     changed=true;
-    }
-    if(changed){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
+    animateStructureInstanceHits(mesh,this.structureHitTimes,now);
    }
   }
   showStructureBreak(event){
@@ -490,49 +472,8 @@ export class TempleArena{
    }
   }
   registerStructureMeshes(){
-    for(const mesh of this.structureGroup.children){
-     if(!mesh.isInstancedMesh||!Array.isArray(mesh.userData.records))continue;
-     const records=mesh.userData.records;
-     // Preserve UNWORN reference transforms/material colors for future HP
-     // updates; never compound permanent damage scale onto old transforms.
-     mesh.userData.pristineMatrices??=records.map((_,i)=>{
-      const matrix=new THREE.Matrix4();mesh.getMatrixAt(i,matrix);return matrix;
-     });
-     mesh.userData.pristineColors??=records.map((_,i)=>{
-      const color=new THREE.Color('#ffffff');
-      if(mesh.instanceColor)mesh.getColorAt(i,color);
-      return color;
-     });
-     mesh.userData.baseMatrices=records.map((record,i)=>{
-      const matrix=mesh.userData.pristineMatrices[i].clone();
-      const maxHp=record.maxHp|| (record.kind==='house'?220:record.kind==='tree'?90:140);
-      const wear=THREE.MathUtils.clamp(1-(record.hp??maxHp)/maxHp,0,1);
-      if(wear){
-       matrix.decompose(tempPosition,tempQuaternion,tempScale);
-       const direction=hashText(record.id)%2?1:-1;
-       tempQuaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(wear*.11,0,wear*.28*direction)));
-       tempPosition.y-=wear*tempScale.y*.09;
-       tempScale.multiply(new THREE.Vector3(1-wear*.12,1-wear*.32,1-wear*.14));
-       matrix.compose(tempPosition,tempQuaternion,tempScale);
-      }
-      if(mesh.userData.signIds&&(record.signDamage?.[mesh.userData.signIds[i]]??42)<=0){matrix.scale(new THREE.Vector3(0,0,0));}
-      mesh.setMatrixAt(i,matrix);
-      return matrix;
-     });
-     mesh.userData.baseColors=records.map((record,i)=>{
-      const color=mesh.userData.pristineColors[i].clone();
-      const maxHp=record.maxHp|| (record.kind==='house'?220:record.kind==='tree'?90:140);
-      const wear=THREE.MathUtils.clamp(1-(record.hp??maxHp)/maxHp,0,1);
-      // Scarred surfaces darken persistently while each hit also shakes
-      // the object and throws chips. Damage is reconstructed from world HP.
-      color.lerp(new THREE.Color('#332328'),wear*.68);
-      mesh.setColorAt(i,color);
-      return color.clone();
-     });
-     mesh.instanceMatrix.needsUpdate=true;
-     mesh.instanceColor.needsUpdate=true;
-    }
-   }
+   for(const mesh of this.structureGroup.children)if(mesh.isInstancedMesh&&Array.isArray(mesh.userData.records))updateStructureInstanceBases(mesh,hashText);
+  }
   addTreeInstances(list){const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.28,.42,3.2,7),new THREE.MeshStandardMaterial({color:'#43382b',roughness:1}),list.length),crowns=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.4,1),new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.95,vertexColors:false}),list.length),color=new THREE.Color();list.forEach((structure,index)=>{const variant=structure.variant||0,height=1+(variant%4)*.12;tempPosition.set(structure.position[0],structure.position[1]+1.6*height,structure.position[2]);tempQuaternion.setFromEuler(new THREE.Euler(0,structure.rotation||0,0));tempScale.set(1,height,1);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);trunks.setMatrixAt(index,tempMatrix);tempPosition.y=structure.position[1]+3.65*height;tempScale.set(1+(variant%2)*.22,1.25+(variant%3)*.18,1+(variant%2)*.22);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);crowns.setMatrixAt(index,tempMatrix);crowns.setColorAt(index,color.set(['#465b3d','#596a3b','#3f6249','#66704a'][variant%4]));});trunks.instanceMatrix.needsUpdate=crowns.instanceMatrix.needsUpdate=true;if(crowns.instanceColor)crowns.instanceColor.needsUpdate=true;trunks.userData.records=list;crowns.userData.records=list;this.structureGroup.add(trunks,crowns);}
   addHouseInstances(list){const walls=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),houseWallMaterial(),list.length),roofs=new THREE.InstancedMesh(new THREE.ConeGeometry(3.45,1.7,4),new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.9,vertexColors:false}),list.length),doors=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:'#211e19',roughness:.88}),list.length),color=new THREE.Color();list.forEach((structure,index)=>{const variant=structure.variant||0,width=4.7+(variant%2)*.65,depth=3.8+(variant%3)*.3,height=3.4+(variant%2)*.45,yaw=structure.rotation||0;tempQuaternion.setFromEuler(new THREE.Euler(0,yaw,0));tempPosition.set(structure.position[0],structure.position[1]+height/2,structure.position[2]);tempScale.set(width,height,depth);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);walls.setMatrixAt(index,tempMatrix);walls.setColorAt(index,color.set(['#c6a5dc','#edc2d6','#b5d8d1','#dcc6eb'][variant%4]));tempPosition.y=structure.position[1]+height+.8;tempQuaternion.setFromEuler(new THREE.Euler(0,yaw+Math.PI/4,0));tempScale.set(width/5.4,1,depth/5.4);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);roofs.setMatrixAt(index,tempMatrix);roofs.setColorAt(index,color.set(['#9773ad','#b87e9a','#6b9fa5','#a088ba'][variant%4]));tempQuaternion.setFromEuler(new THREE.Euler(0,yaw,0));const forward=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));tempPosition.set(structure.position[0]+forward.x*(depth/2+.03),structure.position[1]+1.05,structure.position[2]+forward.z*(depth/2+.03));tempScale.set(.85,2.1,.12);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);doors.setMatrixAt(index,tempMatrix);});for(const mesh of [walls,roofs,doors])mesh.instanceMatrix.needsUpdate=true;if(walls.instanceColor)walls.instanceColor.needsUpdate=true;if(roofs.instanceColor)roofs.instanceColor.needsUpdate=true;for(const mesh of [walls,roofs,doors])mesh.userData.records=list;this.structureGroup.add(walls,roofs,doors);}
   syncPlants(){const plants=this.world?.plants||[],signature=plants.map(plant=>plant.id).join('|');if(signature===this.plantSignature)return;this.plantSignature=signature;while(this.plantGroup.children.length){const child=this.plantGroup.children[0];child.removeFromParent();if(child.isInstancedMesh)child.dispose();child.geometry?.dispose();child.material?.dispose();}if(!plants.length)return;const stems=new THREE.InstancedMesh(new THREE.CylinderGeometry(.025,.05,1,6),new THREE.MeshStandardMaterial({color:'#41573a',roughness:1}),plants.length),blooms=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.18,1),new THREE.MeshStandardMaterial({roughness:.72,vertexColors:false,emissive:'#15140b'}),plants.length),color=new THREE.Color(),branches=[];plants.forEach((plant,index)=>{const seed=hashText(plant.id),height=.65+(seed%7)*.08,x=plant.position[0],z=plant.position[2];tempQuaternion.setFromEuler(new THREE.Euler(0,seed*.01,0));tempPosition.set(x,height/2,z);tempScale.set(1,height,1);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);stems.setMatrixAt(index,tempMatrix);tempPosition.set(x,height+.13,z);tempScale.setScalar(.8+(seed%4)*.09);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);blooms.setMatrixAt(index,tempMatrix);blooms.setColorAt(index,color.set(['#d1b76c','#86b88a','#b08bc0','#d38f82'][seed%4]));const parent=plant.parentId&&plants.find(entry=>entry.id===plant.parentId);if(parent)branches.push(parent.position[0],.18,parent.position[2],x,.18,z);});stems.instanceMatrix.needsUpdate=blooms.instanceMatrix.needsUpdate=true;if(blooms.instanceColor)blooms.instanceColor.needsUpdate=true;stems.userData.records=plants;blooms.userData.records=plants;this.plantGroup.add(stems,blooms);if(branches.length){const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(branches,3));this.plantGroup.add(new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({color:'#647854',transparent:true,opacity:.55})));}}

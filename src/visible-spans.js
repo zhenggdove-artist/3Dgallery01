@@ -75,9 +75,19 @@ export function flushStableRanges(attribute,dirty,stats=null,limit=8){
  if(dirty.length>limit){
   // Keep the largest gaps, merging the others in one linear pass. Avoid a
   // quadratic search/splice loop during a full 360-degree camera turn.
-  const gaps=[];for(let i=1;i<dirty.length;i++)gaps.push({i,size:dirty[i].start-dirty[i-1].start-dirty[i-1].count});
-  gaps.sort((a,b)=>b.size-a.size||a.i-b.i);const keep=new Set(gaps.slice(0,limit-1).map(g=>g.i));
-  let j=1;for(let i=1;i<dirty.length;i++){const r=dirty[i],p=dirty[j-1];if(keep.has(i))dirty[j++]=r;else p.count=r.start+r.count-p.start;}dirty.length=j;
+  // Only the largest limit-1 gaps matter. Keep that small ordered
+  // selection directly, rather than allocating and sorting every gap.
+  // Equal gaps retain the earlier boundary, exactly as before.
+  const indices=[],sizes=[],capacity=Math.max(0,limit-1);
+  if(capacity)for(let i=1;i<dirty.length;i++){
+   const size=dirty[i].start-dirty[i-1].start-dirty[i-1].count;
+   if(indices.length===capacity&&size<=sizes[capacity-1])continue;
+   let j=indices.length;while(j>0&&size>sizes[j-1])j--;
+   indices.splice(j,0,i);sizes.splice(j,0,size);
+   if(indices.length>capacity){indices.pop();sizes.pop();}
+  }
+  indices.sort((a,b)=>a-b);
+  let j=1,k=0;for(let i=1;i<dirty.length;i++){const r=dirty[i],p=dirty[j-1];if(indices[k]===i){dirty[j++]=r;k++;}else p.count=r.start+r.count-p.start;}dirty.length=j;
  }
  attribute.clearUpdateRanges();for(const r of dirty){attribute.addUpdateRange(r.start,r.count);if(stats)stats.dirtyBytes+=r.count*attribute.array.BYTES_PER_ELEMENT;}
  attribute.needsUpdate=true;dirty.length=0;
