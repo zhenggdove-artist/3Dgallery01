@@ -1,3 +1,4 @@
+import {initUiLanguage,uiLanguage,setUiLanguage,translateUi} from './ui-language.js';
 import {GRAPHICS_QUALITIES,loadGraphicsQuality,saveGraphicsQuality} from './graphics-quality.js';
 import {gmArtworkGroups} from './shared/gm-artwork-manager.js';
 import {GIF_LIMIT_LABEL} from './shared/artwork-gif.js';
@@ -44,7 +45,7 @@ const $=id=>document.getElementById(id),escape=value=>String(value??'').replace(
 // Item inspection is a read receipt. Ignore only the 'viewed' bit when
 // deciding whether a full BAG re-render is necessary, preserving the selected
 // cell and open description while NEW is removed in place.
-function setHudText(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
+function setHudText(id,value){const node=$(id);const localized=translateUi(value,uiLanguage(),id==='weapon');if(node.textContent!==localized)node.textContent=localized;}
 function setHudMeter(node,max,value){if(node.max!==max)node.max=max;if(node.value!==value)node.value=value;}
 export function inventoryPanelSignature(profile){
  return JSON.stringify([
@@ -60,6 +61,8 @@ export class TempleUI extends EventTarget{
     this.entry=$('entry');this.form=$('entry-form');this.hud=$('hud');this.panel=$('panel');this.content=$('panel-content');this.buildFloat=new FloatingGmEditorPanel(this.panel,{force:true,storageKey:'temple-build-floating-v1'});this.buildTab='upload';
     bindBagDrag(this);this.chatLayout=bindChatLayout();this.operationPrompts=new OperationPromptLayout(this);addEventListener('resize',()=>{this.scheduleRosterLayout();this.layoutArtworkPrompt();});
     this.bind();
+    initUiLanguage();
+    document.addEventListener('temple-language-change',()=>{this.refreshHUD();this.setNear(this.near,this.nearHolding);const role=$('hud-role');if(this.self)role.textContent=String(this.self.role||'fighter').toUpperCase()+(this.isGM()?' · GM':'');});
     const hotbar=$('comfort-hotbar');
     const quickUse=event=>{
       const button=event.target.closest?.('[data-quick-use]');
@@ -550,7 +553,7 @@ export class TempleUI extends EventTarget{
     if(this.seenKillEvents.size>128)this.seenKillEvents.clear();
   }
   layoutArtworkPrompt(){this.operationPrompts?.schedule();}
-  setNear(near,holding=false){this.near=near;const prompt=$('prompt');let text='';const touch=gmMobilePreviewActive()||matchMedia('(pointer:coarse)').matches;if(this.platformToolMode==='place')text='GM PLACE · ENTER / E / PLACE · ESC';else if(this.platformToolMode==='edit')text='GM EDIT · CLICK DISC / PEDESTAL → BLUE';else if(this.buildKind)text=touch?'A · PLACE':'E · PLACE  R · ROTATE  ESC · CANCEL';else if(holding)text='HOLD A · CHARGE THROW';else if(near?.type==='coin'||near?.type==='drop')text='';else if(near?.type==='artwork')text='A · TAKE ARTWORK';else if(near?.type==='plant')text='';else if(near?.type==='structure')text='ATTACK · DAMAGE STRUCTURE';if(prompt.textContent===text&&this.nearPromptText===text)return;this.nearPromptText=text;prompt.textContent=text;prompt.classList.toggle('artwork-pickup-hint',text==='A · TAKE ARTWORK');prompt.classList.toggle('artwork-throw-hint',text==='HOLD A · CHARGE THROW');prompt.classList.toggle('visible',!!text);this.layoutArtworkPrompt();}
+  setNear(near,holding=false){this.near=near;this.nearHolding=holding;const prompt=$('prompt');let text='';const touch=gmMobilePreviewActive()||matchMedia('(pointer:coarse)').matches;if(this.platformToolMode==='place')text='GM PLACE · ENTER / E / PLACE · ESC';else if(this.platformToolMode==='edit')text='GM EDIT · CLICK DISC / PEDESTAL → BLUE';else if(this.buildKind)text=touch?'A · PLACE':'E · PLACE  R · ROTATE  ESC · CANCEL';else if(holding)text='HOLD A · CHARGE THROW';else if(near?.type==='coin'||near?.type==='drop')text='';else if(near?.type==='artwork')text='A · TAKE ARTWORK';else if(near?.type==='plant')text='';else if(near?.type==='structure')text='ATTACK · DAMAGE STRUCTURE';const localized=translateUi(text);if(prompt.textContent===localized&&this.nearPromptText===text)return;this.nearPromptText=text;prompt.textContent=localized;prompt.classList.toggle('artwork-pickup-hint',text==='A · TAKE ARTWORK');prompt.classList.toggle('artwork-throw-hint',text==='HOLD A · CHARGE THROW');prompt.classList.toggle('visible',!!text);this.layoutArtworkPrompt();}
   showCollectorSale(sale,key){
    // Fresh server-confirmed sale notifications are displayed exactly once.
    // Once visible, the appraisal NEVER times out or disappears on world sync.
@@ -626,6 +629,7 @@ export class TempleUI extends EventTarget{
     $('panel-title').textContent='GRAPHICS SETTINGS';
     const current=this.graphicsQuality??loadGraphicsQuality();
     this.content.innerHTML='<label for="graphics-quality">Render quality</label><select class="panel-input" id="graphics-quality">'+GRAPHICS_QUALITIES.map(p=>'<option value="'+p.id+'"'+(p.id===current?' selected':'')+'>'+p.label+'</option>').join('')+'</select><p>Lower resolution reduces GPU work. Standard preserves the original graphics. High uses additional GPU memory. Changes apply immediately and are saved on this device only. Gameplay and UI are unchanged.</p>';
+    const langRow=document.createElement('label');langRow.htmlFor='interface-language';langRow.textContent='Interface language';const langSelect=document.createElement('select');langSelect.className='panel-input';langSelect.id='interface-language';langSelect.innerHTML='<option value="en">EN</option><option value="zh-Hant">CH</option>';langSelect.value=uiLanguage();this.content.prepend(langRow,langSelect);langSelect.onchange=e=>setUiLanguage(e.target.value);
     this.content.querySelector('#graphics-quality').onchange=e=>{
       this.graphicsQuality=saveGraphicsQuality(e.target.value);
       this.emit('graphics-quality',{quality:this.graphicsQuality});

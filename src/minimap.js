@@ -68,6 +68,10 @@ export class Minimap{
   const collectorPosition=collector?.active?mapPosition(collector.position):null;
   if(collectorPosition)
    points.push({id:'collector',x:collectorPosition.x,z:collectorPosition.z,type:'collector'});
+  for(let i=0;i<(world?.collectorExtras?.length||0);i++){
+   const c=world.collectorExtras[i],p=c?.active?mapPosition(c.position):null;
+   if(p)points.push({id:'collector:'+i,x:p.x,z:p.z,type:'collector'});
+  }
   if(origin)points.push({id:'self',x:origin.x,z:origin.z,
    type:'self',team:!!teamKeys?.has(selfKey),color:teamKeys?.has(selfKey)&&teamColor?teamColor:'#fffdf2',rotation:Number.isFinite(me.rotation?.y)?me.rotation.y:0});
   for(const p of [...points])if(p.team)points.unshift({id:'halo:'+p.id,x:p.x,z:p.z,type:'team-halo',color:p.color});

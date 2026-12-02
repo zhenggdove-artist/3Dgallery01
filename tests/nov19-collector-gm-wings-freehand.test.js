@@ -104,7 +104,8 @@ test('GM receives all catalogue items, exactly 14 curated wings, and GM custom w
 test('Collector neon text grows 1.5x and flickers without rerendering textures',()=>{
  const source=fetchText('src/collector-view.js');
  assert.match(source,/sprite\.scale\.set\(2\.85\*1\.5,\.75\*1\.5,1\)/);
- assert.match(source,/ctx\.strokeText\('Collector'/);
+ assert.match(source,/const caption=translateUi\('Collector'\)/);
+ assert.match(source,/ctx\.strokeText\(caption,160,44\)/);
  assert.match(source,/this\.label\.material\.opacity=/);
  assert.match(source,/Math\.sin\(time\*29\)/);
 });
