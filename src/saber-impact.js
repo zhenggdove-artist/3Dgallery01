@@ -101,7 +101,8 @@ export class SaberImpact{
  update(dt){
   for(const fx of [...this.active]){
    try{
-    fx.age+=dt;const t=fx.age,burst=Math.max(0,t-.34);
+    fx.age+=dt;if(fx.age>=fx.duration){this.remove(fx);continue;}
+    const t=fx.age,burst=Math.max(0,t-.34);
     const travel=Math.min(1,t/.54);
     fx.wave.position.z=1+fx.length*travel*.81;
     fx.wave.rotation.z=-.38+Math.sin(t*6)*.06;
@@ -123,7 +124,6 @@ export class SaberImpact{
      fx.matrix.compose(fx.pos,fx.q,fx.scale);fx.rocks.setMatrixAt(i,fx.matrix);
     }
     fx.rocks.instanceMatrix.needsUpdate=true;
-    if(t>=fx.duration)this.remove(fx);
    }catch(error){
     try{this.remove(fx);}catch{fx.root?.removeFromParent();this.active.splice(this.active.indexOf(fx),1);}
     if(!this.failedSaberError){this.failedSaberError=true;console.error('Saber impact failed; animation frame continues',error);}
