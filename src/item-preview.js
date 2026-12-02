@@ -119,33 +119,81 @@ export async function warmItemPreviews(items,onProgress=()=>{}){
 }
 // Always creates the actual detailed preview. Entire sets are updated in one
 // DOM turn after the required assets resolve, never as a visible glyph cascade.
-export function previewMarkup(item){
+export function previewMarkup(item,{defer=false}={}){
  if(excludedPreview(item))return '';
  const url=item?.design==='painted-wing'?wingIcon(item):item?.slot==='consumable'?comfortCashImage(item):itemPreviewUrl(item);
- return url?'<img data-preview="'+escape(item.id)+'" src="'+escape(url)+'" alt="" decoding="async" loading="lazy">':
+ return url?'<img data-preview="'+escape(item.id)+'" '+(defer?'data-preview-src':'src')+'="'+escape(url)+'" alt="" decoding="async" loading="lazy">':
   '<span class="equipment-preview-pending" data-preview="'+escape(item.id)+'" aria-label="Loading full equipment model"></span>';
 }
+// Keep full-resolution PNGs, but do not decode an entire hidden inventory.
+const previewObservers=new WeakMap();
+const previewRootVisible=root=>root.isConnected&&!root.closest('#panel')?.hidden;
+export function releaseInventoryPreviews(root){
+ previewObservers.get(root)?.observer.disconnect();previewObservers.delete(root);
+ for(const img of root.querySelectorAll('img[data-preview]'))img.removeAttribute('src');
+}
+function activatePreviewImage(img){
+ const url=img.dataset.previewSrc;
+ if(url&&img.getAttribute('src')!==url)img.setAttribute('src',url);
+}
+function observeInventoryPreviews(root){
+ const images=new Set(root.querySelectorAll('img[data-preview-src]'));
+ let state=previewObservers.get(root);
+ if(!images.size){state?.observer.disconnect();previewObservers.delete(root);return;}
+ if(typeof IntersectionObserver!=='function'){images.forEach(activatePreviewImage);return;}
+ if(!state){
+  const observer=new IntersectionObserver(entries=>{
+   if(previewObservers.get(root)?.observer!==observer||!previewRootVisible(root))return;
+   for(const entry of entries){
+    const img=entry.target;if(!root.contains(img))continue;
+    if(entry.isIntersecting)activatePreviewImage(img);
+    else if(img.hasAttribute('src'))img.removeAttribute('src');
+   }
+  },{root:null,rootMargin:'128px'});
+  state={observer,images:new Set()};previewObservers.set(root,state);
+ }
+ for(const img of state.images)if(!images.has(img)){state.observer.unobserve(img);state.images.delete(img);}
+ // Only new cells require layout measurements; old cells never lose src on selection.
+ let viewport=null;const clips=new Map(),entering=[],visible=[];
+ for(const img of images){
+  if(state.images.has(img))continue;
+  state.images.add(img);
+  viewport??=root.getBoundingClientRect();
+  const box=img.getBoundingClientRect(),grid=img.closest('.shop-grid,#bag-items');
+  let clip=viewport;if(grid){if(!clips.has(grid))clips.set(grid,grid.getBoundingClientRect());clip=clips.get(grid);}
+  if(box.width&&box.height&&box.bottom>Math.max(viewport.top,clip.top)&&box.top<Math.min(viewport.bottom,clip.bottom)&&box.right>Math.max(viewport.left,clip.left)&&box.left<Math.min(viewport.right,clip.right))visible.push(img);
+  entering.push(img);
+ }
+ // Batch geometry reads before src writes to avoid forced layout during opening.
+ for(const img of visible)activatePreviewImage(img);
+ for(const img of entering)state.observer.observe(img);
+}
 export async function hydrateItemPreviews(root){
+ if(!previewRootVisible(root))return;
+ observeInventoryPreviews(root);
  for(const img of root.querySelectorAll('img[data-preview]')){
   if(img.dataset.previewRecovery)continue;img.dataset.previewRecovery='1';
-  const recover=()=>{if(!img.isConnected)return;const item=itemById(img.dataset.preview);if(!item)return;const key=keyOf(item),url=finished.get(key);if(url===img.getAttribute('src')){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}
+  const recover=()=>{if(!img.isConnected||!previewRootVisible(root)||!img.getAttribute('src'))return;const item=itemById(img.dataset.preview);if(!item)return;const key=keyOf(item),url=finished.get(key);if(url===img.getAttribute('src')){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}
    const placeholder=document.createElement('span');placeholder.className='equipment-preview-pending';placeholder.dataset.preview=item.id;img.replaceWith(placeholder);void hydrateItemPreviews(root);};
-  img.addEventListener('error',recover,{once:true});if(img.complete&&img.naturalWidth===0)recover();
+  img.addEventListener('error',recover,{once:true});if(img.hasAttribute('src')&&img.complete&&img.naturalWidth===0)recover();
  }
  const nodes=[...root.querySelectorAll('.equipment-preview-pending[data-preview]')];
  if(!nodes.length)return;
  const items=[...new Set(nodes.map(n=>n.dataset.preview))].map(itemById).filter(Boolean);
  await Promise.all(items.map(itemPreview));
- if(!root.isConnected)return;
+ if(!previewRootVisible(root))return;
  for(const node of nodes){
-  if(!node.isConnected)return;
+  if(!node.isConnected||!root.contains(node))continue;
   const item=itemById(node.dataset.preview),url=itemPreviewUrl(item);
   if(!url){node.textContent='Preview unavailable';node.classList.add('equipment-preview-error');continue;}
   const img=document.createElement('img');
-  img.dataset.preview=item.id;img.src=url;img.alt='';img.decoding='async';img.loading='lazy';
+  img.dataset.preview=item.id;img.alt='';img.decoding='async';img.loading='lazy';
+  if(node.closest('.shop-grid,#bag-items:not(.equipment-view)'))img.dataset.previewSrc=url;
+  else img.src=url;
   node.replaceWith(img);
-  img.addEventListener('error',()=>{if(!img.isConnected)return;const key=keyOf(item);if(finished.get(key)===url){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}const fallback=document.createElement('span');fallback.className='equipment-preview-pending';fallback.dataset.preview=item.id;fallback.textContent='Preview unavailable';img.replaceWith(fallback);},{once:true});
+  img.addEventListener('error',()=>{if(!img.isConnected||!previewRootVisible(root)||!img.getAttribute('src'))return;const key=keyOf(item);if(finished.get(key)===url){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}const fallback=document.createElement('span');fallback.className='equipment-preview-pending';fallback.dataset.preview=item.id;fallback.textContent='Preview unavailable';img.replaceWith(fallback);},{once:true});
  }
+ observeInventoryPreviews(root);
 }
 function shapeModel(item){
  if(item.slot==='head')return createHeadgear(THREE,item);

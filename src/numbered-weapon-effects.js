@@ -152,8 +152,12 @@ export class NumberedWeaponEffects {
   return fx;
  }
  optionsLayoutKey(asset,options){
-  // The authored flame shield consumes only size/speed/color; #47 is canonicalized.
-  return asset==='anime-flame-shield'?'fixed':String(options.detail)+':'+String(options.density);
+  // Native #73 and #68 allocate fixed layouts. #68 accepts only size/speed;
+  // the saber fan has a fixed authored quantity/spread/theme and detail only
+  // changes material intensity uniforms. Sharing their existing warm copies
+  // prevents an unnecessary allocation when two fusion echoes use one asset.
+  if(asset==='anime-flame-shield'||asset==='rolling-fireburst'||asset==='energy-sword-wave')return 'fixed';
+  return String(options.detail)+':'+String(options.density);
  }
  layoutKey(asset,fx){const d=fx.group.userData;return this.optionsLayoutKey(asset,{detail:d.templeNativeDetail,density:d.templeNativeDensity});}
  isReserved(asset,list,index){
@@ -230,7 +234,7 @@ export class NumberedWeaponEffects {
     // front; no geometric or particle simplification occurs at cast time.
     const copiesByNumber={33:6,20:2,43:2,70:2,68:3,48:3};
     let warmed=0;
-    const target=new THREE.WebGLRenderTarget(32,32,{depthBuffer:true});
+    const target=new THREE.WebGLRenderTarget(32,32,{depthBuffer:true,type:THREE.HalfFloatType});
     const view=camera.clone();view.position.set(10,8,16);view.lookAt(0,1,0);
     const previousTarget=renderer.getRenderTarget();
     try{for(const spec of unique.values()){

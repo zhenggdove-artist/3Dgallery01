@@ -60,9 +60,10 @@ export class EquipmentPortraitViewport{
  constructor(){
   this.canvas=null;this.renderer=null;this.scene=null;this.camera=null;
   this.model=null;this.signature='';this.drawCount=0;this.error=null;
-  this.paintRevision=0;
+  this.paintRevision=0;this.failure=null;this.paintFrame=null;
  }
  close(){
+  if(this.paintFrame!==null){cancelAnimationFrame(this.paintFrame);this.paintFrame=null;}this.failure=null;
   if(this.model){
    disposePortraitClone(this.model);
   }
@@ -149,7 +150,7 @@ export class EquipmentPortraitViewport{
   }
   this.attachments.set(slot,{key,parts:nodes});
  }
- async draw(revision){
+ draw(revision){
   if(!this.renderer||!this.model||!this.canvas?.isConnected)return;
   const width=Math.max(128,Math.round(this.canvas.clientWidth||180));
   const height=Math.max(160,Math.round(this.canvas.clientHeight||320));
@@ -174,15 +175,23 @@ export class EquipmentPortraitViewport{
   this.camera.position.set(center.x,center.y,center.z+depth);
   this.camera.lookAt(center);
   const {renderer,scene,camera}=this;
-  // Avoid synchronously waiting for a cold wearable shader in the same
-  // animation frame as the arena's gear change and UI update.
-  await renderer.compileAsync(scene,camera);
+  // render() compiles the required shaders once. Do not launch a separate
+  // compileAsync polling job that can outlive a retired/lost WebGL context.
   if(revision!==this.paintRevision||!this.canvas?.isConnected)return;
+  if(renderer.getContext().isContextLost())throw new Error('EQUIP WebGL context lost');
   renderer.render(scene,camera);
+  this.canvas.removeAttribute('data-render-error');this.failure=null;
   this.drawCount++;
+ }
+ markFailure(canvas,signature,error){
+  this.failure={canvas,signature};
+  canvas?.setAttribute('data-render-error',String(error?.message||error));
  }
  sync(canvas,root,signature=''){
   if(!canvas||!root)return;
+  // A failed context/model must not trigger allocations at 60 FPS. Reopen
+  // the panel or change the actual equipment signature to retry.
+  if(this.failure?.canvas===canvas&&this.failure.signature===signature)return;
   if(canvas!==this.canvas||!this.renderer){
    this.close();this.canvas=canvas;
    this.renderer=new THREE.WebGLRenderer({
@@ -209,13 +218,11 @@ export class EquipmentPortraitViewport{
   if(this.lastWidth!==width||this.lastHeight!==height){
    this.lastWidth=width;this.lastHeight=height;
    const revision=++this.paintRevision;
-   requestAnimationFrame(()=>{
-    if(revision!==this.paintRevision)return;
-    void this.draw(revision).catch(error=>{
-     if(revision!==this.paintRevision)return;
-     this.canvas?.setAttribute('data-render-error',error.message);this.lastWidth=0;this.lastHeight=0;
-     console.warn('EQUIP render failed',error);
-    });
+   if(this.paintFrame!==null)cancelAnimationFrame(this.paintFrame);
+   this.paintFrame=requestAnimationFrame(()=>{
+    this.paintFrame=null;if(revision!==this.paintRevision)return;
+    try{this.draw(revision);}
+    catch(error){if(revision!==this.paintRevision)return;this.markFailure(canvas,signature,error);console.warn('EQUIP render failed',error);}
    });
   }
  }

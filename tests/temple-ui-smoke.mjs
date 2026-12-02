@@ -7,7 +7,34 @@ await mkdir(output,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--disable-dev-shm-usage','--enable-webgl']});
 try{
  const page=await browser.newPage({viewport:{width:1280,height:800}});page.setDefaultTimeout(45000);
- const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('requestfailed',req=>errors.push('REQUEST '+req.url()+' '+req.failure()?.errorText));page.on('console',m=>{if(m.type()==='error'&&/Shader Error|WebGLProgram|shader compilation|ERROR: 0:/i.test(m.text()))errors.push(m.text());});
+ const errors=[],abortedBlobImages=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('requestfailed',req=>{
+  const url=req.url(),failure=req.failure()?.errorText;
+  // Only local blob image cancellation can be expected when retiring a
+  // thumbnail. Keep every other request failure as an error.
+  if(req.resourceType()==='image'&&url.startsWith('blob:')&&failure==='net::ERR_ABORTED')abortedBlobImages.push(url);
+  else errors.push('REQUEST '+url+' '+failure);
+ });
+ // Test-only lifecycle recorder: a cancelled URL must actually belong to a
+ // SHOP/BAG equipment image whose source was cleared or whose node retired.
+ // All visible-image decode and gameplay assertions below remain mandatory.
+ await page.addInitScript(()=>{
+  const retired=new Set();window.__retiredPreviewSources=retired;
+  const record=src=>{if(src?.startsWith('blob:'))retired.add(src);};
+  const removed=node=>{
+   if(node.nodeType!==1)return;
+   if(node.matches('img[data-preview]'))record(node.getAttribute('src'));
+   for(const img of node.querySelectorAll('img[data-preview]'))record(img.getAttribute('src'));
+  };
+  new MutationObserver(records=>{
+   for(const mutation of records){
+    if(mutation.type==='attributes'&&mutation.target.matches('img[data-preview]')){
+     if(mutation.oldValue!==mutation.target.getAttribute('src'))record(mutation.oldValue);
+    }else if(mutation.type==='childList')for(const node of mutation.removedNodes)removed(node);
+   }
+  }).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['src'],attributeOldValue:true});
+ });page.on('console',m=>{if(m.type()==='error'&&/Shader Error|WebGLProgram|shader compilation|ERROR: 0:/i.test(m.text()))errors.push(m.text());});
  await page.addInitScript(()=>localStorage.setItem('temple-backend-url','http://127.0.0.1:8787'));
  await page.goto('http://127.0.0.1:8000',{waitUntil:'domcontentloaded'});
  try{await page.waitForFunction(()=>document.body.classList.contains('ready'),null,{timeout:180000});}
@@ -85,17 +112,48 @@ try{
  await page.locator('#gm-title').click();
  await page.waitForFunction(()=>!templeTest.ui.photoMode);
  assert.equal(await page.locator('#minimap').isVisible(),true);
- // SHOP must display the complete 3D equipment models in the FIRST frame,
- // not Promise URLs, broken images, or the deleted generic RELETTER glyphs.
+ // Visible SHOP cells must display full 3D previews. Hidden rows are
+ // deliberately not decoded until they approach the scroll viewport (V233).
+ // Test every row by scrolling it into view, not by requiring all decoded
+ // images to coexist in memory.
  await page.evaluate(()=>templeTest.ui.openPanel('shop'));
- await page.waitForFunction(()=>{
-  const cards=[...document.querySelectorAll('.shop-grid .shop-cell')];
-  const images=[...document.querySelectorAll('.shop-grid .shop-cell img')];
-  return cards.length>0&&images.length===cards.length&&images.every(
-   img=>img.complete&&img.naturalWidth>0&&/^(blob:|https?:)/.test(img.currentSrc)
-  );
- },null,{timeout:12000});
+ const visibleShopReady=()=>{
+  const grid=document.querySelector('.shop-grid');if(!grid)return false;
+  const bounds=grid.getBoundingClientRect();
+  const cards=[...grid.querySelectorAll('.shop-cell')].filter(card=>{
+   const b=card.getBoundingClientRect();
+   return b.bottom>bounds.top&&b.top<bounds.bottom&&b.right>bounds.left&&b.left<bounds.right;
+  });
+  return cards.length>0&&cards.every(card=>{
+   const img=card.querySelector('img');
+   return img?.complete&&img.naturalWidth>0&&/^(blob:|https?:)/.test(img.currentSrc);
+  });
+ };
+ await page.waitForFunction(visibleShopReady,null,{timeout:12000});
  await page.screenshot({path:output+'/shop-complete-3d-previews.png'});
+ const gridInfo=await page.evaluate(()=>{
+  const grid=document.querySelector('.shop-grid');
+  return {height:grid.clientHeight,max:grid.scrollHeight-grid.clientHeight};
+ });
+ for(let y=0;y<gridInfo.max;y+=Math.max(1,gridInfo.height*.8)){
+  await page.evaluate(y=>document.querySelector('.shop-grid').scrollTop=y,y);
+  await page.waitForFunction(visibleShopReady,null,{timeout:12000});
+ }
+ await page.evaluate(y=>document.querySelector('.shop-grid').scrollTop=y,gridInfo.max);
+ await page.waitForFunction(visibleShopReady,null,{timeout:12000});
+ await page.evaluate(()=>document.querySelector('.shop-grid').scrollTop=0);
+ await page.waitForFunction(visibleShopReady,null,{timeout:12000});
+ const stableShop=await page.evaluate(()=>{
+  const grid=document.querySelector('.shop-grid'),bounds=grid.getBoundingClientRect();
+  const cells=[...grid.querySelectorAll('.shop-cell')].filter(card=>{
+   const b=card.getBoundingClientRect();return b.bottom>bounds.top&&b.top<bounds.bottom;
+  });
+  const images=cells.map(c=>c.querySelector('img')),sources=images.map(i=>i.getAttribute('src'));
+  for(const card of cells.slice(0,5))card.click();
+  return cells.length>=2&&cells.every((c,i)=>c.isConnected&&c.querySelector('img')===images[i]&&images[i].getAttribute('src')===sources[i]);
+ });
+ assert.ok(stableShop,'SHOP selection must preserve existing decoded image nodes and sources');
+ console.log('V236 SHOP visible-row decode, full scroll traversal and live selection identity verified');
 
  // The new outfit portrait must come from the fully skinned character, not
  // the removed box-doll placeholder. Confirm live suit and matching headgear
@@ -115,6 +173,11 @@ try{
   'Creature head and body must both be wearable on the original SkinnedMesh rig: '+JSON.stringify(wearable));
  await page.evaluate(()=>{
   templeTest.ui.shopTab='outfit';templeTest.ui.renderPanel();
+ });
+ await page.evaluate(()=>{
+  const card=[...document.querySelectorAll('.shop-grid .shop-cell')]
+   .find(node=>node.textContent.includes('Elephant Parade Suit'));
+  card?.scrollIntoView({block:'center'});
  });
  await page.waitForFunction(()=>{
   const card=[...document.querySelectorAll('.shop-grid .shop-cell')]
@@ -565,6 +628,9 @@ try{
  assert.equal(support.title,'Make your own wings.'); // Existing production heading; keep checkout assertions intact.
  await page.screenshot({path:output+'/win98-support-personal-wing.png'});
  await page.locator('#panel-close').click();
+ const retiredSources=new Set(await page.evaluate(()=>[...window.__retiredPreviewSources]));
+ for(const url of abortedBlobImages)if(!retiredSources.has(url))errors.push('UNEXPLAINED ABORT '+url);
+ console.log('Verified retired equipment thumbnail cancellations:',abortedBlobImages.length);
  assert.deepEqual(errors,[],errors.join('\n'));
  console.log(JSON.stringify({ok:true,write:true,artBombPreview:scale,errors}));
 }catch(err){console.error(err);throw err;}finally{await browser.close();}
