@@ -63,6 +63,31 @@ try{
  if(diagnostic.cases.some(x=>x.gpu?.light>100))console.log('Some native beam renders measurable pixels');
  else console.log('NATIVE_BEAMS_INVISIBLE: no light pixels produced');
 
+ // Exercise the real boot-warmed native pool without mocking the effects.
+ const firstFusion=await page.evaluate(()=>{
+  const t=templeTest,n=t.arena.presentation.vfx.numberedEffects,results=[];
+  for(const id of ['storm-3','prism-3','ember-3','pan-3','whip-3']){
+   const item=t.items.find(x=>x.id===id);
+   if(!item)throw Error('Missing fusion fixture '+id);
+   const channel=['lightning','beam','fire'].includes(item.family);
+   const event={id:'first-fusion-'+id,weapon:id,origin:[0,2,-1],direction:[0,0,-1],range:20,
+    qualityTier:3,qualityScale:1.3,ultimate:true,channel,
+    area:{mode:'area',radius:6,visualCenter:[0,.1,-10]}};
+   const previousMisses=n.acquisitionStats.misses,previousActive=new Set(n.active),started=performance.now();
+   try{
+    for(let slot=-1;slot<2;slot++){
+     if(!n.play({...event,fusionEcho:slot>=0,fusionSlot:slot,qualityScale:slot<0?1.3:.65},item,null))throw Error('Missing native fusion effect '+id);
+    }
+    const created=n.active.filter(e=>!previousActive.has(e));
+    const result={id,active:created.length,cold:n.acquisitionStats.misses-previousMisses,setupMs:performance.now()-started};
+    if(result.active!==3||result.cold!==0)throw Error(JSON.stringify(result));
+    results.push(result);
+   }finally{for(const entry of [...n.active])if(!previousActive.has(entry))n.remove(entry);}
+  }
+  return results;
+ });
+ console.log('V243_FIRST_FUSION='+JSON.stringify(firstFusion));
+
  // End-to-end client smoke: enter the actual game, equip both weapons locally,
  // hold A through charge and fire by server-shaped channel responses.
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'BeamDebug',color:'#ffaabb',backendUrl:window.TEMPLE_CONFIG.backendUrl}));

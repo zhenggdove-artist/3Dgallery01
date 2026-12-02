@@ -25,9 +25,9 @@ export function poseOverheadStaff(root,blade,bones,restore,progress=1){
  const shoulderL=leftArm?.getWorldPosition(new THREE.Vector3());
  const rightElbow=bones?.get('RightForeArm');
  const restHand=rightHand.getWorldPosition(new THREE.Vector3());
- const upper=rightArm&&rightElbow?rightArm.getWorldPosition(new THREE.Vector3())
-  .distanceTo(rightElbow.getWorldPosition(new THREE.Vector3())):.38;
- const lower=rightElbow?rightElbow.getWorldPosition(new THREE.Vector3()).distanceTo(restHand):.38;
+ const elbow=rightElbow?.getWorldPosition(new THREE.Vector3());
+ const upper=shoulderR&&elbow?shoulderR.distanceTo(elbow):.38;
+ const lower=elbow?elbow.distanceTo(restHand):.38;
  const reach=clamp(upper+lower,.3,1.7);
  const shoulder=shoulderR?.clone()||restHand.clone().add(new THREE.Vector3(0,.35,0));
  if(shoulderL)shoulder.add(shoulderL).multiplyScalar(.5);
@@ -56,6 +56,7 @@ export function poseOverheadStaff(root,blade,bones,restore,progress=1){
  const joint=new THREE.Vector3(),handPos=new THREE.Vector3(),actual=new THREE.Vector3();
  const desired=new THREE.Vector3(),delta=new THREE.Quaternion();
  const parentQ=new THREE.Quaternion(),worldQ=new THREE.Quaternion();
+ const matrixPosition=new THREE.Vector3(),matrixScale=new THREE.Vector3();
  const solve=(side,target)=>{
   const hand=bones?.get(side+'Hand'),fore=bones?.get(side+'ForeArm');
   const arm=bones?.get(side+'Arm');
@@ -69,8 +70,11 @@ export function poseOverheadStaff(root,blade,bones,restore,progress=1){
    desired.copy(target).sub(joint);
    if(actual.lengthSq()<1e-8||desired.lengthSq()<1e-8)continue;
    delta.setFromUnitVectors(actual.normalize(),desired.normalize());
-   bone.parent.getWorldQuaternion(parentQ).invert();
-   bone.getWorldQuaternion(worldQ);
+   // Both getWorldPosition calls above already refreshed these exact matrices.
+   // Object3D.getWorldQuaternion would repeat the same ancestor traversal
+   // before performing this identical Matrix4.decompose operation.
+   bone.parent.matrixWorld.decompose(matrixPosition,parentQ,matrixScale);parentQ.invert();
+   bone.matrixWorld.decompose(matrixPosition,worldQ,matrixScale);
    bone.quaternion.copy(parentQ.multiply(delta).multiply(worldQ)).normalize();
    // The following world-space getters refresh their ancestor chains on demand.
   }
@@ -86,7 +90,7 @@ export function poseOverheadStaff(root,blade,bones,restore,progress=1){
  root.updateWorldMatrix(true,true);
  // Always lock the staff origin to the skinned right palm, including mid-raise.
  const grip=rightHand.getWorldPosition(new THREE.Vector3());
- blade.position.copy(root.worldToLocal(grip.clone()));
+ blade.position.copy(root.worldToLocal(grip));
  const upright=new THREE.Vector3(aim.x*.035,1,aim.z*.035).normalize();
  const targetQuaternion=root.getWorldQuaternion(new THREE.Quaternion()).invert()
   .multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),upright));

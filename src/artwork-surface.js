@@ -43,14 +43,17 @@ export function titleOpacityByDistance(distance,revealDistance=LABEL_STYLE_DEFAU
  const n=THREE.MathUtils.clamp(nearDistance/near,0,1);
  return farAlpha*(floor+(1-floor)*n*n*(3-2*n));
 }
-const titleArtWorld=new THREE.Vector3(),titlePlateWorld=new THREE.Vector3(),titlePlateScale=new THREE.Vector3(),titleTextScale=new THREE.Vector3();
+const titleArtWorld=new THREE.Vector3(),titlePlateWorld=new THREE.Vector3(),titlePlateScale=new THREE.Vector3(),titleTextScale=new THREE.Vector3(),titleMatrixPosition=new THREE.Vector3(),titleMatrixQuaternion=new THREE.Quaternion();
 // Use the billboard's camera-independent enclosing radius and vertical extent.
 // Compare against the standing avatar's body rather than just its feet.
 export function titleDistanceToAvatar(plate,viewerPosition){
  if(!viewerPosition?.isVector3)return Infinity;
- plate.getWorldPosition(titlePlateWorld);plate.getWorldScale(titlePlateScale);
+ // The scale getter decomposes matrixWorld; reuse the same refresh for
+ // position and scale, and the direct text child's already updated parent.
+ plate.updateWorldMatrix(true,false);
+ plate.matrixWorld.decompose(titlePlateWorld,titleMatrixQuaternion,titlePlateScale);
  const text=plate.userData.textSprite;
- if(text)text.getWorldScale(titleTextScale);else titleTextScale.set(0,0,0);
+ if(text){text.updateWorldMatrix(text.parent!==plate,false);text.matrixWorld.decompose(titleMatrixPosition,titleMatrixQuaternion,titleTextScale);}else titleTextScale.set(0,0,0);
  const halfWidth=Math.max(Math.abs(titlePlateScale.x),Math.abs(titleTextScale.x))*.5;
  const halfHeight=Math.max(Math.abs(titlePlateScale.y),Math.abs(titleTextScale.y))*.5;
  const dx=titlePlateWorld.x-viewerPosition.x,dz=titlePlateWorld.z-viewerPosition.z;

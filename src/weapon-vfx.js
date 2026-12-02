@@ -11,6 +11,7 @@ import {VerdantRestorationChannel} from './verdant-restoration-channel.js';
 import {PlantUltimateEffects} from './plant-ultimate-effects.js';
 import {isChannelStaff,STAFF_ORB_SHELL_RADIUS,STAFF_ORB_SHELL_PULSE,staffOrbVisualScale} from './shared/weapon-abilities.js';
 import {projectileFlightMs} from './shared/combat-balance.js';
+import {writeWaterStreamParticles} from './water-stream-particles.js';
 import sweep from '../vendor/00gamedevs/azure-sweep.js';
 import smear from '../vendor/00gamedevs/weapon-smear.js';
 import plasma from '../vendor/00gamedevs/plasma-bolt.js';
@@ -228,22 +229,7 @@ export class WeaponVFX{
   }
   const buffer=entry.waterParticles?.geometry?.attributes?.position;
   if(!buffer)return;
-  const a=buffer.array,count=buffer.count,n=ends.length;
-  for(let i=0;i<count;i++){
-   const beam=i%n,end=ends[beam],ordinal=Math.floor(i/n);
-   const span=Math.ceil((count-beam)/n);
-   const progress=(ordinal/Math.max(1,span)+entry.age*(.48+.055*(i%7)))%1;
-   const theta=i*2.399963+entry.age*11;
-   const dx=end.x-source.x,dy=end.y-source.y,dz=end.z-source.z;
-   const length=Math.max(.001,Math.hypot(dx,dz));
-   const sx=dz/length,sz=-dx/length;
-   const radius=(.08+.20*progress)*(entry.waterWidthFactor||1);
-   const splash=progress>.88?(progress-.88)/.12:0;
-   const curve=Math.sin(theta)*radius+Math.cos(entry.age*8+i)*splash*.5;
-   a[i*3]=source.x+dx*progress+sx*curve;
-   a[i*3+1]=source.y+dy*progress+Math.cos(theta)*radius*.75+splash*Math.sin(theta*3)*.38;
-   a[i*3+2]=source.z+dz*progress+sz*curve;
-  }
+  writeWaterStreamParticles(buffer.array,buffer.count,ends,source,entry.age,entry.waterWidthFactor||1);
   buffer.needsUpdate=true;
  }
  orientWaterStream(entry,source,end){
