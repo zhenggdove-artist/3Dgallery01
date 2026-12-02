@@ -7,7 +7,34 @@ await mkdir(output,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--disable-dev-shm-usage','--enable-webgl']});
 try{
  const page=await browser.newPage({viewport:{width:1280,height:800}});page.setDefaultTimeout(45000);
- const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('requestfailed',req=>errors.push('REQUEST '+req.url()+' '+req.failure()?.errorText));page.on('console',m=>{if(m.type()==='error'&&/Shader Error|WebGLProgram|shader compilation|ERROR: 0:/i.test(m.text()))errors.push(m.text());});
+ const errors=[],abortedBlobImages=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('requestfailed',req=>{
+  const url=req.url(),failure=req.failure()?.errorText;
+  // Only local blob image cancellation can be expected when retiring a
+  // thumbnail. Keep every other request failure as an error.
+  if(req.resourceType()==='image'&&url.startsWith('blob:')&&failure==='net::ERR_ABORTED')abortedBlobImages.push(url);
+  else errors.push('REQUEST '+url+' '+failure);
+ });
+ // Test-only lifecycle recorder: a cancelled URL must actually belong to a
+ // SHOP/BAG equipment image whose source was cleared or whose node retired.
+ // All visible-image decode and gameplay assertions below remain mandatory.
+ await page.addInitScript(()=>{
+  const retired=new Set();window.__retiredPreviewSources=retired;
+  const record=src=>{if(src?.startsWith('blob:'))retired.add(src);};
+  const removed=node=>{
+   if(node.nodeType!==1)return;
+   if(node.matches('img[data-preview]'))record(node.getAttribute('src'));
+   for(const img of node.querySelectorAll('img[data-preview]'))record(img.getAttribute('src'));
+  };
+  new MutationObserver(records=>{
+   for(const mutation of records){
+    if(mutation.type==='attributes'&&mutation.target.matches('img[data-preview]')){
+     if(mutation.oldValue!==mutation.target.getAttribute('src'))record(mutation.oldValue);
+    }else if(mutation.type==='childList')for(const node of mutation.removedNodes)removed(node);
+   }
+  }).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['src'],attributeOldValue:true});
+ });page.on('console',m=>{if(m.type()==='error'&&/Shader Error|WebGLProgram|shader compilation|ERROR: 0:/i.test(m.text()))errors.push(m.text());});
  await page.addInitScript(()=>localStorage.setItem('temple-backend-url','http://127.0.0.1:8787'));
  await page.goto('http://127.0.0.1:8000',{waitUntil:'domcontentloaded'});
  try{await page.waitForFunction(()=>document.body.classList.contains('ready'),null,{timeout:180000});}
@@ -601,6 +628,9 @@ try{
  assert.equal(support.title,'Make your own wings.'); // Existing production heading; keep checkout assertions intact.
  await page.screenshot({path:output+'/win98-support-personal-wing.png'});
  await page.locator('#panel-close').click();
+ const retiredSources=new Set(await page.evaluate(()=>[...window.__retiredPreviewSources]));
+ for(const url of abortedBlobImages)if(!retiredSources.has(url))errors.push('UNEXPLAINED ABORT '+url);
+ console.log('Verified retired equipment thumbnail cancellations:',abortedBlobImages.length);
  assert.deepEqual(errors,[],errors.join('\n'));
  console.log(JSON.stringify({ok:true,write:true,artBombPreview:scale,errors}));
 }catch(err){console.error(err);throw err;}finally{await browser.close();}
