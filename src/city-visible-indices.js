@@ -26,14 +26,16 @@ export class CityVisibilityTree{
    return this.boxes.length;
   }
   const planes=frustum.planes;
-  const classify=(box,mask)=>{
+  const classify=(box,mask,leaf=false)=>{
+   const a=box.min,b=box.max,epsilon=leaf?0:1e-10*(1+Math.max(Math.abs(a.x),Math.abs(b.x),Math.abs(a.y),Math.abs(b.y),Math.abs(a.z),Math.abs(b.z)));
    for(let j=0;j<6;j++){
     const bit=1<<j;if(!(mask&bit))continue;
-    const plane=planes[j],n=plane.normal,a=box.min,b=box.max;
+    const plane=planes[j],n=plane.normal;
     const positive=n.x*(n.x>0?b.x:a.x)+n.y*(n.y>0?b.y:a.y)+n.z*(n.z>0?b.z:a.z)+plane.constant;
     if(positive<0)return -1;
+    if(leaf)continue;
     const negative=n.x*(n.x>0?a.x:b.x)+n.y*(n.y>0?a.y:b.y)+n.z*(n.z>0?a.z:b.z)+plane.constant;
-    const margin=1e-10*(1+Math.abs(plane.constant)+Math.max(Math.abs(a.x),Math.abs(b.x),Math.abs(a.y),Math.abs(b.y),Math.abs(a.z),Math.abs(b.z)));
+    const margin=epsilon+1e-10*Math.abs(plane.constant);
     if(negative>margin)mask&=~bit;
    }
    return mask;
@@ -43,7 +45,7 @@ export class CityVisibilityTree{
    if(mask){tests++;mask=classify(node.bounds,mask);if(mask<0)return;}
    if(node.ids){
     if(!mask){for(const i of node.ids)out[i]=1;}
-    else for(const i of node.ids){tests++;out[i]=+(classify(this.boxes[i],mask)>=0);}
+    else for(const i of node.ids){tests++;out[i]=+(classify(this.boxes[i],mask,true)>=0);}
    }else{visit(node.left,mask);visit(node.right,mask);}
   };
   visit(this.root,63);return tests;

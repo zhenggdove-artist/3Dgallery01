@@ -152,8 +152,12 @@ export class NumberedWeaponEffects {
   return fx;
  }
  optionsLayoutKey(asset,options){
-  // The authored flame shield consumes only size/speed/color; #47 is canonicalized.
-  return asset==='anime-flame-shield'?'fixed':String(options.detail)+':'+String(options.density);
+  // Native #73 and #68 allocate fixed layouts. #68 accepts only size/speed;
+  // the saber fan has a fixed authored quantity/spread/theme and detail only
+  // changes material intensity uniforms. Sharing their existing warm copies
+  // prevents an unnecessary allocation when two fusion echoes use one asset.
+  if(asset==='anime-flame-shield'||asset==='rolling-fireburst'||asset==='energy-sword-wave')return 'fixed';
+  return String(options.detail)+':'+String(options.density);
  }
  layoutKey(asset,fx){const d=fx.group.userData;return this.optionsLayoutKey(asset,{detail:d.templeNativeDetail,density:d.templeNativeDensity});}
  isReserved(asset,list,index){
