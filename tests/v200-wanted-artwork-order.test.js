@@ -29,3 +29,7 @@ test('up and down use bounded local swaps and preserve all artwork IDs',()=>{
  assert.equal(moveWantedArtwork([],0,1),false);assert.equal(moveWantedArtwork(['only'],0,-1),false);
  assert.deepEqual(draft,['a','b','c']);
 });
+
+test('V229 public picker includes ordered titles with effective layout edits and removed works excluded',()=>{
+ const w=fixture();setWantedArtworkOrder(w,'a',['third','first','second']);w.artworkLayout={third:{title:'Renamed <work>'}};w.removedArtworkIds=['first'];const entry=wantedPage(w).entries.find(p=>p.key==='a');assert.deepEqual(entry.artworkIds,['third','second']);assert.deepEqual(entry.artworkSummaries,[{id:'third',title:'Renamed <work>'},{id:'second',title:'Second'}]);
+});

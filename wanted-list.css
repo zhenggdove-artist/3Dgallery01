@@ -126,4 +126,5 @@
 .wanted-art-dot.is-current{background:#2b7fff;box-shadow:0 0 5px 2px #1677ff}
 .wanted-art-dot.is-target{background:#ff3838;box-shadow:0 0 5px 2px #ff2020}
 .wanted-art-dot.is-current.is-target{background:#2b7fff;box-shadow:0 0 0 2px #ff3838,0 0 6px 3px #ff2020}
+.wanted-art-target-title{flex:0 0 100%;min-width:0;font:10px Tahoma,Arial,sans-serif;text-align:center;color:#222;overflow-wrap:anywhere}
 .wanted-art-index{flex:0 0 100%;font:10px Tahoma,Arial,sans-serif;text-align:center;color:#222}

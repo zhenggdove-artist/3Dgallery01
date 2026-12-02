@@ -9,6 +9,8 @@ test('V227 English default, local persistence, Chinese built-in equipment and co
  assert.equal(loadUiLanguage(storage),'en');
  assert.equal(setUiLanguage('zh-Hant',storage),'zh-Hant');assert.equal(loadUiLanguage(storage),'zh-Hant');
  assert.equal(uiLanguage(),'zh-Hant');
+ assert.equal(translateUi('Collector'),'收藏家');
+ assert.equal(translateUi('COLLECTOR · APPRAISAL'),'收藏家 · 鑑賞');
  assert.equal(translateUi('White Cat SMG'),'白貓衝鋒槍');
  assert.equal(translateUi('Blue Radiant Tide','zh-Hant',true),'藍色 輝耀 潮汐');
  assert.equal(translateUi('A · TAKE ARTWORK'),'A · 拿起作品');

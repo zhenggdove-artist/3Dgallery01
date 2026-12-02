@@ -36,9 +36,9 @@ FIGHTER · GM|玩家 · GM
 SPECTATOR · GM|觀眾 · GM
 MONSTER|怪物
 Art Master|藝術大師
-Collector|藏家
-COLLECTOR · APPRAISAL|藏家 · 鑑賞
-Collector appraisal|藏家鑑賞
+Collector|收藏家
+COLLECTOR · APPRAISAL|收藏家 · 鑑賞
+Collector appraisal|收藏家鑑賞
 TAP ANYWHERE TO CLOSE|點擊任意位置關閉
 JUMP|跳躍
 BAG|背包
@@ -781,7 +781,7 @@ export function translateUi(value,locale=language,detail=false){
  if(exact)return value.replace(clean,exact);
  // Only recognized, fixed game-generated templates and equipment fields.
  if(/^COMMENTS · /i.test(clean))return value.replace(/^\s*COMMENTS · /i,'留言 · ');
- if(/^KILLED BY /i.test(clean))return value.replace(/^\s*KILLED BY /i,'擊倒者：').replace(/：COLLECTOR$/i,'：藏家').replace(/：Art Master$/i,'：藝術大師');
+ if(/^KILLED BY /i.test(clean))return value.replace(/^\s*KILLED BY /i,'擊倒者：').replace(/：COLLECTOR$/i,'：收藏家').replace(/：Art Master$/i,'：藝術大師');
  if(/^LV\.? \d+/.test(clean))return value.replace(/^\s*LV\.? /,'等級 ');
  if(/^\+?[\d,.∞]+ coins$/i.test(clean))return value.replace(/coins$/i,'金幣');
  if(/^\d+\s*\/\s*\d+\s*(?:BAG|COINS)$/i.test(clean))return value.replace(/BAG$/i,'背包').replace(/COINS$/i,'金幣');
