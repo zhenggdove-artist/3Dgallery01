@@ -1907,7 +1907,8 @@ function damageCityLot(world,lot,part,damage,now,position=null){
  const partDestroyed=hp>0&&hp<=damage;
  state.parts[kind]=Math.max(0,hp-damage);
  state.hp=Math.max(0,state.hp-(kind.startsWith('sign-')?0:damage));
- world.cityDamage[lot.id]=state;
+ if(buildingPreviewCopies.has(world))Object.defineProperty(world.cityDamage,lot.id,{value:state,writable:true,configurable:true,enumerable:true});
+ else world.cityDamage[lot.id]=state;
  const stage=cityStage(state.hp,CITY_MAX_HP);
  const tier=cityDamageTier(state.hp,CITY_MAX_HP);
  const event={id:id(),structureId:lot.id,cityLotIndex:lot.index,kind:'city-house',part:kind,
