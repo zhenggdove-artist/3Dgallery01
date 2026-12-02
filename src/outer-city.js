@@ -1129,13 +1129,9 @@ export class OuterCity{
   // camera. Previously the gameplay update queued it in the OLD epoch,
   // so endVisibilityPass cancelled those retirement jobs before maintenance.
   this.updateRubbleResidency(camera,frustum);
-  if(this.cityLastView?.equals(matrix)){
-   // One exact compaction after the camera settles. Keep the original
-   // moving-camera guard and never defer a newly visible building.
-   if(++this.citySettledFrames===12)for(const batch of this.visibilityBatches)batch.prepare(frustum);
-   return;
-  }
-  this.citySettledFrames=0;
+  // Preserve V214's retained index stream during pauses. Keep the bounded
+  // guard for the next turn instead of discarding and re-uploading it.
+  if(this.cityLastView?.equals(matrix))return;
   (this.cityLastView??=new THREE.Matrix4()).copy(matrix);
   for(const batch of this.visibilityBatches)batch.prepare(frustum,sharedView?.guardFrustum);
  }
