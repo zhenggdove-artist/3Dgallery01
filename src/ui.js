@@ -269,10 +269,10 @@ export class TempleUI extends EventTarget{
      this.content.addEventListener('change',event=>{const el=event.target.closest('[data-gm-video-volume],[data-gm-video-distance]');if(!el||!this.isGM())return;const value=Number(el.value);this.emit('gm-video-audio',el.hasAttribute('data-gm-video-distance')?{value}:{id:el.dataset.gmVideoVolume,value:value/100});});
       this.content.addEventListener('change',event=>{const el=event.target.closest('[data-gm-volume]');if(!el||!this.isGM())return;const value=Math.max(0,Math.min(2,Number(el.value)||0));this.emit('gm-audio-setting',{key:el.dataset.gmVolume,value});});
      this.content.addEventListener('input',event=>{
-  const el=event.target.closest('[data-gm-volume],[data-gm-fusion-chance],[data-gm-artwork-edit-damage]');
+  const el=event.target.closest('[data-gm-volume],[data-gm-fusion-chance]');
   if(!el)return;
   const label=el.parentElement.querySelector('output');
-  if(label)label.value=(el.hasAttribute('data-gm-fusion-chance')||el.hasAttribute('data-gm-artwork-edit-damage'))?el.value+'%':Math.round(Number(el.value)*100)+'%';
+  if(label)label.value=el.hasAttribute('data-gm-fusion-chance')?el.value+'%':Math.round(Number(el.value)*100)+'%';
  });
  this.content.addEventListener('input',event=>{
   if(!this.isGM())return;
@@ -282,8 +282,6 @@ export class TempleUI extends EventTarget{
  this.content.addEventListener('change',event=>{
   if(!this.isGM())return;
   if(event.target.matches('[data-gm-player-filter]')){this.gmTargetKey='';this.gmTargetPage=0;this.refreshGmPlayerTargets();return;}
-  const editDamage=event.target.closest('[data-gm-artwork-edit-damage]');
-  if(editDamage){this.emit('gm-artwork-edit-damage',{percent:Number(editDamage.value)});return;}
   const chance=event.target.closest('[data-gm-fusion-chance]');
   if(chance){this.emit('gm-fusion-chance',{percent:Number(chance.value)});return;}
   const invincible=event.target.closest('[data-gm-invincible]');
@@ -423,7 +421,7 @@ export class TempleUI extends EventTarget{
    enter(data){this.setPhotoMode(false);document.activeElement?.blur();this.clearChat();this.gmChatMessages=[];this.gmChatCursor=null;this.gmChatLoaded=false;this.gmChatError='';this.gmKnownPlayers=new Map();this.gmPresenceData=null;this.gmTargetKey='';this.gmTargetPage=0;this.self=data.self;this.refreshGalleryGuideAttention();this.authMode=data.authMode||'firebase';this.world=data.world;this.chatLayout?.applyDefault(data.world?.chatDefault);this.players=data.players||[];this.joinedAt=Date.now();this.entry.hidden=true;this.firebaseIdToken='';this.hud.hidden=false;document.body.append($('toast'));this.layoutArtworkPrompt();document.body.classList.toggle('spectator',data.role==='spectator');$('hud-name').textContent=data.self.name;$('hud-role').textContent=data.role.toUpperCase()+(data.self.profile?.admin?' · GM':'');$('gm-help').hidden=!data.self.profile?.admin||!!data.self.gmSpectatorPreview;this.syncGmTitle();$('wing-shop-button').hidden=false;this.refreshSpectatorControls();this.refreshHUD();this.joinBusy(false);}
   setSelf(self){this.self={...this.self,...self};if(!this.self?.profile?.admin&&gmMobilePreviewActive())setGmMobilePreview(false);$('hud-name').textContent=this.self.name;$('hud-role').textContent=String(this.self.role||'fighter').toUpperCase()+(this.isGM()?' · GM':'');document.body.classList.toggle('spectator',this.self.role==='spectator');$('gm-help').hidden=!this.isGM()||!!this.self.gmSpectatorPreview;this.syncGmTitle();$('wing-shop-button').hidden=false;this.refreshSpectatorControls();this.refreshHUD();this.layoutArtworkPrompt();if(this.panelName&&!['bag','wanted','wanted-gm','terrain-style','operation-prompt-layout','entry-settings'].includes(this.panelName))this.renderPanel();}
   setPlayers(players){this.players=players||[];this.refreshHUD();if(this.panelName==='gm-artworks')this.renderGmArtworks();if(this.panelName==='gm'||this.shopGift&&this.panelName==='shop')this.refreshGmPlayerTargets();}
-  setWorld(world){const promptChanged=this.world?.artworkPromptPositions!==world.artworkPromptPositions&&JSON.stringify(this.world?.artworkPromptPositions||{})!==JSON.stringify(world.artworkPromptPositions||{});const guideChanged=this.world?.entrySettings?.guide!==world.entrySettings?.guide||this.world?.entrySettings?.guideEn!==world.entrySettings?.guideEn;const beforePlants=this.world?.plants||[],afterPlants=world.plants||[];const plantsChanged=beforePlants.length!==afterPlants.length||beforePlants.at(-1)?.id!==afterPlants.at(-1)?.id;this.world=world;if(plantsChanged&&this.panelName==='plant-list'&&!this.content.querySelector('textarea')?.value)this.renderPlantList();if(this.panelName==='gm-artworks')this.renderGmArtworks();if(guideChanged&&this.panelName==='gallery-guide'){const copy=this.content.querySelector('.gallery-guide-copy');if(copy)copy.textContent=galleryGuideCopy(world.entrySettings,this.galleryGuideLanguage);}if(promptChanged)this.layoutArtworkPrompt();this.chatLayout?.applyDefault(world.chatDefault);this.refreshHUD();if(['bag','shop','shop-prices','wing-shop'].includes(this.panelName)&&(this.panelSignature!==inventoryPanelSignature(world.profile)||(['shop','shop-prices'].includes(this.panelName)&&this.shopPriceSignature!==JSON.stringify([world.shopPrices||{},world.equipmentTuning||{},world.delistedShopItems||{},world.removedShopAssets||{}])))&&!(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)&&this.content.contains(document.activeElement)))this.renderPanel();}
+  setWorld(world){const promptChanged=this.world?.artworkPromptPositions!==world.artworkPromptPositions&&JSON.stringify(this.world?.artworkPromptPositions||{})!==JSON.stringify(world.artworkPromptPositions||{});const guideChanged=this.world?.entrySettings?.guide!==world.entrySettings?.guide||this.world?.entrySettings?.guideEn!==world.entrySettings?.guideEn;const beforePlants=this.world?.plants||[],afterPlants=world.plants||[];const plantsChanged=beforePlants.length!==afterPlants.length||beforePlants.at(-1)?.id!==afterPlants.at(-1)?.id;this.world=world;if(this.panelName==='graphics')this.syncFocusMode();if(plantsChanged&&this.panelName==='plant-list'&&!this.content.querySelector('textarea')?.value)this.renderPlantList();if(this.panelName==='gm-artworks')this.renderGmArtworks();if(guideChanged&&this.panelName==='gallery-guide'){const copy=this.content.querySelector('.gallery-guide-copy');if(copy)copy.textContent=galleryGuideCopy(world.entrySettings,this.galleryGuideLanguage);}if(promptChanged)this.layoutArtworkPrompt();this.chatLayout?.applyDefault(world.chatDefault);this.refreshHUD();if(['bag','shop','shop-prices','wing-shop'].includes(this.panelName)&&(this.panelSignature!==inventoryPanelSignature(world.profile)||(['shop','shop-prices'].includes(this.panelName)&&this.shopPriceSignature!==JSON.stringify([world.shopPrices||{},world.equipmentTuning||{},world.delistedShopItems||{},world.removedShopAssets||{}])))&&!(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)&&this.content.contains(document.activeElement)))this.renderPanel();}
   refreshHUD(){const profile=this.world?.profile||this.self?.profile;if(profile){setHudText('wallet',`${profile.wallet}`);setHudMeter($('hp'),profile.maxHp||100,profile.hp||0);setHudText('hp-label',Math.ceil(profile.hp||0)+'/'+profile.maxHp);setHudText('player-level','LV. '+(profile.level||1));if(this.panelName==='bag'&&this.bagCategory==='equipment'){const xp=this.content.querySelector('[data-equip-xp]'),label='XP '+Math.floor(profile.xp||0)+' / '+levelXpRequired(profile.level);if(xp&&xp.textContent!==label)xp.textContent=label;
   const summary=this.content.querySelector('.equip-stat-summary');
   if(summary)for(const row of equipmentStatRows(profile)){
@@ -625,11 +623,18 @@ export class TempleUI extends EventTarget{
     button.addEventListener('click',event=>{event.stopPropagation();this.galleryGuideLanguage=this.galleryGuideLanguage==='en'?'zh':'en';refresh();});
     row.append(button);this.content.replaceChildren(row,p);refresh();
   }
+  syncFocusMode(){const toggle=this.content.querySelector('#focus-mode');if(toggle){toggle.checked=this.world?.profile?.focusMode===true;toggle.disabled=!!this.focusModePending||!this.world?.profile;}}
   renderGraphicsSettings(){
     $('panel-title').textContent='GRAPHICS SETTINGS';
     const current=this.graphicsQuality??loadGraphicsQuality();
     this.content.innerHTML='<label for="graphics-quality">Render quality</label><select class="panel-input" id="graphics-quality">'+GRAPHICS_QUALITIES.map(p=>'<option value="'+p.id+'"'+(p.id===current?' selected':'')+'>'+p.label+'</option>').join('')+'</select><p>Low: ground texture only, no 3D grass or flowers, no ambient city props or wires. Medium: central grass only, no flowers or ambient city props. Standard: original scene. High: original scene at higher resolution. Artwork, player graffiti, buildings, skills and gameplay remain unchanged. Saved on this device.</p>';
     const langRow=document.createElement('label');langRow.htmlFor='interface-language';langRow.textContent='Interface language';const langSelect=document.createElement('select');langSelect.className='panel-input';langSelect.id='interface-language';langSelect.innerHTML='<option value="en">EN</option><option value="zh-Hant">CH</option>';langSelect.value=uiLanguage();this.content.prepend(langRow,langSelect);langSelect.onchange=e=>setUiLanguage(e.target.value);
+    const focusLabel=document.createElement('label');focusLabel.htmlFor='focus-mode';focusLabel.style.cssText='display:flex;align-items:center;gap:8px';
+    const focusToggle=document.createElement('input');focusToggle.id='focus-mode';focusToggle.type='checkbox';
+    const focusText=document.createElement('span');focusText.textContent='Focus mode';focusLabel.append(focusToggle,focusText);
+    const focusHelp=document.createElement('p');focusHelp.textContent='Browse and install artworks without combat. You cannot attack or be harmed. Turn off to return to normal combat.';
+    this.content.append(focusLabel,focusHelp);this.syncFocusMode();
+    focusToggle.onchange=e=>{if(this.focusModePending)return;const enabled=e.target.checked;this.focusModePending=true;this.syncFocusMode();this.emit('focus-mode',{enabled});};
     this.content.querySelector('#graphics-quality').onchange=e=>{
       this.graphicsQuality=saveGraphicsQuality(e.target.value);
       this.emit('graphics-quality',{quality:this.graphicsQuality});
@@ -804,11 +809,6 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       <div class="gm-tools"><button type="button" data-gm-action="gm-chat-refresh" ${this.gmChatLoading?'disabled':''}>讀取／重新整理聊天紀錄</button><button type="button" data-gm-action="gm-chat-older" ${!this.gmChatCursor||this.gmChatLoading?'disabled':''}>載入更早紀錄</button></div>
       <p role="alert" data-gm-chat-error hidden></p>
       <div class="gm-presence-list" role="log" data-gm-chat-log style="max-height:320px;overflow:auto;overflow-wrap:anywhere"></div>
-      <h3>全服作品編輯保護</h3>
-      <label style="display:grid;grid-template-columns:7em 1fr 4em;align-items:center;gap:8px">承受傷害
-       <input data-gm-artwork-edit-damage type="range" min="0" max="100" step="1" value="${this.world?.artworkEditDamagePercent??0}">
-       <output>${this.world?.artworkEditDamagePercent??0}%</output>
-      </label><small>0% 完全免疫，100% 正常承受傷害；僅限編輯作品期間，上傳保護不變。</small>
       <h3>GM 個人設定</h3>
        <label style="display:flex;gap:10px;align-items:center"><input data-gm-invincible type="checkbox" ${this.world?.profile?.gmInvincible!==false?'checked':''}>自身無敵（可關閉以接受正常傷害）</label>
        <label style="display:grid;grid-template-columns:7em 1fr 4em;align-items:center;gap:8px">合成成功率
@@ -866,7 +866,6 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     const refresh=node('[data-gm-action="gm-chat-refresh"]'),older=node('[data-gm-action="gm-chat-older"]');
     if(refresh)refresh.disabled=!!this.gmChatLoading;if(older)older.disabled=!this.gmChatCursor||!!this.gmChatLoading;
     const invincible=node('[data-gm-invincible]');if(invincible)invincible.checked=this.world?.profile?.gmInvincible!==false;
-    const editDamage=node('[data-gm-artwork-edit-damage]');if(editDamage&&document.activeElement!==editDamage){const value=this.world?.artworkEditDamagePercent??0;if(Number(editDamage.value)!==value){editDamage.value=String(value);editDamage.nextElementSibling.value=value+'%';}}
     const chance=node('[data-gm-fusion-chance]');if(chance&&document.activeElement!==chance){const value=Math.round((this.world?.profile?.gmFusionChance??1)*100);chance.value=String(value);chance.nextElementSibling.value=value+'%';}
     const volumes=this.world?.audioSettings||{};
     for(const el of admin.querySelectorAll('[data-gm-volume]'))if(document.activeElement!==el){const value=Math.max(0,Math.min(2,Number(volumes[el.dataset.gmVolume]??1)));if(Number(el.value)!==value){el.value=String(value);el.nextElementSibling.value=Math.round(value*100)+'%';}}
