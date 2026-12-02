@@ -581,6 +581,7 @@ export class TempleRoom extends DurableObject{
   async chat(request,session){
     const body=await readBody(request,4_000),text=String(body.text||'').trim();if(!text||text.length>500)return json({error:'Message must contain 1–500 characters'},400);
     // GM commands run on the server and are not stored or broadcast as chat messages.
+    if(/^\/enemy\+1$/i.test(text))return this.action(request,session,{action:'gm-enemy-spawn',requestId:crypto.randomUUID()});
     if(text==='/recovery'){
       const world=this.world(),result=recoverArtworks(world,world.profiles?.[session.profile_key]?.admin===true);
       if(result.error)return json({error:result.error},403);

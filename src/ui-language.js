@@ -7,6 +7,10 @@ export const uiLanguage=()=>language;
 const pairs=`Language|介面語言
 Interface language|介面語言
 Focus mode|專心模式
+Test Art Master spawned|已召喚測試 Art Master
+GM test Art Master limit reached|測試 Art Master 已達數量上限
+Enter the Temple as a living fighter first|請先以存活的玩家角色進入遊戲
+Invalid GM position|無效的 GM 位置
 Browse and install artworks without combat. You cannot attack or be harmed. Turn off to return to normal combat.|專心看展與布展，不會受到傷害，也無法攻擊。關閉後恢復正常戰鬥。
 Focus mode enabled|專心模式已開啟
 Focus mode disabled|專心模式已關閉
