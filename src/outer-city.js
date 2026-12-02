@@ -1008,7 +1008,6 @@ export class OuterCity{
  update(time,dt=1/60,camera=null){
   updateRooftopSignClock(time);
   const tmp=this.frameTransform??=new THREE.Object3D();
-  this.updateRubbleResidency(camera);
   // Camera-dependent cosmetic instances are submitted once, using the final
   // render camera; their original absolute-time animation never pauses.
   this.ambientTime=time;
@@ -1126,16 +1125,28 @@ export class OuterCity{
   }
   if(!frustum)frustum=(this.cityVisibleFrustum??=new THREE.Frustum()).setFromProjectionMatrix(matrix);
   this.updateAmbientInstances(this.ambientTime??0,frustum);
-  if(this.cityLastView?.equals(matrix))return;
+  // Observe rubble in the same visibility epoch and with the final render
+  // camera. Previously the gameplay update queued it in the OLD epoch,
+  // so endVisibilityPass cancelled those retirement jobs before maintenance.
+  this.updateRubbleResidency(camera,frustum);
+  if(this.cityLastView?.equals(matrix)){
+   // One exact compaction after the camera settles. Keep the original
+   // moving-camera guard and never defer a newly visible building.
+   if(++this.citySettledFrames===12)for(const batch of this.visibilityBatches)batch.prepare(frustum);
+   return;
+  }
+  this.citySettledFrames=0;
   (this.cityLastView??=new THREE.Matrix4()).copy(matrix);
   for(const batch of this.visibilityBatches)batch.prepare(frustum,sharedView?.guardFrustum);
  }
- updateRubbleResidency(camera){
+ updateRubbleResidency(camera,frustum=null){
   if(!camera||!this.chunks.size)return;
-  camera.updateMatrixWorld(true);
-  const matrix=this.rubbleViewMatrix??=new THREE.Matrix4();
-  const frustum=this.rubbleFrustum??=new THREE.Frustum();
-  frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  if(!frustum){
+   camera.updateMatrixWorld(true);
+   const matrix=this.rubbleViewMatrix??=new THREE.Matrix4();
+   frustum=this.rubbleFrustum??=new THREE.Frustum();
+   frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  }
   const now=performance.now();
   for(const effect of this.chunks.values()){
    if(!effect.staticRubble||!effect.worldBounds)continue;
