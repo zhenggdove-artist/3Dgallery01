@@ -13,14 +13,17 @@ test('a real swept artwork flight bypasses teammate HP, shield, reaction and hit
  assert.equal(b.hp,before);assert.deepEqual(b.shield,shield);assert.deepEqual(b.hitReaction,reaction);assert.ok(!flight.hitActors?.includes('b'));assert.ok(c.hp<enemyBefore);assert.ok(flight.hitActors.includes('c'));
 });
 
-test('artwork work protects regular fighters from actual swept impacts and expires or clears on exit',()=>{
+test('focus protects regular fighters from actual swept impacts independently of artwork work expiry',()=>{
  const now=90000000,w=createInitialWorld(now);const actors=['a','b','c'].map((key,i)=>({key,name:key,color:'#abcdef',role:'fighter',position:[35,0,i===0?2:0]}));
  for(const a of actors){const p=ensureProfile(w,a.key,a.name,a.color,now);p.spawnProtectedUntil=0;p.deadUntil=0;}
  const b=w.profiles.b,c=w.profiles.c,before=b.hp,other=c.hp;
  b.artworkWork={id:'test-work',mode:'edit',until:now+1000};
+ assert.equal(applyAction(w,actors[1],{action:'focus-mode',enabled:true},{now,actors}).focusMode,true);
  const shield=structuredClone(b.shield),reaction=structuredClone(b.hitReaction);
  const flight={event:{owner:'a',origin:[30,1,0],direction:[1,0,0],power:1,time:now},landing:{time:.1,position:[35,1.551,0]},lastAt:now};w.pendingArtworkFlights.push(flight);
  tickArtworkFlights(w,actors,now+100,()=>.9);assert.equal(b.hp,before);assert.deepEqual(b.shield,shield);assert.deepEqual(b.hitReaction,reaction);assert.ok(c.hp<other);
- assert.match(applyAction(w,actors[1],{action:'attack',direction:[0,0,1]},{now:now+200,actors}).error,/Finish artwork work/);
- assert.equal(artworkWorkProtected(b,now+1000),false);assert.equal(releasePlayerWorldState(w,'b',now+300),true);assert.equal(artworkWorkProtected(b,now+300),false);
+ assert.match(applyAction(w,actors[1],{action:'attack',direction:[0,0,1]},{now:now+200,actors}).error,/Focus mode/);
+ assert.equal(artworkWorkProtected(b,now+1000),false);assert.equal(releasePlayerWorldState(w,'b',now+300),true);assert.equal(artworkWorkProtected(b,now+300),false);assert.equal(b.focusMode,true);
+ assert.equal(applyAction(w,actors[1],{action:'focus-mode',enabled:false},{now:now+400,actors}).focusMode,false);
+ b.hp=before;b.artworkWork={id:'test-work-2',mode:'edit',until:now+2000};const next={event:{...flight.event,time:now+400},landing:{...flight.landing},lastAt:now+400};w.pendingArtworkFlights.push(next);tickArtworkFlights(w,actors,now+500,()=>.9);assert.ok(b.hp<before);
 });

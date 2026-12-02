@@ -262,7 +262,7 @@ const artworkWorkApi=body=>network.request('/api/wanted',{method:'POST',body,tim
 function endArtworkWork(work=artworkWork){
  if(!work||artworkWork!==work)return;
  artworkWork=null;clearTimeout(work.timer);
- void artworkWorkApi({action:'artwork-work',phase:'end',workId:work.id}).catch(error=>console.warn('Artwork protection release:',error.message));
+ void artworkWorkApi({action:'artwork-work',phase:'end',workId:work.id}).catch(error=>console.warn('Artwork editing session release:',error.message));
 }
 async function beginArtworkWork(mode,id=null){
  if(artworkWork)throw Error('Finish the current artwork operation first');
@@ -270,12 +270,12 @@ async function beginArtworkWork(mode,id=null){
  const renew=async()=>{
   if(artworkWork!==work)return;
   try{const result=await artworkWorkApi({action:'artwork-work',phase:'renew',workId:work.id});if(artworkWork!==work)return;work.until=result.workUntil;work.timer=setTimeout(renew,30000);}
-  catch(error){if(artworkWork!==work)return;ui.toast('Artwork protection interrupted: '+error.message);if(Date.now()<work.until){work.timer=setTimeout(renew,5000);return;}if(work.mode==='edit'&&artEditor.selected)artEditor.close();else if(buildPlacement&&!buildPlacement.publishing)cancelBuildPlacement();endArtworkWork(work);}
+  catch(error){if(artworkWork!==work)return;ui.toast('Artwork editing session interrupted: '+error.message);if(Date.now()<work.until){work.timer=setTimeout(renew,5000);return;}if(work.mode==='edit'&&artEditor.selected)artEditor.close();else if(buildPlacement&&!buildPlacement.publishing)cancelBuildPlacement();endArtworkWork(work);}
  };
  try{
   const result=await artworkWorkApi(mode==='edit'?{action:'own-artwork-jump',id,workId:work.id}:{action:'artwork-work',phase:'upload',workId:work.id});
   if(artworkWork!==work){void artworkWorkApi({action:'artwork-work',phase:'end',workId:work.id}).catch(()=>{});throw Error('Artwork operation cancelled');}
-  if(!(result.workUntil>Date.now()))throw Error('Server did not confirm artwork protection');
+  if(!(result.workUntil>Date.now()))throw Error('Server did not confirm artwork editing session');
   work.until=result.workUntil;work.timer=setTimeout(renew,30000);return result;
  }catch(error){endArtworkWork(work);throw error;}
 }
@@ -688,7 +688,7 @@ ui.addEventListener('art-bomb-upload',async event=>{
   const work=artworkWork;
   ui.toast('Uploading: validating files and confirming storage…');
   const upload={...await uploadArtwork(network,files,{maxBytes:8*1024*1024}),title:title.trim().slice(0,100),author:String(author||'').slice(0,100),labelBackground,audioEnabled:audioEnabled===true};
-  if(artworkWork!==work||work.until<=Date.now())throw Error('Artwork protection expired');
+  if(artworkWork!==work||work.until<=Date.now())throw Error('Artwork editing session expired');
   ui.closePanel();
   startBuildPlacement({...upload,size,previewFile:files.find(f=>f.type.startsWith('image/'))||null});
   arena.setBuildPreview('art-bomb',controller.buildPosition(3.2),controller.root.rotation.y,true,size,files.find(f=>f.type.startsWith('image/'))||null);
