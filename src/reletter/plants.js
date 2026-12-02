@@ -35,13 +35,16 @@ const PLANT_RULES=[
   {axiom:'F',rules:{F:'F[++F][-FF]F[+F][-F]'},angle:18,iters:3,step:0.35,width:0.08},
 ];
 
+const grammarCache=new WeakMap();
 function lsysGen(axiom,rules,iters){
+  let byAxiom=grammarCache.get(rules);if(!byAxiom){byAxiom=new Map();grammarCache.set(rules,byAxiom);}
+  const key=axiom+':'+iters;if(byAxiom.has(key))return byAxiom.get(key);
   let s=axiom;
   for(let i=0;i<iters;i++){
     let n='';for(const ch of s)n+=rules[ch]||ch;
     s=n;if(s.length>12000)break;
   }
-  return s;
+  byAxiom.set(key,s);return s;
 }
 
 function interpretLS(str,cfg,rng){
@@ -150,22 +153,23 @@ function genRoots(rng,baseW){
 function buildPlantGeo(allSegs,leaves,flowers,stemCol,leafCol,flowerCol,rng,caps=[],bigPetals=[]){
   const pos=[],nrm=[],col=[],idx=[];
   const RN=7; // more vertices for rounder, volumetric tubes
+  const circleCos=[],circleSin=[];for(let i=0;i<RN;i++){const a=(i/RN)*Math.PI*2;circleCos.push(Math.cos(a));circleSin.push(Math.sin(a));}
+  const dir=new THREE.Vector3(),p1=new THREE.Vector3(),p2=new THREE.Vector3(),axisY=new THREE.Vector3(0,1,0),axisX=new THREE.Vector3(1,0,0);
 
   function tube(start,end,w,cr,cg,cb){
-    const dir=new THREE.Vector3().subVectors(end,start);
+    dir.subVectors(end,start);
     if(dir.lengthSq()<0.0001)return;
     dir.normalize();
-    const p1=new THREE.Vector3();
-    if(Math.abs(dir.y)<0.9)p1.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();
-    else p1.crossVectors(dir,new THREE.Vector3(1,0,0)).normalize();
-    const p2=new THREE.Vector3().crossVectors(dir,p1);
+    if(Math.abs(dir.y)<0.9)p1.crossVectors(dir,axisY).normalize();
+    else p1.crossVectors(dir,axisX).normalize();
+    p2.crossVectors(dir,p1);
     const bi=pos.length/3;
     const ew=w*0.8;
     for(let ring=0;ring<2;ring++){
       const c=ring===0?start:end;
       const r=ring===0?w:ew;
       for(let i=0;i<RN;i++){
-        const a=(i/RN)*Math.PI*2,ca=Math.cos(a),sa=Math.sin(a);
+        const ca=circleCos[i],sa=circleSin[i];
         pos.push(c.x+(ca*p1.x+sa*p2.x)*r,c.y+(ca*p1.y+sa*p2.y)*r,c.z+(ca*p1.z+sa*p2.z)*r);
         nrm.push(ca*p1.x+sa*p2.x,ca*p1.y+sa*p2.y,ca*p1.z+sa*p2.z);
         col.push(cr,cg,cb);

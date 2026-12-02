@@ -59,6 +59,31 @@ try{
  await page.locator('#guest-enter').click();
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>window.templeTest?.controller()&&JSON.parse(window.render_game_to_text()).connected);
+ // Startup must initialize the actual live scene buffers before entry.
+ assert.ok(await page.evaluate(()=>Number.isFinite(window.templeLoadTimings?.liveRenderWarmMs)));
+ const grounding=await page.evaluate(()=>{
+  const a=templeTest.arena;
+  const cached=a.createPlayer('#ff6600',false,'Cached');
+  const cache=a.avatarIdlePose;a.avatarIdlePose=null;
+  const fresh=a.createPlayer('#0088ff',true,'Fresh');
+  const result={cached:[cached.userData.model.position.y,cached.userData.chatHeadY],fresh:[fresh.userData.model.position.y,fresh.userData.chatHeadY]};
+  a.removePlayer(cached);a.removePlayer(fresh);a.avatarIdlePose=cache;
+  return result;
+ });
+ assert.deepEqual(grounding.cached,grounding.fresh);
+ const pointerRecovery=await page.evaluate(()=>{
+  const ui=templeTest.ui,button=document.getElementById('attack-button'),events=[],emit=ui.emit;
+  ui.emit=type=>events.push(type.replace('attack-',''));
+  const own=button.setPointerCapture,has=button.hasPointerCapture,rel=button.releasePointerCapture;
+  let captured=null;
+  button.setPointerCapture=id=>{captured=id;};button.hasPointerCapture=id=>captured===id;button.releasePointerCapture=id=>{if(captured===id)captured=null;};
+  const event=id=>({pointerId:id,preventDefault(){}});
+  try{button.onpointerdown(event(101));window.dispatchEvent(new Event('blur'));button.onpointerdown(event(102));button.onpointerup(event(102));}
+  finally{button.setPointerCapture=own;button.hasPointerCapture=has;button.releasePointerCapture=rel;ui.emit=emit;}
+  return events;
+ });
+ assert.deepEqual(pointerRecovery,['start','cancel','start','release']);
+ console.log('V238 live render warmup, cached avatar grounding and lost attack-pointer recovery verified');
  // Mobile preview must suppress GM UI even when the authenticated UI profile is admin.
  const previewResult=await page.evaluate(async()=>{
   const t=templeTest,original=t.ui.self;

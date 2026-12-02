@@ -257,7 +257,7 @@ class GrassVisibility{
   }
   this.repack();this.lastView=null;
  }
- prepare(frustum,length,pad,influence=null,guard=null,lodContext=null){
+ prepare(frustum,length,pad,influence=null,guard=null,lodContext=null,settled=false){
   let needed=0,uncovered=false,pushTiles=0;
   const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad||this.basePad!==influence?.basePad||this.perPlayerPad!==influence?.perPlayerPad;
   const influenceChanged=this.influenceRevision!==influence?.revision||this.influenceRadius!==influence?.radius||boundsChanged;
@@ -275,10 +275,10 @@ class GrassVisibility{
    if(visible){needed+=count;uncovered||=!this.active[i];}
   }
   this.boundsLength=length;this.boundsPad=pad;this.basePad=influence?.basePad;this.perPlayerPad=influence?.perPlayerPad;
-  this.influenceRevision=influence?.revision;this.influenceRadius=influence?.radius;this.pushTiles=pushTiles;
+  this.influenceRevision=influence?.revision;this.influenceRadius=influence?.radius;this.pushTiles=pushTiles;this.exactNeeded=needed;
   // A previous superset is safe when it still contains the visible tiles.
   // Don't upload new buffers for minor movement while turning or shaking.
-  if(!uncovered&&needed>=this.covered*.74){if(this.lod&&this.updateLod(lodContext))this.repack();return;}
+  if(!settled&&!uncovered&&needed>=this.covered*.74){if(this.lod&&this.updateLod(lodContext))this.repack();return;}
   // Only retain a bounded superset of the exact visible tiles. No delayed
   // visibility or density change; any newly visible tile is included NOW.
   // Limit speculative triangles to 10% of required instances.
@@ -450,12 +450,16 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
    const influence=this.tileInfluence;
    influence.count=u.uPlayerCount.value;influence.radius=u.uPushRadius.value;influence.revision=this.influenceRevision;
    influence.basePad=basePad;influence.perPlayerPad=perPlayerPad;
-   if(data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad&&data.basePad===basePad&&data.perPlayerPad===perPlayerPad&&data.influenceRevision===influence.revision&&data.influenceRadius===influence.radius&&data.lastPixelHeight===pixelHeight)continue;
+   const unchanged=data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad&&data.basePad===basePad&&data.perPlayerPad===perPlayerPad&&data.influenceRevision===influence.revision&&data.influenceRadius===influence.radius&&data.lastPixelHeight===pixelHeight;
+   // Preserve the moving-camera guard, but do not submit invisible guard
+   // tiles forever after the view and all displacement inputs settle.
+   if(unchanged){if(data.covered<=data.exactNeeded||++data.settledFrames<12)continue;}
+   else data.settledFrames=0;
    (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;data.lastPixelHeight=pixelHeight;
    // Identity world transforms share the exact camera frustum.
    const identity=local.equals(view),exact=identity?worldFrustum:frustum.setFromProjectionMatrix(local);
-   const guard=identity&&sharedView?.guardFrustum?sharedView.guardFrustum:visibilityGuard(local,guardMatrix,guardFrustum);
-   data.prepare(exact,length,pad,influence,guard,data.lod?{camera,pixelHeight,uniforms:u}:null);
+   const guard=unchanged?null:identity&&sharedView?.guardFrustum?sharedView.guardFrustum:visibilityGuard(local,guardMatrix,guardFrustum);
+   data.prepare(exact,length,pad,influence,guard,data.lod?{camera,pixelHeight,uniforms:u}:null,!!unchanged);
   }
  }
  setDistanceFog(fog){const u=this.mesh.material.uniforms;fog.color.getRGB(u.uDistanceFogColor.value,THREE.SRGBColorSpace);u.uDistanceFogDensity.value=fog.density;}
