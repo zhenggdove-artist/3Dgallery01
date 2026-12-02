@@ -73,10 +73,7 @@ const VHSShader={
       float noise=(rand(vUv*time)-0.5)*0.04*intensity;
       col+=noise;
 
-      // === 暗角（畫面邊緣變暗） ===
-      // 1.1=暗角範圍（越大邊緣越暗）  0.10=暗角強度（0=關閉）
-      float vig=1.0-dot((vUv-0.5)*1.1,(vUv-0.5)*1.1);
-      col*=mix(1.0,vig,0.0*intensity);
+      // Vignette was permanently disabled (zero weight); no color operation.
 
       // === 去飽和（褪色感） ===
       // 1.0=全彩  0.85=微褪色  0.0=全黑白
@@ -111,12 +108,14 @@ export function paintScreenRay(event,rect,frame){
 }
 export function createVHS(renderer){
  const target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType});
- const material=new THREE.ShaderMaterial(VHSShader),quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),material),scene=new THREE.Scene(),camera=new THREE.Camera();scene.add(quad);
+ const material=new THREE.ShaderMaterial({...VHSShader,depthTest:false,depthWrite:false}),quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),material),scene=new THREE.Scene(),camera=new THREE.Camera();scene.add(quad);
+ // Fullscreen opaque pass never tests depth. Its camera and quad never move.
+ scene.updateMatrixWorld(true);scene.matrixWorldAutoUpdate=false;camera.updateMatrixWorld(true);camera.matrixWorldAutoUpdate=false;
  let width=0,height=0;const size=new THREE.Vector2(),frame={matrixWorld:new THREE.Matrix4(),projectionMatrixInverse:new THREE.Matrix4(),time:0,dizzy:0,intensity:1};let presented=false;
  return {async warm(world,view,time,renderWorld=null){
   // Link the actual HalfFloat scene variant and initialize the same target
   // used during play. Compiling the default framebuffer misses this variant.
   const previous=renderer.getRenderTarget();try{renderer.setRenderTarget(target);await renderer.compileAsync(world,view);}finally{renderer.setRenderTarget(previous);}
   this.render(world,view,time,renderWorld);presented=false;
- },screenRay(event,rect){return paintScreenRay(event,rect,presented?frame:null);},setDizzy(amount){material.uniforms.dizzy.value=Math.max(0,Math.min(1,amount));},render(world,view,time,renderWorld=null,fullScreenNative=false){/* Always composite native flame/ice passes through VHS. */renderer.getDrawingBufferSize(size);if(width!==size.x||height!==size.y){width=size.x;height=size.y;target.setSize(width,height);material.uniforms.resolution.value.copy(size);}const autoReset=renderer.info.autoReset;renderer.info.autoReset=false;renderer.info.reset();const previous=renderer.getRenderTarget();try{renderer.setRenderTarget(target);if(renderWorld)renderWorld(renderer,world,view);else renderer.render(world,view);renderer.setRenderTarget(previous);material.uniforms.tDiffuse.value=target.texture;material.uniforms.time.value=time;renderer.render(scene,camera);frame.matrixWorld.copy(view.matrixWorld);frame.projectionMatrixInverse.copy(view.projectionMatrixInverse);frame.time=time;frame.dizzy=material.uniforms.dizzy.value;frame.intensity=material.uniforms.intensity.value;presented=true;}finally{renderer.setRenderTarget(previous);renderer.info.autoReset=autoReset;}}};
+ },screenRay(event,rect){return paintScreenRay(event,rect,presented?frame:null);},setDizzy(amount){material.uniforms.dizzy.value=Math.max(0,Math.min(1,amount));},render(world,view,time,renderWorld=null,fullScreenNative=false){/* Always composite native flame/ice passes through VHS. */renderer.getDrawingBufferSize(size);if(width!==size.x||height!==size.y){width=size.x;height=size.y;target.setSize(width,height);material.uniforms.resolution.value.copy(size);}const autoReset=renderer.info.autoReset;renderer.info.autoReset=false;renderer.info.reset();const previous=renderer.getRenderTarget();try{renderer.setRenderTarget(target);if(renderWorld)renderWorld(renderer,world,view);else renderer.render(world,view);renderer.setRenderTarget(previous);material.uniforms.tDiffuse.value=target.texture;material.uniforms.time.value=time;renderer.render(scene,camera);frame.matrixWorld.copy(view.matrixWorld);frame.projectionMatrixInverse.copy(view.projectionMatrixInverse);frame.time=time;frame.dizzy=material.uniforms.dizzy.value;frame.intensity=material.uniforms.intensity.value;presented=true;}finally{if(renderer.getRenderTarget()!==previous)renderer.setRenderTarget(previous);renderer.info.autoReset=autoReset;}}};
 }

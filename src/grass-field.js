@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {repackVisibleSpans,StableSpanStream,flushStableRanges} from './visible-spans.js';
 import {visibilityGuard} from './render-residency.js';
+import {CityVisibilityTree} from './city-visible-indices.js';
 import {CITY_INNER_RADIUS,CITY_OUTER_RADIUS} from './shared/city-layout.js';
 import {TERRAIN_DEFAULTS,terrainStyle,terrainColorDelta} from './shared/terrain-style.js';
 
@@ -92,10 +93,14 @@ void main(){
  float c=cos(aAngle),s=sin(aAngle);
  vec2 blade=vec2(position.x*c-position.z*s,position.x*s+position.z*c)*uPlantWidth;
  float clock=uTime*uWindSpeed;
- float gust=sin(clock*1.25+aOffset.x*.12+aOffset.y*.09);
- vec2 wind=vec2(.095+.13*gust,.055+.075*gust);
- wind+=vec2(sin(clock*2.1+aPhase),cos(clock*1.7+aPhase))*.035;
- wind*=uWindStrength;
+ vec2 wind=vec2(0.);
+ // When the existing GM setting disables wind, skip its entire trig path.
+ if(uWindStrength!=0.){
+  float gust=sin(clock*1.25+aOffset.x*.12+aOffset.y*.09);
+  wind=vec2(.095+.13*gust,.055+.075*gust);
+  wind+=vec2(sin(clock*2.1+aPhase),cos(clock*1.7+aPhase))*.035;
+  wind*=uWindStrength;
+ }
  vec2 trample=vec2(0.);float pressure=0.;
  // A plant outside the union of all player influence rectangles cannot bend.
  // A small margin protects the original smoothstep at floating-point boundaries.
@@ -262,6 +267,13 @@ class GrassVisibility{
   const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad||this.basePad!==influence?.basePad||this.perPlayerPad!==influence?.perPlayerPad;
   const influenceChanged=this.influenceRevision!==influence?.revision||this.influenceRadius!==influence?.radius||boundsChanged;
   if(influenceChanged){if(!influence)this.pushCounts.fill(6);else if(influence.perPlayerPad>0)fillTilePushCounts(this.boxes,this.tileIndex,this.pushCounts,influence.players,influence.count,influence.radius);else this.pushCounts.fill(0);}
+  // Immutable maximum-displacement envelope: reject entire tile groups
+  // before testing their exact (possibly player-inflated) boxes.
+  if(boundsChanged||!this.tileTree){
+   this.tileTree=new CityVisibilityTree(this.boxes.map(tile=>new THREE.Box3(new THREE.Vector3(tile.minX-pad,-.1,tile.minZ-pad),new THREE.Vector3(tile.maxX+pad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+pad))));
+   this.broadVisible=new Uint8Array(this.boxes.length);
+  }
+  this.tileTree.mark(frustum,this.broadVisible);
   for(let i=0;i<this.boxes.length;i++){
    const tile=this.boxes[i],{box,count}=tile;
    const pushes=influenceChanged?this.pushCounts[i]:tile.pushes;
@@ -271,7 +283,7 @@ class GrassVisibility{
     tile.pushes=pushes;
    }
    if(pushes)pushTiles++;
-   const visible=frustum.intersectsBox(box);this.next[i]=+visible;
+   const visible=!!this.broadVisible[i]&&frustum.intersectsBox(box);this.next[i]=+visible;
    if(visible){needed+=count;uncovered||=!this.active[i];}
   }
   this.boundsLength=length;this.boundsPad=pad;this.basePad=influence?.basePad;this.perPlayerPad=influence?.perPlayerPad;

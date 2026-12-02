@@ -12,7 +12,7 @@ test('Wanted profile validates links, names, crop and preserves a single avatar'
 });
 test('Wanted pagination shows 6 public artists without exposing player inventory',()=>{
  const profiles={};for(let i=0;i<26;i++){const key='p'+i;profiles[key]={key,level:2,wantedKills:5,wantedDeaths:4,inventory:['secret'],wanted:{...wantedProfile({name:'Artist '+i},null,i+1),hidden:i===25}};}
- const world={profiles,customArtworks:[{owner:'p0'}]};
+ const world={profiles,customArtworks:Array.from({length:9},(_,i)=>({id:'work'+i,owner:'p'+i}))};
  const a=wantedPage(world,0,123),b=wantedPage(world,1,123),c=wantedPage(world,4,123);
  assert.equal(a.total,25);assert.equal(a.entries.length,6);assert.equal(b.entries.length,6);assert.equal(c.entries.length,1);const all=Array.from({length:5},(_,i)=>wantedPage(world,i,123).entries).flat();assert.equal(new Set(all.map(x=>x.key)).size,25);assert.equal(all.find(x=>x.key==='p0').hasArtwork,true);assert.equal(a.entries[0].inventory,undefined);assert.equal(a.entries[0].kills,5);assert.notDeepEqual(a.entries.map(x=>x.key),wantedPage(world,0,456).entries.map(x=>x.key));
 });

@@ -71,12 +71,12 @@ export function poseOverheadStaff(root,blade,bones,restore,progress=1){
    bone.parent.getWorldQuaternion(parentQ).invert();
    bone.getWorldQuaternion(worldQ);
    bone.quaternion.copy(parentQ.multiply(delta).multiply(worldQ)).normalize();
-   // Refresh only this joint and its descendants, not the entire skinned scene.
-   bone.updateWorldMatrix(true,true);
+   // The next getWorldPosition/getWorldQuaternion refreshes its own ancestor
+   // chain. Do not visit every skinned descendant on each of the 8 IK steps.
+   bone.updateWorldMatrix(true,false);
   }
  };
  solve('Right',rightTarget);
- root.updateWorldMatrix(true,true);
  const solvedRight=rightHand.getWorldPosition(new THREE.Vector3());
  if(leftArm&&leftHand)solve('Left',solvedRight.clone().add(new THREE.Vector3(0,-.15,0)));
  // Blend from the actual walk/idle hand pose to the raised position over .1s.

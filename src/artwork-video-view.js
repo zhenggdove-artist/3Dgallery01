@@ -85,7 +85,13 @@ async function fallbackPixels(s,width,height,generation){
   // Reuse a backing surface whenever the requested rectangle fits. V208's
   // exact-size resizing recreated it every time unequal videos alternated.
   // Zero one dimension first to avoid an intermediate oversized allocation.
-  if(canvas.width<width||canvas.height<height){canvas.width=0;canvas.height=height;canvas.width=width;}
+  if(canvas.width<width||canvas.height<height){
+   const w=Math.max(canvas.width,width),h=Math.max(canvas.height,height);
+   // Bound extra scratch to 25% of the larger native frame. Avoid alternating
+   // reallocations for fitting mixed sizes without retaining huge surfaces.
+   const fit=w*h<=1.25*Math.max(width*height,canvas.width*canvas.height);
+   canvas.width=0;canvas.height=fit?h:height;canvas.width=fit?w:width;
+  }
   const ctx=scratch.ctx??=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
   if(!ctx)throw Error('Video fallback canvas unavailable');
   scratch.lastUsed=performance.now();
@@ -192,7 +198,7 @@ function scheduleCapture(s){
 }
 export function updateArtworkVideoFrame(s,visible){
  if(!s||s.disposed)return false;const was=s.copyVisible;s.copyVisible=visible;
- if(!visible){cancelFrame(s);if(was){s.generation++;s.ready=null;s.lastTime=null;s.lastFrame=null;}return false;}
+ if(!visible){if(was||s.request!==null)cancelFrame(s);if(was){s.generation++;s.ready=null;s.lastTime=null;s.lastFrame=null;}return false;}
  s.scratchFarSince=null;
  if(!was){s.dirty=true;if(s.generation)s.decoded=true;}
  const v=s.video;if(s.wanted)observeFrame(s);else cancelFrame(s);

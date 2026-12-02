@@ -6,7 +6,13 @@ self.onmessage=({data:{id,source,width,height,retireScratch}})=>{
   if(!canvas){canvas=new OffscreenCanvas(width,height);ctx=canvas.getContext('2d',{alpha:true,willReadFrequently:true});}
   if(!ctx)throw Error('Offscreen video frame extraction unavailable');
   // Keep the shared backing store if it already fits this native frame.
-  if(canvas.width<width||canvas.height<height){canvas.width=0;canvas.height=height;canvas.width=width;}
+  if(canvas.width<width||canvas.height<height){
+   const w=Math.max(canvas.width,width),h=Math.max(canvas.height,height);
+   // Bound extra scratch to 25% of the larger native frame. Avoid alternating
+   // reallocations for fitting mixed sizes without retaining huge surfaces.
+   const fit=w*h<=1.25*Math.max(width*height,canvas.width*canvas.height);
+   canvas.width=0;canvas.height=fit?h:height;canvas.width=fit?w:width;
+  }
   ctx.globalCompositeOperation='copy';ctx.drawImage(source,0,0,width,height);
   const pixels=ctx.getImageData(0,0,width,height).data,stride=width*4;
   if(!row||row.length!==stride)row=new Uint8Array(stride);
