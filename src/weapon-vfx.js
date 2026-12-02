@@ -120,10 +120,10 @@ export class WeaponVFX{
   const blade=root.userData?.blade;
   if(blade){
    const tip=item?.id==='clam'?new THREE.Vector3(0,.68,.28):new THREE.Vector3(0,Number(blade.userData.muzzleHeight)||1.18,0);
-   blade.updateWorldMatrix(true,false);
+   // localToWorld updates ancestor matrices itself.
    return blade.localToWorld(tip);
   }
-  return root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,1.1,0));
+  const result=root.getWorldPosition(new THREE.Vector3());result.y+=1.1;return result;
  }
  playWaterStream(data,item,root,origin,direction,range){
   // Native 00GameDevs venom-stream beam. One recycled source per caster,
@@ -531,10 +531,10 @@ export class WeaponVFX{
    // handful of server pulse headings or its old body orientation.
    const ray=entry.host.userData?.staffAimDirection;
    const target=Array.isArray(ray)&&ray.length===3&&ray.every(Number.isFinite)?
-    new THREE.Vector3(...ray).normalize():entry.direction;
+    (entry.liveRayScratch??=new THREE.Vector3()).fromArray(ray).normalize():entry.direction;
    entry.aimDirection??=entry.direction.clone();
    entry.aimDirection.lerp(target,1-Math.exp(-dt*28)).normalize();
-   entry.root.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),entry.aimDirection);
+   entry.root.quaternion.setFromUnitVectors(this.forwardAxis??=new THREE.Vector3(0,0,1),entry.aimDirection);
    // No stale detached beam: the currently drawn particles remain weapon-bound.
   }
   // An exception in one animation subsystem must never abort the gameplay frame.

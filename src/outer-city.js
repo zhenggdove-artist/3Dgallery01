@@ -464,7 +464,7 @@ export class OuterCity{
     installDeformation(mesh,this.gpuPose);
    }
   this.visibilityBatches=[this.walls,this.signs,this.graffiti].map(mesh=>new CityVisibleIndices(mesh.geometry,mesh,mobile&&!mesh.material.transparent));
-  this.root.add(this.walls,this.signs,this.graffiti,wires(this.lots));
+  this.wires=wires(this.lots);this.root.add(this.walls,this.signs,this.graffiti,this.wires);
   this.wallPaint=new CityWallPaint(this.root,this);
   const rand=random(78142),bins=mobile?16:30;
   this.dumpsters=instance(new THREE.CylinderGeometry(.5,.47,1.1,7),new THREE.MeshStandardMaterial({color:'#4b615a'}),bins,'Open foul dumpsters');
@@ -1089,7 +1089,13 @@ export class OuterCity{
  // Conservative enclosing spheres cover every animation phase, including
  // geometry extents. Compact in original source order; the matrices for
  // every submitted object are identical to the uncullled path.
+ setSceneQuality(profile){
+  this.ambientEnabled=profile.ambientCity;
+  for(const mesh of [this.bags,this.litter,this.rats,this.tails,this.dumpsters,this.flies])mesh.visible=profile.ambientCity;
+  this.wires.visible=profile.cityWires;
+ }
  updateAmbientInstances(time,frustum){
+  if(this.ambientEnabled===false)return;
   const tmp=this.frameTransform??=new THREE.Object3D(),sphere=this.ambientSphere??=new THREE.Sphere();
   const visible=(p,r)=>{if(!frustum)return true;sphere.center.set(p.x,0,p.z);sphere.radius=r;return frustum.intersectsSphere(sphere);};
   const upload=(mesh,count)=>{mesh.count=count;if(count){mesh.instanceMatrix.clearUpdateRanges?.();mesh.instanceMatrix.addUpdateRange?.(0,count*16);mesh.instanceMatrix.needsUpdate=true;}};

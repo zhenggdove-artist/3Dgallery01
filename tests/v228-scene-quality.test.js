@@ -1,0 +1,20 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {graphicsSceneProfile,applySceneQuality} from '../src/graphics-quality.js';
+import {GrassField} from '../src/grass-field.js';
+import {OuterCity} from '../src/outer-city.js';
+test('V228 local quality disables real render batches, skips hidden work, restores original',()=>{
+ const grass=Object.create(GrassField.prototype);
+ grass.visibilityPairs=Array.from({length:4},()=>[{visible:true},{lastView:{}}]);
+ [grass.mesh,grass.outerMesh,grass.flowerMesh,grass.outerFlowerMesh]=grass.visibilityPairs.map(([mesh])=>mesh);
+ const city=Object.create(OuterCity.prototype);
+ for(const name of ['bags','litter','rats','tails','dumpsters','flies','wires'])city[name]={visible:true};
+ const arena={grass,outerCity:city};
+ applySceneQuality(arena,'low');assert.deepEqual(grass.visibilityPairs.map(([m])=>m.visible),[false,false,false,false]);
+ assert.equal(city.wires.visible,false);assert.equal(city.ambientEnabled,false);
+ assert.doesNotThrow(()=>grass.update(1,new Map()));
+ assert.doesNotThrow(()=>city.updateAmbientInstances(1,null));
+ applySceneQuality(arena,'medium');assert.deepEqual(grass.visibilityPairs.map(([m])=>m.visible),[true,false,false,false]);assert.equal(city.wires.visible,true);
+ applySceneQuality(arena,'standard');assert.ok(grass.visibilityPairs.every(([m,d])=>m.visible&&d.lastView===null));
+ assert.ok(['bags','litter','rats','tails','dumpsters','flies','wires'].every(k=>city[k].visible));
+ assert.equal(graphicsSceneProfile('high'),graphicsSceneProfile('high'));assert.deepEqual(graphicsSceneProfile('high'),graphicsSceneProfile('standard'));
+});

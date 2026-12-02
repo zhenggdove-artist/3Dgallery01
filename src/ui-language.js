@@ -8,7 +8,8 @@ const pairs=`Language|介面語言
 Interface language|介面語言
 GRAPHICS SETTINGS|顯示設定
 Graphics settings|顯示設定
-Render quality|渲染解析度
+Render quality|畫質與場景細節
+Low: ground texture only, no 3D grass or flowers, no ambient city props or wires. Medium: central grass only, no flowers or ambient city props. Standard: original scene. High: original scene at higher resolution. Artwork, player graffiti, buildings, skills and gameplay remain unchanged. Saved on this device.|低：保留地面材質，關閉立體草葉、花朵、城市環境物件及電線。中：保留中央草地，關閉花朵及城市環境物件。標準：原始場景。高：原始場景及較高解析度。作品、玩家塗鴉、建築、技能及遊戲機制不變。僅儲存在本機。
 Low — 50%|低 — 50%
 Medium — 75%|中 — 75%
 Standard — 100% (Original)|標準 — 100%（原始）
