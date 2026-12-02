@@ -5,7 +5,7 @@ import {GrassField} from '../src/grass-field.js';
 import {OuterCity} from '../src/outer-city.js';
 import {RenderMemoryManager,residencyView} from '../src/render-residency.js';
 
-test('settled grass removes only conservative offscreen tiles and wakes newly visible ones immediately',()=>{
+test('settled grass retains uploaded visibility and wakes newly visible tiles immediately',()=>{
  const grass=new GrassField(new THREE.Scene(),{mobile:true,count:1800}),camera=new THREE.PerspectiveCamera(55,4/3,.1,400);
  try{
   camera.position.set(55,3,35);camera.lookAt(55,1,95);
@@ -15,27 +15,25 @@ test('settled grass removes only conservative offscreen tiles and wakes newly vi
   // Reproduce a previously retained superset: all exact tiles plus
   // conservative offscreen tiles, with unchanged authored buffers.
   d.active.fill(1);d.covered=d.count;d.repack();
-  const before=d.instances;
-  for(let i=0;i<12;i++)grass.prepareVisibility(camera,residencyView(camera),600);
-  assert.ok(d.instances<before);assert.equal(d.covered,d.exactNeeded);
-  for(let i=0;i<d.boxes.length;i++)assert.equal(d.active[i],+view.frustum.intersectsBox(d.boxes[i].box));
-  const repacks=d.stats.repacks;
-  for(let i=0;i<30;i++)grass.prepareVisibility(camera,residencyView(camera),600);
-  assert.equal(d.stats.repacks,repacks);
+  const before=d.instances,repacks=d.stats.repacks,bytes=d.stats.dirtyBytes;
+  for(let i=0;i<42;i++)grass.prepareVisibility(camera,residencyView(camera),600);
+  assert.equal(d.instances,before);assert.equal(d.stats.repacks,repacks);
+  assert.equal(d.stats.dirtyBytes,bytes);
+  for(let i=0;i<d.boxes.length;i++)if(view.frustum.intersectsBox(d.boxes[i].box))assert.equal(d.active[i],1);
   camera.lookAt(95,1,-15);view=residencyView(camera);grass.prepareVisibility(camera,view,600);
   for(const [,data] of grass.visibilityPairs)for(let i=0;i<data.boxes.length;i++)
    if(view.frustum.intersectsBox(data.boxes[i].box))assert.equal(data.active[i],1);
  }finally{grass.dispose();}
 });
 
-test('city compacts once on a settled camera, retains guard during movement',()=>{
+test('city keeps V214 guarded stream across pauses and recomputes on movement',()=>{
  const camera=new THREE.PerspectiveCamera(55,1,.1,400),calls=[];
  const city=Object.assign(Object.create(OuterCity.prototype),{chunks:new Map(),ambientEnabled:false,visibilityBatches:[{prepare:(...args)=>calls.push(args)}]});
  camera.position.set(0,4,0);camera.lookAt(0,4,-10);
  for(let i=0;i<20;i++)city.prepareVisibility(camera,residencyView(camera));
- assert.equal(calls.length,2);assert.ok(calls[0][1]);assert.equal(calls[1].length,1);
+ assert.equal(calls.length,1);assert.ok(calls[0][1]);
  camera.lookAt(10,4,0);city.prepareVisibility(camera,residencyView(camera));
- assert.equal(calls.length,3);assert.ok(calls[2][1]);
+ assert.equal(calls.length,2);assert.ok(calls[1][1]);
 });
 
 test('cold rubble retirement survives the live visibility epoch and wakes without removing the ruin',()=>{
