@@ -6,6 +6,13 @@ let language=loadUiLanguage();
 export const uiLanguage=()=>language;
 const pairs=`Language|介面語言
 Interface language|介面語言
+Focus mode|專心模式
+Browse and install artworks without combat. You cannot attack or be harmed. Turn off to return to normal combat.|專心看展與布展，不會受到傷害，也無法攻擊。關閉後恢復正常戰鬥。
+Focus mode enabled|專心模式已開啟
+Focus mode disabled|專心模式已關閉
+Combat is disabled in Focus mode|專心模式下無法戰鬥
+Invalid focus mode setting|無效的專心模式設定
+Artwork damage setting has been replaced by Focus mode|作品編輯免傷設定已由專心模式取代
 GRAPHICS SETTINGS|顯示設定
 Graphics settings|顯示設定
 Render quality|畫質與場景細節

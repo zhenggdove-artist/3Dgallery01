@@ -86,7 +86,7 @@ export function tickCollector(world,actors,now=Date.now(),rng=Math.random,onShoo
   for(const actor of actors){
    if(actor.role!=='fighter')continue;
    const profile=world.profiles?.[actor.key];
-   if(!profile||profile.hp<=0||profile.deadUntil>now)continue;
+   if(!profile||profile.focusMode===true||profile.hp<=0||profile.deadUntil>now)continue;
    if(!Array.isArray(actor.position)||!insideArena(actor.position))continue;
    if(distance2d(actor.position,collector.position)>COLLECTOR_RADIUS||
       Math.abs(actor.position[1]-collector.position[1])>3.2)continue;
