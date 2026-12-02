@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {farMesh,updateResidency} from './render-residency.js';
 import {paintOwnerStrokes} from './paint-composite.js';
+import {DecalPaintRaster} from './paint-texture-source.js';
 import {CITY_LOTS,CITY_PAINT_DECAL_OUTSET,cityFacadeFloor,cityCollapsePosition,signPaintWall,signPaintDescriptor,signPaintPoint,signPaintAvailable,structurePaintLot} from './shared/city-layout.js';
 
 const WALLS=['front','back','left','right'];
@@ -69,30 +70,28 @@ export class CityWallPaint{
   const structure=signPaintWall(wall)?this.structures.find(x=>x.id===lotId&&x.kind==='house'):null;
   const lot=structure?structurePaintLot(structure):CITY_LOTS.find(x=>x.id===lotId);
   if(!lot||(!WALLS.includes(wall)&&!signPaintDescriptor(lot,wall)))return null;
-  const canvas=document.createElement('canvas');canvas.width=canvas.height=SIZE;
-  const ctx=canvas.getContext('2d');if(!ctx)return null;
-  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
-  texture.anisotropy=2;
-  const geometry=paintGeometry(lot,wall);if(!geometry){texture.dispose();return null;}
+  const geometry=paintGeometry(lot,wall);if(!geometry)return null;
+  const raster=new DecalPaintRaster(THREE,SIZE,2),texture=raster.texture;
   const original=geometry.attributes.position.array.slice();
   const material=new THREE.MeshBasicMaterial({
-   map:texture,transparent:true,depthWrite:false,side:THREE.DoubleSide,
+   map:texture,visible:false,transparent:true,depthWrite:false,side:THREE.DoubleSide,
    polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3
   });
   const mesh=new THREE.Mesh(geometry,material);mesh.name='Wall-painted '+key;
   mesh.renderOrder=1;this.root.add(mesh);
-  const slot={lot,wall,mesh,canvas,ctx,texture,original,strokes:[],stamp:'',preview:null,pending:[]};
+  const slot={lot,wall,mesh,raster,original,strokes:[],stamp:'',preview:null,pending:[]};
   this.surfaces.set(key,slot);
   const tier=this.city.renderedTiers?.get(lot.index)??this.city.damage[lot.id]?.tier??0;
   if(!lot.structure&&tier>0)this.deform(slot,tier);
   this.updateSignVisibility(slot);
   return slot;
  }
- draw(slot){
-  slot.ctx.clearRect(0,0,SIZE,SIZE);
-  const acknowledged=new Set(slot.strokes.map(stroke=>stroke.clientId).filter(Boolean));
-  paintOwnerStrokes(slot.ctx,[...slot.strokes,...slot.pending.filter(s=>!acknowledged.has(s.clientId)),...(slot.preview?[slot.preview]:[])],(ctx,stroke,mode)=>strokeOnCanvas(ctx,stroke,slot.lot,slot.wall,mode));
-  slot.texture.needsUpdate=true;
+ draw(slot,now=performance.now()){
+  slot.raster.invalidate();
+  slot.mesh.material.visible=slot.raster.render(ctx=>{
+   const acknowledged=new Set(slot.strokes.map(stroke=>stroke.clientId).filter(Boolean));
+   paintOwnerStrokes(ctx,[...slot.strokes,...slot.pending.filter(s=>!acknowledged.has(s.clientId)),...(slot.preview?[slot.preview]:[])],(ctx,stroke,mode)=>strokeOnCanvas(ctx,stroke,slot.lot,slot.wall,mode));
+  },now);
  }
  preview(stroke){
   if(!stroke)return;
@@ -138,20 +137,26 @@ export class CityWallPaint{
     const slot=this.slot(lotId,wall);if(!slot)continue;
     const stamp=strokes.length+':'+(strokes.at(-1)?.id||'');
     if(slot.stamp===stamp)continue;
-    slot.strokes=strokes;slot.stamp=stamp;this.draw(slot);
+    slot.strokes=strokes;slot.stamp=stamp;slot.raster.invalidate();
    }
   }
   for(const [key,slot] of this.surfaces)if(!seen.has(key)){
-   if(slot.preview||slot.pending.length){slot.strokes=[];slot.stamp='';this.draw(slot);continue;}
+   if(slot.preview||slot.pending.length){slot.strokes=[];slot.stamp='';slot.raster.invalidate();continue;}
    this.disposeSlot(slot);this.surfaces.delete(key);
   }
  }
  updateSignVisibility(slot){if(!signPaintWall(slot.wall))return;const part=slot.wall.split(':')[0];slot.mesh.visible=signPaintAvailable(slot.lot,slot.wall,this.city.damage||{})&&(slot.lot.structure||!this.city.partsHidden?.has(slot.lot.index+':'+part));}
  hideSign(index,part){for(const slot of this.surfaces.values())if(!slot.lot.structure&&slot.lot.index===index&&slot.wall.startsWith(part+':'))slot.mesh.visible=false;}
- updateResidency(view,now,manager=null){for(const slot of this.surfaces.values())updateResidency(slot.residency??={},farMesh(slot.mesh,view)&&!slot.preview&&!slot.pending.length,now,()=>{slot.texture.dispose();slot.mesh.geometry.dispose();},()=>{slot.texture.needsUpdate=true;},true,manager,'wallPaint',()=>slot.mesh.parent!==null&&!slot.preview&&!slot.pending.length);}
+ updateResidency(view,now,manager=null){
+  for(const slot of this.surfaces.values()){
+   const far=farMesh(slot.mesh,view)&&!slot.preview&&!slot.pending.length;
+   updateResidency(slot.residency??={},far,now,()=>{slot.raster.release();slot.mesh.material.visible=false;slot.mesh.geometry.dispose();},()=>{},slot.raster.ready,manager,'wallPaint',()=>slot.mesh.parent!==null&&!slot.preview&&!slot.pending.length);
+   if(!far&&slot.raster.dirty&&now>=slot.raster.retryAt)this.draw(slot,now);
+  }
+ }
  disposeSlot(slot){
   slot.mesh.removeFromParent();slot.mesh.geometry.dispose();
-  slot.mesh.material.dispose();slot.texture.dispose();slot.canvas.width=slot.canvas.height=0;
+  slot.mesh.material.dispose();slot.raster.release();
  }
  deform(slot,tier=10,shakeX=0,shakeZ=0){
   const lot=slot.lot,attr=slot.mesh.geometry.attributes.position,arr=attr.array;if(lot.structure)return;this.updateSignVisibility(slot);

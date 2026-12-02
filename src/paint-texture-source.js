@@ -61,3 +61,51 @@ export function fillPaintTile(pixels,stride,x,y,tile,hex){
   const at=(row*stride+col)*4;pixels[at]=color>>16;pixels[at+1]=color>>8&255;pixels[at+2]=color&255;pixels[at+3]=255;
  }
 }
+
+// Wall and disc graffiti share a CPU raster workspace per existing resolution.
+// No persistent Canvas2D backing store per mural. Retained GPU sources are
+// independent RGBA bytes, and cold murals can be replayed from their strokes.
+const decalWork=new Map();
+function decalContext(size){
+ let entry=decalWork.get(size);
+ if(entry&&!entry.ctx.isContextLost?.())return entry.ctx;
+ if(entry){entry.canvas.width=entry.canvas.height=0;decalWork.delete(size);}
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ if(!ctx||ctx.isContextLost?.()){canvas.width=canvas.height=0;return null;}
+ decalWork.set(size,{canvas,ctx});return ctx;
+}
+export class DecalPaintRaster{
+ constructor(T,size,anisotropy=1){
+  this.size=size;this.texture=new T.DataTexture(null,size,size,T.RGBAFormat,T.UnsignedByteType);
+  this.texture.colorSpace=T.SRGBColorSpace;this.texture.flipY=false;
+  this.texture.generateMipmaps=true;this.texture.minFilter=T.LinearMipmapLinearFilter;this.texture.magFilter=T.LinearFilter;this.texture.anisotropy=anisotropy;
+  this.dirty=true;this.ready=false;this.retryAt=0;
+ }
+ invalidate(){this.dirty=true;}
+ render(paint,now=performance.now()){
+  if(!this.dirty)return this.ready;
+  if(now<this.retryAt)return this.ready;
+  let ctx;
+  try{
+   ctx=decalContext(this.size);if(!ctx)throw Error('Graffiti raster unavailable');
+   ctx.clearRect(0,0,this.size,this.size);
+   paint(ctx);
+   if(ctx.isContextLost?.())throw Error('Graffiti raster context lost');
+   const source=ctx.getImageData(0,0,this.size,this.size).data;
+   if(ctx.isContextLost?.()||source.length!==this.size*this.size*4)throw Error('Graffiti raster readback unavailable');
+   const pixels=this.texture.image.data||new Uint8Array(source.length);
+   copyFlippedRows(source,this.size,this.size,pixels);
+   this.texture.image.data=pixels;this.texture.needsUpdate=true;
+   this.ready=true;this.dirty=false;this.retryAt=0;
+  }catch{
+   // Do not replace a good texture with a blank or incomplete upload.
+   // Reset a failed workspace and retry on the next eligible visibility pass.
+   const entry=decalWork.get(this.size);
+   if(entry){entry.canvas.width=entry.canvas.height=0;decalWork.delete(this.size);}
+   this.retryAt=now+250;
+  }
+  return this.ready;
+ }
+ release(){this.texture.dispose();this.texture.image.data=null;this.ready=false;this.dirty=true;this.retryAt=0;}
+}
