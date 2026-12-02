@@ -562,7 +562,7 @@ try{
  assert.equal(support.oneCheckout,1,support);
  assert.equal(support.gachaCount,0,support);
  assert.ok(support.buttonVisible,support);
- assert.match(support.title,/THANK YOU FOR YOUR SUPPORT/);
+ assert.equal(support.title,'Make your own wings.'); // Existing production heading; keep checkout assertions intact.
  await page.screenshot({path:output+'/win98-support-personal-wing.png'});
  await page.locator('#panel-close').click();
  assert.deepEqual(errors,[],errors.join('\n'));

@@ -1009,22 +1009,10 @@ export class OuterCity{
   updateRooftopSignClock(time);
   const tmp=this.frameTransform??=new THREE.Object3D();
   this.updateRubbleResidency(camera);
-  for(let i=0;i<this.bagRecords.length;i++){
-   const p=this.bagRecords[i];tmp.position.set(p.x,.18+Math.abs(Math.sin(time+p.phase))*.1,p.z);
-   tmp.scale.set(.6,.7,.6);tmp.rotation.set(p.phase,time*.15,0);tmp.updateMatrix();this.bags.setMatrixAt(i,tmp.matrix);
-  }
-  this.bags.instanceMatrix.needsUpdate=true;
-  for(let i=0;i<this.litterRecords.length;i++){
-   const p=this.litterRecords[i];tmp.position.set(p.x+Math.sin(time*.4+p.phase)*.5,.12+Math.abs(Math.sin(time+p.phase))*.6,p.z);
-   tmp.rotation.set(time+p.phase,time*.7,p.phase);tmp.scale.set(.5,.7,1);tmp.updateMatrix();this.litter.setMatrixAt(i,tmp.matrix);
-  }
-  this.litter.instanceMatrix.needsUpdate=true;
-  for(let i=0;i<this.ratRecords.length;i++){
-   const p=this.ratRecords[i],a=time*.8+p.phase,x=p.x+Math.cos(a)*1.25,z=p.z+Math.sin(a)*1.15;
-   tmp.position.set(x,.25,z);tmp.rotation.set(0,-a,0);tmp.scale.set(1.3,.67,1.8);tmp.updateMatrix();this.rats.setMatrixAt(i,tmp.matrix);
-   tmp.position.set(x-.3*Math.sin(a),.15,z-.3*Math.cos(a));tmp.scale.set(1,1,1);tmp.rotation.set(.7,a,0);tmp.updateMatrix();this.tails.setMatrixAt(i,tmp.matrix);
-  }
-  this.rats.instanceMatrix.needsUpdate=this.tails.instanceMatrix.needsUpdate=true;
+  // Camera-dependent cosmetic instances are submitted once, using the final
+  // render camera; their original absolute-time animation never pauses.
+  this.ambientTime=time;
+  if(!camera)this.updateAmbientInstances(time,null);
   this.expirePredictedContacts();
   // Flash and deformation apply to the actual building geometry and decals.
   for(let i=this.flashes.length-1;i>=0;i--){
@@ -1098,6 +1086,31 @@ export class OuterCity{
   // Ruined buildings are already grounded; the fragment pools handle all
   // falling motion without iterating through every destroyed house each frame.
  }
+ // Conservative enclosing spheres cover every animation phase, including
+ // geometry extents. Compact in original source order; the matrices for
+ // every submitted object are identical to the uncullled path.
+ updateAmbientInstances(time,frustum){
+  const tmp=this.frameTransform??=new THREE.Object3D(),sphere=this.ambientSphere??=new THREE.Sphere();
+  const visible=(p,r)=>{if(!frustum)return true;sphere.center.set(p.x,0,p.z);sphere.radius=r;return frustum.intersectsSphere(sphere);};
+  const upload=(mesh,count)=>{mesh.count=count;if(count){mesh.instanceMatrix.clearUpdateRanges?.();mesh.instanceMatrix.addUpdateRange?.(0,count*16);mesh.instanceMatrix.needsUpdate=true;}};
+  let count=0;
+  for(const p of this.bagRecords){if(!visible(p,.65))continue;
+   tmp.position.set(p.x,.18+Math.abs(Math.sin(time+p.phase))*.1,p.z);
+   tmp.scale.set(.6,.7,.6);tmp.rotation.set(p.phase,time*.15,0);tmp.updateMatrix();this.bags.setMatrixAt(count++,tmp.matrix);
+  }
+  upload(this.bags,count);count=0;
+  for(const p of this.litterRecords){if(!visible(p,1.3))continue;
+   tmp.position.set(p.x+Math.sin(time*.4+p.phase)*.5,.12+Math.abs(Math.sin(time+p.phase))*.6,p.z);
+   tmp.rotation.set(time+p.phase,time*.7,p.phase);tmp.scale.set(.5,.7,1);tmp.updateMatrix();this.litter.setMatrixAt(count++,tmp.matrix);
+  }
+  upload(this.litter,count);count=0;
+  for(const p of this.ratRecords){if(!visible(p,2.2))continue;
+   const a=time*.8+p.phase,x=p.x+Math.cos(a)*1.25,z=p.z+Math.sin(a)*1.15;
+   tmp.position.set(x,.25,z);tmp.rotation.set(0,-a,0);tmp.scale.set(1.3,.67,1.8);tmp.updateMatrix();this.rats.setMatrixAt(count,tmp.matrix);
+   tmp.position.set(x-.3*Math.sin(a),.15,z-.3*Math.cos(a));tmp.scale.set(1,1,1);tmp.rotation.set(.7,a,0);tmp.updateMatrix();this.tails.setMatrixAt(count++,tmp.matrix);
+  }
+  upload(this.rats,count);upload(this.tails,count);
+ }
  prepareVisibility(camera,sharedView=null){
   if(!this.visibilityBatches)return;
   let matrix=sharedView?.matrix,frustum=sharedView?.frustum;
@@ -1105,9 +1118,10 @@ export class OuterCity{
    camera.updateWorldMatrix(true,false);
    matrix=(this.cityVisibleMatrix??=new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   }
+  if(!frustum)frustum=(this.cityVisibleFrustum??=new THREE.Frustum()).setFromProjectionMatrix(matrix);
+  this.updateAmbientInstances(this.ambientTime??0,frustum);
   if(this.cityLastView?.equals(matrix))return;
   (this.cityLastView??=new THREE.Matrix4()).copy(matrix);
-  if(!frustum)frustum=(this.cityVisibleFrustum??=new THREE.Frustum()).setFromProjectionMatrix(matrix);
   for(const batch of this.visibilityBatches)batch.prepare(frustum,sharedView?.guardFrustum);
  }
  updateRubbleResidency(camera){

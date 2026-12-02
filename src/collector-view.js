@@ -1,3 +1,4 @@
+import {translateUi,uiLanguage} from './ui-language.js';
 import * as THREE from 'three';
 import {COLLECTOR_RADIUS} from './shared/collector.js';
 import {attachOutfit} from './reletter/outfit-model.js';
@@ -18,6 +19,7 @@ function dressCollector(root){
 }
 
 function collectorLabel(){
+ const caption=translateUi('Collector');
  const canvas=document.createElement('canvas');canvas.width=320;canvas.height=84;
  const ctx=canvas.getContext('2d');
  // Transparent canvas: the word floats above the model with no plaque.
@@ -27,14 +29,14 @@ function collectorLabel(){
  // each frame, avoiding expensive canvas texture reuploads on mobile.
  ctx.shadowColor='#e08bff';ctx.shadowBlur=24;
  ctx.lineWidth=11;ctx.strokeStyle='rgba(164,35,255,.63)';
- ctx.strokeText('Collector',160,44);
+ ctx.strokeText(caption,160,44);
  ctx.shadowColor='#bb61ff';ctx.shadowBlur=15;
  ctx.lineWidth=6;ctx.strokeStyle='#faf2ff';
- ctx.strokeText('Collector',160,44);
+ ctx.strokeText(caption,160,44);
  ctx.lineWidth=2.5;ctx.strokeStyle='rgba(236,214,255,.95)';
- ctx.strokeText('Collector',160,44);
+ ctx.strokeText(caption,160,44);
  ctx.fillStyle='#a74cff';ctx.shadowColor='#7f33de';ctx.shadowBlur=11;
- ctx.fillText('Collector',160,44);
+ ctx.fillText(caption,160,44);
  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));
  sprite.scale.set(2.85*1.5,.75*1.5,1);sprite.renderOrder=20;return sprite;
@@ -104,7 +106,8 @@ export class CollectorView{
    if(o.isBone&&/(?:^|mixamorig)RightHand$/i.test(o.name))this.gunBone=o;
   });
   this.scene.add(root);root.visible=false;
-  this.root=root;this.ring=ring;this.gun=pistol;this.muzzle=muzzle;this.label=label;
+  this.root=root;this.ring=ring;this.gun=pistol;this.muzzle=muzzle;this.label=label;this.labelLanguage=uiLanguage();
+  root.userData.mixer.templeCollectorRoot=root;
  }
  showShot(shot){
   if(!this.root?.visible||!Array.isArray(shot.to)||!Array.isArray(shot.from))return;
@@ -199,6 +202,7 @@ export class CollectorView{
    }else tracer.mesh.material.opacity=.92*Math.max(0,(tracer.until-now)/230);
   }
   if(!this.root?.visible)return;
+  if(this.labelLanguage!==uiLanguage()){const old=this.label,next=collectorLabel();next.position.copy(old.position);this.root.add(next);old.removeFromParent();old.material.map.dispose();old.material.dispose();this.label=next;this.labelLanguage=uiLanguage();}
   // High-frequency flicker over a slow neon pulse; no animation allocations.
   if(this.label)this.label.material.opacity=Math.min(1,Math.max(.3,
    .69+.23*Math.sin(time*5.2)+.11*Math.sin(time*29)*Math.sin(time*8.1)));
