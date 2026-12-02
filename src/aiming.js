@@ -9,9 +9,10 @@ export const BEAM_RETICLE_DISTANCE=90; // World-space target is beyond the avata
 // thirty-CSS-pixel offset, including iPhone-sized viewports and sniper optics.
 export const crosshairNdc=(height=viewHeight()||720)=>new THREE.Vector2(0,2*AIM_RAISE_PX/Math.max(1,height));
 const ray=new THREE.Raycaster(),box=new THREE.Box3(),sphere=new THREE.Sphere(),hit=new THREE.Vector3(),ground=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+const reticleNdc=new THREE.Vector2(),structureHits=[];
+function prepareReticle(camera){camera.updateMatrixWorld();ray.setFromCamera(reticleNdc.set(0,2*AIM_RAISE_PX/Math.max(1,viewHeight()||720)),camera);}
 export function cameraAimDirection(camera){
- camera.updateMatrixWorld();
- ray.setFromCamera(crosshairNdc(),camera);
+ prepareReticle(camera);
  return ray.ray.direction.clone();
 }
 // A third-person camera is BEHIND and typically BELOW the held wand.
@@ -21,10 +22,9 @@ export function cameraAimDirection(camera){
 // DISTANT camera reticle point: clearly forward of the actor, with positive
 // elevation whenever the player looks upward. Never intersect near terrain.
 export function raisedBeamDirection(camera,muzzle=null){
- camera.updateMatrixWorld();
- ray.setFromCamera(crosshairNdc(),camera);
- const forward=ray.ray.direction.clone();
- if(!muzzle?.isVector3)return forward;
+ prepareReticle(camera);
+ const forward=ray.ray.direction;
+ if(!muzzle?.isVector3)return forward.clone();
  const target=ray.ray.at(BEAM_RETICLE_DISTANCE,new THREE.Vector3());
  const aimed=target.sub(muzzle).normalize();
  // Looking upward must NEVER produce an underground ray merely because the
@@ -53,12 +53,19 @@ export function attackDirection(controller,camera,arena,roots,item,charge,muzzle
  // vector, so their damage volumes and graphics cannot disagree.
  if(isChannelStaff(item)&&(item.family==='lightning'||item.family==='beam'))
   return raisedBeamDirection(camera,muzzle).toArray();
- const origin=muzzle?.isVector3?muzzle.clone():controller.root.position.clone().add(new THREE.Vector3(0,1,0));camera.updateMatrixWorld();ray.setFromCamera(crosshairNdc(),camera);ray.far=250;
+ const origin=muzzle?.isVector3?muzzle.clone():controller.root.position.clone().add(new THREE.Vector3(0,1,0));prepareReticle(camera);ray.far=250;
  // Use actual screen-centre ray intersections, then project FROM the live staff tip.
  // A 150m guess made nearby targets and raised staffs fire below the crosshair.
  const minDistance=camera.position.distanceTo(origin)*.3,point=ray.ray.at(150,new THREE.Vector3());let nearest=150;
  const accept=p=>{if(!p)return;const distance=p.distanceTo(ray.ray.origin);if(distance>minDistance&&distance<nearest){nearest=distance;point.copy(p);}};
- for(const mesh of arena.structureGroup.children)for(const h of ray.intersectObject(mesh,false))accept(h.point);
+ // Same non-recursive Raycaster layer test and mesh raycast. The nearest
+ // point is selected below, so a per-mesh sort and new result array are redundant.
+ for(const mesh of arena.structureGroup.children){
+  if(!mesh.layers.test(ray.layers))continue;
+  structureHits.length=0;mesh.raycast(ray,structureHits);
+  for(const h of structureHits)accept(h.point);
+ }
+ structureHits.length=0;
  for(const enemy of [arena.world?.monster,...(arena.world?.monsters||[])])if(enemy?.active){const p=enemy.position,r=enemy.bodyRadius||ENEMY_RADIUS,h=enemy.bodyHeight||ENEMY_HEIGHT;box.min.set(p[0]-r,p[1]-.3,p[2]-r);box.max.set(p[0]+r,p[1]+h+.3,p[2]+r);accept(ray.ray.intersectBox(box,hit));}
  for(const model of [arena.islandEnemies?.current,...(arena.islandEnemies?.extraModels||[])])if(model?.visible){box.setFromObject(model);accept(ray.ray.intersectBox(box,hit));}
  for(const root of roots.values())if(root!==controller.root&&root.visible){sphere.center.copy(root.position);sphere.center.y+=1;sphere.radius=1.25;accept(ray.ray.intersectSphere(sphere,hit));}
