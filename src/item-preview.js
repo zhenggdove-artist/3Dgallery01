@@ -129,7 +129,7 @@ export function previewMarkup(item,{defer=false}={}){
 const previewObservers=new WeakMap();
 const previewRootVisible=root=>root.isConnected&&!root.closest('#panel')?.hidden;
 export function releaseInventoryPreviews(root){
- previewObservers.get(root)?.disconnect();previewObservers.delete(root);
+ previewObservers.get(root)?.observer.disconnect();previewObservers.delete(root);
  for(const img of root.querySelectorAll('img[data-preview]'))img.removeAttribute('src');
 }
 function activatePreviewImage(img){
@@ -137,25 +137,32 @@ function activatePreviewImage(img){
  if(url&&img.getAttribute('src')!==url)img.setAttribute('src',url);
 }
 function observeInventoryPreviews(root){
- previewObservers.get(root)?.disconnect();previewObservers.delete(root);
- const images=[...root.querySelectorAll('img[data-preview-src]')];
- if(!images.length)return;
+ const images=new Set(root.querySelectorAll('img[data-preview-src]'));
+ let state=previewObservers.get(root);
+ if(!images.size){state?.observer.disconnect();previewObservers.delete(root);return;}
  if(typeof IntersectionObserver!=='function'){images.forEach(activatePreviewImage);return;}
- const observer=new IntersectionObserver(entries=>{
-  if(previewObservers.get(root)!==observer||!previewRootVisible(root))return;
-  for(const entry of entries){
-   const img=entry.target;if(!root.contains(img))continue;
-   if(entry.isIntersecting)activatePreviewImage(img);
-   else if(img.hasAttribute('src'))img.removeAttribute('src');
-  }
- },{root:null,rootMargin:'128px'});
- previewObservers.set(root,observer);
- // Visible cells are requested immediately rather than waiting for IO delivery.
- const viewport=root.getBoundingClientRect();
+ if(!state){
+  const observer=new IntersectionObserver(entries=>{
+   if(previewObservers.get(root)?.observer!==observer||!previewRootVisible(root))return;
+   for(const entry of entries){
+    const img=entry.target;if(!root.contains(img))continue;
+    if(entry.isIntersecting)activatePreviewImage(img);
+    else if(img.hasAttribute('src'))img.removeAttribute('src');
+   }
+  },{root:null,rootMargin:'128px'});
+  state={observer,images:new Set()};previewObservers.set(root,state);
+ }
+ for(const img of state.images)if(!images.has(img)){state.observer.unobserve(img);state.images.delete(img);}
+ // Only new cells require layout measurements; old cells never lose src on selection.
+ let viewport=null;const clips=new Map();
  for(const img of images){
-  const box=img.getBoundingClientRect(),grid=img.closest('.shop-grid,#bag-items'),clip=grid?.getBoundingClientRect()||viewport;
+  if(state.images.has(img))continue;
+  state.images.add(img);
+  viewport??=root.getBoundingClientRect();
+  const box=img.getBoundingClientRect(),grid=img.closest('.shop-grid,#bag-items');
+  let clip=viewport;if(grid){if(!clips.has(grid))clips.set(grid,grid.getBoundingClientRect());clip=clips.get(grid);}
   if(box.width&&box.height&&box.bottom>Math.max(viewport.top,clip.top)&&box.top<Math.min(viewport.bottom,clip.bottom)&&box.right>Math.max(viewport.left,clip.left)&&box.left<Math.min(viewport.right,clip.right))activatePreviewImage(img);
-  observer.observe(img);
+  state.observer.observe(img);
  }
 }
 export async function hydrateItemPreviews(root){
@@ -177,10 +184,13 @@ export async function hydrateItemPreviews(root){
   const item=itemById(node.dataset.preview),url=itemPreviewUrl(item);
   if(!url){node.textContent='Preview unavailable';node.classList.add('equipment-preview-error');continue;}
   const img=document.createElement('img');
-  img.dataset.preview=item.id;img.src=url;img.alt='';img.decoding='async';img.loading='lazy';
+  img.dataset.preview=item.id;img.alt='';img.decoding='async';img.loading='lazy';
+  if(node.closest('.shop-grid,#bag-items:not(.equipment-view)'))img.dataset.previewSrc=url;
+  else img.src=url;
   node.replaceWith(img);
   img.addEventListener('error',()=>{if(!img.isConnected||!previewRootVisible(root)||!img.getAttribute('src'))return;const key=keyOf(item);if(finished.get(key)===url){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}const fallback=document.createElement('span');fallback.className='equipment-preview-pending';fallback.dataset.preview=item.id;fallback.textContent='Preview unavailable';img.replaceWith(fallback);},{once:true});
  }
+ observeInventoryPreviews(root);
 }
 function shapeModel(item){
  if(item.slot==='head')return createHeadgear(THREE,item);

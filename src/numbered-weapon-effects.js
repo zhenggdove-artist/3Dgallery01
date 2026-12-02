@@ -230,7 +230,7 @@ export class NumberedWeaponEffects {
     // front; no geometric or particle simplification occurs at cast time.
     const copiesByNumber={33:6,20:2,43:2,70:2,68:3,48:3};
     let warmed=0;
-    const target=new THREE.WebGLRenderTarget(32,32,{depthBuffer:true});
+    const target=new THREE.WebGLRenderTarget(32,32,{depthBuffer:true,type:THREE.HalfFloatType});
     const view=camera.clone();view.position.set(10,8,16);view.lookAt(0,1,0);
     const previousTarget=renderer.getRenderTarget();
     try{for(const spec of unique.values()){

@@ -27,9 +27,8 @@ export function patchBagNode(current,next){
 
 // Stable representative instance UID distinguishes stacked items and copies of
 // different qualities. An equip-only update does not move a single grid node.
-export function reconcileBagGrid(grid,next){
+export function reconcileBagGrid(grid,next,key=node=>node.getAttribute('data-bag-key')??(node.hasAttribute('data-wing-canvas')?'canvas-credit':'empty')){
  const buckets=new Map();
- const key=node=>node.getAttribute('data-bag-key')??(node.hasAttribute('data-wing-canvas')?'canvas-credit':'empty');
  for(const node of [...grid.children]){
   const k=key(node);if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(node);
  }
@@ -43,3 +42,20 @@ export function reconcileBagGrid(grid,next){
  }
  for(const bucket of buckets.values())for(const node of bucket)node.remove();
 }
+
+ // Retain live product cells and their decoded image sources during selection.
+ export function patchShopContent(content,markup){
+  const layout=content.querySelector('.shop-layout');
+  if(!layout){content.innerHTML=markup;return;}
+  const template=document.createElement('template');template.innerHTML=markup;
+  const fresh=template.content,nextLayout=fresh.querySelector('.shop-layout');
+  if(!nextLayout||content.children.length!==fresh.children.length){content.innerHTML=markup;return;}
+  const grid=layout.querySelector('.shop-grid'),nextGrid=nextLayout.querySelector('.shop-grid');
+  const detail=layout.querySelector('.shop-detail'),nextDetail=nextLayout.querySelector('.shop-detail');
+  if(!grid||!nextGrid||!detail||!nextDetail){content.innerHTML=markup;return;}
+  const headers=[...fresh.children];
+  for(const [i,node] of [...content.children].entries())if(node!==layout)patchBagNode(node,headers[i]);
+  if(layout.className!==nextLayout.className)layout.className=nextLayout.className;
+  reconcileBagGrid(grid,nextGrid,node=>node.getAttribute('data-shop-select')??'empty');
+  if(!detail.isEqualNode(nextDetail))detail.replaceChildren(...nextDetail.childNodes);
+ }

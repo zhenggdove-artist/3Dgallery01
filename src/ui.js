@@ -10,6 +10,7 @@ import {equippedItem} from './shared/fusion-adapter.js';
 import {tuningFields,equipmentTuning,tunedEquipment,tuningDamageRatio,weaponManaQuote,weaponManaLabel,restorativeCooldown} from './shared/equipment-tuning.js';
 import {FloatingGmEditorPanel} from './gm-floating-panel.js';
 import {renderOriginalBag} from './bag-view.js';
+import {patchShopContent} from './bag-dom.js';
 import {weaponRangeClass} from './reletter/odd-weapons.js';
 import {ART_ACCEPT} from './artwork-upload.js';
 import {bindBagDrag} from './bag-drag.js';
@@ -959,7 +960,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      const edit=editing?(canPrice?`<section class="shop-price-editor"><strong>${shopGroupDelisted(this.world,selected.id)?'全部品質已下架':'全服商品回收'}</strong>${shopGroupDelisted(this.world,selected.id)?`<button type="button" data-gm-relist="${escape(selected.id)}">重新上架全部品質</button><small>恢復商店販售及地面／怪物掉落，不補發已回收的副本。</small>`:`<button type="button" data-gm-delist="${escape(selected.id)}">下架並回收全部品質</button><small>一次回收同商品所有品質與所有玩家副本，不退還金幣。</small>`}<button type="button" data-gm-remove-asset="${escape(selected.id)}">永久移除商品資產（全部品質）</button><small>不可由後台重新上架；之後啟動不再預渲染此商品。</small></section>`:'')+(canPrice?`<section class="shop-price-editor"><label>UNIT PRICE (COINS)<input type="number" inputmode="numeric" min="1" max="100000000" step="1" data-gm-price-input value="${price}"></label><div class="shop-price-actions"><button type="button" data-gm-price-save="${escape(selected.id)}" ${selected.shopTier?`data-shop-tier="${selected.shopTier}"`:''}>SAVE PRICE</button><button type="button" data-gm-price-reset="${escape(selected.id)}" ${selected.shopTier?`data-shop-tier="${selected.shopTier}"`:''}>RESET DEFAULT</button></div><small>Applies to this exact quality / style for every player.</small></section>`:'')+`<section class="gm-equipment-tuning"><h3>裝備數值測試</h3><small>修改任一品質後按套用，同系列品質按目前比例同步調整。售價仍獨立。魔力欄位分別控制大絕首次消耗與持續施法每秒消耗（如適用）。</small><div class="gm-tuning-grid">${fields.map(f=>`<label>${escape(f.label)}<input type="number" inputmode="decimal" data-gm-tuning-field="${f.key}" data-current-value="${tuning[f.key]??f.value}" min="${f.min}" max="${f.max}" step="${f.step===1?1:'any'}" value="${tuning[f.key]??f.value}"></label>`).join('')}</div><div class="shop-price-actions"><button type="button" data-gm-tuning-save="${escape(selected.id)}" ${gradeAttr}>套用數值</button><button type="button" data-gm-tuning-reset="${escape(selected.id)}" ${gradeAttr}>恢復預設</button></div></section>`:'';
      return itemCard({...tunedEquipment(this.world,selected),name:selected.name,manaQuote:weaponManaQuote(this.world,selected),gmDamageRatio:tuningDamageRatio(this.world,selected,false)},selection+(editing?edit:actions));
     });
-    this.content.innerHTML=`<div class="armory-balance"><span>Equipment · ${(profile.inventory?.length||0).toLocaleString('en-US')}/${inventoryCapacity(profile).toLocaleString('en-US')} BAG</span><b>${profile.admin?'∞':profile.wallet} coins</b></div>
+    const shopMarkup=`<div class="armory-balance"><span>Equipment · ${(profile.inventory?.length||0).toLocaleString('en-US')}/${inventoryCapacity(profile).toLocaleString('en-US')} BAG</span><b>${profile.admin?'∞':profile.wallet} coins</b></div>
      <div data-inventory-error role="alert" ${this.inventoryActionError?'':'hidden'} style="color:#9c2740;font-size:12px;overflow-wrap:anywhere">${escape(this.inventoryActionError||'')}</div><nav class="shop-tabs">${[['head','outfit','wings'],['weapons','shield','comfort'],...(weaponActive?[weaponTabs]:[])].map(row=>`<div class="shop-tab-row">${row.map(id=>`<button data-shop-tab="${id}" aria-pressed="${tab===id||(id==='weapons'&&weaponActive)}">${tabs[id]}</button>`).join('')}</div>`).join('')}</nav>
      <div class="shop-layout ${chosen?'has-selection':''}"><div class="shop-grid" role="group" aria-label="Shop items">${visible.map(g=>{
       const item=g.variants.find(v=>String(v.shopTier??v.id)===this.shopVariantChoice[g.key])||g.variants.find(v=>v.shopTier===3)||g.base;
@@ -968,7 +969,8 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       return `<button type="button" class="bag-cell shop-cell ${g===chosen?'selected':''}" data-shop-select="${escape(g.key)}" data-rarity="${escape(item.rarity)}" style="--rarity:${color}" aria-pressed="${g===chosen}" title="${escape(label)}">${previewMarkup(item,{defer:true})}<span class="shop-cell-name">${escape(label)}</span></button>`;
      }).join('')||'<p>There are no items in this category.</p>'}</div>
      <div class="shop-detail">${chosen?'<button type="button" class="shop-close-detail" data-close-shop-detail>BACK TO ITEMS</button>':''}${cards.join('')||'<p>Select an item to inspect its stats, quality and price.</p>'}</div></div>`;
-    this.content.querySelector('.shop-grid').scrollTop=scroll;
+    patchShopContent(this.content,shopMarkup);
+    const grid=this.content.querySelector('.shop-grid');if(grid.scrollTop!==scroll)grid.scrollTop=scroll;
     if(this.shopPurchasePending)this.setShopPurchasePending(true);
     void hydrateItemPreviews(this.content);
   }
