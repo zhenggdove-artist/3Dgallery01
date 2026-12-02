@@ -34,6 +34,6 @@ test('BAG action acknowledgement is deduplicated without modifying paper doll re
  const bag=read('src/bag-view.js'),ui=read('src/ui.js'),main=read('src/main.js');
  assert.ok(bag.includes('reconcileBagGrid(keepGrid,fresh.content)'));assert.ok(bag.includes('patchBagNode(column,next)'));
  assert.ok(bag.includes('fresh.replaceWith(ui.bagPortraitCanvas)'));
- assert.ok(ui.includes('refreshBagAfterAction()'));assert.ok(ui.includes('this.panelSignature!==inventoryPanelSignature(this.world?.profile)'));
+ assert.ok(ui.includes('refreshBagAfterAction()'));assert.ok(ui.includes('this.panelSignature!==inventoryPanelSignature(this.world?.profile,this.panelName)'));
  assert.ok(main.includes("if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel()"));
 });
