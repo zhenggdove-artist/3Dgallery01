@@ -73,7 +73,7 @@ export class WeaponSignatureEffects {
    for(const e of this.active){stage.add(e.obj);e.update(.016);}
    await renderer.compileAsync(stage,camera);
    if(typeof renderer.getRenderTarget==='function'&&typeof renderer.setRenderTarget==='function'&&typeof renderer.render==='function'){
-    const target=new THREE.WebGLRenderTarget(32,32),prior=renderer.getRenderTarget();
+    const target=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),prior=renderer.getRenderTarget();
     try{renderer.setRenderTarget(target);await renderer.compileAsync(stage,camera,this.scene);renderer.render(stage,camera);}finally{renderer.setRenderTarget(prior);target.dispose();}
    }
   }finally{

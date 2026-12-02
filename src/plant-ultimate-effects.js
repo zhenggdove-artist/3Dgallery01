@@ -47,7 +47,7 @@ export class PlantUltimateEffects{
   const stage=new THREE.Scene(),entries=[];
   const view=camera.clone();
   view.position.set(12,11,18);view.lookAt(0,3,0);
-  const target=new THREE.WebGLRenderTarget(32,32,{depthBuffer:true});
+  const target=new THREE.WebGLRenderTarget(32,32,{depthBuffer:true,type:THREE.HalfFloatType});
   const previous=renderer.getRenderTarget();
   try{
    // Keep one genuine compiled GPU instance of each large effect for the
