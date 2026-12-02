@@ -189,18 +189,18 @@ export class NumberedWeaponEffects {
  }
  recycle(spec,fx){
   if(!fx)return;
-  fx.group.removeFromParent();fx.group.visible=false;fx.reset?.();
+  fx.group.removeFromParent();fx.group.visible=false;
   let pool=this.prewarmed.get(spec.asset);
   if(!pool){pool=[];this.prewarmed.set(spec.asset,pool);}
   // Keep the real 00GameDevs module and GPU resources alive between casts.
   fx.group.userData.templeIdleSince=performance.now();
   const capacity=spec.asset==='tidal-surge'?7:spec.asset==='dimensional-rend'?1:4;
-  if(pool.length<capacity){pool.push(fx);return;}
+  if(pool.length<capacity){fx.reset?.();pool.push(fx);return;}
   const key=this.layoutKey(spec.asset,fx),required=this.warmReserve.get(spec.asset)?.get(key)||0;
   const same=pool.filter(e=>this.layoutKey(spec.asset,e)===key).length;
   if(same<required){
    const surplus=pool.findIndex((e,i)=>!this.isReserved(spec.asset,pool,i));
-   if(surplus>=0){pool.splice(surplus,1)[0].dispose();pool.push(fx);return;}
+   if(surplus>=0){pool.splice(surplus,1)[0].dispose();fx.reset?.();pool.push(fx);return;}
   }
   fx.dispose();
  }
@@ -693,13 +693,13 @@ export class NumberedWeaponEffects {
     this.remove(e);continue;
    }
    if(e.palmLayers){
+    if(e.age>=e.duration){this.remove(e);continue;}
     this.updatePalm(e,dt);
-    if(e.age>=e.duration)this.remove(e);
     continue;
    }
    if(e.waves){
+    if(!e.channel&&e.age>=e.duration){this.remove(e);continue;}
     this.updateClamWaves(e,dt);
-    if(!e.channel&&e.age>=e.duration)this.remove(e);
     continue;
    }
    if(e.cycles){
@@ -712,6 +712,7 @@ export class NumberedWeaponEffects {
     continue;
    }
 
+   if(e.age>=e.duration){this.remove(e);continue;}
    if(e.singleTravel){
     const t=Math.min(1,e.age/travelLifetime(e.spec.number));
     const ease=t*t*(3-2*t);

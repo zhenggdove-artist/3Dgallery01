@@ -500,7 +500,8 @@ export class WeaponParticleEffects{
   for(const entry of [...this.active]){
    try{
     if(entry.charging)continue;
-    entry.age+=dt;entry.material.uniforms.uAge.value=entry.age;
+    entry.age+=dt;if(!entry.channeling&&entry.age>=entry.duration){this.remove(entry);continue;}
+    entry.material.uniforms.uAge.value=entry.age;
     if(entry.homingTarget&&entry.age<.9&&entry.homingTarget.visible){
       const towards=entry.homingTarget.position.clone().add(new THREE.Vector3(0,3.5,0)).sub(entry.root.position);
       if(towards.lengthSq()>.001){
@@ -508,7 +509,6 @@ export class WeaponParticleEffects{
         entry.root.quaternion.slerp(aiming,Math.min(1,dt*5));
       }
     }
-    if(!entry.channeling&&entry.age>=entry.duration)this.remove(entry);
    }catch(error){
     const index=this.active.indexOf(entry);if(index>=0)this.active.splice(index,1);
     if(this.charger===entry)this.charger=null;

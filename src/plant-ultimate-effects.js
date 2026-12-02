@@ -112,8 +112,9 @@ export class PlantUltimateEffects{
   const delta=Number.isFinite(dt)?clamp(dt,0,.12):0;
   for(const entry of [...this.active]){
    try{
-    entry.age+=delta;entry.fx.update(delta);
-    if(entry.age>=entry.duration||entry.fx.finished===true)this.recycle(entry);
+    entry.age+=delta;if(entry.age>=entry.duration){this.recycle(entry);continue;}
+    entry.fx.update(delta);
+    if(entry.fx.finished===true)this.recycle(entry);
    }catch(error){
     console.warn('Official botanical VFX playback failed',entry.kind,error);
     this.recycle(entry);

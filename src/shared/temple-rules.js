@@ -1855,6 +1855,18 @@ function rayHitsMonster(origin,direction,range,monster,radius){
 function normalDirection(value){if(!Array.isArray(value)||value.length!==3||!value.every(Number.isFinite))return null;const length=Math.hypot(...value);if(length<.5||length>1.5)return null;return value.map(n=>n/length);}
 function project(origin,direction,point){return (point[0]-origin[0])*direction[0]+(point[1]-origin[1])*direction[1]+(point[2]-origin[2])*direction[2];}
 function perpendicular(origin,direction,point,along){return Math.hypot(point[0]-origin[0]-direction[0]*along,point[1]-origin[1]-direction[1]*along,point[2]-origin[2]-direction[2]*along);}
+// Only local hit prediction uses this copy-on-write ledger. Authoritative
+// worlds retain the original in-place mutation path and contact order.
+const buildingPreviewCopies=new WeakMap();
+function previewWritableStructure(world,source){
+ const copies=buildingPreviewCopies.get(world);
+ if(!copies)return source;
+ const existing=copies.get(source);if(existing)return existing;
+ const writable={...source,...(source.signDamage?{signDamage:{...source.signDamage}}:{})};
+ copies.set(source,writable);copies.set(writable,writable);
+ const index=world.structures.indexOf(source);if(index>=0)world.structures[index]=writable;
+ return writable;
+}
 export function structureSignHits(world,origin,direction,range,area,damage,now,due=()=>true,mark=()=>{}){
  const hits=[],candidates=[];
  for(const structure of world.structures||[]){
@@ -1868,7 +1880,8 @@ export function structureSignHits(world,origin,direction,range,area,damage,now,d
   }
  }
  candidates.sort((a,b)=>a.distance-b.distance);
- for(const {structure,sign,point} of (area&&['area','sector'].includes(area.mode)?candidates:candidates.slice(0,1))){
+ for(const {structure:source,sign,point} of (area&&['area','sector'].includes(area.mode)?candidates:candidates.slice(0,1))){
+  const structure=previewWritableStructure(world,source);
   mark(structure.id+':'+sign.id);structure.signDamage??={};const hp=Math.max(0,(structure.signDamage[sign.id]??SIGN_HP)-damage);structure.signDamage[sign.id]=hp;
   hits.push({id:id(),structureId:structure.id,kind:'house-sign',part:sign.id,partDestroyed:hp===0,position:point,signColor:sign.color,signSize:[sign.width,sign.height,sign.depth],rotation:structure.rotation||0,hp:structure.hp,maxHp:structure.maxHp,damage,time:now});
  }
@@ -1883,7 +1896,7 @@ function damageCityLot(world,lot,part,damage,now,position=null){
  world.cityDamage??={};
  const previous=world.cityDamage[lot.id];
  if(previous?.hp===0)return null;
- const state=previous||{hp:CITY_MAX_HP,maxHp:CITY_MAX_HP,parts:{}};
+ const state=previous?(buildingPreviewCopies.has(world)?{...previous,parts:{...previous.parts}}:previous):{hp:CITY_MAX_HP,maxHp:CITY_MAX_HP,parts:{}};
  const previousHp=state.hp;
  const previousStage=cityStage(state.hp,CITY_MAX_HP);
  const previousTier=cityDamageTier(state.hp,CITY_MAX_HP);
@@ -1894,7 +1907,8 @@ function damageCityLot(world,lot,part,damage,now,position=null){
  const partDestroyed=hp>0&&hp<=damage;
  state.parts[kind]=Math.max(0,hp-damage);
  state.hp=Math.max(0,state.hp-(kind.startsWith('sign-')?0:damage));
- world.cityDamage[lot.id]=state;
+ if(buildingPreviewCopies.has(world))Object.defineProperty(world.cityDamage,lot.id,{value:state,writable:true,configurable:true,enumerable:true});
+ else world.cityDamage[lot.id]=state;
  const stage=cityStage(state.hp,CITY_MAX_HP);
  const tier=cityDamageTier(state.hp,CITY_MAX_HP);
  const event={id:id(),structureId:lot.id,cityLotIndex:lot.index,kind:'city-house',part:kind,
@@ -2034,8 +2048,9 @@ function immediateStructureDamage(world,weapon,stats,area,origin,direction,charg
    const distance=area&&['area','sector'].includes(area.mode)?(boxes.some(b=>areaTouchesBox(area,b))?0:null):firstBoxContact(boxes,origin,direction,stats.range,radius);
    return {v,along:distance??along,inside:distance!==null};
   }).filter(v=>v.inside).sort((a,b)=>a.along-b.along);
-  for(const {v:structure,along} of (returningGiraffe||waveVortex?[]:area&&['area','sector'].includes(area.mode)?candidates:candidates.slice(0,1))){
+  for(const {v:source,along} of (returningGiraffe||waveVortex?[]:area&&['area','sector'].includes(area.mode)?candidates:candidates.slice(0,1))){
    const damage=tuningRatio===0?0:Math.round(Math.max(8,Math.round((stats.damage+bonus*.1*tuningRatio)*.7))*(weapon.pattern==='scatter'?shotgunDistanceScale(along,stats.range):1));if(damage<=0)continue;
+   const structure=previewWritableStructure(world,source);
    structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;
    structure.hp=Math.max(0,structure.hp-damage);
    const event={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage,time:now};
@@ -2062,7 +2077,10 @@ export function previewImmediateBuildingDamage(world,weapon,data,now=Date.now())
  stats.damage*=ratio;
  if(!Number.isFinite(p.stats?.attack))return [];
  stats.damage=+(stats.damage*p.stats.attack*.1).toFixed(3);
- const copy={structures:clone(world.structures||[]),cityDamage:clone(world.cityDamage||{})};
+ // Contact queries only read the city by lot ID. The overlay owns only
+ // touched records; frozen or large unrelated world records are never copied.
+ const copy={structures:[...(world.structures||[])],cityDamage:Object.create(world.cityDamage||null)};
+ buildingPreviewCopies.set(copy,new WeakMap());
  return immediateStructureDamage(copy,weapon,stats,data.area,data.origin,data.direction,charge,p.fusion?.[weapon.id]?.bonus||0,ratio,now).structureHits;
 }
 // Read-only contact geometry on the LOCAL animation clock. No HP, mana, hit

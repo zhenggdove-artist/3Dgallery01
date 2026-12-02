@@ -29,7 +29,7 @@ function migrateSniperEcho(record,itemId){
 // A legacy profile can still contain a pre-instance upgrade projection. Keep
 // it when converting a virgin enchant-only UID record, but NEVER transfer a
 // record already owned by another physical UID.
-function detachedLegacyRecord(profile,itemId,uid,direct){
+function detachedLegacyRecord(profile,itemId,uid,direct,lookup=null){
  const projected=profile.fusion?.[itemId];
  // These cases cannot inherit a projected record; avoid scanning every UID.
  if(!projected||typeof projected!=='object'||projected===direct)return null;
@@ -38,15 +38,18 @@ function detachedLegacyRecord(profile,itemId,uid,direct){
  // Persisted JSON detaches legacy projection objects from their owning UID.
  // A collapsed ×N stack cannot inherit one target copy's fusion progress.
  if(profile.fusionIdentityMigrated){
-  const copies=profile.inventoryInstances?.filter(row=>row.itemId===itemId)||[];
-  if(copies.some(row=>row.uid!==uid&&
-    (profile.fusionByInstance?.[row.uid]?.layer||profile.fusionByInstance?.[row.uid]?.templeStats)))
-   return null;
-  if(copies[0]?.uid!==uid)return null;
+  if(lookup){
+   const group=lookup.groups.get(itemId);
+   if(group?.firstUid!==uid||group.multipleUpgraded||(group.hasUpgraded&&group.upgradedUid!==uid))return null;
+  }else{
+   const copies=profile.inventoryInstances?.filter(row=>row.itemId===itemId)||[];
+   if(copies[0]?.uid!==uid||copies.some(row=>row.uid!==uid&&
+    (profile.fusionByInstance?.[row.uid]?.layer||profile.fusionByInstance?.[row.uid]?.templeStats)))return null;
+  }
  }
  const equippedSlot=Object.entries(profile.equipment||{}).find(([,selected])=>selected===itemId)?.[0];
  if(equippedSlot&&profile.equippedInstanceIds?.[equippedSlot]&&profile.equippedInstanceIds[equippedSlot]!==uid)return null;
- if(Object.entries(profile.fusionByInstance||{}).some(([id,record])=>id!==uid&&record===projected))
+ if(lookup?lookup.otherOwner(projected,uid):Object.entries(profile.fusionByInstance||{}).some(([id,record])=>id!==uid&&record===projected))
   return null;
  return {...direct,...projected,weaponAffixes:direct?.weaponAffixes||projected.weaponAffixes};
 }
@@ -157,19 +160,45 @@ export function ensureFusionIdentity(profile){
  return profile;
 }
 
-export function fusionRecordAt(profile,index){
+export function fusionRecordAt(profile,index,lookup=null){
  const itemId=profile.inventory?.[index],uid=profile.inventoryInstances?.[index]?.uid;
  if(!itemId||!uid)return {};
  const direct=profile.fusionByInstance?.[uid];
- if(direct)return detachedLegacyRecord(profile,itemId,uid,direct)||direct;
+ if(direct)return detachedLegacyRecord(profile,itemId,uid,direct,lookup)||direct;
  // Older tests or save rehydration can provide a legacy record after
  // initialization; never share a record between two *actual* instances.
  if(!profile.fusion?.[itemId])return {};
- const owned=profile.inventoryInstances||[];
+ if(lookup){
+  const group=lookup.groups.get(itemId);
+  if(group?.hasDirect||profile.fusionIdentityMigrated&&group?.firstUid!==uid)return {};
+ }else{
+  const owned=profile.inventoryInstances||[];
   if(owned.some(row=>row.itemId===itemId&&profile.fusionByInstance?.[row.uid]))return {};
   // No direct UID record: at most the FIRST legacy physical copy can inherit.
   if(profile.fusionIdentityMigrated&&owned.find(row=>row.itemId===itemId)?.uid!==uid)return {};
+ }
   return profile.fusion?.[itemId]||{};
+}
+
+// A synchronous BAG render reads many slots from the same snapshot. Index
+// ownership once, then discard the reader before binding interactive handlers.
+export function createFusionRecordReader(profile){
+ const groups=new Map(),owners=new Map();
+ for(const row of profile.inventoryInstances||[]){
+  let group=groups.get(row.itemId);
+  if(!group){group={firstUid:row.uid,hasDirect:false,hasUpgraded:false,multipleUpgraded:false};groups.set(row.itemId,group);}
+  const direct=profile.fusionByInstance?.[row.uid];
+  if(direct)group.hasDirect=true;
+  if(direct?.layer||direct?.templeStats){
+   if(group.hasUpgraded&&group.upgradedUid!==row.uid)group.multipleUpgraded=true;
+   else if(!group.hasUpgraded){group.hasUpgraded=true;group.upgradedUid=row.uid;}
+  }
+ }
+ for(const [uid,record] of Object.entries(profile.fusionByInstance||{})){
+  const owner=owners.get(record);if(owner)owner.multiple=true;else owners.set(record,{uid,multiple:false});
+ }
+ const lookup={groups,otherOwner(record,uid){const owner=owners.get(record);return !!owner&&(owner.multiple||owner.uid!==uid);}};
+ return index=>fusionRecordAt(profile,index,lookup);
 }
 
 export function inventoryIndexFor(profile,itemId,index){

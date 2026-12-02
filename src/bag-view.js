@@ -6,7 +6,7 @@ import {previewMarkup,hydrateItemPreviews} from './item-preview.js';
 import {weaponClass,explainEquipment} from './shared/weapon-info.js';
 import {weaponPresentation} from './shared/weapon-presentation.js';
 import {fusionChance} from './shared/temple-fusion.js';
-import {fusionRecordAt} from './shared/fusion-instances.js';
+import {fusionRecordAt,createFusionRecordReader} from './shared/fusion-instances.js';
 import {groupInventoryStacks} from './shared/inventory-stacks.js';
 import {patchBagNode,reconcileBagGrid} from './bag-dom.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -61,12 +61,13 @@ export function renderOriginalBag(ui,profile){
    (index>=0?base.tier:profile.fusion?.[id]?.shopTier??base.tier);
   return shopWeaponVariant(base,tier)||base;
  };
+ let readFusion=createFusionRecordReader(profile);
  const tab=ui.bagCategory==='garden'?'all':ui.bagCategory||'all',
   items=(profile.inventory||[]).map((id,index)=>({item:tieredItem(id,index),index})).filter(v=>v.item&&v.item.slot!=='armor'),
   equipped=(i,index)=>profile.equipment?.[i.slot]===i.id&&
    (!Number.isInteger(index)||!profile.equippedInstanceIds?.[i.slot]||
    profile.equippedInstanceIds[i.slot]===profile.inventoryInstances?.[index]?.uid),
-  recordAt=(i,index)=>Number.isInteger(index)?fusionRecordAt(profile,index):profile.fusion?.[i.id];
+  recordAt=(i,index)=>Number.isInteger(index)?(readFusion?readFusion(index):fusionRecordAt(profile,index)):profile.fusion?.[i.id];
  const unseenIds=new Set((profile.inventoryInstances||[]).filter(row=>row.viewed===false).map(row=>row.itemId));
  const cell=(item,index=null,count=1)=>{const f=weaponPresentation(item,recordAt(item,index));return `<button class="bag-cell ${equipped(item,index)?'equipped':''}" data-bag-item="${item.id}" data-bag-key="${esc(profile.inventoryInstances?.[index]?.uid||item.id+':'+String(index))}" ${Number.isInteger(index)?`data-inventory-index="${index}"`:``} data-rarity="${item.rarity}" style="--rarity:${RARITIES.find(r=>r.id===item.rarity)?.color||'#eadcf4'}" draggable="true" title="${esc(f.title)}" aria-label="${esc(f.title)}${count>1?' ×'+count:''}">${previewMarkup(item,{defer:tab!=='equipment'})}${item.slot==='weapon'?`<small class="range-mark">${({near:'C',mid:'M',far:'L'})[weaponClass(item)]||''}</small>`:''}${f.level?`<small class="fusion-level">+${f.level}</small>`:''}${count>1?`<span class="bag-stack-count" aria-hidden="true">×${count}</span>`:''}${unseenIds.has(item.id)?'<small class="bag-new-mark" aria-label="New item">NEW</small>':''}</button>`;};
  let body='';if(tab==='equipment'){const slot=s=>{const base=itemById(profile.equipment?.[s]),index=profile.inventoryInstances?.findIndex(v=>v.uid===profile.equippedInstanceIds?.[s]&&v.itemId===base?.id)??-1,i=tieredItem(base?.id,index);return `<div class="equip-position"><b>${s.toUpperCase()}${i?.slot==='weapon'?' · '+({near:'Close Range',mid:'Mid Range',far:'Long Range'}[weaponClass(i)]||''):''}</b>${i?cell(i,index>=0?index:null):'<div class="bag-cell"></div>'}<span>${esc(i?weaponPresentation(i,recordAt(i,index>=0?index:null)).title:'Empty')}</span></div>`;};body=`<div class="equipment-layout"><div class="equip-column">${['head','outfit','weapon'].map(slot).join('')}</div><div id="bag-portrait-frame"><canvas id="bag-portrait" role="img" aria-label="Front-facing full 3D character wearing current equipment"></canvas></div><div class="equip-column">${['wings','shield'].map(slot).join('')}</div></div>`;}else{const filter={weapons:['weapon'],head:['head'],outfit:['outfit'],wings:['wings'],shields:['shield'],comfort:['consumable']}[tab];const list=items.filter(({item:i})=>['near','mid','far'].includes(tab)?i.slot==='weapon'&&weaponClass(i)===tab:!filter||filter.includes(i.slot));
@@ -159,6 +160,7 @@ export function renderOriginalBag(ui,profile){
   ui.content.querySelector('#bag-sale-slot').value=saleSlot;
   ui.content.querySelector('#bag-sale-rarity').value=saleRarity;
  }
+ readFusion=null; // do not retain a stale snapshot index in event handlers
  ui.content.querySelector('#bag-sale-toggle').onclick=e=>{ui.bagSaleOpen=!ui.bagSaleOpen;e.currentTarget.setAttribute('aria-expanded',String(ui.bagSaleOpen));ui.content.querySelector('.bag-sale-tools').hidden=!ui.bagSaleOpen;};
  ui.content.querySelector('#bag-sale-slot').onchange=e=>{ui.bagSaleSlot=e.target.value;renderOriginalBag(ui,ui.world.profile);};
  ui.content.querySelector('#bag-sale-rarity').onchange=e=>{ui.bagSaleRarity=e.target.value;renderOriginalBag(ui,ui.world.profile);};
