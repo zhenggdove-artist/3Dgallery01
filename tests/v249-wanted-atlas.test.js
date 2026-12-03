@@ -10,10 +10,22 @@ test('Wanted draws all glyphs from one shared atlas and releases closed backing 
  const previous=new Map();
  for(const [key,value] of Object.entries(globals)){previous.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});}
  try{
-  mountWantedFrame(panel,{});assert.equal(canvases.length,2);
-  const [n,fn]=frames.entries().next().value;frames.delete(n);fn(100);
-  assert.ok(draws.length>0);assert.ok(draws.every(d=>d[0]===canvases[1]&&d.length===9));
-  stopWantedFrame(panel);assert.equal(canvases[0].width,1);assert.equal(canvases[0].height,1);assert.equal(frames.size,0);
-  mountWantedFrame(panel,{});assert.equal(canvases.length,2);stopWantedFrame(panel);
+  const paint=now=>{const queued=[...frames.entries()];for(const [n,fn] of queued){frames.delete(n);fn(now);}};
+  mountWantedFrame(panel,{});assert.equal(canvases.length,1,'no atlas allocated in click handler');
+  mountWantedFrame(panel,{size:24});mountWantedFrame(panel,{size:13});
+  assert.equal(canvases.length,1,'coalesce styles before first paint');
+  paint(100);assert.equal(canvases.length,2);
+  const firstAtlas=canvases[1];
+  assert.ok(draws.length>0);assert.ok(draws.every(d=>d[0]===firstAtlas&&d.length===9));
+  const other={...panel};mountWantedFrame(other,{});paint(150);
+  assert.equal(canvases.length,3,'second window shares active atlas');
+  stopWantedFrame(panel);assert.equal(canvases[0].width,1);assert.equal(canvases[0].height,1);
+  assert.ok(firstAtlas.width>1,'active second window retains atlas');
+  stopWantedFrame(other);assert.equal(firstAtlas.width,1);assert.equal(firstAtlas.height,1);assert.equal(frames.size,0);
+  mountWantedFrame(panel,{});assert.equal(canvases.length,3);paint(200);
+  const nextAtlas=canvases[3];assert.ok(nextAtlas.width>1);
+  mountWantedFrame(panel,{size:24});assert.equal(nextAtlas.width,1,'style switch releases unowned raster before reallocation');
+  paint(250);assert.equal(canvases.length,5);stopWantedFrame(panel);
+  assert.equal(canvases[4].width,1);assert.equal(frames.size,0);
  }finally{for(const [key,descriptor] of previous)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}
 });
