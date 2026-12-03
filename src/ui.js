@@ -277,7 +277,7 @@ export class TempleUI extends EventTarget{
        if(!alreadyStarted)this.emit('jump');
       }
     };
-    for(const type of ['touchstart','touchmove','touchend','touchcancel'])addEventListener(type,nativeButtons,{capture:true,passive:false});
+    for(const type of ['touchstart','touchmove','touchend','touchcancel'])addEventListener(type,nativeButtons,{capture:true,passive:type!=='touchstart'});
     jump.onclick=e=>{if(e.detail===0)this.emit('jump');e.stopPropagation();};
     addEventListener('keydown',event=>{if(!this.photoMode&&this.self&&!this.panelName&&event.code==='KeyQ'&&!event.repeat&&!/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName)){event.preventDefault();this.emit('attack-start');}});
     addEventListener('keyup',event=>{if(event.code==='KeyQ')this.emit('attack-release');});for(const type of ['blur','pagehide','orientationchange','gm-mobile-preview-beforechange'])addEventListener(type,cancelAttackPointer);document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAttackPointer();});
