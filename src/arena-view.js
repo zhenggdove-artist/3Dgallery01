@@ -1,5 +1,5 @@
 import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
-import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireVideoWorkerScratch,videoScratchDiagnostics,sampleArtworkVideoAudio,setArtworkVideoAudio} from './artwork-video-view.js';
+import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireOutgoingArtworkVideoTexture,retireVideoWorkerScratch,videoScratchDiagnostics,sampleArtworkVideoAudio,setArtworkVideoAudio} from './artwork-video-view.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {registerRenderOwner} from './shared-render-resources.js';
@@ -616,7 +616,10 @@ export class TempleArena{
      const p=root.userData.depthParts,eligible=root.visible&&p;
      if(eligible)updateArtworkDepthMatrices(root,p);
      const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));
-     if(!visible)updateArtworkVideoFrame(video,false);
+     if(!visible){
+      updateArtworkVideoFrame(video,false);
+      if(!audioPossible&&p&&farMesh(p.front,view,12,true)&&farMesh(p.back,view,12,true)&&farMesh(p.side,view,12,true))retireOutgoingArtworkVideoTexture(video);
+     }
     }
    }
   }
