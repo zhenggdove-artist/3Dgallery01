@@ -614,8 +614,11 @@ export class OuterCity{
   // the sort off the gameplay frame and never run it on a forced deadline.
   this.nearbyBasisHandle=requestIdleCallback(deadline=>{
    this.nearbyBasisHandle=null;
-   if(this.basisDisposed||this.collapseAnimations.size||this.pendingEjections.length||this.debris.length||deadline.timeRemaining()<8)return;
+   if(this.basisDisposed)return;
+   // Throttle even unsuccessful idle probes. Otherwise a saturated
+   // device schedules another callback on every animation frame.
    this.basisLastNearby=performance.now();
+   if(globalThis.document?.hidden||this.collapseAnimations.size||this.pendingEjections.length||this.debris.length||deadline.timeRemaining()<8)return;
    this.selectNearbyBasis(camera.position.x,camera.position.z);
   });
  }
@@ -642,10 +645,10 @@ export class OuterCity{
    typeof requestIdleCallback!=='function')return;
   this.basisIdleHandle=requestIdleCallback(deadline=>{
    this.basisIdleHandle=null;
-   if(this.basisDisposed)return;
+   if(this.basisDisposed||globalThis.document?.hidden)return;
    if(this.collapseAnimations.size||this.pendingEjections.length||this.debris.length){
     // Leave the main thread completely free while attacks are active.
-    this.basisIdleQueue.length=0;return;
+    this.basisIdleQueue.length=0;this.fixtureWarmQueue.length=0;return;
    }
    let built=0;
    while(deadline.timeRemaining()>8&&this.basisIdleQueue.length&&built<2){
@@ -658,7 +661,9 @@ export class OuterCity{
     const [index,part]=this.fixtureWarmQueue.shift(),lot=this.lots[index];
     if(lot&&!this.fixturePrefabs.has(index+':'+part))this.getFixtureTemplate(lot,part);
    }
-   this.scheduleIdleBasisWarmup();
+   // An idle callback which built nothing must not enqueue itself forever.
+   // The next existing proximity probe will reconsider the same candidates.
+   if(built||deadline.timeRemaining()>13)this.scheduleIdleBasisWarmup();
   });
  }
  collapseLot(index,tier=10,shakeX=0,shakeZ=0){

@@ -1,3 +1,4 @@
+import {installManagedShaderCompilation} from './managed-shader-compilation.js';
 import {disposeOwnedVisual,renderOwnerKind} from './shared-render-resources.js';
 import * as THREE from 'three';
 import {makeHeldWeapon} from './reletter/held-weapons.js';
@@ -336,6 +337,7 @@ async function renderPreview(item){
  if(renderer?.getContext().isContextLost())releasePreviewRenderer();
  if(!renderer){
   renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});
+  installManagedShaderCompilation(renderer);
   renderer.setSize(192,192);renderer.setPixelRatio(1);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   scene=new THREE.Scene();scene.add(new THREE.HemisphereLight(0xffffff,0x786c86,2));
