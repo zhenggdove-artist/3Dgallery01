@@ -99,6 +99,7 @@ export class PlayerController{
     const nativeKey=t=>'touch:'+t.identifier;
     const nativeCameraEvent=e=>{
       if(!this.enabled){if(this.nativeCameraActive)this.resetInput();return;}
+      if(!this.nativeCameraActive&&(e.type!=='touchstart'||!Array.from(e.changedTouches).some(t=>t.target===this.canvas)))return;
       const live=new Set();
       for(const t of e.touches)if(t.target===this.canvas)live.add(nativeKey(t));
       // Reconcile retired owners before adding a fresh finger, otherwise a
