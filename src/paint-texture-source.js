@@ -109,3 +109,25 @@ export class DecalPaintRaster{
  }
  release(){this.texture.dispose();this.texture.image.data=null;this.ready=false;this.dirty=true;this.retryAt=0;}
 }
+
+// Immutable labels use one CPU pixel source instead of a permanent native
+// Canvas2D surface per sprite. NPOT dimensions and transparent pixels remain
+// exactly as authored. Only the original CanvasTexture sampling options are
+// copied; callers continue to configure their own filters and mipmaps.
+export function snapshotLabelTexture(T,canvas,stable=useStablePaintPixels()){
+ const fallback=()=>new T.CanvasTexture(canvas);
+ if(!stable)return fallback();
+ try{
+  const width=canvas.width,height=canvas.height,ctx=canvas.getContext('2d');
+  if(!ctx||ctx.isContextLost?.())return fallback();
+  const image=ctx.getImageData(0,0,width,height);
+  if(ctx.isContextLost?.()||image.data.length!==width*height*4)return fallback();
+  const pixels=new Uint8Array(image.data.length);
+  copyFlippedRows(image.data,width,height,pixels);
+  const texture=rgbaTexture(T,pixels,width,height);
+  // CanvasTexture inherits ordinary Texture defaults.
+  texture.generateMipmaps=true;texture.minFilter=T.LinearMipmapLinearFilter;texture.magFilter=T.LinearFilter;
+  canvas.width=canvas.height=0;
+  return texture;
+ }catch{return fallback();}
+}
