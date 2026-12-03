@@ -477,7 +477,13 @@ network.addEventListener('wing-catalog',event=>{
 });
 network.addEventListener('wanted-settings',event=>{if(joined)syncWantedButton(event.detail,network.base);});
 network.addEventListener('players',event=>{if(!joined)return;players=event.detail;syncPlayers();});
-network.addEventListener('state',event=>{const data=event.detail;if(data.key===self?.key)return;let target=remoteTargets.get(data.key);if(!target){syncPlayers();target=remoteTargets.get(data.key);}if(target){target.position.fromArray(data.state.position);target.rotation=data.state.rotation;target.animation=data.state.animation;}});
+network.addEventListener('state',event=>{const data=event.detail;if(!joined||data.key===self?.key)return;
+ // Spectators have no rendered avatar or remote target. Their state packets
+ // must not trigger a full rebuild of fighter equipment and the HUD roster.
+ let target=remoteTargets.get(data.key);
+ if(!target&&players.some(p=>p.key===data.key&&p.role==='fighter')){syncPlayers();target=remoteTargets.get(data.key);}
+ if(target){target.position.fromArray(data.state.position);target.rotation=data.state.rotation;target.animation=data.state.animation;}
+});
 network.addEventListener('chat',event=>{if(!joined)return;ui.addChat(event.detail);showPlayerSpeech(event.detail);});
 network.addEventListener('chat-reset',()=>{ui.clearChat();for(const entry of speechBubbles.values())entry.element.remove();speechBubbles.clear();});
 network.addEventListener('artwork-throw',event=>showThrowPulse(event.detail));
