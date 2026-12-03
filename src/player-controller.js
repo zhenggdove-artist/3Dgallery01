@@ -98,20 +98,24 @@ export class PlayerController{
     // pointer-only devices on their existing path. Never match by proximity.
     const nativeKey=t=>'touch:'+t.identifier;
     const nativeCameraEvent=e=>{
-      if(!this.enabled){if(this.nativeCameraActive)this.resetInput();return;}
+      // Native events bypass capture-phase gun/paint pointer consumers.
+      // Do not let a second camera handler alter their authored sensitivity.
+      if(!this.enabled||this.cameraInputBlocked?.()){
+        if(this.nativeCameraActive){for(const id of this.pointers.keys())if(typeof id==='string')this.pointers.delete(id);this.nativeCameraActive=false;rebuildCameraGesture();}
+        return;
+      }
       if(!this.nativeCameraActive&&(e.type!=='touchstart'||!Array.from(e.changedTouches).some(t=>t.target===this.canvas)))return;
-      const live=new Set();
-      for(const t of e.touches)if(t.target===this.canvas)live.add(nativeKey(t));
+      const hasLive=id=>{for(const t of e.touches)if(t.target===this.canvas&&nativeKey(t)===id)return true;return false;};
       // Reconcile retired owners before adding a fresh finger, otherwise a
       // missed end event can fill both slots and reject a new gesture.
       let changed=false;
-      for(const id of this.pointers.keys())if(typeof id==='string'&&!live.has(id)){
+      for(const id of this.pointers.keys())if(typeof id==='string'&&!hasLive(id)){
         this.pointers.delete(id);changed=true;
       }
       if(changed)rebuildCameraGesture();
       if(e.type==='touchstart'&&!this.status.freeze){
         for(const t of e.changedTouches){
-          if(t.target!==this.canvas||!live.has(nativeKey(t)))continue;
+          if(t.target!==this.canvas||!hasLive(nativeKey(t)))continue;
           if(!this.nativeCameraActive){
             for(const [id,p] of this.pointers)if(p.type==='touch')this.pointers.delete(id);
             this.nativeCameraActive=true;
@@ -129,7 +133,7 @@ export class PlayerController{
         const id=nativeKey(t);
         if(this.pointers.has(id))moveCamera({pointerId:id,pointerType:'touch',clientX:t.clientX,clientY:t.clientY});
       }
-      if(!live.size)this.nativeCameraActive=false;
+      if(!this.pointers.size)this.nativeCameraActive=false;
     };
     for(const event of ['touchstart','touchmove','touchend','touchcancel'])
       addEventListener(event,nativeCameraEvent,{capture:true,passive:true});
