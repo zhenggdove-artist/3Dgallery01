@@ -1,3 +1,4 @@
+import {markMergedUpdateRange} from './visible-spans.js';
 import * as THREE from 'three';
 import {CITY_MAX_HP,citySignSpecs,cityShopSignSpec,citySignArtOptions} from './shared/city-layout.js';
 import {drawSignArtwork} from './sign-art.js';
@@ -469,7 +470,7 @@ export class CityImpactPlumes{
    const expired=this.slots.shift();
    for(const {birth,count} of this.layers){
     birth.array.fill(-100,expired*count,(expired+1)*count);
-    birth.addUpdateRange(expired*count,count);birth.needsUpdate=true;
+    markMergedUpdateRange(birth,expired*count,count);
    }
   }
   this.lastSpawn=now;this.setVisible(true);
@@ -481,9 +482,9 @@ export class CityImpactPlumes{
     motion.setXYZW(i,vx,s*(flame?.75:1.1),vz,r()*6.283);
     birth.setX(i,now);
    }
-   initial.addUpdateRange(start*3,count*3);initial.needsUpdate=true;
-   motion.addUpdateRange(start*4,count*4);motion.needsUpdate=true;
-   birth.addUpdateRange(start,count);birth.needsUpdate=true;
+   markMergedUpdateRange(initial,start*3,count*3);
+   markMergedUpdateRange(motion,start*4,count*4);
+   markMergedUpdateRange(birth,start,count);
   }
  }
  update(dt){
@@ -492,7 +493,7 @@ export class CityImpactPlumes{
  }
  reset(){
   this.slots.length=0;this.lastSpawn=-Infinity;this.setVisible(false);
-  for(const {birth} of this.layers){birth.array.fill(-100);birth.clearUpdateRanges();birth.needsUpdate=true;}
+  for(const {birth} of this.layers){birth.array.fill(-100);birth.clearUpdateRanges();markMergedUpdateRange(birth,0,birth.array.length);}
  }
  dispose(){
   for(const {points} of this.layers){points.removeFromParent();points.geometry.dispose();points.material.dispose();}

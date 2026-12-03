@@ -92,3 +92,19 @@ export function flushStableRanges(attribute,dirty,stats=null,limit=8){
  attribute.clearUpdateRanges();for(const r of dirty){attribute.addUpdateRange(r.start,r.count);if(stats)stats.dirtyBytes+=r.count*attribute.array.BYTES_PER_ELEMENT;}
  attribute.needsUpdate=true;dirty.length=0;
 }
+
+// Repeated writes before the next GPU submission need only the union of
+// their component ranges, not a new record for every simulation update.
+// Keep the ranges sorted and disjoint without changing any uploaded values.
+export function markMergedUpdateRange(attribute,start,count){
+ if(count<=0)return;
+ const ranges=attribute.updateRanges;
+ if(!Array.isArray(ranges)){attribute.addUpdateRange?.(start,count);attribute.needsUpdate=true;return;}
+ let end=start+count,i=0;
+ while(i<ranges.length&&ranges[i].start+ranges[i].count<start)i++;
+ let j=i;
+ while(j<ranges.length&&ranges[j].start<=end){start=Math.min(start,ranges[j].start);end=Math.max(end,ranges[j].start+ranges[j].count);j++;}
+ if(j===i)ranges.splice(i,0,{start,count:end-start});
+ else{const r=ranges[i];r.start=start;r.count=end-start;if(j>i+1)ranges.splice(i+1,j-i-1);}
+ attribute.needsUpdate=true;
+}
