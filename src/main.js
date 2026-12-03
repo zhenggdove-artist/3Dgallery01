@@ -1467,7 +1467,7 @@ function healthCheckpoint(state){if(renderDiagnostics.latest)persistRenderHealth
 window.addEventListener('pagehide',()=>healthCheckpoint('pagehide'));
 document.addEventListener('visibilitychange',()=>healthCheckpoint(document.hidden?'hidden':'visible'));
 window.addEventListener('pageshow',()=>healthCheckpoint('visible'));
-let maintenanceHandle=null,lastPoolSweepAt=0,lastNativeSweepAt=0,lastMaintenanceAt=0,detailRequested=false;
+let maintenanceHandle=null,lastPoolSweepAt=0,lastNativeSweepAt=0,lastNativeScratchAt=0,lastMaintenanceAt=0,detailRequested=false;
 renderDiagnostics.requestDetailedMemory=()=>{detailRequested=true;};
 // The frame owns only gameplay/visibility/wake. Reclamation, diagnostic
 // traversal and synchronous storage are a separate idle lane. No new RAF.
@@ -1483,6 +1483,9 @@ function runRenderMaintenanceWork(deadline){
  const ample=!deadline.didTimeout&&deadline.timeRemaining()>=4;
  if(!ample&&!deadline.didTimeout)return;
  lastMaintenanceAt=now;renderMemory.beginMaintenance();
+ // Idle decoder scratch is independent of scene traversal. A busy GPU
+ // must not indefinitely pin full-resolution readback canvases.
+ if(now-lastNativeScratchAt>=5000){lastNativeScratchAt=now;arena.retireIdleMediaScratch(now,renderMemory);}
  renderMemory.advanceSceneRetirement(ample?Infinity:1);
  if(ample||renderMemory.frameRetires===0)renderMemory.advancePoolRetirement(ample?Infinity:1,ample?64:16);
  const vfx=arena.presentation.vfx;
@@ -1494,7 +1497,7 @@ function runRenderMaintenanceWork(deadline){
  }
  if(renderMemory.poolScan)renderMemory.advancePoolScan(ample&&deadline.timeRemaining()>=2?64:16);
  if(ample&&deadline.timeRemaining()>=4&&gpuFrames.pending.length<gpuFrames.limit&&(detailRequested||now-lastNativeSweepAt>=5000)){
-  lastNativeSweepAt=now;arena.releaseIdleModelDecoder();arena.retireUnusedBuildTextures(renderMemory);arena.retireIdleMediaScratch(now,renderMemory);
+  lastNativeSweepAt=now;arena.releaseIdleModelDecoder();arena.retireUnusedBuildTextures(renderMemory);
   if(detailRequested){renderMemory.sweepPools(vfx.idlePoolGroups().concat(statusVisuals.idlePoolGroups()),now,scene,true,Infinity);detailRequested=false;}
  }
  if(ample&&deadline.timeRemaining()>=2&&gpuFrames.pending.length<gpuFrames.limit){renderMemory.advanceAccounting();if(deadline.timeRemaining()>=2)recordRenderHealth(now);}
