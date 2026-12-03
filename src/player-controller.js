@@ -165,7 +165,7 @@ export class PlayerController{
     if(can(next))p.fromArray(next);
     else for(let axis=0;axis<3;axis++){const q=p.toArray();q[axis]=next[axis];if(can(q))p.fromArray(q);}
     this.velocityY=0;this.grounded=false;this.animation=Math.hypot(p.x-from[0],p.y-from[1],p.z-from[2])>.0001?'walk':'idle';
-    this.updateCamera(dt);return emitState?this.state():undefined;
+    this.updateCamera(dt,false,emitState);return emitState?this.state():undefined;
   }
   resetInput(){
     this.mobileStick?.reset();this.keys.clear();this.move.set(0,0);
@@ -281,15 +281,15 @@ export class PlayerController{
     }
   }
   update(dt,emitState=true){
-    if(!this.enabled||this.awaitingSpawn||(!this.panBlastFlight&&performance.now()<(this.authorityHoldUntil||0))){this.updateCamera(dt);return emitState?this.state():undefined;}
+    if(!this.enabled||this.awaitingSpawn||(!this.panBlastFlight&&performance.now()<(this.authorityHoldUntil||0))){this.updateCamera(dt,false,emitState);return emitState?this.state():undefined;}
     if(this.paintFlight&&this.role==='fighter'&&!this.panBlastFlight&&!this.vortexSpin&&!this.knockback&&!this.tidePush&&!this.whipPull){
-      if(this.status.freeze||this.status.root||performance.now()<(this.stunUntil||0)){this.updateCamera(dt);return emitState?this.state():undefined;}
+      if(this.status.freeze||this.status.root||performance.now()<(this.stunUntil||0)){this.updateCamera(dt,false,emitState);return emitState?this.state():undefined;}
       return this.advancePaintFlight(dt,emitState);
     }
     if(this.panBlastFlight){
       // Hit stun cannot cancel the launch: steer/jump return only after
       // one big parabola and precisely three successively lower bounces.
-      this.advancePanBlast(dt);this.updateCamera(dt);return emitState?this.state():undefined;
+      this.advancePanBlast(dt);this.updateCamera(dt,false,emitState);return emitState?this.state():undefined;
     }
     if(this.tidePush){
      const push=this.tidePush,progress=Math.min(1,Math.max(0,(Date.now()-push.time)/push.durationMs)),delta=Math.max(0,progress-push.progress);
@@ -317,11 +317,11 @@ export class PlayerController{
        const point=vortexSpinPoint(spin,Date.now());
        if(point)this.stepHorizontal(point[0]-this.root.position.x,point[2]-this.root.position.z);
        this.root.rotation.y=spin.startYaw+Math.PI*4*Math.max(0,progress);
-       this.speed=0;this.animation='walk';this.updateCamera(dt);return emitState?this.state():undefined;
+       this.speed=0;this.animation='walk';this.updateCamera(dt,false,emitState);return emitState?this.state():undefined;
       }
     }
-    if(this.status.freeze&&this.role==='fighter'){this.speed=0;this.animation='idle';this.updateCamera(dt);return emitState?this.state():undefined;}
-    if(this.role==='fighter'&&performance.now()<(this.stunUntil||0)){this.animation='idle';this.updateCamera(dt);return emitState?this.state():undefined;}
+    if(this.status.freeze&&this.role==='fighter'){this.speed=0;this.animation='idle';this.updateCamera(dt,false,emitState);return emitState?this.state():undefined;}
+    if(this.role==='fighter'&&performance.now()<(this.stunUntil||0)){this.animation='idle';this.updateCamera(dt,false,emitState);return emitState?this.state():undefined;}
     const has=(a,b)=>this.keys.has(a)||this.keys.has(b);
     let x=Number(has('KeyD','ArrowRight'))-Number(has('KeyA','ArrowLeft'))+this.move.x;
     let z=Number(has('KeyS','ArrowDown'))-Number(has('KeyW','ArrowUp'))+this.move.y;
@@ -338,7 +338,7 @@ export class PlayerController{
       this.root.position.y=THREE.MathUtils.clamp(this.root.position.y+THREE.MathUtils.clamp(lift,-1,1)*10*dt,1.5,72);
       const r=Math.hypot(this.root.position.x,this.root.position.z);
       if(r>ARENA_RADIUS+20){this.root.position.x*=(ARENA_RADIUS+20)/r;this.root.position.z*=(ARENA_RADIUS+20)/r;}
-      this.updateCamera(dt);return emitState?this.state():undefined;
+      this.updateCamera(dt,false,emitState);return emitState?this.state():undefined;
     }
     // Destroyed rooftops can lose height while the player is standing still.
     // Recheck support every tick, not only after horizontal input: otherwise
@@ -365,7 +365,7 @@ export class PlayerController{
      }}
     // Apply suction after ordinary steering so outward input can resist it.
     this.advanceWhipPull(dt);
-    this.animation=!this.grounded?(this.velocityY<0&&this.fallStartY>=40&&!this.stats.impulse?'fall':'jump'):moving?'walk':'idle';this.updateCamera(dt);return emitState?this.state():undefined;
+    this.animation=!this.grounded?(this.velocityY<0&&this.fallStartY>=40&&!this.stats.impulse?'fall':'jump'):moving?'walk':'idle';this.updateCamera(dt,false,emitState);return emitState?this.state():undefined;
   }
   // GM middle-mouse orbit works even when movement and regular camera drag
   // are disabled by TransformControls / artwork or platform edit modes.
@@ -386,21 +386,24 @@ export class PlayerController{
     if(![...position.toArray(),...center.toArray()].every(Number.isFinite)){this.wantedArtworkView=null;return;}
     this.distance=THREE.MathUtils.clamp(position.distanceTo(this.root.position),3,50);this.pitch=.15;this.wantedArtworkView={position,center,anchor:this.root.position.clone()};
   }
-  updateCamera(dt,force=false){
-    if(this.wantedArtworkView){const view=this.wantedArtworkView;if(this.root.position.distanceToSquared(view.anchor)<.16&&!this.artworkEditTarget&&!this.followTarget&&!this.channelAiming){this.camera.position.copy(view.position);this.camera.lookAt(view.center);return;}this.wantedArtworkView=null;}
+  updateCamera(dt,force=false,emitPose=true){
+    if(this.wantedArtworkView){const view=this.wantedArtworkView;if(this.root.position.distanceToSquared(view.anchor)<.16&&!this.artworkEditTarget&&!this.followTarget&&!this.channelAiming){if(emitPose){this.camera.position.copy(view.position);this.camera.lookAt(view.center);}return;}this.wantedArtworkView=null;}
     if(this.cameraLocked&&!force)return;
     if(this.role==='spectator'&&!this.followTarget){
       // One invisible free camera for public spectators and GM test.
+      this.target.copy(this.root.position);if(!emitPose)return;
       this.camera.position.copy(this.root.position);this.camera.position.y+=1.5;
       const direction=(this.cameraDirection??=new THREE.Vector3()).set(
        -Math.sin(this.yaw)*Math.cos(this.pitch),-Math.sin(this.pitch),
        -Math.cos(this.yaw)*Math.cos(this.pitch));
       this.camera.lookAt((this.cameraLook??=new THREE.Vector3()).copy(this.camera.position).add(direction));
-      this.target.copy(this.root.position);
       return;
     }
     const focus=this.artworkEditTarget?.position|| (this.followTarget?.visible?this.followTarget.position:this.root.position);
    this.target.lerp((this.cameraFocus??=new THREE.Vector3()).set(focus.x,focus.y+(this.artworkEditTarget?0:1.5),focus.z),Math.min(1,dt*4));
+   // Preserve every smoothing step; only publish the final camera transform.
+   // Intermediate physics slices are never submitted to the renderer.
+   if(!emitPose)return;
    // Pull back the third-person view for the lightning/prism pair only.
    // Separate the player silhouette from the original vendor's long beam.
    const id=this.root.userData.weaponId||'';
