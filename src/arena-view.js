@@ -1,3 +1,5 @@
+import {NativeArtworkLoadQueue} from './native-artwork-load-queue.js';
+import {useStablePaintPixels} from './paint-texture-source.js';
 import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
 import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireOutgoingArtworkVideoTexture,retireVideoWorkerScratch,videoScratchDiagnostics,sampleArtworkVideoAudio,setArtworkVideoAudio} from './artwork-video-view.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
@@ -263,6 +265,7 @@ export class TempleArena{
      }
      return;
     }
+    if(!background)this.nativeArtworkQueue?.prioritize(record.id);
     if(!this.customLoads.has(record.id)){
      const load=async()=>{if(!this.expectedCustomIds?.has(record.id))return null;const abort=new AbortController();this.customGifAborts.set(record.id,abort);try{
       try{return await loadCustomArtwork(this,record,base,abort.signal);}catch(error){
@@ -271,19 +274,28 @@ export class TempleArena{
        return await loadCustomArtwork(this,record,base,abort.signal);
       }
      }catch(error){if(abort?.signal.aborted||!this.expectedCustomIds?.has(record.id))return null;throw error;}finally{if(this.customGifAborts.get(record.id)===abort)this.customGifAborts.delete(record.id);}};
-     // Video decoding has its own bounded queue and never occupies image/GIF/model lanes.
-     const lanes=video?(this.customVideoLanes??=Array.from({length:touch?1:2},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:touch?2:4},()=>Promise.resolve()));
-     const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
-     const pending=lanes[lane].then(load);
-     const task=pending.then(async root=>{
+     const install=async root=>{
       if(!root)return;
       if(!this.expectedCustomIds?.has(record.id)){disposeArtworkRoot(root);return;}
       // Restore V164's shader prewarm for video artworks, without making it an entry requirement.
       if(video&&this.artworkCamera&&this.renderer.compileAsync){try{await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       if(!this.expectedCustomIds?.has(record.id)){disposeArtworkRoot(root);return;}
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);
-     }).catch(error=>{if(this.expectedCustomIds?.has(record.id))this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:String(error.message||error)});throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
-     lanes[lane]=task.then(()=>{},()=>{});this.customLoads.set(record.id,task);
+     };
+     let pending;
+     if(useStablePaintPixels()){
+      // Avoid overlapping high-resolution image, model and video native
+      // allocations. The queue includes installation and shader warmup.
+      const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
+      pending=queue.enqueue(record.id,async()=>install(await load()),!background);
+     }else{
+      const lanes=video?(this.customVideoLanes??=Array.from({length:touch?1:2},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:touch?2:4},()=>Promise.resolve()));
+      const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
+      pending=lanes[lane].then(load).then(install);
+      lanes[lane]=pending.then(()=>{},()=>{});
+     }
+     const task=pending.catch(error=>{if(this.expectedCustomIds?.has(record.id))this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:String(error.message||error)});throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
+     this.customLoads.set(record.id,task);
      // Observe background errors once per task; explicit callers can still await it.
      task.catch(error=>console.warn('Gallery artwork unavailable:',record.title,error));
     }
