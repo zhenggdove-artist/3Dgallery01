@@ -52,3 +52,26 @@ test('cold rubble retirement survives the live visibility epoch and wakes withou
  assert.equal(root.visible,true);assert.equal(effect.gpuReleased,false);assert.equal(manager.sceneRetirements.size,0);
  material.dispose();
 });
+
+// V258: GPU backpressure can skip a visibility pass while input and camera
+// continue updating. Old offscreen decisions must not release the incoming view.
+test('deferred scene retirement cannot evict resources after an unsubmitted camera turn',()=>{
+ const manager=new RenderMemoryManager({mobile:true,deferSceneRetirement:true});manager.maintenanceMs=Infinity;
+ const camera=new THREE.PerspectiveCamera(55,1,.1,400),resource={};let retired=0;
+ camera.position.set(0,4,0);camera.lookAt(0,4,-10);
+ manager.beginVisibilityPass();manager.queueSceneRetirement(resource,'artwork',()=>retired++,()=>true);manager.rememberVisibilityView(residencyView(camera).matrix);manager.endVisibilityPass();
+ // Native input updates the camera while GPU submission is backpressured.
+ camera.lookAt(10,4,0);manager.beginMaintenance();
+ assert.equal(manager.advanceSceneRetirement(Infinity,camera),0);assert.equal(retired,0);assert.equal(manager.sceneRetirements.size,1);
+ // Next rendered visibility pass sees the resource and cancels its old job.
+ manager.beginVisibilityPass();manager.cancelSceneRetirement(resource);manager.rememberVisibilityView(residencyView(camera).matrix);manager.endVisibilityPass();
+ assert.equal(manager.advanceSceneRetirement(Infinity,camera),0);assert.equal(retired,0);
+ // A genuine cold resource may still retire at the next unchanged view.
+ manager.beginVisibilityPass();manager.queueSceneRetirement(resource,'artwork',()=>retired++,()=>true);manager.rememberVisibilityView(residencyView(camera).matrix);manager.endVisibilityPass();
+ assert.equal(manager.advanceSceneRetirement(Infinity,camera),1);assert.equal(retired,1);
+ // Camera projection changes also invalidate the observed visibility.
+ manager.beginVisibilityPass();manager.queueSceneRetirement(resource,'artwork',()=>retired++,()=>true);manager.rememberVisibilityView(residencyView(camera).matrix);manager.endVisibilityPass();
+ camera.aspect=2;camera.updateProjectionMatrix();manager.beginMaintenance();assert.equal(manager.advanceSceneRetirement(Infinity,camera),0);assert.equal(retired,1);
+ // An interrupted visibility traversal cannot authorize retirement.
+ manager.beginVisibilityPass();manager.queueSceneRetirement(resource,'artwork',()=>retired++,()=>true);manager.endVisibilityPass();assert.equal(manager.advanceSceneRetirement(Infinity,camera),0);assert.equal(retired,1);
+});
