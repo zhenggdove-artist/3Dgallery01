@@ -243,7 +243,9 @@ export class TempleUI extends EventTarget{
     };
     addEventListener('pointerup',e=>endAttack(e),true);
     addEventListener('pointercancel',e=>endAttack(e,true),true);
-    charge.onlostpointercapture=e=>endAttack(e,true);
+    // Keep the element handlers as well as the global fallback; endAttack is idempotent.
+    charge.onpointerup=e=>endAttack(e);
+    charge.onpointercancel=charge.onlostpointercapture=e=>endAttack(e,true);
     // A native touch ending with no remaining finger on A is authoritative
     // even when Safari omits the corresponding pointer terminal event.
     for(const type of ['touchend','touchcancel'])addEventListener(type,e=>{
