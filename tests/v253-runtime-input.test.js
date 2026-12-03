@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
-import {PlayerController} from '../src/player-controller.js';
+import {PlayerController,bindGameCanvasZoomGuard} from '../src/player-controller.js';
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 test('A pointer release and native terminal fallback are idempotent with a simultaneous joystick',()=>{
  const s=read('src/ui.js'),start=s.indexOf("    const charge=$('attack-button');let attackPointer=null;"),end=s.indexOf('    jump.onclick=',start);
@@ -28,4 +28,17 @@ test('context loss gates GPU submission after gameplay update, not the gameplay 
  assert.ok(frame.indexOf('update(dt,now/1000')>=0);
  assert.ok(frame.indexOf('if(contextLost)')>frame.indexOf('update(dt,now/1000'));
  assert.doesNotMatch(frame,/!assetsReady\|\|!joined\|\|document\.hidden\|\|contextLost/);
+});
+
+test('game canvas prevents native double-tap before browser zoom without swallowing custom touch events',()=>{
+ const handlers=new Map(),canvas={addEventListener(type,fn,options){handlers.set(type,{fn,options});}},other={};
+ bindGameCanvasZoomGuard(canvas);
+ for(const type of ['touchstart','touchend']){
+  const {fn,options}=handlers.get(type);assert.deepEqual(options,{capture:true,passive:false});
+  let prevented=0;
+  const event={target:canvas,cancelable:true,preventDefault(){prevented++;},stopPropagation(){throw Error('custom gesture must still receive event');}};
+  fn(event);assert.equal(prevented,1);
+  fn({...event,target:other});fn({...event,cancelable:false});assert.equal(prevented,1);
+ }
+ assert.equal(handlers.size,2,'no page-wide touchend cancellation affecting BAG or forms');
 });

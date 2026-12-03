@@ -29,3 +29,18 @@ test('BAG sort keys retain previous order and avoid repeated work for large stac
  const large=[{item:{rarity:'common'},indices:Array.from({length:200000},(_,i)=>i),index:0}];
  run({bagSort:'recent'},large,{inventoryInstances:[]});assert.equal(large[0].sortRecent,199999);
 });
+
+test('BAG shows range categories only inside Weapons and remembers the chosen range',()=>{
+ const bag=read('src/bag-view.js');
+ const start=bag.indexOf('const tabs='),end=bag.indexOf('// An explicit three-way choice',start);
+ const {bagTabRows,selectBagCategory}=new Function(bag.slice(start,end).replaceAll('export function','function')+';return {bagTabRows,selectBagCategory};')();
+ const ids=tab=>bagTabRows(tab).flat().map(([id])=>id);
+ for(const tab of ['all','equipment','head','outfit','wings','shields','comfort']){
+  assert.ok(ids(tab).includes('weapons'));
+  for(const range of ['near','mid','far'])assert.ok(!ids(tab).includes(range));
+ }
+ const ui={};assert.equal(selectBagCategory(ui,'weapons'),'near');
+ assert.deepEqual(bagTabRows('near').at(-1).map(([id])=>id),['near','mid','far']);
+ assert.equal(selectBagCategory(ui,'far'),'far');assert.equal(selectBagCategory(ui,'head'),'head');assert.equal(selectBagCategory(ui,'weapons'),'far');
+ assert.match(bag,/id==='weapons'&&isWeaponTab\(tab\)/);
+});
