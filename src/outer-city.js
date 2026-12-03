@@ -1,3 +1,4 @@
+import {markMergedUpdateRange} from './visible-spans.js';
 import * as THREE from 'three';
 import {CITY_INNER_RADIUS,CITY_OUTER_RADIUS,CITY_SHOP_STYLES,CITY_LOTS,
  cityLots,citySignSpecs,cityShopSignSpec,citySignArtOptions,cityRooftopVisual,highRiseCompanySign,cityStage,cityDamageTier,cityCollapseProgress,cityCollapsePosition,cityBlocked,cityRoofHeight,CITY_MAX_HP} from './shared/city-layout.js';
@@ -283,8 +284,7 @@ function instance(geometry,material,count,name){
 // 432 houses' vertices to the GPU on each rendered frame.
 export function markPositionRangeDirty(attribute,start,end){
  if(end<=start)return;
- if(typeof attribute.addUpdateRange==='function')attribute.addUpdateRange(start*3,(end-start)*3);
- attribute.needsUpdate=true;
+ markMergedUpdateRange(attribute,start*3,(end-start)*3);
 }
 // The 77cb8c5 dirty-range GPU upload is retained. The remaining spike was
 // calculating 5+ trigonometric functions and many per-vertex arrays on EVERY
@@ -992,7 +992,7 @@ export class OuterCity{
   this.wallPaint?.resetBuildings();
   for(const mesh of [this.walls,this.signs,this.graffiti]){
    const attr=mesh.geometry.attributes.position,original=mesh.userData.originalPositions;
-   if(original){attr.array.set(original);attr.clearUpdateRanges?.();attr.needsUpdate=true;}
+   if(original){attr.array.set(original);attr.clearUpdateRanges?.();markMergedUpdateRange(attr,0,attr.array.length);}
   }
   for(const effect of this.chunks.values()){
    effect.root.traverse(obj=>{obj.geometry?.dispose();if(obj.material)
