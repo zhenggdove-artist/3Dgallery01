@@ -261,7 +261,18 @@ try{
  assert.ok(equipPixels.visible>100,
   'EQUIP must render an actual 3D A-pose model, not blank alt-text: '+JSON.stringify(equipPixels));
  await page.screenshot({path:output+'/equip-3d-paper-doll.png'});
- for(const type of ['near','mid','far'])assert.equal(await page.locator('[data-category="'+type+'"]').count(),1,type);
+ // V259: weapon range tabs are children of Weapons, just like SHOP.
+ // Validate both collapsed and expanded states; do not skip the inventory check.
+ for(const type of ['near','mid','far'])assert.equal(await page.locator('[data-category="'+type+'"]').count(),0,'EQUIP must hide '+type);
+ await page.locator('[data-category="weapons"]').click();
+ for(const type of ['near','mid','far'])assert.equal(await page.locator('[data-category="'+type+'"]').count(),1,'Weapons must expose '+type);
+ assert.equal(await page.locator('[data-category="weapons"]').getAttribute('aria-pressed'),'true');
+ await page.locator('[data-category="far"]').click();
+ assert.equal(await page.locator('[data-category="far"]').getAttribute('aria-pressed'),'true');
+ await page.locator('[data-category="all"]').click();
+ for(const type of ['near','mid','far'])assert.equal(await page.locator('[data-category="'+type+'"]').count(),0,'Items must hide '+type);
+ await page.locator('[data-category="weapons"]').click();
+ assert.equal(await page.locator('[data-category="far"]').getAttribute('aria-pressed'),'true','Weapons remembers the previous range');
  await page.locator('[data-category="near"]').click();
  await page.waitForTimeout(400);
  assert.ok(await page.locator('#bag-items [data-bag-item="saber-2"]').count()>0,'The current green starter saber must appear in close-range weapons');

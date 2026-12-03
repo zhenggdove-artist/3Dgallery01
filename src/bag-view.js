@@ -10,7 +10,15 @@ import {fusionRecordAt,createFusionRecordReader} from './shared/fusion-instances
 import {groupInventoryStacks} from './shared/inventory-stacks.js';
 import {patchBagNode,reconcileBagGrid} from './bag-dom.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const tabs=[[['all','Items'],['equipment','Equip'],['weapons','Weapons'],['near','Near'],['mid','Mid'],['far','Far']],[['head','Headwear'],['outfit','Outfits'],['wings','Wings'],['shields','Shields'],['comfort','Comfort']]];
+const tabs=[[['all','Items'],['equipment','Equip'],['weapons','Weapons']],[['head','Headwear'],['outfit','Outfits'],['wings','Wings'],['shields','Shields'],['comfort','Comfort']]];
+const weaponTabs=[['near','Near'],['mid','Mid'],['far','Far']];
+const isWeaponTab=tab=>weaponTabs.some(([id])=>id===tab);
+export function bagTabRows(tab){return isWeaponTab(tab)?[...tabs,weaponTabs]:tabs;}
+export function selectBagCategory(ui,id){
+ const tab=id==='weapons'?(isWeaponTab(ui.bagWeaponTab)?ui.bagWeaponTab:'near'):id;
+ if(isWeaponTab(tab))ui.bagWeaponTab=tab;
+ return tab;
+}
 // An explicit three-way choice replaces automatic placement.
 function showConsumableSlotPicker(ui,item,profile){
  document.getElementById('comfort-slot-dialog')?.close();
@@ -62,7 +70,7 @@ export function renderOriginalBag(ui,profile){
   return shopWeaponVariant(base,tier)||base;
  };
  let readFusion=createFusionRecordReader(profile);
- const tab=ui.bagCategory==='garden'?'all':ui.bagCategory||'all',
+ const tab=selectBagCategory(ui,ui.bagCategory==='garden'?'all':ui.bagCategory||'all'),
   items=(profile.inventory||[]).map((id,index)=>({item:tieredItem(id,index),index})).filter(v=>v.item&&v.item.slot!=='armor'),
   equipped=(i,index)=>profile.equipment?.[i.slot]===i.id&&
    (!Number.isInteger(index)||!profile.equippedInstanceIds?.[i.slot]||
@@ -137,7 +145,7 @@ export function renderOriginalBag(ui,profile){
   ui.content.querySelector('#bag-detail').textContent='Tap to inspect · Double tap to equip / remove';
   ui.content.querySelector('#bag-sort').value=ui.bagSort||'recent';
  }else{
-  ui.content.innerHTML=`<div class="original-bag">${bagStatus}<nav id="bag-tabs">${tabs.map(row=>`<div class="bag-tab-row">${row.map(([id,label])=>`<button data-category="${id}" aria-pressed="${id===tab}">${label}</button>`).join('')}</div>`).join('')}</nav><div class="bag-toolbar"><label class="bag-sort-control">SORT <select id="bag-sort"><option value="recent" ${!ui.bagSort||ui.bagSort==='recent'?'selected':''}>Newest first</option><option value="quality" ${ui.bagSort==='quality'?'selected':''}>Quality ↓</option><option value="manual" ${ui.bagSort==='manual'?'selected':''}>Manual order</option></select></label><button id="fusion-toggle" aria-pressed="${!!ui.bagFusionMode}">FUSION: ${ui.bagFusionMode?'ON':'OFF'}</button><button type="button" id="bag-sale-toggle" aria-expanded="${!!ui.bagSaleOpen}" aria-controls="bag-sale-tools">SELL</button></div>${bulkMarkup}<div id="bag-items" class="${tab==='equipment'?'equipment-view':''}">${body}</div><div id="bag-detail">Tap to inspect · Double tap to equip / remove</div><p id="bag-feedback">${ui.bagFusionMode?'Drag same-category gear to fuse.':''}</p></div>`;
+  ui.content.innerHTML=`<div class="original-bag">${bagStatus}<nav id="bag-tabs">${bagTabRows(tab).map(row=>`<div class="bag-tab-row">${row.map(([id,label])=>`<button data-category="${id}" aria-pressed="${id===tab||(id==='weapons'&&isWeaponTab(tab))}">${label}</button>`).join('')}</div>`).join('')}</nav><div class="bag-toolbar"><label class="bag-sort-control">SORT <select id="bag-sort"><option value="recent" ${!ui.bagSort||ui.bagSort==='recent'?'selected':''}>Newest first</option><option value="quality" ${ui.bagSort==='quality'?'selected':''}>Quality ↓</option><option value="manual" ${ui.bagSort==='manual'?'selected':''}>Manual order</option></select></label><button id="fusion-toggle" aria-pressed="${!!ui.bagFusionMode}">FUSION: ${ui.bagFusionMode?'ON':'OFF'}</button><button type="button" id="bag-sale-toggle" aria-expanded="${!!ui.bagSaleOpen}" aria-controls="bag-sale-tools">SELL</button></div>${bulkMarkup}<div id="bag-items" class="${tab==='equipment'?'equipment-view':''}">${body}</div><div id="bag-detail">Tap to inspect · Double tap to equip / remove</div><p id="bag-feedback">${ui.bagFusionMode?'Drag same-category gear to fuse.':''}</p></div>`;
   if(tab==='equipment'){
    const fresh=ui.content.querySelector('#bag-portrait');
    if(ui.bagPortraitCanvas&&!ui.bagPortraitCanvas.dataset.portraitRetired)fresh.replaceWith(ui.bagPortraitCanvas);
@@ -165,7 +173,7 @@ export function renderOriginalBag(ui,profile){
  ui.content.querySelector('#bag-sale-slot').onchange=e=>{ui.bagSaleSlot=e.target.value;renderOriginalBag(ui,ui.world.profile);};
  ui.content.querySelector('#bag-sale-rarity').onchange=e=>{ui.bagSaleRarity=e.target.value;renderOriginalBag(ui,ui.world.profile);};
  ui.content.querySelector('#bag-sell-bulk').onclick=()=>{if(ui.shopPurchasePending||!saleMatches.length||!window.confirm(`Sell ${saleMatches.length} ${saleRarity} ${saleSlot} items for ${saleTotal} coins? Equipped items and one starter copy are protected.`))return;ui.emit('server-action',{action:'sell-bulk',slot:saleSlot,rarity:saleRarity,uids:saleMatches.map(({index})=>profile.inventoryInstances[index].uid)});};
- ui.content.querySelector('#bag-tabs').onclick=e=>{const b=e.target.closest('[data-category]');if(b){ui.bagCategory=b.dataset.category;ui.bagSaleSlot=undefined;renderOriginalBag(ui,ui.world.profile);}};
+ ui.content.querySelector('#bag-tabs').onclick=e=>{const b=e.target.closest('[data-category]');if(b){ui.bagCategory=selectBagCategory(ui,b.dataset.category);ui.bagSaleSlot=undefined;renderOriginalBag(ui,ui.world.profile);}};
  ui.content.querySelector('#bag-sort').onchange=e=>{ui.bagSort=e.target.value;renderOriginalBag(ui,ui.world.profile);};
  ui.content.querySelector('#fusion-toggle').onclick=e=>{ui.bagFusionMode=!ui.bagFusionMode;e.currentTarget.textContent='FUSION: '+(ui.bagFusionMode?'ON':'OFF');e.currentTarget.setAttribute('aria-pressed',String(ui.bagFusionMode));const feedback=ui.content.querySelector('#bag-feedback');if(feedback)feedback.textContent=ui.bagFusionMode?'Drag same-category gear to fuse.':'';};
  ui.content.querySelector('#bag-items').onclick=e=>{

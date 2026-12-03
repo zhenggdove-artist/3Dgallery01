@@ -7,6 +7,14 @@ import {PAN_BLAST_GRAVITY,PAN_BLAST_LAUNCH_SPEED,PAN_BLAST_BOUNCE_SPEEDS,PAN_BLA
 import {WHIP_PULL_SPEED} from './shared/weapon-abilities.js';
 import {vortexSpinPoint,VORTEX_SPIN_MS} from './shared/vortex-flight.js';
 
+// Safari can still recognize a native double-tap on a canvas despite the
+// viewport and touch-action CSS. Cancel the native default before recognition,
+// not the later dblclick. Camera, paint and picking own pointer/native touch
+// events; they never require a synthetic mouse click on the game surface.
+export function bindGameCanvasZoomGuard(canvas){
+ const cancel=event=>{if(event.target===canvas&&event.cancelable)event.preventDefault();};
+ for(const type of ['touchstart','touchend'])canvas.addEventListener(type,cancel,{capture:true,passive:false});
+}
 // RELETTER Explore's actual acceleration, camera, momentum and jump constants.
 export const RELETTER_MOVEMENT=Object.freeze({speed:8.64,acceleration:6,deceleration:12,gravity:25,jump:10});
 export class PlayerController{

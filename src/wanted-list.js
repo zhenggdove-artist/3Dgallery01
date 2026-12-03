@@ -30,7 +30,22 @@ const marks=['\u0300','\u0301','\u0302','\u0304','\u0307','\u0308','\u030b','\u0
 const frames=new WeakMap();
 // Immutable glyph sprites are shared by windows with identical style.
 const glyphAtlases=new Map();
-function releaseGlyphAtlas(atlas){if(!atlas||--atlas.users>0)return;glyphAtlases.delete(atlas.key);atlas.tile.width=atlas.tile.height=1;}
+// Retain exactly one small, immutable warm atlas across window reopenings.
+// No per-window cache, timers, or additional canvases. Very large custom
+// styles are released immediately; backgrounding clears the idle reserve.
+const MAX_IDLE_ATLAS_BYTES=5*1024*1024;
+let idleGlyphAtlas=null;
+function destroyGlyphAtlas(atlas){glyphAtlases.delete(atlas.key);atlas.tile.width=atlas.tile.height=1;}
+export function clearIdleWantedAtlas(){
+ if(!idleGlyphAtlas)return;
+ const atlas=idleGlyphAtlas;idleGlyphAtlas=null;destroyGlyphAtlas(atlas);
+}
+function releaseGlyphAtlas(atlas){
+ if(!atlas||--atlas.users>0)return;
+ if(globalThis.document?.hidden||atlas.tile.width*atlas.tile.height*4>MAX_IDLE_ATLAS_BYTES){destroyGlyphAtlas(atlas);return;}
+ if(idleGlyphAtlas&&idleGlyphAtlas!==atlas)clearIdleWantedAtlas();
+ idleGlyphAtlas=atlas;
+}
 function makeGlyph(s){let t=letters[Math.floor(Math.random()*letters.length)];for(let i=0;i<s.marks;i++)t+=marks[Math.floor(Math.random()*marks.length)];return t;}
 function createFrame(panel){
  const canvas=document.createElement('canvas');canvas.className='wanted-perimeter';canvas.setAttribute('aria-hidden','true');panel.append(canvas);
@@ -43,7 +58,9 @@ function createFrame(panel){
   const key=JSON.stringify([style.size,style.marks,style.color]);
   if(atlas?.key===key)return;
   releaseGlyphAtlas(atlas);atlas=null;sprites=[];
-  const shared=glyphAtlases.get(key);if(shared){atlas=shared;atlas.users++;sprites=atlas.sprites;return;}
+  const shared=glyphAtlases.get(key);if(shared){atlas=shared;if(idleGlyphAtlas===shared)idleGlyphAtlas=null;atlas.users++;sprites=atlas.sprites;return;}
+  // Retire a different idle style before allocating the replacement.
+  clearIdleWantedAtlas();
   // One backing store instead of 96 independent WebKit Canvas2D contexts.
   // Preserve each original 2x raster and transparent tile margin exactly.
   const n=Math.ceil(style.size*4),pixels=n*2,stride=pixels+2,columns=12,rows=8;
