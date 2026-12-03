@@ -99,9 +99,18 @@ export class PlayerController{
     const nativeKey=t=>'touch:'+t.identifier;
     const nativeCameraEvent=e=>{
       if(!this.enabled){if(this.nativeCameraActive)this.resetInput();return;}
+      const live=new Set();
+      for(const t of e.touches)if(t.target===this.canvas)live.add(nativeKey(t));
+      // Reconcile retired owners before adding a fresh finger, otherwise a
+      // missed end event can fill both slots and reject a new gesture.
+      let changed=false;
+      for(const id of this.pointers.keys())if(typeof id==='string'&&!live.has(id)){
+        this.pointers.delete(id);changed=true;
+      }
+      if(changed)rebuildCameraGesture();
       if(e.type==='touchstart'&&!this.status.freeze){
         for(const t of e.changedTouches){
-          if(t.target!==this.canvas)continue;
+          if(t.target!==this.canvas||!live.has(nativeKey(t)))continue;
           if(!this.nativeCameraActive){
             for(const [id,p] of this.pointers)if(p.type==='touch')this.pointers.delete(id);
             this.nativeCameraActive=true;
@@ -115,13 +124,6 @@ export class PlayerController{
         }
       }
       if(!this.nativeCameraActive)return;
-      const live=new Set();
-      for(const t of e.touches)if(t.target===this.canvas)live.add(nativeKey(t));
-      let changed=false;
-      for(const id of this.pointers.keys())if(typeof id==='string'&&!live.has(id)){
-        this.pointers.delete(id);changed=true;
-      }
-      if(changed)rebuildCameraGesture();
       if(e.type==='touchmove')for(const t of e.changedTouches){
         const id=nativeKey(t);
         if(this.pointers.has(id))moveCamera({pointerId:id,pointerType:'touch',clientX:t.clientX,clientY:t.clientY});
