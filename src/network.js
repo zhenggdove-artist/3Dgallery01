@@ -12,6 +12,8 @@ export function requestStaffChannelStop(startAcknowledged,pendingStart,sendStop)
  });
 }
 
+const WING_PUBLICATION_ACTIONS=new Set(['gm-wing-publish','gm-wing-update','redeem-wing-design']);
+
 export class TempleNetwork extends EventTarget{
   constructor(config=window.TEMPLE_CONFIG){
     super();this.config=config;this.base=String(config.backendUrl||'').replace(/\/$/,'');this.token='';this.socket=null;this.joinData=null;this.reconnectTimer=0;this.reconnectAttempt=0;this.closedByUser=false;this.lastStateAt=0;
@@ -161,7 +163,7 @@ export class TempleNetwork extends EventTarget{
    // the negotiated realtime transport is ready again.
    const result=await (socket?this.combatSocketRequest(socket,body):this.request('/api/action',{
     method:'POST',body,
-    timeoutMs:['gm-wing-publish','gm-wing-update','redeem-wing-design'].includes(action)?30000:0
+    timeoutMs:action==='attack'?8000:WING_PUBLICATION_ACTIONS.has(action)?30000:60000
    }));
    if(result.world&&paintBaseline){if(result.world.spacePaint===undefined&&result.world.spacePaintRevision===paintBaseline.spacePaintRevision)result.world.spacePaint=paintBaseline.spacePaint;if(result.world.spacePaintSurface===undefined&&result.world.spacePaintSurfaceRevision===paintBaseline.spacePaintSurfaceRevision)result.world.spacePaintSurface=paintBaseline.spacePaintSurface;}
    this.actionTimings.push({action,phase:data.phase||null,transport:socket?'ws':'http',elapsedMs:Math.round(performance.now()-started),at:Date.now()});
@@ -206,7 +208,7 @@ export class TempleNetwork extends EventTarget{
     try{data=await response.json();}catch(error){if(controller?.signal.aborted)throw error;}
     }
     catch(error){
-      if(error?.name==='AbortError'||controller?.signal.aborted)throw new Error(path==='/api/world'?'World recovery request interrupted or timed out':path==='/api/join'?'Sign-in timed out. Retry your connection.':'伺服器上架回覆逾時；請確認上架清單後重試');
+      if(error?.name==='AbortError'||controller?.signal.aborted)throw new Error(path==='/api/world'?'World recovery request interrupted or timed out':path==='/api/join'?'Sign-in timed out. Retry your connection.':WING_PUBLICATION_ACTIONS.has(body?.action)?'伺服器上架回覆逾時；請確認上架清單後重試':method==='POST'?'伺服器回覆逾時，請先確認操作結果':'伺服器回覆逾時');
       throw new Error('Cannot reach the Temple server');
     }finally{if(timer!==null)clearTimeout(timer);}
     if(!response.ok){const legacyPaintLimit=path==='/api/action'&&['gm-paint-3d','gm-edit-3d'].includes(body?.action)&&/^3D paint archive full/i.test(data.error||'');throw new Error(legacyPaintLimit?'3D Paint server is still on the old archive version. No existing strokes need to be erased.':data.error||`Temple server ${response.status}`);}return data;

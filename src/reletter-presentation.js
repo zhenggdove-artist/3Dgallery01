@@ -157,7 +157,7 @@ export class ReletterPresentation{
   }
   signature(data){const item=itemById(data.weapon);if(item)this.vfx.play(data,item,null);}
   charging(root,progress){this.vfx.charging(root,progress,itemById(root?.userData.weaponId));}
-  update(dt,time,camera,world=null){
+  update(dt,time,camera,world=null,animationDt=dt){
     setHeldTime(time);for(const root of this.players){if(!root.parent){this.players.delete(root);continue;}const d=root.userData,fx=d.attack;animateHeadgear(d.headgear,time,d.current!=='idle');animateOutfit(d.outfit,time,root,dt);if(d.deadUntil>Date.now()){d.deathLean=Math.min(Math.PI/2,(d.deathLean||0)+dt*4);this.savePose(d.model,'quaternion');d.model.rotateZ(d.deathLean);}else d.deathLean=0;if(fx){fx.age+=dt;if(fx.age<fx.duration){const pose=sampleMeleePose(fx.data.family,fx.combo,fx.age);this.savePose(d.model,'position');this.savePose(d.model,'quaternion');d.model.position.add(new THREE.Vector3(...pose.offset).applyAxisAngle(new THREE.Vector3(0,1,0),d.model.rotation.y));d.model.rotateY(pose.turn);d.model.rotateX(pose.bones.Spine2[0]*.35);d.model.rotateZ(pose.bones.Spine2[2]*.3);for(const [name,angles] of Object.entries(pose.bones)){const bone=d.bones?.get(name);if(bone){this.savePose(bone,'quaternion');bone.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles)));}}}else d.attack=null;}
       if(d.outfit?.seatedPose&&!(d.deadUntil>Date.now()))poseWheelchair(d.outfit,this.restore);
       if(d.blade){attachHeldWeapon({model:d.model,character:root.uuid},root,d.blade,d.attack);if(d.blade.userData.spell){
@@ -181,6 +181,6 @@ export class ReletterPresentation{
       if(flying&&!d.outfit?.seatedPose&&['pedal-helicopter','zeppelin'].includes(d.wings?.userData.flightVehicle)){for(const side of ['Left','Right'])for(const [part,angle] of [['UpLeg',-1.05],['Leg',1.30]]){const bone=d.bones?.get(side+part);if(!bone)continue;this.savePose(bone,'quaternion');const pedal=d.wings.userData.flightVehicle==='pedal-helicopter'?Math.sin(time*8+(side==='Left'?0:Math.PI))*.32:0;bone.rotateX(angle+pedal);}}
       if(d.wings)animateEpicDust(d.wings,time,time*(flying?11:2));
     }
-    this.vfx.update(dt,camera,world);
+    this.vfx.update(animationDt,camera,world);
   }
 }
