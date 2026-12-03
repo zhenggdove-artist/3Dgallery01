@@ -89,18 +89,26 @@ test('late lethal combat event after an already-dead snapshot still fades from a
  fire.dispose();tex.flame.dispose();tex.smoke.dispose();
 });
 
-test('five recognizable fragment types share five bounded InstancedMeshes, no new draws on hit',()=>{
+test('five recognizable fragment types retain five bounded InstancedMeshes and submit only live fragments',()=>{
  const root=new THREE.Group(),shards=new CitySplinterField(root,false);
  const before=root.children.slice();
  assert.equal(root.children.length,5);
- assert.deepEqual(before.map(x=>x.count),[92,92,92,92,92]);
+ assert.deepEqual(before.map(x=>x.instanceMatrix.count),[92,92,92,92,92]);
+ assert.ok(before.every(mesh=>mesh.count===0&&!mesh.visible),'idle capacity must not be submitted');
  assert.ok(before.every(mesh=>mesh.isInstancedMesh&&mesh.geometry.attributes.color));
  shards.burst(lot,4,[lot.x,4,lot.z],1124,35);
  assert.equal(root.children.length,5);
  assert.ok([...shards.items.values()].reduce((n,p)=>n+p.records.filter(Boolean).length,0)>=35);
  shards.update(1/60);
- assert.equal(root.children.length,5);
+ assert.deepEqual(root.children,before,'reuse all five original batches');
+ for(const p of shards.items.values()){
+  const live=p.records.filter(Boolean).length;
+  assert.equal(p.mesh.count,live);
+  assert.equal(p.mesh.visible,live>0);
+  assert.ok(live<=p.mesh.instanceMatrix.count);
+ }
  shards.reset();
+ assert.ok(before.every(mesh=>mesh.count===0&&!mesh.visible),'reset must retire all draws');
  assert.ok([...shards.items.values()].every(p=>p.records.every(x=>x===null)));
  shards.dispose();
  assert.equal(root.children.length,0);
