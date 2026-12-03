@@ -34,7 +34,7 @@ function releaseGlyphAtlas(atlas){if(!atlas||--atlas.users>0)return;glyphAtlases
 function makeGlyph(s){let t=letters[Math.floor(Math.random()*letters.length)];for(let i=0;i<s.marks;i++)t+=marks[Math.floor(Math.random()*marks.length)];return t;}
 function createFrame(panel){
  const canvas=document.createElement('canvas');canvas.className='wanted-perimeter';canvas.setAttribute('aria-hidden','true');panel.append(canvas);
- canvas.width=canvas.height=1;const ctx=canvas.getContext('2d');let atlas=null,style=normalizeZalgo(),sprites=[],slots=[],offset=0,last=0,raf=0,lastPaint=0,w=0,h=0,dpr=1,edge=18,path=null,active=false,mutations=0;
+ canvas.width=canvas.height=1;const ctx=canvas.getContext('2d');let atlas=null,spritePending=true,style=normalizeZalgo(),sprites=[],slots=[],offset=0,last=0,raf=0,lastPaint=0,w=0,h=0,dpr=1,edge=18,path=null,active=false,mutations=0;
  const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
  function buildSprites(){
   const key=JSON.stringify([style.size,style.marks,style.color]);
@@ -58,7 +58,7 @@ function createFrame(panel){
   if(width!==w||height!==h||dpr!==pixelRatio||band!==edge||!path){w=width;h=height;dpr=pixelRatio;edge=band;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);path=roundedPerimeter(w,h,edge/2,style.radius);const count=Math.max(1,Math.min(420,Math.round(path.total/style.spacing)));slots=Array.from({length:count},()=>({id:Math.floor(Math.random()*sprites.length),next:Math.random()}));}
   return true;}
  function draw(now){if(!active||!panel.isConnected||panel.hidden||!(panel.classList.contains('wanted-window')||panel.classList.contains('art-comment-window')||panel.classList.contains('player-social-window')||panel.classList.contains('entry-zalgo-window')&&!panel.closest('#entry')?.hidden&&document.body.classList.contains('ready'))){stop();return;}raf=0;
-  if(!document.hidden&&ctx&&(now-lastPaint>=32||!lastPaint)&&layout()){const dt=last?Math.min(.12,(now-last)/1000):0;last=now;lastPaint=now;if(!reduced)offset=(offset+dt*style.speed)%path.total;
+  if(!document.hidden&&ctx&&(now-lastPaint>=32||!lastPaint)){if(spritePending){spritePending=false;buildSprites();}if(sprites.length&&layout()){const dt=last?Math.min(.12,(now-last)/1000):0;last=now;lastPaint=now;if(!reduced)offset=(offset+dt*style.speed)%path.total;
    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
    // Paint only the continuous border; keep controls and artwork list legible.
    ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);ctx.rect(edge,34,Math.max(0,w-2*edge),Math.max(0,h-34-edge));ctx.clip('evenodd');
@@ -74,11 +74,11 @@ function createFrame(panel){
      for(let j=0;j<strips;j++){const local=-half+(j+.5)*sw,pt=path.at(distance+local*compression);ctx.save();ctx.translate(pt.x,pt.y);ctx.rotate(pt.angle);ctx.drawImage(sprite.tile,sprite.sx+j*sw*2,sprite.sy,sw*2,sprite.n*2,-sw*compression/2-.25,-half,sw*compression+.5,sprite.n);ctx.restore();}
     }}
    ctx.restore();canvas.dataset.mutations=String(mutations);canvas.dataset.glyphs=String(slots.length);canvas.dataset.offset=String(offset);
-  }
+  }}
   if(active&&!reduced)raf=requestAnimationFrame(draw);
  }
- function stop(){active=false;if(raf)cancelAnimationFrame(raf);raf=0;last=0;lastPaint=0;releaseGlyphAtlas(atlas);atlas=null;sprites=[];slots=[];path=null;if(canvas.width!==1||canvas.height!==1)canvas.width=canvas.height=1;}
- function set(value){const next=normalizeZalgo(value),changed=JSON.stringify(next)!==JSON.stringify(style);if(changed||!sprites.length){const rebuild=!sprites.length||next.size!==style.size||next.marks!==style.marks||next.color!==style.color;const relayout=next.radius!==style.radius||next.spacing!==style.spacing;style=next;if(rebuild)buildSprites();if(relayout)path=null;canvas.dataset.settings=JSON.stringify(style);}
+ function stop(){active=false;if(raf)cancelAnimationFrame(raf);raf=0;last=0;lastPaint=0;releaseGlyphAtlas(atlas);atlas=null;spritePending=true;sprites=[];slots=[];path=null;if(canvas.width!==1||canvas.height!==1)canvas.width=canvas.height=1;}
+ function set(value){const next=normalizeZalgo(value),changed=JSON.stringify(next)!==JSON.stringify(style);if(changed||!active){const rebuild=!active||next.size!==style.size||next.marks!==style.marks||next.color!==style.color;const relayout=next.radius!==style.radius||next.spacing!==style.spacing;style=next;if(rebuild){releaseGlyphAtlas(atlas);atlas=null;sprites=[];spritePending=true;}if(relayout)path=null;canvas.dataset.settings=JSON.stringify(style);}
   if(!active){active=true;raf=requestAnimationFrame(draw);}else if(reduced){lastPaint=0;draw(performance.now());}
  }
  return {set,stop};
