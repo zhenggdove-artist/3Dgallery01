@@ -135,7 +135,7 @@ export function bindWantedList(ui,network,jump,action){
  const revoke=()=>{if(objectURL)URL.revokeObjectURL(objectURL);objectURL=null;};
  const api=body=>network.request('/api/wanted',{method:'POST',body,timeoutMs:20000});
  const image=(id,c)=>id?'<img decoding="async" loading="lazy" src="'+esc(url(network.base,id))+'" style="object-position:'+Number(c?.x??50)+'% '+Number(c?.y??50)+'%" alt="">':'<span>?</span>';
- async function load(next=page){const id=++requestId;try{const result=await network.request('/api/wanted?page='+next+'&seed='+listSeed,{timeoutMs:15000});if(id!==requestId||!active())return;data=result;page=result.page;syncWantedButton(result.settings,network.base);render();ui.emit('wanted-memory-stage',{stage:'list-rendered',name:'wanted'});}catch(e){if(id===requestId&&active())ui.content.textContent=e.message;}}
+ async function load(next=page){const id=++requestId;try{const result=await network.request('/api/wanted?page='+next+'&seed='+listSeed,{timeoutMs:15000});if(id!==requestId||!active())return;data=result;page=result.page;syncWantedButton(result.settings,network.base);render();ui.dispatchEvent(new CustomEvent('wanted-memory-stage',{detail:{stage:'list-rendered',name:'wanted'}}));}catch(e){if(id===requestId&&active())ui.content.textContent=e.message;}}
  function render(){
   if(!active()||!data)return;
   selection=null;
@@ -222,7 +222,7 @@ export function bindWantedList(ui,network,jump,action){
   const node=document.createElement('div');node.className='wanted-art-picker';button.after(node);
   const previous=ids.indexOf(lastArtwork);
   selection={key,node,ids,target:ids[previous<0?0:(previous+1)%ids.length],openedAt:performance.now()};
-  ui.emit('wanted-memory-stage',{stage:'picker-open',name:'wanted'});paintSelection(selection);
+  ui.dispatchEvent(new CustomEvent('wanted-memory-stage',{detail:{stage:'picker-open',name:'wanted'}}));paintSelection(selection);
  }
  async function confirmSelection(button,key,event){
   if(jumping)return;
@@ -233,7 +233,7 @@ export function bindWantedList(ui,network,jump,action){
   const target=s.target;
   if(!artistIds(key).includes(target)){paintSelection(s);ui.toast('Artwork list changed. Select again.');return;}
   const sentAt=performance.now();if(sentAt-lastJumpAt<5000){ui.toast('Wait 5 seconds between jumps');return;}
-  jumping=true;button.disabled=true;paintSelection(s);ui.emit('wanted-memory-stage',{stage:'jump-request',name:'wanted'});let arrived=false;
+  jumping=true;button.disabled=true;paintSelection(s);ui.dispatchEvent(new CustomEvent('wanted-memory-stage',{detail:{stage:'jump-request',name:'wanted'}}));let arrived=false;
   try{
    const result=await api({action:'jump',key,id:target});
    if(result.destination?.id!==target)throw Error('Selected artwork destination was not confirmed');
