@@ -75,7 +75,15 @@ export class RenderMemoryManager{
  beginFrame(){this.frameSerial++;this.beginMaintenance();}
  // A skipped GPU frame observes no new visibility. Keep the latest valid
  // candidates until the next actual visibility pass rather than losing them.
- beginVisibilityPass(){if(this.visibilityOpen)this.endVisibilityPass();this.visibilityEpoch++;this.visibilityOpen=true;}
+ beginVisibilityPass(){if(this.visibilityOpen)this.endVisibilityPass();this.visibilityEpoch++;this.visibilityOpen=true;this.observedViewValid=false;}
+ // Capture the exact final camera used for resource visibility, not a mutable
+ // global view. GPU backpressure can skip rendering while the camera moves.
+ rememberVisibilityView(matrix){(this.observedView??=new THREE.Matrix4()).copy(matrix);this.observedViewValid=true;}
+ retirementViewCurrent(camera){
+  if(!this.observedViewValid)return false;
+  camera.updateWorldMatrix(true,false);
+  return (this.retirementView??=new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).equals(this.observedView);
+ }
  endVisibilityPass(){if(!this.visibilityOpen)return;this.visibilityOpen=false;for(const [key,job] of this.sceneRetirements)if(job.epoch!==this.visibilityEpoch)this.cancelSceneRetirement(key);}
  beginMaintenance(){this.frameRetires=0;this.frameMaintenanceMs=0;}
  // Observed candidates are scoped to the last live frame, never a long-lived
@@ -90,7 +98,7 @@ export class RenderMemoryManager{
   return true;
  }
  cancelSceneRetirement(key){if(this.sceneRetirements.delete(key))this.retirementCancelled++;}
- advanceSceneRetirement(limit=Infinity){this.endVisibilityPass();let n=0;for(const [key,job] of this.sceneRetirements){
+ advanceSceneRetirement(limit=Infinity,camera=null){this.endVisibilityPass();if(camera&&this.sceneRetirements.size&&!this.retirementViewCurrent(camera))return 0;let n=0;for(const [key,job] of this.sceneRetirements){
   if(n>=limit)break;
   if(!job.valid()){this.cancelSceneRetirement(key);continue;}
   if(!this.retire(job.kind,job.dispose))break;

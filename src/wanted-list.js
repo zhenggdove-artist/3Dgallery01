@@ -35,6 +35,9 @@ function makeGlyph(s){let t=letters[Math.floor(Math.random()*letters.length)];fo
 function createFrame(panel){
  const canvas=document.createElement('canvas');canvas.className='wanted-perimeter';canvas.setAttribute('aria-hidden','true');panel.append(canvas);
  canvas.width=canvas.height=1;const ctx=canvas.getContext('2d');let atlas=null,spritePending=true,style=normalizeZalgo(),sprites=[],slots=[],offset=0,last=0,raf=0,lastPaint=0,w=0,h=0,dpr=1,edge=18,path=null,active=false,mutations=0;
+ // Separate reusable points: the three glyph probes must not alias each other.
+ const position={x:0,y:0,angle:0,corner:false,bend:0},leftPoint={...position},rightPoint={...position},stripPoint={...position};
+ const sameAngle=(a,b)=>Math.abs(Math.sin((a-b)/2))<.001;
  const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
  function buildSprites(){
   const key=JSON.stringify([style.size,style.marks,style.color]);
@@ -64,14 +67,14 @@ function createFrame(panel){
    ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);ctx.rect(edge,34,Math.max(0,w-2*edge),Math.max(0,h-34-edge));ctx.clip('evenodd');
    const spacing=path.total/slots.length;
    for(let i=0;i<slots.length;i++){const slot=slots[i];if(!reduced&&style.mutation>0){slot.next-=dt*style.mutation;if(slot.next<=0){let next=Math.floor(Math.random()*sprites.length);if(next===slot.id)next=(next+1)%sprites.length;slot.id=next;slot.next=.5+Math.random();mutations++;}}
-    const distance=offset+i*spacing,pos=path.at(distance),sprite=sprites[slot.id];if(!sprite)continue;
-    const half=sprite.n/2,left=path.at(distance-half),right=path.at(distance+half),same=(a,b)=>Math.abs(Math.sin((a-b)/2))<.001;
-    if(!pos.corner&&!left.corner&&!right.corner&&same(left.angle,pos.angle)&&same(right.angle,pos.angle)){ctx.save();ctx.translate(pos.x,pos.y);ctx.rotate(pos.angle);ctx.drawImage(sprite.tile,sprite.sx,sprite.sy,sprite.n*2,sprite.n*2,-half,-half,sprite.n,sprite.n);ctx.restore();}
+    const distance=offset+i*spacing,pos=path.at(distance,position),sprite=sprites[slot.id];if(!sprite)continue;
+    const half=sprite.n/2,left=path.at(distance-half,leftPoint),right=path.at(distance+half,rightPoint);
+    if(!pos.corner&&!left.corner&&!right.corner&&sameAngle(left.angle,pos.angle)&&sameAngle(right.angle,pos.angle)){ctx.save();ctx.translate(pos.x,pos.y);ctx.rotate(pos.angle);ctx.drawImage(sprite.tile,sprite.sx,sprite.sy,sprite.n*2,sprite.n*2,-half,-half,sprite.n,sprite.n);ctx.restore();}
     else{
      // Bend the glyph itself, not just its bounding box: sample successive
      // narrow sprite strips along the curved baseline and compress at corners.
      const strips=8,sw=sprite.n/strips,compression=pos.corner?1-style.squeeze/100*(pos.bend||0):1;
-     for(let j=0;j<strips;j++){const local=-half+(j+.5)*sw,pt=path.at(distance+local*compression);ctx.save();ctx.translate(pt.x,pt.y);ctx.rotate(pt.angle);ctx.drawImage(sprite.tile,sprite.sx+j*sw*2,sprite.sy,sw*2,sprite.n*2,-sw*compression/2-.25,-half,sw*compression+.5,sprite.n);ctx.restore();}
+     for(let j=0;j<strips;j++){const local=-half+(j+.5)*sw,pt=path.at(distance+local*compression,stripPoint);ctx.save();ctx.translate(pt.x,pt.y);ctx.rotate(pt.angle);ctx.drawImage(sprite.tile,sprite.sx+j*sw*2,sprite.sy,sw*2,sprite.n*2,-sw*compression/2-.25,-half,sw*compression+.5,sprite.n);ctx.restore();}
     }}
    ctx.restore();canvas.dataset.mutations=String(mutations);canvas.dataset.glyphs=String(slots.length);canvas.dataset.offset=String(offset);
   }}

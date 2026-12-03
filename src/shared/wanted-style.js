@@ -9,5 +9,23 @@ export function roundedPerimeter(w,h,inset,radius){
  const x=inset,y=inset,W=Math.max(1,w-2*inset),H=Math.max(1,h-2*inset),r=Math.min(Math.max(0.1,radius),W/2,H/2);
  const a=W-2*r,b=H-2*r,q=Math.PI*r/2,total=2*a+2*b+4*q;
  const pieces=[['line',x+r,y,0,a],['arc',x+W-r,y+r,-Math.PI/2,q],['line',x+W,y+r,Math.PI/2,b],['arc',x+W-r,y+H-r,0,q],['line',x+W-r,y+H,Math.PI,a],['arc',x+r,y+H-r,Math.PI/2,q],['line',x,y+H-r,-Math.PI/2,b],['arc',x+r,y+r,Math.PI,q]];
- return {total,at(distance){let d=((distance%total)+total)%total;for(const [kind,cx,cy,angle,len] of pieces){if(d<=len){if(kind==='line')return {x:cx+Math.cos(angle)*d,y:cy+Math.sin(angle)*d,angle,corner:false};const t=angle+d/r;return {x:cx+Math.cos(t)*r,y:cy+Math.sin(t)*r,angle:t+Math.PI/2,corner:true,bend:Math.sin(Math.PI*d/q)};}d-=len;}return {x:x+r,y,angle:0,corner:false};}};
+ // Each animated glyph samples this path several times. Precompute the
+ // constant line directions and optionally write to caller-owned scratch.
+ const directions=pieces.map(([kind,,,angle])=>kind==='line'?[Math.cos(angle),Math.sin(angle)]:null);
+ function at(distance,out){
+  let d=((distance%total)+total)%total;
+  let px=x+r,py=y,heading=0,corner=false,bend=0;
+  for(let i=0;i<pieces.length;i++){
+   const [kind,cx,cy,angle,len]=pieces[i];
+   if(d<=len){
+    if(kind==='line'){const direction=directions[i];px=cx+direction[0]*d;py=cy+direction[1]*d;heading=angle;}
+    else{const t=angle+d/r;px=cx+Math.cos(t)*r;py=cy+Math.sin(t)*r;heading=t+Math.PI/2;corner=true;bend=Math.sin(Math.PI*d/q);}
+    break;
+   }
+   d-=len;
+  }
+  if(out){out.x=px;out.y=py;out.angle=heading;out.corner=corner;out.bend=bend;return out;}
+  return corner?{x:px,y:py,angle:heading,corner,bend}:{x:px,y:py,angle:heading,corner};
+ }
+ return {total,at};
 }
