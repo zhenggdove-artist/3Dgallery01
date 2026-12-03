@@ -4,15 +4,17 @@ import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
 import {PlayerController} from '../src/player-controller.js';
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
-test('native A and JUMP survive pointer cancellation, missing touchend and simultaneous joystick',()=>{
- const s=read('src/ui.js'),start=s.indexOf("    const charge=$('attack-button'),jump="),end=s.indexOf('    jump.onclick=',start);
+test('A pointer release and native terminal fallback are idempotent with a simultaneous joystick',()=>{
+ const s=read('src/ui.js'),start=s.indexOf("    const charge=$('attack-button');let attackPointer=null;"),end=s.indexOf('    jump.onclick=',start);
  assert.ok(start>=0&&end>start);
  const events=[],handlers=new Map(),button=()=>({contains(t){return t===this;},setPointerCapture(){},hasPointerCapture(){return false;},releasePointerCapture(){}}),a=button(),j=button(),other=button();
  new Function('$','document','addEventListener',s.slice(start,end)).call({emit:n=>events.push(n)},()=>a,{querySelector:()=>j},(type,fn)=>{const list=handlers.get(type)||[];list.push(fn);handlers.set(type,list);});
- const touch=(identifier,target)=>({identifier,target}),native=(type,touches,changedTouches)=>{for(const fn of handlers.get(type)||[])fn({type,touches,changedTouches,cancelable:true,preventDefault(){}});},ptr=pointerId=>({pointerId,pointerType:'touch',preventDefault(){}});
- const t=touch(1,a),stick=touch(2,other),jump=touch(3,j);
- native('touchstart',[stick],[stick]);a.onpointerdown(ptr(101));native('touchstart',[stick,t],[t]);a.onpointercancel(ptr(101));native('touchstart',[stick,t,jump],[jump]);native('touchend',[stick,t],[jump]);native('touchend',[stick],[t]);native('touchstart',[stick,t],[t]);native('touchmove',[stick],[stick]);native('touchstart',[stick,t],[t]);native('touchcancel',[stick],[t]);
- assert.deepEqual(events,['attack-start','jump','attack-release','attack-start','attack-cancel','attack-start','attack-cancel']);
+ const touch=(identifier,target)=>({identifier,target}),native=(type,touches,changedTouches)=>{for(const fn of handlers.get(type)||[])fn({type,touches,changedTouches});},ptr=pointerId=>({pointerId,pointerType:'touch',preventDefault(){}});
+ const t=touch(1,a),stick=touch(2,other);
+ a.onpointerdown(ptr(101));native('touchend',[stick],[t]);a.onpointerup(ptr(101));
+ a.onpointerdown(ptr(102));a.onpointercancel(ptr(102));native('touchcancel',[stick],[t]);
+ a.onpointerdown(ptr(103));for(const fn of handlers.get('pointerup')||[])fn(ptr(103));a.onpointerup(ptr(103));j.onpointerdown(ptr(104));
+ assert.deepEqual(events,['attack-start','attack-release','attack-start','attack-cancel','attack-start','attack-release','jump']);
 });
 test('camera substeps keep identical smoothing and final pose at positive and negative pitch',()=>{
  const make=()=>{const c=Object.create(PlayerController.prototype);Object.assign(c,{root:{position:new THREE.Vector3(),userData:{weaponId:'storm-test'}},camera:new THREE.PerspectiveCamera(50,1,0.1,500),target:new THREE.Vector3(1,2,3),role:'fighter',yaw:1.9,pitch:.2,distance:7});return c;};
@@ -24,6 +26,6 @@ test('camera substeps keep identical smoothing and final pose at positive and ne
 test('context loss gates GPU submission after gameplay update, not the gameplay lane',()=>{
  const s=read('src/main.js'),frame=s.slice(s.indexOf('function frame(now)'),s.indexOf('requestAnimationFrame(frame);\n\nfunction playAttackAudio'));
  assert.ok(frame.indexOf('update(dt,now/1000')>=0);
- assert.ok(frame.indexOf('if(contextLost||!gpuFrames.canSubmit())')>frame.indexOf('update(dt,now/1000'));
+ assert.ok(frame.indexOf('if(contextLost)')>frame.indexOf('update(dt,now/1000'));
  assert.doesNotMatch(frame,/!assetsReady\|\|!joined\|\|document\.hidden\|\|contextLost/);
 });
