@@ -1,3 +1,4 @@
+import {installManagedShaderCompilation} from './managed-shader-compilation.js';
 import {applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphicsQuality} from './graphics-quality.js';
 import {bindPlayerSocial} from './player-social.js';
 import {bindArtworkComments} from './artwork-comments.js';
@@ -70,6 +71,7 @@ if(coarse){
     document.addEventListener(type,event=>{if(!editable(event.target))event.preventDefault();},{passive:false});
 }
 const renderer=new THREE.WebGLRenderer({canvas,antialias:!coarse,powerPreference:'high-performance',alpha:false});
+installManagedShaderCompilation(renderer);
 let graphicsQuality=loadGraphicsQuality(),basePixelRatio=settings.pixelRatio||(coarse?1:1.35),graphicsResizePending=false;
 renderer.setPixelRatio(graphicsPixelRatio(graphicsQuality,devicePixelRatio,basePixelRatio));renderer.setSize(viewWidth(),viewHeight(),false);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.82;
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(55,viewWidth()/viewHeight(),.1,1000),arena=new TempleArena(scene,renderer),ui=new TempleUI(),network=new TempleNetwork();
