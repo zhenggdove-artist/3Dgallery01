@@ -16,7 +16,10 @@ export class PlayerController{
   }
   bind(stick){
     addEventListener('keydown',e=>{if(!this.enabled||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName))return;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))this.wantedArtworkView=null;this.keys.add(e.code);if(e.code==='Space'&&!e.repeat)this.jump();});
-    addEventListener('keyup',e=>this.keys.delete(e.code));addEventListener('blur',()=>{this.keys.clear();this.move.set(0,0);this.drag=null;this.pinch=null;this.pointers.clear();this.channelAiming=false;this.channelMouseLast=null;});
+    addEventListener('keyup',e=>this.keys.delete(e.code));
+    const reset=()=>this.resetInput();
+    for(const event of ['blur','pagehide','orientationchange','gm-mobile-preview-beforechange'])addEventListener(event,reset);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
      // A-button pointer capture delivers mouse movement to the document,
      // NOT to the game canvas. Listen in CAPTURE phase even when LMB is held.
      // Only one camera handler runs; canvas drag is suppressed while channeling.
@@ -54,13 +57,14 @@ export class PlayerController{
       this.drag=point?{id,x:point.x,y:point.y,yaw:this.yaw,pitch:this.pitch}:null;
     };
     this.canvas.addEventListener('pointerdown',e=>{
+      if(e.pointerType==='touch'&&this.nativeCameraActive)return;
       if(!this.enabled||this.status.freeze||e.button>0)return;this.wantedArtworkView=null;
       if(this.pointers.has(e.pointerId)||(e.pointerType==='touch'&&this.pointers.size>=2))return;
       this.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,type:e.pointerType});
       try{this.canvas.setPointerCapture(e.pointerId);}catch{}
       rebuildCameraGesture();
     });
-    this.canvas.addEventListener('pointermove',e=>{
+    const moveCamera=e=>{
       if(!this.enabled||this.status.freeze||!this.pointers.has(e.pointerId))return;
       const point=this.pointers.get(e.pointerId);
       point.x=e.clientX;point.y=e.clientY;
@@ -75,8 +79,13 @@ export class PlayerController{
       if(this.channelAiming&&e.pointerType==='mouse')return;
       this.yaw=this.drag.yaw-(e.clientX-this.drag.x)/viewScale()/viewWidth()*4;
       this.pitch=THREE.MathUtils.clamp(this.drag.pitch+(e.clientY-this.drag.y)/viewScale()/viewHeight()*2,-1.15,1.4);
+    };
+    this.canvas.addEventListener('pointermove',e=>{
+      if(e.pointerType==='touch'&&this.nativeCameraActive)return;
+      moveCamera(e);
     });
     const release=e=>{
+      if(e.pointerType==='touch'&&this.nativeCameraActive)return;
       if(!this.pointers.delete(e.pointerId))return;
       rebuildCameraGesture();
     };
@@ -84,27 +93,46 @@ export class PlayerController{
       this.canvas.addEventListener(event,release);
       addEventListener(event,release,true);
     }
-    // Safari may omit pointer-up during simultaneous touches. The live native
-    // touch list is authoritative; purge any ghost pointer before a drag.
-    const reconcileTouches=event=>{
-      const live=[...event.touches].filter(t=>t.target===this.canvas);
-      const saved=[...this.pointers].filter(([,point])=>point.type==='touch');
-      const keep=new Set();
-      for(const touch of live){
-        let chosen=null,nearest=Infinity;
-        for(const [id,point] of saved){
-          if(keep.has(id))continue;
-          const d=Math.hypot(point.x-touch.clientX,point.y-touch.clientY);
-          if(d<nearest){nearest=d;chosen=id;}
-        }
-        if(chosen!==null)keep.add(chosen);
-      }
+    // Native TouchList IDs are stable across Safari pointer cancellation.
+    // Switch ownership only on a real canvas touchstart, leaving mouse and
+    // pointer-only devices on their existing path. Never match by proximity.
+    const nativeKey=t=>'touch:'+t.identifier;
+    const nativeCameraEvent=e=>{
+      if(!this.enabled){if(this.nativeCameraActive)this.resetInput();return;}
+      if(!this.nativeCameraActive&&(e.type!=='touchstart'||!Array.from(e.changedTouches).some(t=>t.target===this.canvas)))return;
+      const live=new Set();
+      for(const t of e.touches)if(t.target===this.canvas)live.add(nativeKey(t));
+      // Reconcile retired owners before adding a fresh finger, otherwise a
+      // missed end event can fill both slots and reject a new gesture.
       let changed=false;
-      for(const [id] of saved)if(!keep.has(id)){this.pointers.delete(id);changed=true;}
+      for(const id of this.pointers.keys())if(typeof id==='string'&&!live.has(id)){
+        this.pointers.delete(id);changed=true;
+      }
       if(changed)rebuildCameraGesture();
+      if(e.type==='touchstart'&&!this.status.freeze){
+        for(const t of e.changedTouches){
+          if(t.target!==this.canvas||!live.has(nativeKey(t)))continue;
+          if(!this.nativeCameraActive){
+            for(const [id,p] of this.pointers)if(p.type==='touch')this.pointers.delete(id);
+            this.nativeCameraActive=true;
+            rebuildCameraGesture();
+          }
+          const id=nativeKey(t);
+          if(this.pointers.has(id)||this.pointers.size>=2)continue;
+          this.wantedArtworkView=null;
+          this.pointers.set(id,{x:t.clientX,y:t.clientY,type:'touch'});
+          rebuildCameraGesture();
+        }
+      }
+      if(!this.nativeCameraActive)return;
+      if(e.type==='touchmove')for(const t of e.changedTouches){
+        const id=nativeKey(t);
+        if(this.pointers.has(id))moveCamera({pointerId:id,pointerType:'touch',clientX:t.clientX,clientY:t.clientY});
+      }
+      if(!live.size)this.nativeCameraActive=false;
     };
-    for(const event of ['touchend','touchcancel'])
-      addEventListener(event,reconcileTouches,{capture:true,passive:true});
+    for(const event of ['touchstart','touchmove','touchend','touchcancel'])
+      addEventListener(event,nativeCameraEvent,{capture:true,passive:true});
     this.canvas.addEventListener('wheel',e=>{if(!this.enabled)return;e.preventDefault();this.wantedArtworkView=null;this.distance=THREE.MathUtils.clamp(this.distance+e.deltaY*.015,3,50);},{passive:false});
     if(stick)this.mobileStick=bindMobileStick(stick,{enabled:()=>this.enabled,write:(x,y)=>{if(Math.hypot(x,y)>.1)this.wantedArtworkView=null;this.move.set(x,y);}});
   }
@@ -121,7 +149,7 @@ export class PlayerController{
     p.y=previousY+(p.y-previousY)*t;
     if(this.velocityY>0){this.velocityY=0;return null;}return p.y;
   }
-  advancePaintFlight(dt){
+  advancePaintFlight(dt,emitState=true){
     const p=this.root.position,axes=this.paintAxes||[0,0,0];
     const x=axes[0]+Number(this.keys.has('KeyD'))-Number(this.keys.has('KeyA'))+this.move.x;
     const z=axes[2]+Number(this.keys.has('KeyS'))-Number(this.keys.has('KeyW'))+this.move.y;
@@ -133,9 +161,15 @@ export class PlayerController{
     if(can(next))p.fromArray(next);
     else for(let axis=0;axis<3;axis++){const q=p.toArray();q[axis]=next[axis];if(can(q))p.fromArray(q);}
     this.velocityY=0;this.grounded=false;this.animation=Math.hypot(p.x-from[0],p.y-from[1],p.z-from[2])>.0001?'walk':'idle';
-    this.updateCamera(dt);return this.state();
+    this.updateCamera(dt);return emitState?this.state():undefined;
   }
-  setEnabled(value){this.enabled=value;if(!value){this.mobileStick?.reset();this.keys.clear();this.move.set(0,0);this.drag=null;this.pinch=null;this.pointers.clear();}}
+  resetInput(){
+    this.mobileStick?.reset();this.keys.clear();this.move.set(0,0);
+    const captured=[...this.pointers.keys()];this.pointers.clear();this.drag=null;this.pinch=null;
+    this.nativeCameraActive=false;this.channelAiming=false;this.channelMouseLast=null;
+    for(const id of captured)if(typeof id==='number')try{if(this.canvas.hasPointerCapture(id))this.canvas.releasePointerCapture(id);}catch{}
+  }
+  setEnabled(value){if(this.enabled===value)return;this.enabled=value;if(!value)this.resetInput();}
   setRole(role){if(this.role!==role){if(this.paintFlight)this.setPaintFlight(false);this.mobileStick?.reset();this.wantedArtworkView=null;}this.role=role;this.root.visible=role==='fighter';this.followTarget=null;this.spectatorLift=0;this.cameraLocked=false;this.authorityHoldUntil=0;this.stunUntil=0;}
   setFollowTarget(root=null){this.followTarget=root;}
   teleport(position){this.wantedArtworkView=null;this.root.position.fromArray(position);this.speed=0;this.velocityY=0;this.jumpVelocity.set(0,0,0);this.walkOffMomentum=false;this.knockback=null;this.knockbackRemaining=0;this.knockbackSpeed=0;this.panBlastFlight=null;this.whipPull=null;this.vortexSpin=null;this.tidePush=null;}
@@ -242,16 +276,16 @@ export class PlayerController{
       }else p.y=floor;
     }
   }
-  update(dt){
-    if(!this.enabled||this.awaitingSpawn||(!this.panBlastFlight&&performance.now()<(this.authorityHoldUntil||0))){this.updateCamera(dt);return this.state();}
+  update(dt,emitState=true){
+    if(!this.enabled||this.awaitingSpawn||(!this.panBlastFlight&&performance.now()<(this.authorityHoldUntil||0))){this.updateCamera(dt);return emitState?this.state():undefined;}
     if(this.paintFlight&&this.role==='fighter'&&!this.panBlastFlight&&!this.vortexSpin&&!this.knockback&&!this.tidePush&&!this.whipPull){
-      if(this.status.freeze||this.status.root||performance.now()<(this.stunUntil||0)){this.updateCamera(dt);return this.state();}
-      return this.advancePaintFlight(dt);
+      if(this.status.freeze||this.status.root||performance.now()<(this.stunUntil||0)){this.updateCamera(dt);return emitState?this.state():undefined;}
+      return this.advancePaintFlight(dt,emitState);
     }
     if(this.panBlastFlight){
       // Hit stun cannot cancel the launch: steer/jump return only after
       // one big parabola and precisely three successively lower bounces.
-      this.advancePanBlast(dt);this.updateCamera(dt);return this.state();
+      this.advancePanBlast(dt);this.updateCamera(dt);return emitState?this.state():undefined;
     }
     if(this.tidePush){
      const push=this.tidePush,progress=Math.min(1,Math.max(0,(Date.now()-push.time)/push.durationMs)),delta=Math.max(0,progress-push.progress);
@@ -279,11 +313,11 @@ export class PlayerController{
        const point=vortexSpinPoint(spin,Date.now());
        if(point)this.stepHorizontal(point[0]-this.root.position.x,point[2]-this.root.position.z);
        this.root.rotation.y=spin.startYaw+Math.PI*4*Math.max(0,progress);
-       this.speed=0;this.animation='walk';this.updateCamera(dt);return this.state();
+       this.speed=0;this.animation='walk';this.updateCamera(dt);return emitState?this.state():undefined;
       }
     }
-    if(this.status.freeze&&this.role==='fighter'){this.speed=0;this.animation='idle';this.updateCamera(dt);return this.state();}
-    if(this.role==='fighter'&&performance.now()<(this.stunUntil||0)){this.animation='idle';this.updateCamera(dt);return this.state();}
+    if(this.status.freeze&&this.role==='fighter'){this.speed=0;this.animation='idle';this.updateCamera(dt);return emitState?this.state():undefined;}
+    if(this.role==='fighter'&&performance.now()<(this.stunUntil||0)){this.animation='idle';this.updateCamera(dt);return emitState?this.state():undefined;}
     const has=(a,b)=>this.keys.has(a)||this.keys.has(b);
     let x=Number(has('KeyD','ArrowRight'))-Number(has('KeyA','ArrowLeft'))+this.move.x;
     let z=Number(has('KeyS','ArrowDown'))-Number(has('KeyW','ArrowUp'))+this.move.y;
@@ -300,7 +334,7 @@ export class PlayerController{
       this.root.position.y=THREE.MathUtils.clamp(this.root.position.y+THREE.MathUtils.clamp(lift,-1,1)*10*dt,1.5,72);
       const r=Math.hypot(this.root.position.x,this.root.position.z);
       if(r>ARENA_RADIUS+20){this.root.position.x*=(ARENA_RADIUS+20)/r;this.root.position.z*=(ARENA_RADIUS+20)/r;}
-      this.updateCamera(dt);return this.state();
+      this.updateCamera(dt);return emitState?this.state():undefined;
     }
     // Destroyed rooftops can lose height while the player is standing still.
     // Recheck support every tick, not only after horizontal input: otherwise
@@ -327,7 +361,7 @@ export class PlayerController{
      }}
     // Apply suction after ordinary steering so outward input can resist it.
     this.advanceWhipPull(dt);
-    this.animation=!this.grounded?(this.velocityY<0&&this.fallStartY>=40&&!this.stats.impulse?'fall':'jump'):moving?'walk':'idle';this.updateCamera(dt);return this.state();
+    this.animation=!this.grounded?(this.velocityY<0&&this.fallStartY>=40&&!this.stats.impulse?'fall':'jump'):moving?'walk':'idle';this.updateCamera(dt);return emitState?this.state():undefined;
   }
   // GM middle-mouse orbit works even when movement and regular camera drag
   // are disabled by TransformControls / artwork or platform edit modes.
