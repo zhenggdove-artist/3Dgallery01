@@ -254,18 +254,19 @@ export class TempleUI extends EventTarget{
     const nativeButtons=e=>{
       // Reconcile on every TouchEvent, even if a previous terminal event
       // was lost or the next finger starts on a different control.
-      if(attackNative!==null&&!findTouch(e.touches,attackNative)){
+      if(attackNative!==null&&(!findTouch(e.touches,attackNative)||(e.type==='touchstart'&&findTouch(e.changedTouches,attackNative)))){
        const ended=findTouch(e.changedTouches,attackNative);
        finishAttack(e.type!=='touchend'||!ended);
       }
-      if(jumpNative!==null&&!findTouch(e.touches,jumpNative)){
+      if(jumpNative!==null&&(!findTouch(e.touches,jumpNative)||(e.type==='touchstart'&&findTouch(e.changedTouches,jumpNative)))){
        const id=jumpPointer;jumpNative=null;jumpPointer=null;releaseCapture(jump,id);
       }
+      if(attackNative===null&&attackType==='touch'&&attackPointer!==null&&!firstTouch(e.touches,charge))finishAttack(true);
+      if(jumpNative===null&&jumpPointer!==null&&!firstTouch(e.touches,jump)){const id=jumpPointer;jumpPointer=null;releaseCapture(jump,id);}
       if(e.type!=='touchstart')return;
       const a=firstTouch(e.changedTouches,charge),j=firstTouch(e.changedTouches,jump);
-      if(a&&attackNative===null){
+      if(a&&attackNative===null&&(attackPointer===null||attackType==='touch')){
        if(e.cancelable)e.preventDefault();
-       if(attackPointer!==null&&attackType!=='touch')return;
        const alreadyStarted=attackPointer!==null;
        attackNative=a.identifier;attackType='touch';
        if(!alreadyStarted)this.emit('attack-start');
