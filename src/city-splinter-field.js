@@ -92,7 +92,7 @@ export class CitySplinterField{
    mesh.name='Detailed flying '+type+' fragments';
    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
    mesh.frustumCulled=false;
-   mesh.count=cap;
+   mesh.count=0;mesh.visible=false;
    for(let i=0;i<cap;i++)mesh.setMatrixAt(i,zero);
    mesh.instanceMatrix.needsUpdate=true;
    root.add(mesh);
@@ -120,13 +120,14 @@ export class CitySplinterField{
  }
  update(dt){
   const delta=Math.max(0,Math.min(.10,dt)),dummy=this.dummy;
+  let active=0;
   for(const pool of this.items.values()){
-   let changed=false;
+   let count=0;
    for(let i=0;i<pool.cap;i++){
     const p=pool.records[i];if(!p)continue;
-    changed=true;p.age+=delta;
+    p.age+=delta;
     if(p.age>=3.25){
-     pool.records[i]=null;pool.mesh.setMatrixAt(i,zero);continue;
+     pool.records[i]=null;continue;
     }
     p.vy-=12.6*delta;
     p.x+=p.vx*delta;p.y+=p.vy*delta;p.z+=p.vz*delta;
@@ -135,22 +136,28 @@ export class CitySplinterField{
     dummy.position.set(p.x,p.y,p.z);
     dummy.rotation.set(p.rx,p.ry,p.rz);
     dummy.scale.setScalar(p.scale);
-    dummy.updateMatrix();pool.mesh.setMatrixAt(i,dummy.matrix);
+    dummy.updateMatrix();pool.mesh.setMatrixAt(count++,dummy.matrix);
    }
-   if(changed)pool.mesh.instanceMatrix.needsUpdate=true;
+   // Compact only live fragments in original slot order. Zero-scale slots
+   // were still submitting every detailed vertex even with no active combat.
+   // No particle is removed and no trajectory, capacity or lifetime changes.
+   pool.mesh.count=count;pool.mesh.visible=count>0;active+=count;
+   if(count){pool.mesh.instanceMatrix.clearUpdateRanges();pool.mesh.instanceMatrix.addUpdateRange(0,count*16);pool.mesh.instanceMatrix.needsUpdate=true;}
   }
+  this.active=active;
  }
  reset(){
   for(const pool of this.items.values()){
    pool.cursor=0;pool.records.fill(null);
    for(let i=0;i<pool.cap;i++)pool.mesh.setMatrixAt(i,zero);
-   pool.mesh.instanceMatrix.needsUpdate=true;
+   pool.mesh.count=0;pool.mesh.visible=false;pool.mesh.instanceMatrix.clearUpdateRanges();pool.mesh.instanceMatrix.needsUpdate=true;
   }
+  this.active=0;
  }
  dispose(){
   for(const pool of this.items.values()){
    pool.mesh.removeFromParent();
-   pool.mesh.geometry.dispose();pool.mesh.material.dispose();
+   pool.mesh.dispose();pool.mesh.geometry.dispose();pool.mesh.material.dispose();
   }
   this.items.clear();
  }
