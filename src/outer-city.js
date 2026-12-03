@@ -507,13 +507,17 @@ export class OuterCity{
   // and fog). These templates are normally detached and skipped at boot.
   const testLot=this.lots[0],group=new THREE.Group();group.name='City shader warmup';
   this.impactPlumes.setVisible(true);
+  // Keep all five real fragment programs and instance buffers warm before
+  // hiding their zero-scale slots in normal play.
+  const splinters=[...this.splinters.items.values()].map(p=>p.mesh);
+  for(const mesh of splinters){mesh.visible=true;mesh.count=1;}
   for(const part of ['windows-0-0','sign','pipes','sheets-awning','timber','tiles','stone','sheets-roof','pillars-0'])group.add(this.cloneFixture(testLot,part));
   for(const batch of this.scrapBatches){batch.visible=true;batch.count=1;batch.setMatrixAt(0,new THREE.Matrix4().makeTranslation(0,-1000,0));}
   group.position.copy(camera.position);group.position.y-=2;
   this.scene.add(group);
   const before=renderer.getRenderTarget(),target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType});
-  try{renderer.setRenderTarget(target);await renderer.compileAsync(this.scene,camera);for(const program of renderer.info.programs)program.getUniforms();}
-  finally{this.impactPlumes.setVisible(false);for(const batch of this.scrapBatches){batch.visible=false;batch.count=0;}renderer.setRenderTarget(before);group.removeFromParent();group.clear();target.dispose();}
+  try{renderer.setRenderTarget(target);await renderer.compileAsync(this.scene,camera);for(const program of renderer.info.programs)program.getUniforms();renderer.render(this.scene,camera);}
+  finally{this.impactPlumes.setVisible(false);for(const mesh of splinters){mesh.visible=false;mesh.count=0;}for(const batch of this.scrapBatches){batch.visible=false;batch.count=0;}renderer.setRenderTarget(before);group.removeFromParent();group.clear();target.dispose();}
  }
  // Distinct physical windows, signs, iron sheets and stone assemblies
  // remain detailed. Keep their complete geometry/material/texture once per
