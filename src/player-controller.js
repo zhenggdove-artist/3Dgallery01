@@ -117,7 +117,12 @@ export class PlayerController{
         for(const t of e.changedTouches){
           if(t.target!==this.canvas||!hasLive(nativeKey(t)))continue;
           if(!this.nativeCameraActive){
-            for(const [id,p] of this.pointers)if(p.type==='touch')this.pointers.delete(id);
+            for(const [id,p] of this.pointers)if(p.type==='touch'){
+              this.pointers.delete(id);
+              // Native touch ownership supersedes the pointer path. Release
+              // its actual capture too, not just its JS bookkeeping.
+              if(typeof id==='number')try{if(this.canvas.hasPointerCapture(id))this.canvas.releasePointerCapture(id);}catch{}
+            }
             this.nativeCameraActive=true;
             rebuildCameraGesture();
           }
