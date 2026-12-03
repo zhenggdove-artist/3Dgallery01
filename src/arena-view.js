@@ -500,6 +500,9 @@ export class TempleArena{
     // Use the physical local avatar as the distance origin, NOT the zoomable
     // camera. Held / airborne artworks still use their current world position.
     // No textures are regenerated and no shared player styling is changed.
+    // Stop outgoing decoders before starting incoming ones. This ordering
+    // prevents an abrupt teleport from briefly running both regions at once.
+    const starts=this.pendingArtworkVideoStarts??=[];starts.length=0;
     for(const root of this.artworks.values()){
      if(root.userData.titlePlate)updateArtworkTitleVisibility(root,viewerRoot?.position);
      const video=artworkVideoOwners.get(root);if(!video)continue;
@@ -521,8 +524,10 @@ export class TempleArena{
       }
      }else if(video.audioGain||video.audible){setArtworkVideoAudio(video,0,this.gameAudio);video.audible=false;video.nextAudioAt=0;}
      const wanted=root.visible&&!document.hidden&&(camera.position.distanceToSquared(root.position)<900||video.audible);
-     setArtworkVideoPlaying(video,wanted,audioNow);
+     if(wanted){if(!video.wanted||video.video.paused)starts.push(video);}
+     else setArtworkVideoPlaying(video,false,audioNow);
     }
+    const startNow=performance.now();for(const video of starts)setArtworkVideoPlaying(video,true,startNow);starts.length=0;
     if(this.monster?.visible&&this.world?.monster?.position){
       const before=this.monster.position.clone();
       // Durable Object snapshots arrive much slower than the render loop.
@@ -593,6 +598,28 @@ export class TempleArena{
   }
   retireIdleMediaScratch(now,manager){return retireVideoWorkerScratch(now,manager);}
   videoScratchDiagnostics(){return videoScratchDiagnostics();}
+  prepareArtworkNavigationMedia(camera,viewerRoot,view){
+   const now=performance.now(),radius=this.world?.audioSettings?.artworkVideo?.distance??20;
+   for(const root of this.artworks.values()){
+    const video=artworkVideoOwners.get(root);if(!video)continue;
+    video.nextAudioAt=0;
+    // Do not restart a decoder which will still be needed at the destination.
+    // The next ordinary update samples the exact audio gain before playback.
+    const pos=root.position,listener=viewerRoot?.position;
+    const audioPossible=!!(root.userData.record?.audioEnabled&&listener&&
+     (listener.x-pos.x)**2+(listener.z-pos.z)**2<radius*radius);
+    if(!root.visible||(!audioPossible&&camera.position.distanceToSquared(pos)>=900)){
+     setArtworkVideoAudio(video,0,this.gameAudio);video.audible=false;
+     setArtworkVideoPlaying(video,false,now);
+    }
+    if(video.copyVisible){
+     const p=root.userData.depthParts,eligible=root.visible&&p;
+     if(eligible)updateArtworkDepthMatrices(root,p);
+     const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));
+     if(!visible)updateArtworkVideoFrame(video,false);
+    }
+   }
+  }
   pauseArtworkVideos(){for(const roots of [this.artworks.values(),this.buildPreview?.children||[]])for(const root of roots){const video=artworkVideoOwners.get(root);if(video){setArtworkVideoAudio(video,0,this.gameAudio);video.audible=false;video.nextAudioAt=0;setArtworkVideoPlaying(video,false,performance.now());updateArtworkVideoFrame(video,false);}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
   artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.width,height:s.height,route:s.route,pending:!!s.capture,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,audioLevel:s.audioLevel||0,audioDistanceSamples:s.audioDistanceSamples||0,audioError:s.audioError||null,error:s.error}]:[];});}
   artworkRenderDefinitions(){
