@@ -35,7 +35,22 @@ function createFrame(panel){
  const canvas=document.createElement('canvas');canvas.className='wanted-perimeter';canvas.setAttribute('aria-hidden','true');panel.append(canvas);
  const ctx=canvas.getContext('2d');let style=normalizeZalgo(),sprites=[],slots=[],offset=0,last=0,raf=0,lastPaint=0,w=0,h=0,dpr=1,edge=18,path=null,active=false,mutations=0;
  const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
- function buildSprites(){const key=JSON.stringify([style.size,style.marks,style.color]);if(glyphAtlas?.key===key){sprites=glyphAtlas.sprites;return;}sprites=Array.from({length:96},()=>{const tile=document.createElement('canvas'),n=Math.ceil(style.size*4);tile.width=tile.height=n*2;const c=tile.getContext('2d');c.scale(2,2);c.font='bold '+style.size+'px monospace';c.textAlign='center';c.textBaseline='middle';const glyph=makeGlyph(style);c.fillStyle='#f5a4c9';c.fillText(glyph,n/2+1,n/2);c.fillStyle='#74b9ff';c.fillText(glyph,n/2-1,n/2);c.fillStyle=style.color;c.fillText(glyph,n/2,n/2);return {tile,n,glyph};});glyphAtlas={key,sprites};}
+ function buildSprites(){
+  const key=JSON.stringify([style.size,style.marks,style.color]);
+  if(glyphAtlas?.key===key){sprites=glyphAtlas.sprites;return;}
+  // One backing store instead of 96 independent WebKit Canvas2D contexts.
+  // Preserve each original 2x raster and transparent tile margin exactly.
+  const n=Math.ceil(style.size*4),pixels=n*2,stride=pixels+2,columns=12,rows=8;
+  const tile=document.createElement('canvas');tile.width=columns*stride;tile.height=rows*stride;
+  const c=tile.getContext('2d');if(!c){sprites=[];return;}
+  c.font='bold '+style.size+'px monospace';c.textAlign='center';c.textBaseline='middle';
+  sprites=Array.from({length:96},(_,i)=>{
+   const sx=(i%columns)*stride+1,sy=Math.floor(i/columns)*stride+1,glyph=makeGlyph(style);
+   c.save();c.beginPath();c.rect(sx,sy,pixels,pixels);c.clip();c.translate(sx,sy);c.scale(2,2);
+   c.fillStyle='#f5a4c9';c.fillText(glyph,n/2+1,n/2);c.fillStyle='#74b9ff';c.fillText(glyph,n/2-1,n/2);c.fillStyle=style.color;c.fillText(glyph,n/2,n/2);c.restore();
+   return {tile,n,glyph,sx,sy};
+  });glyphAtlas={key,sprites};
+ }
  function layout(){const width=panel.clientWidth,height=panel.clientHeight,pixelRatio=Math.min(2,window.devicePixelRatio||1),band=parseFloat(getComputedStyle(panel).getPropertyValue('--wanted-edge'))||18;if(!width||!height)return false;
   if(width!==w||height!==h||dpr!==pixelRatio||band!==edge||!path){w=width;h=height;dpr=pixelRatio;edge=band;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);path=roundedPerimeter(w,h,edge/2,style.radius);const count=Math.max(1,Math.min(420,Math.round(path.total/style.spacing)));slots=Array.from({length:count},()=>({id:Math.floor(Math.random()*sprites.length),next:Math.random()}));}
   return true;}
@@ -48,20 +63,20 @@ function createFrame(panel){
    for(let i=0;i<slots.length;i++){const slot=slots[i];if(!reduced&&style.mutation>0){slot.next-=dt*style.mutation;if(slot.next<=0){let next=Math.floor(Math.random()*sprites.length);if(next===slot.id)next=(next+1)%sprites.length;slot.id=next;slot.next=.5+Math.random();mutations++;}}
     const distance=offset+i*spacing,pos=path.at(distance),sprite=sprites[slot.id];if(!sprite)continue;
     const half=sprite.n/2,left=path.at(distance-half),right=path.at(distance+half),same=(a,b)=>Math.abs(Math.sin((a-b)/2))<.001;
-    if(!pos.corner&&!left.corner&&!right.corner&&same(left.angle,pos.angle)&&same(right.angle,pos.angle)){ctx.save();ctx.translate(pos.x,pos.y);ctx.rotate(pos.angle);ctx.drawImage(sprite.tile,-half,-half,sprite.n,sprite.n);ctx.restore();}
+    if(!pos.corner&&!left.corner&&!right.corner&&same(left.angle,pos.angle)&&same(right.angle,pos.angle)){ctx.save();ctx.translate(pos.x,pos.y);ctx.rotate(pos.angle);ctx.drawImage(sprite.tile,sprite.sx,sprite.sy,sprite.n*2,sprite.n*2,-half,-half,sprite.n,sprite.n);ctx.restore();}
     else{
      // Bend the glyph itself, not just its bounding box: sample successive
      // narrow sprite strips along the curved baseline and compress at corners.
      const strips=8,sw=sprite.n/strips,compression=pos.corner?1-style.squeeze/100*(pos.bend||0):1;
-     for(let j=0;j<strips;j++){const local=-half+(j+.5)*sw,pt=path.at(distance+local*compression);ctx.save();ctx.translate(pt.x,pt.y);ctx.rotate(pt.angle);ctx.drawImage(sprite.tile,j*sw*2,0,sw*2,sprite.n*2,-sw*compression/2-.25,-half,sw*compression+.5,sprite.n);ctx.restore();}
+     for(let j=0;j<strips;j++){const local=-half+(j+.5)*sw,pt=path.at(distance+local*compression);ctx.save();ctx.translate(pt.x,pt.y);ctx.rotate(pt.angle);ctx.drawImage(sprite.tile,sprite.sx+j*sw*2,sprite.sy,sw*2,sprite.n*2,-sw*compression/2-.25,-half,sw*compression+.5,sprite.n);ctx.restore();}
     }}
    ctx.restore();canvas.dataset.mutations=String(mutations);canvas.dataset.glyphs=String(slots.length);canvas.dataset.offset=String(offset);
   }
   if(active&&!reduced)raf=requestAnimationFrame(draw);
  }
- function stop(){active=false;if(raf)cancelAnimationFrame(raf);raf=0;last=0;lastPaint=0;if(panel.classList.contains('art-comment-window')||panel.classList.contains('player-social-window')){sprites=[];slots=[];path=null;canvas.width=canvas.height=1;}}
+ function stop(){active=false;if(raf)cancelAnimationFrame(raf);raf=0;last=0;lastPaint=0;sprites=[];slots=[];path=null;if(canvas.width!==1||canvas.height!==1)canvas.width=canvas.height=1;}
  function set(value){const next=normalizeZalgo(value),changed=JSON.stringify(next)!==JSON.stringify(style);if(changed||!sprites.length){const rebuild=!sprites.length||next.size!==style.size||next.marks!==style.marks||next.color!==style.color;const relayout=next.radius!==style.radius||next.spacing!==style.spacing;style=next;if(rebuild)buildSprites();if(relayout)path=null;canvas.dataset.settings=JSON.stringify(style);}
-  if(!active){active=true;draw(performance.now());}else if(reduced){lastPaint=0;draw(performance.now());}
+  if(!active){active=true;raf=requestAnimationFrame(draw);}else if(reduced){lastPaint=0;draw(performance.now());}
  }
  return {set,stop};
 }
