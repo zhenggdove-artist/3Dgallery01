@@ -181,7 +181,9 @@ export class TempleUI extends EventTarget{
     document.addEventListener('contextmenu',event=>{
       if(!editable(event.target)&&event.target?.closest?.('#game,#hud,#dock'))event.preventDefault();
     });
-    // Native gameplay owners prevent defaults only for their own touches.
+    document.addEventListener('touchstart',event=>{
+      if(mobileControl(event.target))event.preventDefault();
+    },{capture:true,passive:false});
     document.addEventListener('gesturestart',event=>{
       if(!editable(event.target)&&event.target?.closest?.('#game,#hud,#dock'))event.preventDefault();
     },{capture:true,passive:false});
@@ -221,63 +223,39 @@ export class TempleUI extends EventTarget{
       this.emit('join',{name:$('player-name').value.trim(),color:$('clothing-color').value,
         firebaseIdToken:this.firebaseIdToken,backendUrl:window.TEMPLE_CONFIG.backendUrl});
     });
-    const charge=$('attack-button'),jump=document.querySelector('[data-action=jump]');
-    // Pointer-only devices retain their original path. Native TouchList
-    // ownership is adopted independently for each gameplay button on iOS.
-    // A pointer cancel during a still-live touch must not cancel the action.
-    let attackPointer=null,attackNative=null,attackType=null,jumpPointer=null,jumpNative=null;
-    const findTouch=(list,id)=>{for(let i=0;i<list.length;i++)if(list[i].identifier===id)return list[i];return null;};
-    const firstTouch=(list,node)=>{for(let i=0;i<list.length;i++)if(node.contains(list[i].target))return list[i];return null;};
-    const releaseCapture=(node,id)=>{if(id!==null)try{if(node.hasPointerCapture(id))node.releasePointerCapture(id);}catch{}};
-    const finishAttack=(cancel)=>{
-      const pointer=attackPointer;attackPointer=null;attackNative=null;attackType=null;
-      releaseCapture(charge,pointer);this.emit(cancel?'attack-cancel':'attack-release');
+    const charge=$('attack-button');let attackPointer=null;
+    const cancelAttackPointer=()=>{
+      const pointer=attackPointer;attackPointer=null;
+      if(pointer!==null)try{if(charge.hasPointerCapture(pointer))charge.releasePointerCapture(pointer);}catch{}
+      this.emit('attack-cancel');
     };
-    const cancelAttackPointer=()=>{finishAttack(true);const id=jumpPointer;jumpPointer=null;jumpNative=null;releaseCapture(jump,id);};
     charge.onpointerdown=event=>{
-      event.preventDefault();if(attackPointer!==null||attackNative!==null)return;
-      attackPointer=event.pointerId;attackType=event.pointerType;
+      event.preventDefault();if(attackPointer!==null)return;
+      // Capture can fail on WebKit after a simultaneous joystick touch.
+      // Window release handlers still guarantee the matching end event.
+      attackPointer=event.pointerId;
       try{charge.setPointerCapture(event.pointerId);}catch{}
       this.emit('attack-start');
     };
     const endAttack=(event,cancel=false)=>{
-      if(event.pointerId!==attackPointer||attackNative!==null)return;
-      finishAttack(cancel);
+      if(event.pointerId!==attackPointer)return;
+      attackPointer=null;this.emit(cancel?'attack-cancel':'attack-release');
     };
     addEventListener('pointerup',e=>endAttack(e),true);
     addEventListener('pointercancel',e=>endAttack(e,true),true);
+    // Keep the element handlers as well as the global fallback; endAttack is idempotent.
     charge.onpointerup=e=>endAttack(e);
     charge.onpointercancel=charge.onlostpointercapture=e=>endAttack(e,true);
-    jump.onpointerdown=e=>{e.preventDefault();if(jumpNative!==null)return;jumpPointer=e.pointerType==='touch'?e.pointerId:null;try{jump.setPointerCapture(e.pointerId);}catch{}this.emit('jump');};
-    const endJump=e=>{if(jumpNative===null&&jumpPointer===e.pointerId)jumpPointer=null;};
-    for(const type of ['pointerup','pointercancel','lostpointercapture'])addEventListener(type,endJump,true);
-    const nativeButtons=e=>{
-      // Reconcile on every TouchEvent, even if a previous terminal event
-      // was lost or the next finger starts on a different control.
-      if(attackNative!==null&&(!findTouch(e.touches,attackNative)||(e.type==='touchstart'&&findTouch(e.changedTouches,attackNative)))){
-       const ended=findTouch(e.changedTouches,attackNative);
-       finishAttack(e.type!=='touchend'||!ended);
-      }
-      if(jumpNative!==null&&(!findTouch(e.touches,jumpNative)||(e.type==='touchstart'&&findTouch(e.changedTouches,jumpNative)))){
-       const id=jumpPointer;jumpNative=null;jumpPointer=null;releaseCapture(jump,id);
-      }
-      if(attackNative===null&&attackType==='touch'&&attackPointer!==null&&!firstTouch(e.touches,charge))finishAttack(true);
-      if(jumpNative===null&&jumpPointer!==null&&!firstTouch(e.touches,jump)){const id=jumpPointer;jumpPointer=null;releaseCapture(jump,id);}
-      if(e.type!=='touchstart')return;
-      const a=firstTouch(e.changedTouches,charge),j=firstTouch(e.changedTouches,jump);
-      if(a&&attackNative===null&&(attackPointer===null||attackType==='touch')){
-       if(e.cancelable)e.preventDefault();
-       const alreadyStarted=attackPointer!==null;
-       attackNative=a.identifier;attackType='touch';
-       if(!alreadyStarted)this.emit('attack-start');
-      }
-      if(j&&jumpNative===null){
-       if(e.cancelable)e.preventDefault();
-       const alreadyStarted=jumpPointer!==null;jumpNative=j.identifier;
-       if(!alreadyStarted)this.emit('jump');
-      }
-    };
-    for(const type of ['touchstart','touchmove','touchend','touchcancel'])addEventListener(type,nativeButtons,{capture:true,passive:type!=='touchstart'});
+    // A native touch ending with no remaining finger on A is authoritative
+    // even when Safari omits the corresponding pointer terminal event.
+    for(const type of ['touchend','touchcancel'])addEventListener(type,e=>{
+      if(attackPointer===null||!Array.from(e.changedTouches).some(t=>charge.contains(t.target))||Array.from(e.touches).some(t=>charge.contains(t.target)))return;
+      const pointer=attackPointer;attackPointer=null;
+      try{if(charge.hasPointerCapture(pointer))charge.releasePointerCapture(pointer);}catch{}
+      this.emit(type==='touchcancel'?'attack-cancel':'attack-release');
+    },{capture:true,passive:true});
+    const jump=document.querySelector('[data-action=jump]');
+    jump.onpointerdown=e=>{e.preventDefault();try{jump.setPointerCapture(e.pointerId);}catch{}this.emit('jump');};
     jump.onclick=e=>{if(e.detail===0)this.emit('jump');e.stopPropagation();};
     addEventListener('keydown',event=>{if(!this.photoMode&&this.self&&!this.panelName&&event.code==='KeyQ'&&!event.repeat&&!/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName)){event.preventDefault();this.emit('attack-start');}});
     addEventListener('keyup',event=>{if(event.code==='KeyQ')this.emit('attack-release');});for(const type of ['blur','pagehide','orientationchange','gm-mobile-preview-beforechange'])addEventListener(type,cancelAttackPointer);document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAttackPointer();});
