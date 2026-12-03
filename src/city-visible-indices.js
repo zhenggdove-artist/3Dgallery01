@@ -26,16 +26,20 @@ export class CityVisibilityTree{
    return this.boxes.length;
   }
   const planes=frustum.planes;
+  // Cache plane coefficients and signs for the full tree traversal. The
+  // camera changes once per pass, not once per building/vegetation tile.
+  const px=this.planeX??=new Float64Array(6),py=this.planeY??=new Float64Array(6),pz=this.planeZ??=new Float64Array(6),pc=this.planeC??=new Float64Array(6),pm=this.planeMargin??=new Float64Array(6),sign=this.planeSign??=new Uint8Array(6);
+  for(let j=0;j<6;j++){const {normal:n,constant:c}=planes[j];px[j]=n.x;py[j]=n.y;pz[j]=n.z;pc[j]=c;pm[j]=1e-10*Math.abs(c);sign[j]=(n.x>0?1:0)|(n.y>0?2:0)|(n.z>0?4:0);}
   const classify=(box,mask,leaf=false)=>{
    const a=box.min,b=box.max,epsilon=leaf?0:1e-10*(1+Math.max(Math.abs(a.x),Math.abs(b.x),Math.abs(a.y),Math.abs(b.y),Math.abs(a.z),Math.abs(b.z)));
    for(let j=0;j<6;j++){
     const bit=1<<j;if(!(mask&bit))continue;
-    const plane=planes[j],n=plane.normal;
-    const positive=n.x*(n.x>0?b.x:a.x)+n.y*(n.y>0?b.y:a.y)+n.z*(n.z>0?b.z:a.z)+plane.constant;
+    const x=px[j],y=py[j],z=pz[j],constant=pc[j],bits=sign[j];
+    const positive=x*(bits&1?b.x:a.x)+y*(bits&2?b.y:a.y)+z*(bits&4?b.z:a.z)+constant;
     if(positive<0)return -1;
     if(leaf)continue;
-    const negative=n.x*(n.x>0?a.x:b.x)+n.y*(n.y>0?a.y:b.y)+n.z*(n.z>0?a.z:b.z)+plane.constant;
-    const margin=epsilon+1e-10*Math.abs(plane.constant);
+    const negative=x*(bits&1?a.x:b.x)+y*(bits&2?a.y:b.y)+z*(bits&4?a.z:b.z)+constant;
+    const margin=epsilon+pm[j];
     if(negative>margin)mask&=~bit;
    }
    return mask;
