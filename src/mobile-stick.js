@@ -6,22 +6,25 @@ const bindings=new WeakMap();
 export function bindMobileStick(stick,{enabled,write,win=window,doc=document,nativeTouch=('ontouchstart' in win||typeof win.TouchEvent==='function'&&win.navigator?.maxTouchPoints>0)}){
  bindings.get(stick)?.dispose();
  const knob=stick.firstElementChild;
- let owner=null;
+ let owner=null,metrics=null;
  const listeners=[];
  function listen(target,type,fn,options){
   target.addEventListener(type,fn,options);
   listeners.push(()=>target.removeEventListener(type,fn,options));
  }
  function reset(){
-  const old=owner;owner=null;
+  const old=owner;owner=null;metrics=null;
   if(old)stick.classList?.remove('stick-held');
   write(0,0);knob.style.transform='';
   if(old?.kind==='pointer')try{if(stick.hasPointerCapture(old.id))stick.releasePointerCapture(old.id);}catch{}
  }
  function move(x,y){
   if(!enabled()||!Number.isFinite(x)||!Number.isFinite(y)){reset();return;}
-  const r=stick.getBoundingClientRect(),scale=viewScale(),dx=(x-r.left-r.width/2)/scale,dy=(y-r.top-r.height/2)/scale;
-  const radius=Math.max(20,(r.width/scale-knob.offsetWidth)/2-4);
+  // The fixed joystick's geometry is invariant during a gesture; its
+  // animated knob transform does not change the control's hit geometry.
+  // Avoid forcing a synchronous layout read after every touchmove write.
+  if(!metrics){const r=stick.getBoundingClientRect(),scale=viewScale();metrics={x:r.left+r.width/2,y:r.top+r.height/2,scale,radius:Math.max(20,(r.width/scale-knob.offsetWidth)/2-4)};}
+  const {x:cx,y:cy,scale,radius}=metrics,dx=(x-cx)/scale,dy=(y-cy)/scale;
   const f=radius/Math.max(radius,Math.hypot(dx,dy));
   write(dx*f/radius,dy*f/radius);knob.style.transform='translate('+dx*f+'px,'+dy*f+'px)';
  }
@@ -77,7 +80,11 @@ export function bindMobileStick(stick,{enabled,write,win=window,doc=document,nat
  listen(stick,'lostpointercapture',pointerEnd);
  for(const type of ['blur','pagehide','orientationchange'])listen(win,type,reset);
  listen(doc,'visibilitychange',()=>{if(doc.hidden)reset();});
- const binding={reset,dispose(){reset();for(const off of listeners)off();if(bindings.get(stick)===binding)bindings.delete(stick);}};
+ const invalidate=()=>{metrics=null;};
+ for(const type of ['resize','scroll','gm-mobile-preview-change'])listen(win,type,invalidate,true);
+ if(win.visualViewport){listen(win.visualViewport,'resize',invalidate);listen(win.visualViewport,'scroll',invalidate);}
+ const observer=typeof win.ResizeObserver==='function'?new win.ResizeObserver(invalidate):null;observer?.observe(stick);observer?.observe(knob);
+ const binding={reset,dispose(){reset();observer?.disconnect();for(const off of listeners)off();if(bindings.get(stick)===binding)bindings.delete(stick);}};
  bindings.set(stick,binding);
  return binding;
 }
