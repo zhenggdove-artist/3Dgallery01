@@ -94,6 +94,38 @@ export function moveWantedArtwork(draft,index,direction){
  if(index<0||index>=draft.length||next<0||next>=draft.length)return false;
  [draft[index],draft[next]]=[draft[next],draft[index]];return true;
 }
+// Keep the selection controls and dot nodes stable. Arrow presses and jump
+// confirmation update only the changed marker, title, and disabled state.
+const pickerViews=new WeakMap();
+export function updateWantedPicker(node,ids,target,current,title,busy){
+ let view=pickerViews.get(node);
+ if(!view){
+  node.innerHTML='<button type="button" data-wanted-step="-1" aria-label="Previous artwork">&lt;</button><div class="wanted-art-dots" role="group" aria-label="Artwork selection"></div><button type="button" data-wanted-step="1" aria-label="Next artwork">&gt;</button><small class="wanted-art-target-title" data-i18n-ignore aria-live="polite"></small><small class="wanted-art-index" aria-live="polite"></small>';
+  view={dots:node.querySelector('.wanted-art-dots'),previous:node.querySelector('[data-wanted-step="-1"]'),next:node.querySelector('[data-wanted-step="1"]'),title:node.querySelector('.wanted-art-target-title'),index:node.querySelector('.wanted-art-index'),ids:[],markers:[]};
+  pickerViews.set(node,view);
+ }
+ const changed=view.ids.length!==ids.length||ids.some((id,i)=>id!==view.ids[i]);
+ if(changed){
+  const fragment=document.createDocumentFragment(),markers=[];
+  for(const id of ids){const dot=document.createElement('span');dot.className='wanted-art-dot';fragment.append(dot);markers.push(dot);}
+  view.dots.replaceChildren(fragment);view.ids=ids.slice();view.markers=markers;view.target=undefined;view.current=undefined;
+ }
+ const index=ids.indexOf(target);
+ if(changed||view.target!==target||view.current!==current){
+  const affected=changed?ids.map((_,i)=>i):new Set([ids.indexOf(view.target),ids.indexOf(view.current),index,ids.indexOf(current)]);
+  for(const i of affected){if(i<0)continue;const dot=view.markers[i],isCurrent=ids[i]===current,isTarget=ids[i]===target;
+   dot.classList.toggle('is-current',isCurrent);dot.classList.toggle('is-target',isTarget);
+   dot.setAttribute('aria-label','Artwork '+(i+1)+(isCurrent?' · current':'')+(isTarget?' · selected':''));
+  }
+  view.target=target;view.current=current;
+ }
+ const disabled=ids.length<2||!!busy;
+ if(view.previous.disabled!==disabled)view.previous.disabled=disabled;
+ if(view.next.disabled!==disabled)view.next.disabled=disabled;
+ if(view.title.textContent!==title)view.title.textContent=title;
+ const count=(index<0?'0':index+1)+' / '+ids.length;
+ if(view.index.textContent!==count)view.index.textContent=count;
+}
 export function bindWantedList(ui,network,jump,action){
  let page=0,requestId=0,data=null,edit=false,admin=false,objectURL=null,crop={x:50,y:50},artPage=0,previewCount=0,previewPage=0,backgroundPreview=null,backgroundCrop={x:50,y:50},backgroundZoom=1,listSeed=0,saving=false,jumping=false,selection=null,lastArtwork=null,lastJumpAt=-Infinity,orderDraft=null,orderBusy=false;
  const active=()=>ui.panelName===(admin?'wanted-gm':'wanted');
@@ -175,15 +207,11 @@ export function bindWantedList(ui,network,jump,action){
   const ids=artistIds(s.key);
   s.ids=ids;
   if(!ids.includes(s.target))s.target=ids[0]||null;
-  const index=ids.indexOf(s.target);
   // Use the selected ID, never the blue/current marker. Titles travel with
   // the existing list response; live layout edits take precedence.
   const id=s.target,world=ui.world;
   const title=id?(world?.artworkLayout?.[id]?.title||world?.customArtworks?.find(a=>a.id===id)?.title||data?.entries?.find(v=>v.key===s.key)?.artworkSummaries?.find(a=>a.id===id)?.title||id):'';
-  s.node.innerHTML='<button type="button" data-wanted-step="-1" aria-label="Previous artwork" '+(ids.length<2||jumping?'disabled':'')+'>&lt;</button><div class="wanted-art-dots" role="group" aria-label="Artwork selection">'+ids.map((id,i)=>{
-   const current=id===lastArtwork,target=id===s.target;
-   return '<span class="wanted-art-dot'+(current?' is-current':'')+(target?' is-target':'')+'" aria-label="Artwork '+(i+1)+(current?' · current':'')+(target?' · selected':'')+'"></span>';
-  }).join('')+'</div><button type="button" data-wanted-step="1" aria-label="Next artwork" '+(ids.length<2||jumping?'disabled':'')+'>&gt;</button><small class="wanted-art-target-title" data-i18n-ignore aria-live="polite">'+esc(title)+'</small><small class="wanted-art-index" aria-live="polite">'+(index<0?'0':index+1)+' / '+ids.length+'</small>';
+  updateWantedPicker(s.node,ids,s.target,lastArtwork,title,jumping);
  }
  function openSelection(button,key){
   clearSelection();
@@ -191,7 +219,7 @@ export function bindWantedList(ui,network,jump,action){
   const node=document.createElement('div');node.className='wanted-art-picker';button.after(node);
   const previous=ids.indexOf(lastArtwork);
   selection={key,node,ids,target:ids[previous<0?0:(previous+1)%ids.length],openedAt:performance.now()};
-  paintSelection(selection);
+  ui.emit('wanted-memory-stage',{stage:'picker-open',name:'wanted'});paintSelection(selection);
  }
  async function confirmSelection(button,key,event){
   if(jumping)return;
@@ -202,7 +230,7 @@ export function bindWantedList(ui,network,jump,action){
   const target=s.target;
   if(!artistIds(key).includes(target)){paintSelection(s);ui.toast('Artwork list changed. Select again.');return;}
   const sentAt=performance.now();if(sentAt-lastJumpAt<5000){ui.toast('Wait 5 seconds between jumps');return;}
-  jumping=true;button.disabled=true;paintSelection(s);let arrived=false;
+  jumping=true;button.disabled=true;paintSelection(s);ui.emit('wanted-memory-stage',{stage:'jump-request',name:'wanted'});let arrived=false;
   try{
    const result=await api({action:'jump',key,id:target});
    if(result.destination?.id!==target)throw Error('Selected artwork destination was not confirmed');

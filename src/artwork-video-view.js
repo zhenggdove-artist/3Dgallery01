@@ -218,6 +218,13 @@ export function updateArtworkVideoFrame(s,visible){
  }
  scheduleCapture(s);return !!ready;
 }
+// A region jump may need both the old and new full-resolution video
+// textures in the same frame. Release only confirmed invisible, distant
+// outgoing GPU allocations. Retained native pixels are unchanged.
+export function retireOutgoingArtworkVideoTexture(s){
+ if(!s||s.disposed||s.copyVisible||s.capture||!s.texture||s.gpuDormant)return false;
+ s.texture.dispose();s.gpuDormant=true;return true;
+}
 // Retire only redundant extraction scratch and invisible GPU allocations,
 // never the retained native pixels, decoder clock or visible GPU texture.
 export function retireArtworkVideoScratch(s,now,manager){
