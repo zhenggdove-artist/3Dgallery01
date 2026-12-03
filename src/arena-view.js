@@ -618,7 +618,7 @@ export class TempleArena{
      const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));
      if(!visible){
       updateArtworkVideoFrame(video,false);
-      if(!audioPossible&&p&&farMesh(p.front,view,12,true)&&farMesh(p.back,view,12,true)&&farMesh(p.side,view,12,true))retireOutgoingArtworkVideoTexture(video);
+      if(!audioPossible&&eligible&&farMesh(p.front,view,12,true)&&farMesh(p.back,view,12,true)&&farMesh(p.side,view,12,true))retireOutgoingArtworkVideoTexture(video);
      }
     }
    }
