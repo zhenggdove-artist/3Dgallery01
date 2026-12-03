@@ -97,7 +97,7 @@ export class PlayerController{
     // Switch ownership only on a real canvas touchstart, leaving mouse and
     // pointer-only devices on their existing path. Never match by proximity.
     const nativeKey=t=>'touch:'+t.identifier;
-    const nativeCameraEvent=e=>{
+    const reconcileTouches=e=>{
       // Native events bypass capture-phase gun/paint pointer consumers.
       // Do not let a second camera handler alter their authored sensitivity.
       if(!this.enabled||this.cameraInputBlocked?.()){
@@ -136,7 +136,7 @@ export class PlayerController{
       if(!this.pointers.size)this.nativeCameraActive=false;
     };
     for(const event of ['touchstart','touchmove','touchend','touchcancel'])
-      addEventListener(event,nativeCameraEvent,{capture:true,passive:true});
+      addEventListener(event,reconcileTouches,{capture:true,passive:true});
     this.canvas.addEventListener('wheel',e=>{if(!this.enabled)return;e.preventDefault();this.wantedArtworkView=null;this.distance=THREE.MathUtils.clamp(this.distance+e.deltaY*.015,3,50);},{passive:false});
     if(stick)this.mobileStick=bindMobileStick(stick,{enabled:()=>this.enabled,write:(x,y)=>{if(Math.hypot(x,y)>.1)this.wantedArtworkView=null;this.move.set(x,y);}});
   }
