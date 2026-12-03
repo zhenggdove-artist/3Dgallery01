@@ -1,3 +1,4 @@
+import {useStablePaintPixels} from './paint-texture-source.js';
 import * as THREE from 'three';
 import {registerRenderOwner,releaseWearable} from './shared-render-resources.js';
 // The live media surface must never be imported by the WebGL renderer.
@@ -77,7 +78,9 @@ export function flipVideoRows(pixels,width,height,scratch=null){
 async function fallbackPixels(s,width,height,generation){
  if(captureObsolete(s,generation))throw Error('Video frame superseded');
  let bitmap=null;
- if(typeof createImageBitmap==='function'){try{bitmap=await captureBitmap(s.video);}catch{}}
+ // On Apple WebKit the fallback canvas already reads the decoded video.
+ // Avoid a second full-resolution native ImageBitmap alongside that canvas.
+ if(!useStablePaintPixels()&&typeof createImageBitmap==='function'){try{bitmap=await captureBitmap(s.video);}catch{}}
  try{
   await new Promise(resolve=>setTimeout(resolve,0));
   if(captureObsolete(s,generation))throw Error('Video frame superseded');
@@ -96,6 +99,7 @@ async function fallbackPixels(s,width,height,generation){
   if(!ctx)throw Error('Video fallback canvas unavailable');
   scratch.lastUsed=performance.now();
   ctx.globalCompositeOperation='copy';ctx.drawImage(bitmap||s.video,0,0,width,height);
+  bitmap?.close();bitmap=null;
   if(scratch.row?.length!==width*4)scratch.row=new Uint8Array(width*4);
   return flipVideoRows(ctx.getImageData(0,0,width,height).data,width,height,scratch.row);
  }finally{bitmap?.close();}

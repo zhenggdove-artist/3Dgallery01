@@ -14,6 +14,8 @@ self.onmessage=({data:{id,source,width,height,retireScratch}})=>{
    canvas.width=0;canvas.height=fit?h:height;canvas.width=fit?w:width;
   }
   ctx.globalCompositeOperation='copy';ctx.drawImage(source,0,0,width,height);
+  // Release the transferable native frame before allocating the full RGBA readback.
+  source?.close?.();source=null;
   const pixels=ctx.getImageData(0,0,width,height).data,stride=width*4;
   if(!row||row.length!==stride)row=new Uint8Array(stride);
   // DataTexture flipY is false: keep the same UV orientation as CanvasTexture.

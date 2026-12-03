@@ -1,3 +1,4 @@
+import {snapshotLabelTexture} from './paint-texture-source.js';
 import {loadGifArtwork,artworkGifOwners,releaseGifArtwork} from './artwork-gif-view.js';
 import {createArtworkVideo,releaseArtworkVideo} from './artwork-video-view.js';
 import * as THREE from 'three';
@@ -149,7 +150,7 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
  }
  if(prior){
   prior.removeFromParent();
-  prior.traverse(node=>{const tex=node.material?.map;const image=tex?.image;tex?.dispose();if(tex?.isCanvasTexture&&image){image.width=image.height=0;}node.material?.dispose();});
+  prior.traverse(node=>{const tex=node.material?.map;const image=tex?.image;tex?.dispose();if(tex?.isCanvasTexture&&image){image.width=image.height=0;}else if(tex?.isDataTexture&&image){image.data=null;}node.material?.dispose();});
   delete root.userData.titlePlate;
  }
  root.userData.titlePlateSignature=signature;root.userData.titlePlatePixelsSignature=pixelsSignature;
@@ -158,7 +159,7 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
  if(!ctx)return null;
  canvas.width=4;canvas.height=4;
  ctx.fillStyle=backdrop;ctx.fillRect(0,0,canvas.width,canvas.height);
- const backgroundTexture=new THREE.CanvasTexture(canvas);
+ const backgroundTexture=snapshotLabelTexture(THREE,canvas);
  backgroundTexture.colorSpace=THREE.SRGBColorSpace;
  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({
   map:backgroundTexture,transparent:true,opacity:1,depthTest:false,depthWrite:false,toneMapped:false
@@ -186,7 +187,8 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
    textCtx.fillText(rows[i],512,center+(i-(rows.length-1)/2)*lineHeight,940);
   if(author){textCtx.font='32px system-ui, sans-serif';textCtx.fillText(author,512,Math.min(298,center+(rows.length-1)*lineHeight/2+55),940);}
  }
- const textTexture=new THREE.CanvasTexture(textCanvas);
+ const textAspect=textCanvas.height/textCanvas.width;
+ const textTexture=snapshotLabelTexture(THREE,textCanvas);
  textTexture.colorSpace=THREE.SRGBColorSpace;
  textTexture.minFilter=THREE.LinearFilter;textTexture.generateMipmaps=false;
  const textSprite=new THREE.Sprite(new THREE.SpriteMaterial({
@@ -197,7 +199,7 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
  sprite.userData.textSprite=textSprite;
  // The text's world-size stays constant when the parent background grows.
  const textWorldWidth=3.5*fontSize/44;
- const textWorldHeight=textWorldWidth*textCanvas.height/textCanvas.width;
+ const textWorldHeight=textWorldWidth*textAspect;
  sprite.scale.set(width,height,1);
  textSprite.scale.set(textWorldWidth/width,textWorldHeight/height,1);
  if(!Number.isFinite(root.userData.titlePlateBaseY)){
@@ -220,7 +222,7 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
 
 export function releaseArtworkTitlePixels(root){
  const plate=root?.userData?.titlePlate;if(!plate)return;
- plate.traverse(o=>{const t=o.material?.map;if(t?.isCanvasTexture&&t.image){t.image.width=t.image.height=0;}});
+ plate.traverse(o=>{const t=o.material?.map;if(t?.isCanvasTexture&&t.image){t.image.width=t.image.height=0;}else if(t?.isDataTexture&&t.image){t.image.data=null;}});
 }
 
 export function disposeArtworkRoot(root){
