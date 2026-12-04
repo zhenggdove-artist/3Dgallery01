@@ -627,8 +627,15 @@ export class OuterCity{
   });
  }
  selectNearbyBasis(x,z){
-  const nearest=this.lots.map(lot=>({index:lot.index,dist:(lot.x-x)**2+(lot.z-z)**2}))
-   .sort((a,b)=>a.dist-b.dist).slice(0,this.mobile?12:32);
+  // Lots are immutable; a stationary camera has exactly the same nearest
+  // ordering. Recheck the live caches below, not the full 432-lot sort.
+  let selection=this.nearbyBasisSelection;
+  if(!selection||selection.x!==x||selection.z!==z||selection.lots!==this.lots){
+   const nearest=this.lots.map(lot=>({index:lot.index,dist:(lot.x-x)**2+(lot.z-z)**2}))
+    .sort((a,b)=>a.dist-b.dist).slice(0,this.mobile?12:32);
+   selection=this.nearbyBasisSelection={x,z,lots:this.lots,nearest};
+  }
+  const nearest=selection.nearest;
   this.basisIdleQueue=(this.gpuPose?[]:nearest).map(item=>item.index)
    .filter(index=>!this.deformationBasis.has(index));
   // Prime the most likely next detached fixtures only during idle time.
