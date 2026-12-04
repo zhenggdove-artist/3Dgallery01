@@ -43,12 +43,24 @@ test('claw encloses actual head, opens and closes while idle, and swings plush p
  drive(r,root,8,.1,.4);assert.ok(Math.abs(c.crane.rotation.x)+Math.abs(c.crane.rotation.z)>.05);
  assert.ok(c.piles.some(p=>Math.abs(p.rotation.x)+Math.abs(p.rotation.z)>.03));assert.equal(c.jaws.length,3);disposeOutfit(r);
 }));
-test('portable toilet emits two bounded batches at rest and in the air, moves its door, clears on teleport',()=>withCanvas(()=>{
+test('portable toilet reuses two compact continuous liquid tubes, flows down on jumps and clears on teleport',()=>withCanvas(()=>{
  const {root,model}=rig(),r=attachOutfit(T,model,itemById('outfit-portable-toilet-disguise')),d=r.extraStreetMotion;
  animateOutfit(r,0,root,.1);for(let i=1;i<=8;i++)animateOutfit(r,i*.1,root,.1);
- assert.equal(d.batches.length,2);assert.ok(d.batches.every(b=>b.particles.length===24&&b.mesh.count>0));
+ const streams=r.portableToilet.streams;assert.equal(d.batches.length,0);assert.equal(streams.length,2);
+ for(const {jet} of streams){assert.equal(jet.n*jet.sides*jet.streams,128);assert.equal(jet.drops.count,8);assert.ok(jet.mesh.visible);assert.ok(jet.mesh.geometry.attributes.position.array.every(Number.isFinite));assert.ok(jet.mesh.geometry.attributes.normal.array.every(Number.isFinite));assert.ok(jet.mesh.geometry.index.count>0);}
+ const length=streams[0].jet.profile.length;
  drive(r,root,7,.1,.8);assert.ok(Math.abs(r.portableToilet.door.rotation.y)>.01);
  root.userData.current='jump';root.position.y+=.8;animateOutfit(r,1.6,root,.1);
- assert.ok(d.batches.some(b=>b.particles.some(p=>p.age<p.life&&p.v.y<0)));
- root.position.x+=20;animateOutfit(r,1.7,root,.1);assert.ok(d.batches.every(b=>b.mesh.count===0));disposeOutfit(r);
+ for(const {jet} of streams){assert.ok(jet.profile.length>length);const a=jet.mesh.geometry.attributes.position;assert.ok(a.getY(a.count-1)<a.getY(0)-.25);}
+ root.position.x+=20;animateOutfit(r,1.7,root,.1);assert.ok(streams.every(({jet})=>!jet.mesh.visible&&jet.drops.count===0));disposeOutfit(r);
+}));
+test('Taiwan sign and toilet paint are static shared textures with exact menu and GG stickers',()=>withCanvas(()=>{
+ const canvasText=[];const doc=globalThis.document,create=doc.createElement;doc.createElement=()=>{const canvas=create();const context=canvas.getContext();context.fillText=(s)=>canvasText.push(s);canvas.getContext=()=>context;return canvas;};
+ const a=rig(),b=rig(),c=rig();const sign=attachOutfit(T,a.model,itemById('outfit-gg-betel-sign-disguise')),another=attachOutfit(T,b.model,itemById('outfit-gg-betel-sign-disguise'));
+ assert.equal(sign.betelSign.panel.map,another.betelSign.panel.map);
+ for(const ch of '菁仔多粒普通大口特幼')assert.ok(canvasText.includes(ch),ch);
+ const before=canvasText.length,toilet=attachOutfit(T,c.model,itemById('outfit-portable-toilet-disguise'));
+ assert.ok(canvasText.slice(before).filter(s=>s==='GG').length>=30);assert.ok(!canvasText.slice(before).includes('NO WC'));
+ const count=canvasText.length;animateOutfit(sign,0,a.root,.1);animateOutfit(toilet,0,c.root,.1);drive(toilet,c.root,8,.1);assert.equal(canvasText.length,count);
+ disposeOutfit(sign);disposeOutfit(another);disposeOutfit(toilet);
 }));
