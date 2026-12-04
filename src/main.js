@@ -1134,7 +1134,7 @@ function syncWorld(){if(!world)return;playerSocial.sync(world);artworkComments.s
  if(!previous||world.audioSettings!==previous.audioSettings)audio.setVolumes(world.audioSettings||{});
  if(world.musicVersion&&world.musicVersion!==previous?.musicVersion)audio.setUploadedMusic(network.base,world.musicVersion);
  if(!previous||world.customArtworks!==previous.customArtworks)
-  arena.loadCustomArtworks(world.customArtworks,network.base,{background:true}).catch(error=>ui.toast(error.message));
+  arena.loadCustomArtworks(world.customArtworks,network.base,{background:true,layouts:world.artworkLayout}).catch(error=>ui.toast(error.message));
  if(!previous||world.damageEvents!==previous.damageEvents)damageNumbers.receive(world.damageEvents);
  arena.sync(world,players);
  wallPainter.sync3D(world);
@@ -1198,10 +1198,18 @@ async function confirmBuildPlacement(){
  if(!draft.valid)return ui.toast('CANNOT BUILD HERE');
  // All inputs (E, PLACE and mobile A) converge on this synchronous lock.
  draft.publishing=true;const button=document.getElementById('build-confirm');if(button)button.disabled=true;
+ const preview=arena.buildPreview;
+ if(preview){
+  preview.userData.publishOwner=self?.key;
+  preview.userData.publishKnownIds=new Set((world?.customArtworks||[]).map(a=>a.id));
+ }
  try{
   const result=await sendAction('publish-art-bomb',{requestId:draft.requestId,artwork:{title:draft.artwork?.title,author:draft.artwork?.author,mediaId:draft.artwork?.mediaId,audioEnabled:draft.artwork?.audioEnabled===true,position:[draft.position[0],draft.position[1]+1.5*(draft.artwork?.size||1),draft.position[2]],appearance:{labelBackground:draft.artwork?.labelBackground||'#000000'}},size:draft.artwork?.size});
   if(result&&buildPlacement===draft){draft.publishing=false;cancelBuildPlacement();}
- }finally{draft.publishing=false;if(button)button.disabled=false;}
+ }finally{
+  if(preview){delete preview.userData.publishOwner;delete preview.userData.publishKnownIds;}
+  draft.publishing=false;if(button)button.disabled=false;
+ }
 }
 function cancelBuildPlacement(){if(buildPlacement?.publishing)return;buildPlacement=null;arena.clearBuildPreview();ui.clearBuildMode();if(artworkWork?.mode==='upload')endArtworkWork();}
 function followSpectator(key){if(self?.role!=='spectator')return;const target=key?roots.get(key):null;controller.setFollowTarget(target||null);spectatorFollowIndex=players.filter(player=>player.role==='fighter').findIndex(player=>player.key===key);ui.toast(target?`FOLLOWING ${players.find(player=>player.key===key)?.name||'FIGHTER'}`:'FREE SPECTATOR CAMERA');}
@@ -1484,7 +1492,7 @@ ui.addEventListener('gm-memory-stage',event=>{
   if(portraitViewport.renderer&&!playerSocial.portrait())portraitViewport.close();
   releaseIdleItemPreviewRenderer();arena.releaseIdleModelDecoder();
  }
- const checkpoint={version:'V272',stage,time:Date.now(),textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,programs:renderer.info.programs?.length||0,decoderWorkers:arena.dracoLoader.workerPool.length,decoderWorkersReleased:arena.decoderWorkersReleased};
+ const checkpoint={version:'V273',stage,time:Date.now(),textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,programs:renderer.info.programs?.length||0,decoderWorkers:arena.dracoLoader.workerPool.length,decoderWorkersReleased:arena.decoderWorkersReleased};
  renderDiagnostics.gmMemory=checkpoint;
  try{localStorage.setItem(gmMemoryKey,JSON.stringify(checkpoint));}catch{}
 });
@@ -1496,7 +1504,7 @@ ui.addEventListener('wanted-memory-stage',event=>{
   if(portraitViewport.renderer&&!playerSocial.portrait())portraitViewport.close();
   releaseIdleItemPreviewRenderer();arena.releaseIdleModelDecoder();
  }
- const checkpoint={version:'V272',stage,name,time:Date.now(),textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,programs:renderer.info.programs?.length||0,gpuPending:gpuFrames.pending.length};
+ const checkpoint={version:'V273',stage,name,time:Date.now(),textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,programs:renderer.info.programs?.length||0,gpuPending:gpuFrames.pending.length};
  renderDiagnostics.wantedMemory=checkpoint;try{localStorage.setItem(wantedMemoryKey,JSON.stringify(checkpoint));}catch{}
 });
 function persistRenderHealth(sample){try{localStorage.setItem(runtimeHealthKey,JSON.stringify(sample));}catch{}}
@@ -1563,7 +1571,7 @@ function summarizeFrameIntervals(samples=frameSamples){
 function recordRenderHealth(now){
  if(now-lastHealthSampleAt<5000)return;lastHealthSampleAt=now;
  const vfx=arena.presentation.vfx,poolSize=map=>Array.from(map.values()).reduce((n,v)=>n+v.length,0);
- const sample={version:'V272',time:Date.now(),fps:Math.round(fps),gpuPending:gpuFrames.pending.length,gpuPeak:gpuFrames.peak,gpuSkipped:gpuFrames.skipped,gpuFenceFailures:gpuFrames.failures,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,points:renderer.info.render.points,bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height,grassInstances:arena.grass?.visibilityPairs?.map(([,data])=>data.instances)||[],fogDistance:camera.far,cityIndices:arena.outerCity?.visibilityBatches?.map(b=>b.geometry.drawRange.count)||[],programs:renderer.info.programs?.length||0,activeVfx:vfx.active.length+vfx.numberedEffects.active.length+vfx.particleSkills.active.length+vfx.signatureEffects.active.length,pooledVfx:poolSize(vfx.pools)+poolSize(vfx.numberedEffects.prewarmed)+vfx.particleSkills.pooledCount+poolSize(vfx.orbPools)+vfx.signatureEffects.recycledCount,cityRuins:arena.outerCity?.chunks.size||0,spacePaint:wallPainter.space.residencyStats(),wallPaintSurfaces:arena.outerCity?.wallPaint?.surfaces.size||0,discPaintSurfaces:arena.displayPlatforms?.paint.slots.size||0,artworkCount:arena.artworks.size,artworkVideos:arena.artworkVideoDiagnostics(),contextLosses:renderDiagnostics.contextLosses,renderFaults:renderDiagnostics.renderFaults};
+ const sample={version:'V273',time:Date.now(),fps:Math.round(fps),gpuPending:gpuFrames.pending.length,gpuPeak:gpuFrames.peak,gpuSkipped:gpuFrames.skipped,gpuFenceFailures:gpuFrames.failures,geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,points:renderer.info.render.points,bufferWidth:renderer.domElement.width,bufferHeight:renderer.domElement.height,grassInstances:arena.grass?.visibilityPairs?.map(([,data])=>data.instances)||[],fogDistance:camera.far,cityIndices:arena.outerCity?.visibilityBatches?.map(b=>b.geometry.drawRange.count)||[],programs:renderer.info.programs?.length||0,activeVfx:vfx.active.length+vfx.numberedEffects.active.length+vfx.particleSkills.active.length+vfx.signatureEffects.active.length,pooledVfx:poolSize(vfx.pools)+poolSize(vfx.numberedEffects.prewarmed)+vfx.particleSkills.pooledCount+poolSize(vfx.orbPools)+vfx.signatureEffects.recycledCount,cityRuins:arena.outerCity?.chunks.size||0,spacePaint:wallPainter.space.residencyStats(),wallPaintSurfaces:arena.outerCity?.wallPaint?.surfaces.size||0,discPaintSurfaces:arena.displayPlatforms?.paint.slots.size||0,artworkCount:arena.artworks.size,artworkVideos:arena.artworkVideoDiagnostics(),contextLosses:renderDiagnostics.contextLosses,renderFaults:renderDiagnostics.renderFaults};
  sample.nativeVfxAcquisitions={...vfx.numberedEffects.acquisitionStats};sample.frameTiming=summarizeFrameIntervals();sample.submissionTiming=summarizeFrameIntervals(performanceSamples.submissionGap);sample.runtime=renderDiagnostics.runtime();sample.cameraStages=takeCameraStages();sample.meadowVisibility=arena.grass?.visibilityDiagnostics();sample.cityVisibility=arena.outerCity?.visibilityBatches?.map(b=>({indices:b.geometry.drawRange.count,sourceBytes:b.source.byteLength,...b.stats}));sample.videoScratch=arena.videoScratchDiagnostics();sample.buildTextures=arena.buildTextureCount();
  const city=arena.outerCity;sample.ambientCity=city?{bags:city.bags.count,litter:city.litter.count,rats:city.rats.count,tails:city.tails.count,total:city.bagRecords.length+city.litterRecords.length+city.ratRecords.length*2,submitted:city.bags.count+city.litter.count+city.rats.count+city.tails.count}:null;sample.pixelRatio=renderer.getPixelRatio();sample.graphicsQuality=graphicsQuality;if(city&&city.ambientEnabled===false)sample.ambientCity.submitted=0;
  sample.memoryManager=renderMemory.snapshot();sample.state='playing';sample.sessionStartedAt=renderDiagnostics.sessionStartedAt;sample.uptimeMs=Date.now()-sample.sessionStartedAt;sample.estimatedVhsBufferBytes=sample.bufferWidth*sample.bufferHeight*12;sample.portraitContext=!!portraitViewport.renderer;sample.auxiliaryRenderers={vitals:vitalModels?.diagnostics()||null,portrait:portraitViewport.renderer?{draws:portraitViewport.drawCount,textures:portraitViewport.renderer.info.memory.textures,geometries:portraitViewport.renderer.info.memory.geometries}:null};renderDiagnostics.latest=sample;const history=renderDiagnostics.samples;history.push({time:sample.time,textures:sample.textures,geometries:sample.geometries,programs:sample.programs,memoryManager:sample.memoryManager,gpuPending:sample.gpuPending});if(history.length>8)history.shift();
@@ -1573,7 +1581,7 @@ function recordRenderHealth(now){
  if(!trend.length||sample.time-trend.at(-1).time>=60000){trend.push({time:sample.time,textures:sample.textures,geometries:sample.geometries,programs:sample.programs,jsHeapBytes:performance.memory?.usedJSHeapSize??null,videoOwners:sample.videoScratch?.videoOwners,gpuSkipped:sample.gpuSkipped,p95Ms:sample.submissionTiming.p95Ms});if(trend.length>120)trend.shift();}
  persistRenderHealth({...sample,recent:history,longSession:trend});
 }
-canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;gpuFrames.reset();renderDiagnostics.contextLosses++;renderDiagnostics.lastError='WebGL context lost';try{localStorage.setItem(runtimeHealthKey,JSON.stringify({...renderDiagnostics.latest,version:'V272',time:Date.now(),contextLosses:renderDiagnostics.contextLosses,lastError:renderDiagnostics.lastError}));}catch{}});
+canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;gpuFrames.reset();renderDiagnostics.contextLosses++;renderDiagnostics.lastError='WebGL context lost';try{localStorage.setItem(runtimeHealthKey,JSON.stringify({...renderDiagnostics.latest,version:'V273',time:Date.now(),contextLosses:renderDiagnostics.contextLosses,lastError:renderDiagnostics.lastError}));}catch{}});
 canvas.addEventListener('webglcontextrestored',()=>{contextLost=false;gpuFrames.restore(renderer.getContext());try{wallPainter.space.restoreSurfaceTextures();}catch(error){console.warn('Paint texture restore failed',error);}renderDiagnostics.contextRestores++;last=performance.now();lastSuccessfulSubmissionAt=0;});
 function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=elapsed/1000,dt=Math.min(.10,seconds),catchUpDt=Math.min(.24,seconds);last=now;if(!assetsReady||!joined||!roomSceneReady||document.hidden)return;const started=performance.now();runtimeStalls.frames++;runtimeStalls.lastFrameAt=now;runtimeStalls.maxGapMs=Math.max(runtimeStalls.maxGapMs,elapsed);if(elapsed>50)runtimeStalls.over50++;if(elapsed>250)runtimeStalls.over250++;renderMemory.beginFrame();if(arena.outerCity)arena.outerCity.memoryManager=renderMemory;
  // An unexpected model/animation exception cannot prevent the render pass.

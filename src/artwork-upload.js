@@ -1,3 +1,4 @@
+import {readArtworkPrefix} from './artwork-prepared-preview.js';
 import {GIF_MAX_BYTES,parseArtworkGif} from './shared/artwork-gif.js';
 import {validateArtworkBytes,fastStartMP4,deduplicateGLB} from './shared/artwork-media-format.js';
 import {losslessPNG} from './artwork-png-lossless.js';
@@ -66,7 +67,7 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024}={}){
  try{verify=await fetch(network.base+'/api/art-media/'+encodeURIComponent(media.id),{headers:{Range:'bytes=0-31'}});}
  catch(error){throw Error('Uploaded artwork could not be read back: '+error.message);}
  if(!(verify.status===206||verify.status===200))throw Error('Backend saved an artwork ID but its file cannot be read (HTTP '+verify.status+')');
- const sample=new Uint8Array(await verify.arrayBuffer()),expected=new Uint8Array(await blob.slice(0,32).arrayBuffer());
+ const expected=new Uint8Array(await blob.slice(0,32).arrayBuffer()),sample=await readArtworkPrefix(verify,expected.length);
  if(sample.length<expected.length||!expected.every((v,i)=>sample[i]===v))throw Error('Backend artwork bytes failed readback verification');
  if((verify.headers.get('Content-Type')||'').split(';')[0]!==media.type)throw Error('Backend returned the wrong media format');
  return {title,mediaId:media.id,mediaType:media.type,mediaSize:media.size};
