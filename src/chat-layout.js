@@ -1,4 +1,4 @@
-import {viewWidth,viewHeight,viewVisualViewport,gmMobilePreviewActive,previewLocalRect,viewScale} from './gm-mobile-preview.js';
+import {viewWidth,viewHeight,viewVisualViewport,gmMobilePreviewActive,gmPreviewDevice,previewLocalRect,viewScale} from './gm-mobile-preview.js';
 // Three-step chat sizing: max -> two-line medium -> + only -> max.
 // Tap +/− to cycle size. Drag the toggle 5px at any size; the panel body retains its existing long-press gesture.
 // The manual-position key is stable across game releases. Default placement
@@ -75,7 +75,7 @@ export function bindChatLayout(){
   if(!panel.offsetWidth||!panel.offsetHeight||panel.closest('[hidden]')||getComputedStyle(panel).visibility==='hidden')return;
   if(active||miniDrag)return;
   if(document.body.classList.contains('chat-typing')){const b=bounds(),r=previewLocalRect(panel.getBoundingClientRect());panel.style.setProperty('left',limit(r.left,b.left,b.right)+'px','important');panel.style.setProperty('top',limit(r.top,b.top,b.bottom)+'px','important');panel.style.setProperty('bottom','auto','important');panel.style.right='auto';panel.style.transform='none';return;}
-  const anchor=manualPosition?manualAnchor:gmMobilePreviewActive()&&size==='min'?{x:.94,y:.586}:globalDefault;
+  const anchor=manualPosition?manualAnchor:gmPreviewDevice()==='mobile'&&size==='min'?{x:.94,y:.586}:globalDefault;
   // Fit must never change the selected size or search for a different HUD
   // position. The saved GM/user anchor (or the original CSS default) wins.
   // Obstacle avoidance remains available only during an explicit drag.

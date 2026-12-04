@@ -127,6 +127,7 @@ try {
  await layout.waitFor({state:'visible'});
  assert.equal(await layout.locator('.control-layout-box').count(),4);
  assert.equal(await layout.locator('[data-edge]').count(),32);
+ const mobileView=await page.evaluate(async()=>{const p=await import('/src/gm-mobile-preview.js');return [p.gmPreviewDevice(),p.viewWidth(),p.viewHeight()];});assert.deepEqual(mobileView,['mobile',375,628]);
  const originalRect=await box.boundingBox();
  await page.mouse.move(originalRect.x+originalRect.width/2,originalRect.y+originalRect.height/2);
  await page.mouse.down();await page.mouse.move(originalRect.x+originalRect.width/2-30,originalRect.y+originalRect.height/2-45,{steps:5});await page.mouse.up();
@@ -136,6 +137,11 @@ try {
  const scaled=await box.boundingBox();assert.ok(scaled.width>moved.width+10&&Math.abs(scaled.width/scaled.height-moved.width/moved.height)<.02,'corner scales proportionally');
  const edge=await box.locator('[data-edge=e]').boundingBox();await page.mouse.move(edge.x+edge.width/2,edge.y+edge.height/2);await page.mouse.down();await page.mouse.move(edge.x+edge.width/2+15,edge.y+edge.height/2,{steps:4});await page.mouse.up();
  const stretched=await box.boundingBox();assert.ok(stretched.width>scaled.width+10&&Math.abs(stretched.height-scaled.height)<2,'edge changes only one dimension');
+ const mobileDraft=await page.evaluate(()=>structuredClone(templeTest.ui.controlLayout.editor.drafts.mobile));
+ await layout.locator('[data-layout-device=desktop]').click();
+ assert.deepEqual(await page.evaluate(async()=>{const p=await import('/src/gm-mobile-preview.js');return [p.gmPreviewDevice(),p.viewWidth(),p.viewHeight()];}),['desktop',1280,720]);
+ assert.deepEqual(await page.evaluate(()=>templeTest.ui.controlLayout.editor.drafts.desktop),{});
+ await layout.locator('[data-layout-device=mobile]').click();assert.deepEqual(await page.evaluate(()=>templeTest.ui.controlLayout.editor.drafts.mobile),mobileDraft);
  await layout.locator('[data-layout-cancel]').click();
  await page.evaluate(()=>{const ui=templeTest.ui;ui.closePanel();ui.setSelf(layoutOriginalSelf);});
  assert.equal(await page.locator('#attack-button').getAttribute('data-gm-control-layout'),null,'cancel restores original control');

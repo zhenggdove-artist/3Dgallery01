@@ -4,6 +4,7 @@ export function changedWorldFields(previous,next,skip=new Set()){
  const fields={};
  for(const [key,value] of Object.entries(next)){
   if(skip.has(key)||value===undefined)continue;
+  if(key==='wallPaint'&&previous.wallPaint!==undefined&&Number.isSafeInteger(previous.wallPaintRevision)&&previous.wallPaintRevision===next.wallPaintRevision)continue;
   if(key==='spacePaint'&&previous.spacePaint!==undefined&&previous.spacePaintRevision===next.spacePaintRevision)continue;
   if(key==='spacePaintSurface'&&previous.spacePaintSurface!==undefined&&previous.spacePaintSurfaceRevision===next.spacePaintSurfaceRevision)continue;
   const old=previous[key];if(value===old)continue;
@@ -20,7 +21,7 @@ export function createWorldPatch(previous,next,ignoreProfile=false,serializeNext
  const skip=surfaceDelta?(ignoreProfile?surfaceCommonHeaderKeys:surfaceHeaderKeys):(ignoreProfile?commonHeaderKeys:headerKeys);
  const fields=changedWorldFields(previous,next,paintDelta?new Set([...skip,'spacePaint']):skip),city={};
  const oldCity=previous.cityDamage||{},newCity=next.cityDamage||{};
- for(const [id,record] of Object.entries(newCity))if(serializeNextCityRecord(id,record)!==JSON.stringify(oldCity[id]))city[id]=record;
+ for(const [id,record] of Object.entries(newCity))if(record!==oldCity[id]&&serializeNextCityRecord(id,record)!==JSON.stringify(oldCity[id]))city[id]=record;
  for(const id of Object.keys(oldCity))if(!Object.hasOwn(newCity,id))city[id]=null;
  let spaceSurface;
  if(surfaceDelta&&(previous.spacePaintSurfaceRevision!==next.spacePaintSurfaceRevision||previous.spacePaintSurface===undefined)){
@@ -78,7 +79,7 @@ export function mergeWingCatalog(previous=[],incoming=[]){
 // A full HTTP response has fresh JSON identities even for unchanged scene
 // data. Retain only equal, already-rendered sections; never reuse a changed
 // field, invent a revision or alter the socket's independent patch baseline.
-const sceneSnapshotKeys=['environment','audioSettings','customArtworks','artworks','artworkLayout','removedArtworkIds','plants','floatingPlatforms','customPedestals','platformOverrides','removedPlatformIds','structures','cityDamage','wallPaint','discPaint','spacePaint','spacePaintSurface','groundDrops','coins','pickupReceipts','equipmentTuning','shopPrices','delistedShopItems','removedShopAssets','wantedSettings','entrySettings','chatDefault','controlLayout','artworkPromptPositions','collector','collectorExtras','monster','monsters'];
+const sceneSnapshotKeys=['environment','audioSettings','customArtworks','artworks','artworkLayout','removedArtworkIds','plants','floatingPlatforms','customPedestals','platformOverrides','removedPlatformIds','structures','cityDamage','wallPaint','discPaint','spacePaint','spacePaintSurface','groundDrops','coins','pickupReceipts','equipmentTuning','shopPrices','delistedShopItems','removedShopAssets','wantedSettings','entrySettings','chatDefault','controlLayout','artworkPromptPositions','collector','collectorExtras','monster','monsters','wallPaint','damageEvents','killEvents','collectorSales','collectorSale','monsterDeathEvents'];
 // HTTP world fields are JSON values. Compare them directly instead of
 // allocating two full serialized copies of artwork/paint/city archives on
 // an attack response. Match key order as JSON.stringify did; fall back for
@@ -104,7 +105,7 @@ export function reuseHttpSceneFields(previous,next,aliases=null){
   if(old===fresh||old==null||fresh==null||typeof old!=='object'||typeof fresh!=='object')continue;
   // The authoritative stroke/surface revisions already gate socket deltas.
   // Identical valid revisions allow reuse without serializing the archive.
-  const revisionKey=key==='spacePaint'?'spacePaintRevision':key==='spacePaintSurface'?'spacePaintSurfaceRevision':null;
+  const revisionKey=key==='spacePaint'?'spacePaintRevision':key==='spacePaintSurface'?'spacePaintSurfaceRevision':key==='wallPaint'?'wallPaintRevision':null;
   const unchanged=revisionKey&&Number.isSafeInteger(previous[revisionKey])&&previous[revisionKey]===next[revisionKey];
   if(unchanged||aliases?.get(fresh)===old||equalHttpSceneValue(old,fresh)){if(result===next)result={...next};result[key]=old;aliases?.set(fresh,old);}
  }

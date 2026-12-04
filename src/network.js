@@ -18,7 +18,7 @@ export class TempleNetwork extends EventTarget{
   constructor(config=window.TEMPLE_CONFIG){
     super();this.config=config;this.base=String(config.backendUrl||'').replace(/\/$/,'');this.token='';this.socket=null;this.joinData=null;this.reconnectTimer=0;this.reconnectAttempt=0;this.closedByUser=false;this.lastStateAt=0;
     this.stateSequence=0;this.lastAcceptedSequence=0;this.lastCorrectedSequence=0;this.lastAuthorityAt=0;
-    this.spawnConfirmed=false;
+    this.spawnConfirmed=false;this.presentedWorldRevision=-1;
     this.sentStates=new Map();this.rejectionCounts={};this.motionDiagnostics=[];this.actionTimings=[];this.combatPending=new Map();this.combatSocketActions=false;this.fastActionsV087=false;this.fastCastV089=false;this.contactFastV093=false;
   }
   setBackend(url){this.base=String(url||'').trim().replace(/\/$/,'');localStorage.setItem('temple-backend-url',this.base);}
@@ -41,7 +41,7 @@ export class TempleNetwork extends EventTarget{
     // The actual authenticated room, not a potentially stale edge health reply,
     // confirms the paint protocol. The same capability is refreshed on welcome.
     this.paintOwnershipV115=data.paintOwnershipV115===true;this.paintArchiveV118=data.paintArchiveV118===true;
-    this.token=data.token;this.joinData=data;this.closedByUser=false;this.spawnConfirmed=false;
+    this.token=data.token;this.joinData=data;this.closedByUser=false;this.spawnConfirmed=false;this.presentedWorldRevision=Number(data.world?.revision) || 0;this.wireWorld=null;
     sessionStorage.setItem('temple-session-token',this.token);
     // Gameplay entry never blocks on websocket establishment.
     void this.connect().catch(error=>console.warn('Realtime socket pending',error));
@@ -149,6 +149,31 @@ export class TempleNetwork extends EventTarget{
      .then(bytes=>job.resolve(new Uint8Array(bytes)),job.reject).finally(()=>{clearTimeout(timeout);this.rasterRequests.delete(job.id);this.rasterActive--;this.drainSpacePaintRasters();});
    }
   }
+  notePresentedWorld(world){
+   if(Number.isFinite(world?.revision))this.presentedWorldRevision=Math.max(this.presentedWorldRevision??-1,world.revision);
+  }
+  knownWorldRevision(){return Math.max(this.wireWorld?.revision??-1,this.presentedWorldRevision??-1);}
+  scheduleWorldRecovery(revision){
+   if(this.closedByUser||!Number.isFinite(revision)||revision<=this.knownWorldRevision())return;
+   this.pendingCombatRevision=Math.max(revision,this.pendingCombatRevision||0);
+   if(this.combatSyncTimer||this.combatRecoveryPending)return;
+   this.combatSyncTimer=setTimeout(()=>{
+    this.combatSyncTimer=0;
+    const needed=this.pendingCombatRevision;this.pendingCombatRevision=0;
+    if(this.closedByUser||needed<=this.knownWorldRevision())return;
+    const token=this.token,base=this.base;
+    this.combatRecoveryPending=true;
+    void this.world().then(data=>{
+     if(this.closedByUser||this.token!==token||this.base!==base)return;
+     if(data.world?.revision>this.knownWorldRevision()){this.notePresentedWorld(data.world);this.dispatch('world',data.world);}
+    }).catch(()=>{}).finally(()=>{
+     if(this.token!==token||this.base!==base||this.closedByUser)return;
+     this.combatRecoveryPending=false;
+     const next=this.pendingCombatRevision;this.pendingCombatRevision=0;
+     if(next>this.knownWorldRevision())this.scheduleWorldRecovery(next);
+    });
+   },850);
+  }
   async action(action,data={},options={}){
    if(!this.paintOwnershipV115&&(['gm-erase-3d','gm-edit-3d','paint-space-surface'].includes(action)||(['paint-building','paint-disc'].includes(action)&&data.stroke?.tool==='eraser')))throw Error('Paint server version is outdated. Refresh after the server update.');
    const compactCombat=action==='attack'&&this.compactCombat&&this.socket?.readyState===WebSocket.OPEN;
@@ -168,17 +193,7 @@ export class TempleNetwork extends EventTarget{
    if(result.world&&paintBaseline){if(result.world.spacePaint===undefined&&result.world.spacePaintRevision===paintBaseline.spacePaintRevision)result.world.spacePaint=paintBaseline.spacePaint;if(result.world.spacePaintSurface===undefined&&result.world.spacePaintSurfaceRevision===paintBaseline.spacePaintSurfaceRevision)result.world.spacePaintSurface=paintBaseline.spacePaintSurface;}
    this.actionTimings.push({action,phase:data.phase||null,transport:socket?'ws':'http',elapsedMs:Math.round(performance.now()-started),at:Date.now()});
    if(this.actionTimings.length>64)this.actionTimings.shift();
-   if(result.worldRevision>(this.wireWorld?.revision??-1)){
-    // Stream interruptions must not strand a completed action. This is a
-    // presentation recovery only; do not alter the socket's patch baseline.
-    this.pendingCombatRevision=Math.max(result.worldRevision,this.pendingCombatRevision||0);
-    if(!this.combatSyncTimer)this.combatSyncTimer=setTimeout(()=>{
-     this.combatSyncTimer=0;
-     const revision=this.pendingCombatRevision;this.pendingCombatRevision=0;
-     if(!this.closedByUser&&revision>(this.wireWorld?.revision??-1))
-      void this.world().then(data=>this.dispatch('world',data.world)).catch(()=>{});
-    },850);
-   }
+   this.scheduleWorldRecovery(result.worldRevision);
    return result;
   }
   async chat(text){return this.request('/api/chat',{method:'POST',body:{text}});}
@@ -216,7 +231,7 @@ export class TempleNetwork extends EventTarget{
   }
   dispatch(type,data){this.dispatchEvent(new CustomEvent(type,{detail:data}));}
   close(){
-    this.closedByUser=true;this.worldRead?.controller.abort();this.worldRead=null;clearTimeout(this.reconnectTimer);clearTimeout(this.combatSyncTimer);this.combatSyncTimer=0;this.pendingCombatRevision=0;if(this.socket)this.rejectCombatSocket(this.socket);if(this.socket?.readyState<2)this.socket.close(1000,'Leaving Temple');this.socket=null;
+    this.closedByUser=true;this.worldRead?.controller.abort();this.worldRead=null;clearTimeout(this.reconnectTimer);clearTimeout(this.combatSyncTimer);this.combatSyncTimer=0;this.pendingCombatRevision=0;this.combatRecoveryPending=false;this.presentedWorldRevision=-1;if(this.socket)this.rejectCombatSocket(this.socket);if(this.socket?.readyState<2)this.socket.close(1000,'Leaving Temple');this.socket=null;
     if(!this.token||!this.base)return;const url=`${this.base}/api/disconnect?token=${encodeURIComponent(this.token)}`;
     if(navigator.sendBeacon){navigator.sendBeacon(url,new Blob(['{}'],{type:'text/plain;charset=UTF-8'}));return;}
     fetch(url,{method:'POST',body:'{}',keepalive:true}).catch(()=>{});

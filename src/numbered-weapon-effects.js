@@ -159,9 +159,10 @@ export class NumberedWeaponEffects {
   const pool=this.prewarmed.get(spec.asset);
   options=budgetedNativeOptions(spec,options);
   // Prefer a previously uploaded buffer layout for the same main/fusion detail.
-  const index=pool?.findIndex(fx=>this.layoutKey(spec.asset,fx)===this.optionsLayoutKey(spec.asset,options))??-1;
+  const wantedLayout=this.optionsLayoutKey(spec.asset,options);
+  const index=pool?.findIndex(fx=>this.layoutKey(spec.asset,fx)===wantedLayout)??-1;
   // Do not convert a reserved main buffer into a fusion buffer or vice versa.
-  const fallback=pool?.findIndex((fx,i)=>!this.isReserved(spec.asset,pool,i))??-1;
+  const fallback=index<0?(pool?.findIndex((fx,i)=>!this.isReserved(spec.asset,pool,i))??-1):-1;
   const cached=index>=0?pool.splice(index,1)[0]:fallback>=0?pool.splice(fallback,1)[0]:null;
   let fx=cached;
   if(cached){this.acquisitionStats.hits++;if(index<0)this.acquisitionStats.layoutFallbacks++;}
