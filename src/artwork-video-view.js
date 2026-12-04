@@ -6,10 +6,10 @@ import {registerRenderOwner,releaseWearable} from './shared-render-resources.js'
 // The render loop only swaps an already completed native-resolution buffer.
 export const artworkVideoOwners=new WeakMap();
 let worker=null,serial=0,owners=0,workerUnavailable=false,workerScratchAt=null;
-const jobs=new Map(),pendingBitmaps=new WeakSet();
+const jobs=new Map();let nativeBitmapPending=0;
 // One extraction lane for the one shared scratch/worker. Queue only owner
 // metadata, never a captured native frame or bitmap. No timer-based FPS cap.
-let extractionTail=Promise.resolve(),queuedExtractions=0,activeExtractions=0,peakExtractions=0;
+const extractionQueue=[];let activeExtractions=0,peakExtractions=0,cancelledExtractions=0;
 // Canvas2D readback is synchronous after the asynchronous source capture.
 // One scratch surface is enough for every fallback video, and returned RGBA
 // arrays own their pixels. Never share the displayed textures or decoder.
@@ -19,10 +19,11 @@ function clearFallbackScratch(){
  s.canvas=s.ctx=s.row=null;s.lastUsed=null;
 }
 export function videoScratchDiagnostics(){
- const s=fallbackScratch;return {fallbackBytes:(s.canvas?.width||0)*(s.canvas?.height||0)*4+(s.row?.byteLength||0),workerJobs:jobs.size,videoOwners:owners,queuedExtractions,activeExtractions,peakExtractions};
+ const s=fallbackScratch;return {fallbackBytes:(s.canvas?.width||0)*(s.canvas?.height||0)*4+(s.row?.byteLength||0),workerJobs:jobs.size,videoOwners:owners,queuedExtractions:extractionQueue.length,activeExtractions,peakExtractions,cancelledExtractions,nativeBitmapPending};
 }
 function stopWorker(error){
- worker?.terminate();worker=null;workerScratchAt=null;
+ const old=worker;worker=null;workerScratchAt=null;
+ if(old){old.onmessage=old.onerror=old.onmessageerror=null;old.terminate();}
  for(const job of jobs.values()){clearTimeout(job.timer);job.reject(error);}
  jobs.clear();
 }
@@ -31,29 +32,31 @@ function frameWorker(){
  if(worker)return worker;
  try{
   const url=new URL('./artwork-video-frame-worker.js',import.meta.url);url.search=new URL(import.meta.url).search;
-  worker=new Worker(url,{type:'module'});
-  worker.onmessage=({data})=>{const job=jobs.get(data.id);if(!job)return;jobs.delete(data.id);clearTimeout(job.timer);if(data.error)job.reject(Error(data.error));else job.resolve(new Uint8Array(data.pixels));};
-  worker.onerror=()=>{workerUnavailable=true;stopWorker(Error('Video frame worker unavailable'));};
-  worker.onmessageerror=()=>{workerUnavailable=true;stopWorker(Error('Video frame worker message failed'));};
+  const instance=worker=new Worker(url,{type:'module'});
+  instance.onmessage=({data})=>{if(worker!==instance)return;const job=jobs.get(data.id);if(!job)return;jobs.delete(data.id);clearTimeout(job.timer);if(data.error)job.reject(Error(data.error));else job.resolve(new Uint8Array(data.pixels));};
+  instance.onerror=()=>{if(worker!==instance)return;workerUnavailable=true;stopWorker(Error('Video frame worker unavailable'));};
+  instance.onmessageerror=()=>{if(worker!==instance)return;workerUnavailable=true;stopWorker(Error('Video frame worker message failed'));};
   return worker;
  }catch{workerUnavailable=true;return null;}
 }
 function captureBitmap(video){
  if(typeof createImageBitmap!=='function')return Promise.reject(Error('ImageBitmap unavailable'));
- // A JS timeout cannot cancel WebKit's native capture. Never start a second
- // one for this video until the first actually settles (even after timeout).
- if(pendingBitmaps.has(video))return Promise.reject(Error('Previous ImageBitmap capture still pending'));
- pendingBitmaps.add(video);
+ // A JS timeout cannot cancel a native capture. Keep the single shared
+ // native lane occupied until the real promise settles, including after a
+ // timeout. Other videos use the existing direct Canvas2D fallback instead
+ // of accumulating unresolved full-size native frame allocations.
+ if(nativeBitmapPending)return Promise.reject(Error('Previous ImageBitmap capture still pending'));
+ nativeBitmapPending++;
  return new Promise((resolve,reject)=>{
   let done=false;const timer=setTimeout(()=>{done=true;reject(Error('ImageBitmap capture timed out'));},5000);
-  Promise.resolve().then(()=>createImageBitmap(video)).then(bitmap=>{pendingBitmaps.delete(video);if(done){bitmap.close();return;}done=true;clearTimeout(timer);resolve(bitmap);},error=>{pendingBitmaps.delete(video);if(done)return;done=true;clearTimeout(timer);reject(error);});
+  Promise.resolve().then(()=>createImageBitmap(video)).then(bitmap=>{nativeBitmapPending--;if(done){bitmap.close();return;}done=true;clearTimeout(timer);resolve(bitmap);},error=>{nativeBitmapPending--;if(done)return;done=true;clearTimeout(timer);reject(error);});
  });
 }
 function postFrame(w,source,width,height){
  if(w!==worker){source.close?.();return Promise.reject(Error('Video worker retired'));}
  const id=++serial;workerScratchAt=performance.now();
  return new Promise((resolve,reject)=>{
-  const timer=setTimeout(()=>{jobs.delete(id);reject(Error('Video frame worker timed out'));workerUnavailable=true;stopWorker(Error('Video frame worker timed out'));},5000);
+  const timer=setTimeout(()=>{jobs.delete(id);reject(Error('Video frame worker timed out'));if(w===worker){workerUnavailable=true;stopWorker(Error('Video frame worker timed out'));}},5000);
   jobs.set(id,{resolve,reject,timer});
   try{w.postMessage({id,source,width,height},[source]);}
   catch(error){jobs.delete(id);clearTimeout(timer);source.close?.();reject(error);}
@@ -111,16 +114,18 @@ async function readPixelsNow(s,width,height,generation){
  }
  return fallbackPixels(s,width,height,generation);
 }
+function drainExtractions(){
+ if(activeExtractions||!extractionQueue.length)return;
+ const job=extractionQueue.shift();activeExtractions++;peakExtractions=Math.max(peakExtractions,activeExtractions);
+ Promise.resolve().then(()=>{if(captureObsolete(job.s,job.generation))throw Error('Video frame superseded');return readPixelsNow(job.s,job.width,job.height,job.generation);}).then(job.resolve,job.reject).finally(()=>{activeExtractions--;drainExtractions();});
+}
+function cancelQueuedExtractions(s){
+ // A hidden/deleted owner must not be retained behind another decoder's
+ // native promise. Cancel metadata jobs only; never interrupt live pixels.
+ for(let i=extractionQueue.length-1;i>=0;i--)if(extractionQueue[i].s===s){const [job]=extractionQueue.splice(i,1);cancelledExtractions++;job.reject(Error('Video frame superseded'));}
+}
 function readPixels(s,width,height,generation){
- queuedExtractions++;
- const task=extractionTail.then(async()=>{
-  queuedExtractions--;
-  if(captureObsolete(s,generation))throw Error('Video frame superseded');
-  activeExtractions++;peakExtractions=Math.max(peakExtractions,activeExtractions);
-  try{return await readPixelsNow(s,width,height,generation);}finally{activeExtractions--;}
- });
- extractionTail=task.then(()=>{},()=>{});
- return task;
+ return new Promise((resolve,reject)=>{extractionQueue.push({s,width,height,generation,resolve,reject});drainExtractions();});
 }
 export async function createArtworkVideo(root,video,read=readPixels){
  const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,gpuDormant:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read};
@@ -200,10 +205,10 @@ function scheduleCapture(s){
   s.maxCopyMs=Math.max(s.maxCopyMs,performance.now()-start);if(s.capture===task)s.capture=null;
  });
 }
-export function updateArtworkVideoFrame(s,visible){
+export function updateArtworkVideoFrame(s,visible,manager=null){
  if(!s||s.disposed)return false;const was=s.copyVisible;s.copyVisible=visible;
- if(!visible){if(was||s.request!==null)cancelFrame(s);if(was){s.generation++;s.ready=null;s.lastTime=null;s.lastFrame=null;}return false;}
- s.scratchFarSince=null;
+ if(!visible){if(was||s.request!==null)cancelFrame(s);if(was){s.generation++;s.ready=null;s.lastTime=null;s.lastFrame=null;cancelQueuedExtractions(s);}return false;}
+ manager?.cancelSceneRetirement?.(s);s.scratchFarSince=null;
  if(!was){s.dirty=true;if(s.generation)s.decoded=true;}
  const v=s.video;if(s.wanted)observeFrame(s);else cancelFrame(s);
  if(v.readyState>=2&&(typeof v.requestVideoFrameCallback!=='function'||s.callbackFailed)){
@@ -213,7 +218,7 @@ export function updateArtworkVideoFrame(s,visible){
  // The render loop is the consumer: while GPU submission is backpressured,
  // retain a single ready frame rather than repeatedly allocating replacements
  // which can never be presented. Resume immediately when consumed.
- if(s.gpuDormant){s.gpuDormant=false;s.texture.needsUpdate=true;}
+ if(s.gpuDormant){s.gpuDormant=false;s.texture.needsUpdate=true;manager?.recordWake('videoTexture');}
  const ready=s.ready;
  if(ready){
   s.ready=null;
@@ -251,7 +256,7 @@ export function retireArtworkVideoScratch(s,now,manager){
 }
 export function retireVideoWorkerScratch(now,manager){
  let retired=false;
- if(activeExtractions||queuedExtractions)return false;
+ if(activeExtractions||extractionQueue.length)return false;
  if(fallbackScratch.lastUsed!=null&&now-fallbackScratch.lastUsed>=15000){
   if(manager)retired=manager.retire('videoFallbackScratch',clearFallbackScratch);
   else{clearFallbackScratch();retired=true;}
@@ -267,11 +272,11 @@ export function releaseArtworkVideo(root){
  const s=artworkVideoOwners.get(root);if(!s)return null;
  artworkVideoOwners.delete(root);
  releaseWearable(s,()=>{
-  s.disposed=true;s.wanted=false;cancelFrame(s);s.video.pause();s.ready=null;
+  s.disposed=true;s.wanted=false;cancelFrame(s);cancelQueuedExtractions(s);s.video.pause();s.ready=null;
   s.audioSource?.disconnect();s.audioGain?.disconnect();s.audioSource=s.audioGain=null;s.video.muted=true;
   s.texture?.dispose();if(s.texture)s.texture.image={data:null,width:0,height:0};
   if(s.canvas)s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;
-  if(--owners===0){stopWorker(Error('No remaining video artworks'));clearFallbackScratch();}
+  if(--owners===0){stopWorker(Error('No remaining video artworks'));clearFallbackScratch();workerUnavailable=false;}
  });
  return s.texture;
 }

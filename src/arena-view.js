@@ -651,7 +651,7 @@ export class TempleArena{
   updateImageResidency(view,now,manager=null){
    for(const root of this.artworks.values()){
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
-    if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;if(eligible)updateArtworkDepthMatrices(root,p);const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateArtworkVideoFrame(video,!!visible);retireArtworkVideoScratch(video,now,manager);continue;}
+    if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;if(eligible)updateArtworkDepthMatrices(root,p);const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateArtworkVideoFrame(video,!!visible,manager);retireArtworkVideoScratch(video,now,manager);continue;}
     if(gif){const p=d.depthParts,eligible=root.visible&&p;if(eligible)updateArtworkDepthMatrices(root,p);const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateResidency(gif,!visible&&!d.editing,now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif',()=>artworkGifOwners.get(root)===gif&&!d.editing);tickGif(gif,now,visible||!!d.editing);continue;}
     const image=artworkImageResidency.get(root);if(!image)continue;
     const p=d.depthParts;
@@ -663,7 +663,7 @@ export class TempleArena{
     }
     updateResidency(image,far,now,()=>{image.texture.dispose();},()=>{image.texture.needsUpdate=true;},true,manager,'artwork',()=>artworkImageResidency.get(root)===image&&!d.editing);
    }
-   for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden);}}
+   for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden,manager);}}
   }
   retireIdleMediaScratch(now,manager){return retireVideoWorkerScratch(now,manager);}
   videoScratchDiagnostics(){return videoScratchDiagnostics();}

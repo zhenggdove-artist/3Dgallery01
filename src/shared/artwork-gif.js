@@ -67,9 +67,15 @@ export function validateArtworkGif(bytes){
 // Compositor has one RGBA image, one reusable index buffer and an optional
 // restore-previous buffer. No allocation per decoded frame.
 export class GifCompositor{
- constructor(gif,rgba){this.gif=gif;this.rgba=rgba;this.scratch=gifDecodeScratch(gif.width*gif.height);this.previous=gif.frames.some(f=>f.disposal===3)?new Uint8ClampedArray(rgba.length):null;this.reset();}
+ constructor(gif,rgba){this.gif=gif;this.rgba=rgba;this.scratch=gifDecodeScratch(gif.width*gif.height);this.previous=gif.frames.some(f=>f.disposal===3)?new Uint8ClampedArray(rgba.length):null;this.words=rgba.byteOffset%4===0&&rgba.byteLength%4===0?new Uint32Array(rgba.buffer,rgba.byteOffset,rgba.byteLength/4):null;this.palettes=new WeakMap();this.reset();}
+ paletteWords(colors){
+  let words=this.palettes.get(colors);if(words)return words;
+  const bytes=new Uint8Array(colors.length/3*4);for(let i=0,j=0;i<colors.length;i+=3,j+=4){bytes[j]=colors[i];bytes[j+1]=colors[i+1];bytes[j+2]=colors[i+2];bytes[j+3]=255;}
+  words=new Uint32Array(bytes.buffer);this.palettes.set(colors,words);return words;
+ }
  background(f,x=0,y=0,w=this.gif.width,h=this.gif.height){
   const {global,background,width}=this.gif,opaque=f.transparent<0&&global&&background*3+2<global.length,c=background*3;
+  if(this.words){const color=opaque?this.paletteWords(global)[background]:0;if(x===0&&w===width)this.words.fill(color,y*width,(y+h)*width);else for(let row=y;row<y+h;row++){const first=row*width+x;this.words.fill(color,first,first+w);}return;}
   for(let row=y;row<y+h;row++)for(let col=x;col<x+w;col++){const i=(row*width+col)*4;this.rgba[i]=opaque?global[c]:0;this.rgba[i+1]=opaque?global[c+1]:0;this.rgba[i+2]=opaque?global[c+2]:0;this.rgba[i+3]=opaque?255:0;}
  }
  reset(){this.last=null;this.background(this.gif.frames[0]);}
@@ -79,7 +85,8 @@ export class GifCompositor{
   else if(last?.disposal===3&&this.previous)this.rgba.set(this.previous);
   if(f.disposal===3&&this.previous)this.previous.set(this.rgba);
   const src=decodeGifFrame(f,this.scratch),rgba=this.rgba,width=this.gif.width;let i=0;
-  const row=y=>{let dest=((f.y+y)*width+f.x)*4;for(let x=0;x<f.w;x++,dest+=4){const c=src[i++];if(c===f.transparent)continue;const k=c*3;rgba[dest]=f.colors[k];rgba[dest+1]=f.colors[k+1];rgba[dest+2]=f.colors[k+2];rgba[dest+3]=255;}};
+  const words=this.words,colors=words?this.paletteWords(f.colors):null;
+  const row=words?y=>{let dest=(f.y+y)*width+f.x;for(let x=0;x<f.w;x++,dest++){const c=src[i++];if(c!==f.transparent)words[dest]=colors[c];}}:y=>{let dest=((f.y+y)*width+f.x)*4;for(let x=0;x<f.w;x++,dest+=4){const c=src[i++];if(c===f.transparent)continue;const k=c*3;rgba[dest]=f.colors[k];rgba[dest+1]=f.colors[k+1];rgba[dest+2]=f.colors[k+2];rgba[dest+3]=255;}};
   if(f.interlace){for(let y=0;y<f.h;y+=8)row(y);for(let y=4;y<f.h;y+=8)row(y);for(let y=2;y<f.h;y+=4)row(y);for(let y=1;y<f.h;y+=2)row(y);}else for(let y=0;y<f.h;y++)row(y);
   this.last=f;return rgba;
  }
