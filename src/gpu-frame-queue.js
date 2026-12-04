@@ -1,39 +1,44 @@
 // Non-blocking WebGL2 backpressure. Never queue unlimited full-resolution frames
 // behind a busy mobile GPU. Simulation/network remain independent of this gate.
 export class GPUFrameQueue {
- constructor(gl,enabled=true,limit=2){
+ constructor(gl,enabled=true,limit=2,clock=()=>performance.now()){
   this.gl=gl;this.limit=limit;this.pending=[];this.skipped=0;this.peak=0;this.failures=0;
-  this.requested=enabled;this.restore(gl);
+  this.clock=clock;this.requested=enabled;this.pendingTimes=[];this.recoveries=0;this.skipStreak=0;this.maxSkipStreak=0;this.maxPendingMs=0;this.restore(gl);
  }
  canSubmit(){
-  if(!this.enabled)return true;
   const gl=this.gl;
-  if(gl.isContextLost())return false;
+  if(this.supported&&gl.isContextLost())return false;
+  if(!this.enabled)return true;
   try{
    while(this.pending.length){
+    this.maxPendingMs=Math.max(this.maxPendingMs,this.clock()-this.pendingTimes[0]);
     const status=gl.clientWaitSync(this.pending[0],0,0);
     if(status===gl.TIMEOUT_EXPIRED)break;
     if(status!==gl.ALREADY_SIGNALED&&status!==gl.CONDITION_SATISFIED){this.disable();return true;}
-    gl.deleteSync(this.pending.shift());
+    gl.deleteSync(this.pending.shift());this.pendingTimes.shift();this.failureStreak=0;
    }
-   if(this.pending.length>=this.limit){this.skipped++;return false;}
-   return true;
+   if(this.pending.length>=this.limit){this.skipped++;this.skipStreak++;this.maxSkipStreak=Math.max(this.maxSkipStreak,this.skipStreak);return false;}
+   this.skipStreak=0;return true;
   }catch{this.disable();return true;}
  }
  submitted(){
+  // Transient fence faults previously disabled backpressure forever. Retry
+  // fence probes only; do not change authored animation or logic cadence.
+  if(!this.enabled&&this.supported&&this.clock()>=this.retryAt){this.enabled=true;this.recoveries++;}
   if(!this.enabled)return;
   try{
    if(this.gl.isContextLost())return;
    const fence=this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE,0);
    if(!fence){this.disable();return;}
-   this.pending.push(fence);this.peak=Math.max(this.peak,this.pending.length);
+   this.pending.push(fence);this.pendingTimes.push(this.clock());this.peak=Math.max(this.peak,this.pending.length);
    this.gl.flush();
   }catch{this.disable();}
  }
- restore(gl=this.gl){this.reset();this.gl=gl;this.enabled=!!(this.requested&&gl&&typeof gl.fenceSync==='function'&&typeof gl.clientWaitSync==='function');}
+ restore(gl=this.gl){this.reset();this.gl=gl;this.supported=!!(this.requested&&gl&&typeof gl.fenceSync==='function'&&typeof gl.clientWaitSync==='function');this.enabled=this.supported;this.retryAt=Infinity;this.failureStreak=0;}
  reset(){
   for(const fence of this.pending){try{this.gl.deleteSync(fence);}catch{}}
-  this.pending.length=0;
+  this.pending.length=0;this.pendingTimes.length=0;this.skipStreak=0;
  }
- disable(){this.failures++;this.reset();this.enabled=false;}
+ disable(){this.failures++;this.failureStreak++;this.reset();this.enabled=false;this.retryAt=this.clock()+(this.failureStreak>1?1000:0);}
+ diagnostics(){return {enabled:this.enabled,supported:this.supported,failures:this.failures,recoveryAttempts:this.recoveries,pending:this.pending.length,oldestPendingMs:this.pendingTimes.length?Math.max(0,this.clock()-this.pendingTimes[0]):0,maxPendingMs:this.maxPendingMs,skipStreak:this.skipStreak,maxSkipStreak:this.maxSkipStreak};}
 }
