@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {SHOP_ITEMS,itemById,isMysteryWeapon} from '../src/shared/catalog.js';
 import {weaponRangeClass} from '../src/reletter/odd-weapons.js';
-import {PLATFORMS} from '../src/shared/arena.js';
+import {PLATFORMS,distance2d} from '../src/shared/arena.js';
+import {TempleArena} from '../src/arena-view.js';
 import {artworkPickupReach} from '../src/shared/artwork-library.js';
 import {applyAction,createInitialWorld,ensureProfile} from '../src/shared/temple-rules.js';
 
@@ -63,7 +64,19 @@ test('artwork interaction takes priority over decorations and exposes server err
   const arena=readFileSync(new URL('../src/arena-view.js',import.meta.url),'utf8');
   const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
   assert.match(arena,/distance<=reach\.horizontal&&\(!artwork\|\|distance<artwork\.distance\)/);
-  assert.match(arena,/if\(artwork\)return artwork;/);
+  assert.match(arena,/if\(artwork\)return remember\(artwork\);/);
   assert.match(arena,/artworkPickupReach\(layout\)/);
   assert.match(main,/action==='pickup-artwork'\|\|!/);
+});
+
+test('indexed artwork/coin search matches original priority and reach while moving and at respawn',t=>{
+ let now=10000;t.mock.method(Date,'now',()=>now);
+ const definitions=Array.from({length:100},(_,i)=>({id:'art'+i,artPosition:[(i%10)*15,5,Math.floor(i/10)*15],coinPosition:[(i%10)*15+2,0,Math.floor(i/10)*15]}));
+ const world={artworks:Object.fromEntries(definitions.map((p,i)=>[p.id,{holder:i%7===0?'another':null,availableAt:i%3===0?11000:0}])),coins:Object.fromEntries(definitions.map(p=>[p.id,{available:true}])),artworkLayout:{art1:{position:[8,5,0],scale:[15,1,15]}},groundDrops:[{id:'drop',position:[1,0,0]}],structures:[],plants:[]};
+ const arena=Object.create(TempleArena.prototype);arena.world=world;arena.artworkRenderDefinitions=()=>definitions;
+ function reference(position){let artwork=null,candidate=null;const consider=(type,id,distance)=>{if(distance<4.4&&(!candidate||distance<candidate.distance))candidate={type,id,distance};};
+  for(const p of definitions){const art=world.artworks[p.id],layout=world.artworkLayout[p.id],loc=layout?.position||p.artPosition,reach=artworkPickupReach(layout);if(art&&!art.holder&&now>=(art.availableAt||0)&&Math.abs(position[1]-loc[1])<=reach.vertical){const distance=distance2d(position,loc);if(distance<=reach.horizontal&&(!artwork||distance<artwork.distance))artwork={type:'artwork',id:p.id,distance};}if(world.coins[p.id]?.available)consider('coin',p.id,distance2d(position,p.coinPosition));}
+  if(artwork)return artwork;for(const d of world.groundDrops)consider('drop',d.id,distance2d(position,d.position));return candidate;}
+ for(const time of [10000,11000,12000]){now=time;for(let x=-10;x<145;x+=3)for(let z=-10;z<145;z+=7){const p=[x,5,z];assert.deepEqual(arena.nearest(p),reference(p));assert.deepEqual(arena.nearest(p),reference(p));}}
+ const p=[45,5,0];now=10000;arena.nearestCache=null;assert.deepEqual(arena.nearest(p),reference(p));now=11000;assert.deepEqual(arena.nearest(p),reference(p));
 });
