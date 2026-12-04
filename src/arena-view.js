@@ -40,13 +40,33 @@ const touch=matchMedia('(pointer:coarse)').matches;
 const tempMatrix=new THREE.Matrix4(),tempPosition=new THREE.Vector3(),tempQuaternion=new THREE.Quaternion(),tempScale=new THREE.Vector3(),tempEuler=new THREE.Euler();
 const EMPTY_CITY_DAMAGE=Object.freeze({}),EMPTY_PLANTS=Object.freeze([]),STATIC_ARTWORK_FLIGHT=Object.freeze({event:null,local:false,waiting:false});
 const DEFAULT_PICKUP_REACH=Object.freeze(artworkPickupReach(null));
+const BUILD_COLLISION_DIMS=Object.freeze({cube:[2,2,2],bar:[6,2,2],cylinder:[2,2,2],wall:[5,2.5,.45],column:[1.4,4,1.4],platform:[4,.7,4],house:[5,3.8,4],tree:[1.2,4,1.2]});
+const BUILD_COLLISION_FALLBACK=Object.freeze([2,2,2]),BUILD_COLLISION_RADIUS=3+.35;
+export function localBuildBlocked(structures,x,z,y){
+ // GM houses use their own rotated, variable-width predicate first.
+ if(gmHouseBlocked(structures,x,z,y,.35))return true;
+ // Maximum authored half-width is 3m (bar); use the existing conservative
+ // cell query, then the original strict axis and height checks unchanged.
+ for(const s of nearbySnapshotRows(structures,x,z,BUILD_COLLISION_RADIUS)){
+  if(s.gmHouse)continue;
+  const dims=BUILD_COLLISION_DIMS[s.kind]||BUILD_COLLISION_FALLBACK;
+  if(y<dims[1]&&Math.abs(x-s.position[0])<dims[0]/2+.35&&Math.abs(z-s.position[2])<dims[2]/2+.35)return true;
+ }
+ return false;
+}
 // Depth meshes are direct children of the artwork root. Update their
 // ancestor chain once; retain the original frustum and sphere checks.
-function updateArtworkDepthMatrices(root,p){
+export function artworkDepthVisible(root,p,frustum){
  root.updateWorldMatrix(true,false);
- p.front.updateWorldMatrix(p.front.parent!==root,false);
- p.back.updateWorldMatrix(p.back.parent!==root,false);
- p.side.updateWorldMatrix(p.side.parent!==root,false);
+ // The original OR predicate short-circuits. Do not update transforms for
+ // invisible parts or parts after a visible hit; the renderer updates them
+ // normally if needed for drawing. Exact same sphere/frustum tests and order.
+ for(const part of [p.front,p.back,p.side]){
+  if(!part.visible)continue;
+  part.updateWorldMatrix(part.parent!==root,false);
+  if(frustum.intersectsObject(part))return true;
+ }
+ return false;
 }
 
 export class TempleArena{
@@ -509,7 +529,7 @@ export class TempleArena{
      if(t>=1){fly.mesh.removeFromParent();fly.dispose();this.dropCoinFlights.splice(i,1);}
     }
     for(const id of this.world?.removedArtworkIds||[]){const gone=this.artworks.get(id);if(gone)gone.visible=false;}
-    for(const p of this.artworkRenderDefinitions()){const root=this.artworks.get(p.id),state=this.world?.artworks?.[p.id];if(!root||!state||root.userData.editing)continue;const layout=this.world?.artworkLayout?.[p.id]||this.defaultLayout[p.id]||this.fallbackArtworkLayout(p);root.userData.titleOverride=layout.title;root.userData.authorOverride=layout.author;const d=root.userData,prior=d.frameAppearanceInputs;if(!prior||prior.appearance!==layout.appearance||prior.preview!==d.previewAppearance||prior.title!==layout.title||prior.author!==layout.author||prior.record!==d.record||prior.recordTitle!==d.record?.title||prior.draft!==d.editTitleDraft||prior.applied!==d.appearanceSignature||prior.plate!==d.titlePlateSignature){applyArtworkAppearance(root,layout.appearance);d.frameAppearanceInputs={appearance:layout.appearance,preview:d.previewAppearance,title:layout.title,author:layout.author,record:d.record,recordTitle:d.record?.title,draft:d.editTitleDraft,applied:d.appearanceSignature,plate:d.titlePlateSignature};}const now=wallNow,localFlight=this.localArtworkFlights.get(p.id),visual=localFlight||state.throwEvent?artworkRenderFlight(state,localFlight,now):STATIC_ARTWORK_FLIGHT;if(localFlight&&!visual.local)this.localArtworkFlights.delete(p.id);if(visual.waiting){root.visible=false;continue;}const holder=state.holder&&playerRoots.get(state.holder);if(holder&&!visual.local){root.visible=true;root.position.copy(holder.position);root.position.y+=1.6;root.rotation.set(0,holder.rotation.y+Math.PI,Math.sin(time*2)*.05);root.scale.fromArray(layout.scale).multiplyScalar(.48);continue;}root.scale.fromArray(layout.scale);const flight=visual.event;if(flight&&root.userData.flightId!==flight.id){root.userData.flightId=flight.id;root.userData.flightLanding=artworkLanding(flight,(x,z,y)=>this.groundHeight(x,z,y));}if(flight&&now-flight.time<root.userData.flightLanding.time*1000){const age=Math.max(0,(now-flight.time)/1000);root.visible=true;root.position.fromArray(artworkPosition(flight,age));root.rotation.set(...layout.rotation);continue;}const available=wallNow>=(state.availableAt||0);root.visible=available;if(available){root.position.fromArray(layout.position);root.position.y+=Math.sin(time*.72+p.index)*(this.artFloat??.17);root.rotation.set(...layout.rotation);}}
+    for(const p of this.artworkRenderDefinitions()){const root=this.artworks.get(p.id),state=this.world?.artworks?.[p.id];if(!root||!state||root.userData.editing)continue;const layout=this.world?.artworkLayout?.[p.id]||this.defaultLayout[p.id]||this.fallbackArtworkLayout(p);root.userData.titleOverride=layout.title;root.userData.authorOverride=layout.author;const d=root.userData,prior=d.frameAppearanceInputs;if(!prior||prior.appearance!==layout.appearance||prior.preview!==d.previewAppearance||prior.title!==layout.title||prior.author!==layout.author||prior.record!==d.record||prior.recordTitle!==d.record?.title||prior.draft!==d.editTitleDraft||prior.applied!==d.appearanceSignature||prior.plate!==d.titlePlateSignature){applyArtworkAppearance(root,layout.appearance);d.frameAppearanceInputs={appearance:layout.appearance,preview:d.previewAppearance,title:layout.title,author:layout.author,record:d.record,recordTitle:d.record?.title,draft:d.editTitleDraft,applied:d.appearanceSignature,plate:d.titlePlateSignature};}const now=wallNow,localFlight=this.localArtworkFlights.get(p.id),visual=localFlight||state.throwEvent?artworkRenderFlight(state,localFlight,now):STATIC_ARTWORK_FLIGHT;if(localFlight&&!visual.local)this.localArtworkFlights.delete(p.id);if(visual.waiting){root.visible=false;continue;}const holder=state.holder&&playerRoots.get(state.holder);if(holder&&!visual.local){root.visible=true;root.position.copy(holder.position);root.position.y+=1.6;root.rotation.set(0,holder.rotation.y+Math.PI,Math.sin(time*2)*.05);root.scale.fromArray(layout.scale).multiplyScalar(.48);continue;}if(root.scale.x!==layout.scale[0]||root.scale.y!==layout.scale[1]||root.scale.z!==layout.scale[2])root.scale.fromArray(layout.scale);const flight=visual.event;if(flight&&root.userData.flightId!==flight.id){root.userData.flightId=flight.id;root.userData.flightLanding=artworkLanding(flight,(x,z,y)=>this.groundHeight(x,z,y));}if(flight&&now-flight.time<root.userData.flightLanding.time*1000){const age=Math.max(0,(now-flight.time)/1000);root.visible=true;root.position.fromArray(artworkPosition(flight,age));root.rotation.set(...layout.rotation);continue;}const available=wallNow>=(state.availableAt||0);root.visible=available;if(available){root.position.set(layout.position[0],layout.position[1]+Math.sin(time*.72+p.index)*(this.artFloat??.17),layout.position[2]);if(root.rotation.x!==layout.rotation[0]||root.rotation.y!==layout.rotation[1]||root.rotation.z!==layout.rotation[2]||(layout.rotation[3]!==undefined&&root.rotation.order!==layout.rotation[3]))root.rotation.set(...layout.rotation);}}
     // Use the physical local avatar as the distance origin, NOT the zoomable
     // camera. Held / airborne artworks still use their current world position.
     // No textures are regenerated and no shared player styling is changed.
@@ -651,8 +671,8 @@ export class TempleArena{
   updateImageResidency(view,now,manager=null){
    for(const root of this.artworks.values()){
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
-    if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;if(eligible)updateArtworkDepthMatrices(root,p);const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateArtworkVideoFrame(video,!!visible,manager);retireArtworkVideoScratch(video,now,manager);continue;}
-    if(gif){const p=d.depthParts,eligible=root.visible&&p;if(eligible)updateArtworkDepthMatrices(root,p);const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));updateResidency(gif,!visible&&!d.editing,now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif',()=>artworkGifOwners.get(root)===gif&&!d.editing);tickGif(gif,now,visible||!!d.editing);continue;}
+    if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;const visible=eligible&&artworkDepthVisible(root,p,view.frustum);updateArtworkVideoFrame(video,!!visible,manager);retireArtworkVideoScratch(video,now,manager);continue;}
+    if(gif){const p=d.depthParts,eligible=root.visible&&p;const visible=eligible&&artworkDepthVisible(root,p,view.frustum);updateResidency(gif,!visible&&!d.editing,now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif',()=>artworkGifOwners.get(root)===gif&&!d.editing);tickGif(gif,now,visible||!!d.editing);continue;}
     const image=artworkImageResidency.get(root);if(!image)continue;
     const p=d.depthParts;
     let far=false;
@@ -683,7 +703,7 @@ export class TempleArena{
     }
     if(video.copyVisible){
      const p=root.userData.depthParts,eligible=root.visible&&p;
-     if(eligible)updateArtworkDepthMatrices(root,p);
+     if(eligible){root.updateWorldMatrix(true,false);for(const part of [p.front,p.back,p.side])part.updateWorldMatrix(part.parent!==root,false);}
      const visible=eligible&&((p.front.visible&&view.frustum.intersectsObject(p.front))||(p.back.visible&&view.frustum.intersectsObject(p.back))||(p.side.visible&&view.frustum.intersectsObject(p.side)));
      if(!visible){
       updateArtworkVideoFrame(video,false);
@@ -756,7 +776,7 @@ export class TempleArena{
     const memo=this.groundMemo??={};memo.x=x;memo.z=z;memo.y=y;memo.discs=discs;memo.damage=damage;memo.paint=paint;memo.height=height;return height;
   }
   spacePaintClip(from,to){return spacePaintMoveFraction(this.world?.spacePaint,from,to);}
-  blocked(x,z,y=0){if(cityBlocked(x,z,y,this.world?.cityDamage||this.outerCity?.damage||{}))return true;if(gmHouseBlocked(this.world?.structures,x,z,y,.35))return true;for(const s of this.world?.structures||[]){if(s.gmHouse)continue;const dims={cube:[2,2,2],bar:[6,2,2],cylinder:[2,2,2],wall:[5,2.5,.45],column:[1.4,4,1.4],platform:[4,.7,4],house:[5,3.8,4],tree:[1.2,4,1.2]}[s.kind]||[2,2,2];if(y<dims[1]&&Math.abs(x-s.position[0])<dims[0]/2+.35&&Math.abs(z-s.position[2])<dims[2]/2+.35)return true;}return false;}
+  blocked(x,z,y=0){return cityBlocked(x,z,y,this.world?.cityDamage||this.outerCity?.damage||EMPTY_CITY_DAMAGE)||localBuildBlocked(this.world?.structures,x,z,y);}
 }
 
 function direction(name){return {east:[1,0],west:[-1,0],north:[0,-1],south:[0,1]}[name]||[1,0];}
