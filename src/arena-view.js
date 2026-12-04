@@ -1,5 +1,7 @@
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue} from './native-artwork-load-queue.js';
+import {claimPreparedStaticArtwork} from './artwork-prepared-preview.js';
+import {equalHttpSceneValue} from './shared/world-patch.js';
 import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
 import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
 import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireOutgoingArtworkVideoTexture,retireVideoWorkerScratch,videoScratchDiagnostics,sampleArtworkVideoAudio,setArtworkVideoAudio} from './artwork-video-view.js';
@@ -270,7 +272,7 @@ export class TempleArena{
     shell.userData.direction=hashText(event.id)%2?1:-1;
     this.scene.add(shell);this.collapsingShells.push(shell);
   }
-  async loadCustomArtworks(records,base,{background=false,onlyId=null}={}){
+  async loadCustomArtworks(records,base,{background=false,onlyId=null,layouts=this.world?.artworkLayout}={}){
    this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedArtworkMedia??=new Map();
    const live=new Set((records||[]).map(record=>record.id));
    this.expectedCustomIds=live;
@@ -288,16 +290,33 @@ export class TempleArena{
     if(background&&this.failedArtworkMedia.get(record.id)?.mediaId===record.mediaId)return;
     if(this.artworks.has(record.id)){
      const root=this.artworks.get(record.id);
-     if(!root.userData.editing){
-      // The media stays mounted. Rename/recolour its nameplate in place on
-      // every confirmed room snapshot, including edits from other players.
+     if(!root.userData.editing&&!equalHttpSceneValue(root.userData.record,record)){
+      // A snapshot can allocate new JSON objects for every unchanged artwork.
+      // Keep the original mounted record and appearance work unless it changed.
       root.userData.record=record;
-      applyArtworkAppearance(root,this.world?.artworkLayout?.[record.id]?.appearance);
+      applyArtworkAppearance(root,layouts?.[record.id]?.appearance);
      }
      return;
     }
     if(!background)this.nativeArtworkQueue?.prioritize(record.id);
     if(!this.customLoads.has(record.id)){
+     // Publication of our completed static preview is authoritative now.
+     // Move the existing owner, native pixels, GPU texture and geometry;
+     // never clone, re-register or dispose the transferred resource.
+     const prepared=claimPreparedStaticArtwork(this.buildPreview,record);
+     if(prepared){
+      const layout=layouts?.[record.id],d=prepared.userData;
+      d.record=record;d.platformId=record.id;d.base=record.position;
+      d.titleOverride=layout?.title;d.authorOverride=layout?.author;
+      prepared.name='Artwork '+record.title;
+      prepared.position.fromArray(layout?.position||record.position);
+      prepared.rotation.set(...(layout?.rotation||[0,0,0]));
+      prepared.scale.fromArray(layout?.scale||[1,1,1]);
+      applyArtworkAppearance(prepared,layout?.appearance);
+      this.scene.add(prepared);this.artworks.set(record.id,prepared);
+      this.failedArtworkMedia.delete(record.id);
+      return;
+     }
      const load=async()=>{if(!this.expectedCustomIds?.has(record.id))return null;const abort=new AbortController();this.customGifAborts.set(record.id,abort);try{
       try{return await loadCustomArtwork(this,record,base,abort.signal);}catch(error){
        if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
