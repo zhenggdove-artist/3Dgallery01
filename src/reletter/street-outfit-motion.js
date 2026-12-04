@@ -147,13 +147,21 @@ export function buildTreeDisguise(T,g,record,mat){
   if(kind==='gg-betel-sign-disguise'){
    const frame=mat('#b0b4a5',.5),panel=mat('#ffffff');
    panel.map=tex(T,record,512,1024,(x,w,h)=>{
-    x.fillStyle='#08764b';x.fillRect(0,0,w,h);
-    x.strokeStyle='#eff4df';x.lineWidth=15;x.strokeRect(24,24,w-48,h-48);
-    x.fillStyle='#f9f9e8';x.textAlign='center';x.font='bold 132px sans-serif';x.fillText('GG',w/2,178);
-    x.font='bold 214px sans-serif';x.fillText('檳',w/2,409);x.fillText('榔',w/2,643);
-    x.font='bold 31px sans-serif';x.fillText('特大普多菁',w/2,710);
-    x.fillText('幼口通粒仔',w/2,755);
-   },'street:gg-betel-sign-v276');
+    const base=x.createLinearGradient(0,0,w,h);base.addColorStop(0,'#267d5e');base.addColorStop(.42,'#116c50');base.addColorStop(1,'#084e37');x.fillStyle=base;x.fillRect(0,0,w,h);
+    x.strokeStyle='#d5d8c6';x.lineWidth=14;x.strokeRect(24,24,w-48,h-48);
+    // The main glyph contours are traced from the supplied Taiwanese sign photograph,
+    // not substituted with a platform-dependent sans-serif font.
+    x.save();x.translate(77,130);x.scale(2.13,2.04);x.fillStyle='#e4e7d9';x.beginPath();
+    for(const contour of '92,207 92,209 87,213 81,212 81,210 86,206 90,205;81,197 82,193 88,193 84,198;104,190 107,192 106,206 98,201;126,190 138,189 141,194 139,197 128,198 126,196;91,180 84,183 80,182 81,180 88,178;57,181 62,177 66,180 64,184 58,183;97,160 101,156 104,156 106,159 103,162;12,173 18,179 31,185 29,191 20,200 14,210 16,212 24,212 40,204 43,207 43,232 49,237 53,237 57,229 56,199 58,197 64,197 68,203 67,214 62,219 62,221 67,225 81,225 99,217 105,217 108,220 110,240 114,246 117,246 124,238 126,208 128,206 156,207 160,205 163,200 163,195 160,190 145,178 159,162 159,156 156,153 141,147 119,155 112,154 107,151 105,144 98,139 82,140 75,145 79,155 88,163 85,165 74,166 64,157 65,149 57,138 48,134 41,134 37,137 39,146 38,160 35,163 22,167;60,75 64,77 61,81 57,79;104,69 119,67 121,69 122,88 120,91 115,89 117,84 114,79 117,76 117,73 110,71 104,72;88,61 89,63 86,65 85,64;58,60 62,56 70,53 78,64 84,64 85,66 79,71 76,71 68,65 61,64;87,49 89,47 96,48 99,50 99,55 95,57 93,52 88,51;117,45 119,43 122,44 120,46;119,32 121,30 128,31 123,34;39,7 36,11 37,35 28,41 11,45 8,48 14,55 29,62 28,66 8,86 8,88 19,89 27,87 33,83 37,83 37,108 44,115 50,116 54,114 56,110 56,92 66,86 81,82 83,84 81,104 70,115 70,118 76,118 91,112 105,102 121,99 143,123 147,125 151,124 154,118 153,113 143,102 144,69 139,63 126,58 131,53 139,50 141,46 138,43 129,42 127,40 129,38 156,37 160,33 159,30 144,22 125,22 114,13 97,8 93,11 93,18 95,21 92,24 81,25 77,23 73,26 72,32 69,35 65,35 62,31 66,20 60,14 49,8'.split(';')){let first=true;for(const pair of contour.split(' ')){const [px,py]=pair.split(',').map(Number);if(first){x.moveTo(px,py);first=false;}else x.lineTo(px,py);}x.closePath();}x.fill('evenodd');x.restore();
+    x.fillStyle='#e8e9d9';x.textAlign='center';x.font='bold 79px Georgia,serif';x.fillText('GG',w/2,113);
+    // The reference reads top-to-bottom and right-to-left: 菁仔 多粒 普通 大口 特幼.
+    x.font='bold 61px "DFKai-SB","BiauKai","KaiTi","Noto Serif CJK TC",serif';x.lineJoin='round';x.strokeStyle='#e8e9d9';x.lineWidth=1.7;
+    for(const [i,label] of ['特幼','大口','普通','多粒','菁仔'].entries()){const px=83+i*86;for(let j=0;j<2;j++){const yy=720+j*69;x.strokeText(label[j],px,yy);x.fillText(label[j],px,yy);}}
+    // Bake the dirt once into the shared immutable texture: edge grime, rain
+    // streaks, faded paint and small flecks rather than a per-frame overlay.
+    const seed={seed:27731};for(let i=0;i<85;i++){const px=rng(seed)*w,py=rng(seed)*h,edge=Math.min(px,w-px,py,h-py);x.globalAlpha=(edge<55?.09:.025)+rng(seed)*.10;x.fillStyle=i%3===0?'#433820':i%3===1?'#152e27':'#a4a17a';x.beginPath();x.ellipse(px,py,3+rng(seed)*26,2+rng(seed)*13,rng(seed)*Math.PI,0,TAU);x.fill();}
+    for(let i=0;i<24;i++){const px=rng(seed)*w,py=rng(seed)*h*.87;x.globalAlpha=.035+rng(seed)*.07;x.fillStyle=i%3===0?'#a5ab8a':'#233a2d';x.fillRect(px,py,1+rng(seed)*5,25+rng(seed)*145);}x.globalAlpha=1;
+   },'street:gg-betel-sign-v277');
    panel.emissive.set('#ffffff');panel.emissiveMap=panel.map;panel.emissiveIntensity=.8;
    box(g,frame,0,.91,0,1.08,1.82,.20);
    for(const side of [-1,1])box(g,panel,0,.91,side*.11,1.00,1.74,.025);
@@ -218,11 +226,26 @@ export function buildTreeDisguise(T,g,record,mat){
   if(kind==='portable-toilet-disguise'){
    const blue=mat('#244b9a'),gray=mat('#aeb5b9'),white=mat('#e8e8e2'),dark=mat('#293339'),hinge=mat('#c8c8c0',.4);
    const vandal=mat('#ffffff');vandal.map=tex(T,record,512,1024,(x,w,h)=>{
-    x.fillStyle='#244b9a';x.fillRect(0,0,w,h);
-    x.strokeStyle='#18366d';x.lineWidth=13;x.strokeRect(24,28,w-48,h-56);
-    for(let i=0;i<32;i++){const px=29+(i*127)%448,py=45+(i*173)%910;x.save();x.translate(px,py);x.rotate(Math.sin(i*2.4)*.65);x.fillStyle=['#f8de34','#eee8dc','#ea4b65','#87d5c4','#ee812b','#151724'][i%6];x.fillRect(-38,-18,76,36);x.fillStyle=i%6===5?'#fff':'#191a20';x.font='bold 15px sans-serif';x.textAlign='center';x.fillText(['GG','NO WC','ART','404','垃圾','WTF'][i%6],0,5);x.restore();}
-    for(let i=0;i<9;i++){x.strokeStyle=['#f5eef4','#ff548b','#1c1e24','#f3c631'][i%4];x.lineWidth=5+i%3;x.beginPath();const y=100+i*92;for(let j=0;j<9;j++){const xx=28+j*56,yy=y+Math.sin(i*4+j*2.7)*36;if(j===0)x.moveTo(xx,yy);else x.lineTo(xx,yy);}x.stroke();}
-   },'street:portable-toilet-v276');
+    x.fillStyle='#244b9a';x.fillRect(0,0,w,h);x.strokeStyle='#18366d';x.lineWidth=13;x.strokeRect(24,28,w-48,h-56);
+    const seed={seed:27704};
+    // Hand-painted, overlapping rounded Gs: dense navy fill, uneven black
+    // spray outline, subtle highlights and short paint drips like the reference.
+    x.save();x.translate(31,354);x.rotate(-.09);x.lineJoin='round';x.lineCap='round';
+    for(let i=0;i<2;i++){x.save();x.translate(i*191, i*17);x.rotate(i?.045:-.055);
+     x.beginPath();x.moveTo(158,45);x.bezierCurveTo(120,-4,28,5,23,98);x.bezierCurveTo(12,181,52,221,113,212);x.bezierCurveTo(158,206,174,170,168,116);x.lineTo(103,116);
+     x.strokeStyle='rgba(8,10,17,.25)';x.lineWidth=77;x.stroke();x.strokeStyle='#0a0b14';x.lineWidth=65;x.stroke();x.strokeStyle='#20256c';x.lineWidth=45;x.stroke();x.strokeStyle='#293b9c';x.lineWidth=34;x.stroke();
+     x.beginPath();x.moveTo(32,102);x.bezierCurveTo(34,44,68,21,104,27);x.strokeStyle='rgba(119,140,219,.38)';x.lineWidth=6;x.stroke();
+     x.strokeStyle='#151a49';x.lineWidth=5;for(let j=0;j<4;j++){const px=48+j*31,py=208+(j%2)*9;x.beginPath();x.moveTo(px,py);x.lineTo(px-2,py+8+rng(seed)*23);x.stroke();}x.restore();
+    }x.restore();
+    // Asymmetric clusters leave broad untouched areas; every sticker reads GG.
+    const clusters=[[94,137,13,85,102],[407,820,15,74,120],[127,905,3,45,54],[430,236,2,30,30],[67,692,1,5,5]];
+    let i=0;for(const [cx,cy,n,sx,sy] of clusters)for(let j=0;j<n;j++,i++){
+     const px=cx+(rng(seed)-.5)*sx*2,py=cy+(rng(seed)-.5)*sy*2,sw=41+rng(seed)*48,sh=24+rng(seed)*23;
+     x.save();x.translate(px,py);x.rotate((rng(seed)-.5)*1.35);x.fillStyle='rgba(8,11,22,.48)';x.fillRect(-sw/2+2,-sh/2+3,sw,sh);x.fillStyle=['#f8de34','#eee8dc','#ea4b65','#87d5c4','#ee812b','#151724'][i%6];
+     if(i%4===0){x.beginPath();x.ellipse(0,0,sw*.48,sh*.58,0,0,TAU);x.fill();}else x.fillRect(-sw/2,-sh/2,sw,sh);
+     x.fillStyle=i%6===5?'#fff':'#151924';x.font='bold '+Math.round(sh*.66)+'px sans-serif';x.textAlign='center';x.fillText('GG',0,sh*.23);x.restore();
+    }
+   },'street:portable-toilet-v277');
    box(g,gray,0,.09,0,1.12,.18,.99);box(g,vandal,0,1.02,-.46,1.08,1.77,.07);
    for(const side of [-1,1]){box(g,vandal,side*.51,1.02,0,.075,1.77,.90);box(g,blue,side*.46,1.04,.43,.10,1.80,.08);}
    box(g,white,0,1.97,0,1.14,.20,1.01);box(g,gray,0,1.83,0,1.10,.08,.96);
@@ -232,7 +255,7 @@ export function buildTreeDisguise(T,g,record,mat){
    box(door,vandal,.43,.77,0,.86,1.54,.065);
    for(const y of [.23,1.28])box(door,hinge,.02,y,.044,.09,.12,.04);
    box(door,dark,.76,.77,.045,.065,.19,.06);box(door,white,.48,1.15,.046,.16,.16,.018);
-   const badge=mat('#ffffff');badge.map=tex(T,record,128,128,(x,w,h)=>{x.fillStyle='#f5f4e9';x.fillRect(0,0,w,h);x.fillStyle='#2353ad';x.font='bold 44px sans-serif';x.textAlign='center';x.fillText('WC',w/2,77);},'street:portable-toilet-badge-v276');
+   const badge=mat('#ffffff');badge.map=tex(T,record,128,128,(x,w,h)=>{x.fillStyle='#f5f4e9';x.fillRect(0,0,w,h);x.fillStyle='#2353ad';x.font='bold 44px sans-serif';x.textAlign='center';x.fillText('GG',w/2,77);},'street:portable-toilet-badge-v277');
    box(door,badge,.48,1.15,.06,.15,.15,.012);
    record.portableToilet={door};return {openingY:1.48,interiorHead:true};
   }
@@ -314,7 +337,18 @@ export function attachStreetMotion(T,g,kind,record,mat){
  const twoSided=color=>{const m=mat(color);m.side=T.DoubleSide;return m;};
  const add=(geo,m,n)=>{const b=batch(T,g,geo,m,n);d.batches.push(b);return b;};
  if(record.cardboard||record.snackProp||record.beerProp){attachFoodSpill(T,g,record,mat,d);}
- if(record.portableToilet){for(const color of ['#79502b','#e4c22e']){const liquid=mat(color);liquid.roughness=.24;const geo=new T.SphereGeometry(1,8,6);geo.scale(.66,1.7,.66);add(geo,liquid,24);}}
+ if(record.portableToilet){
+  // Reuse the existing rounded continuous liquid mesh (GGcola/beer).
+  // Two compact one-stream profiles replace the 48 individually simulated grains.
+  record.portableToilet.streams=[];
+  d.toiletScale=Math.max(.001,g.getWorldScale(d.worldScale).y);
+  for(const [x,color,phase] of [[-.25,'#79502b',0],[.23,'#d8b72b',2.1]]){
+   const nozzle=new T.Group();nozzle.position.set(x,.13-1.98,.47);g.add(nozzle);
+   const stream={colaMotion:{open:1}},profile={down:true,length:.12,phase};
+   createColaStream(T,nozzle,stream,()=>mat(color),profile);
+   record.portableToilet.streams.push(stream.colaMotion);
+  }
+ }
  if(kind==='chimney-disguise')d.smoke=smokeBatch(T,g,record);
  if(kind==='tree-disguise'){const leaf=mat('#62813c');leaf.side=T.DoubleSide;leaf.roughness=.85;add(record.treeMotion.leafGeo.clone(),leaf,220);}
  if(kind==='fried-chicken-disguise')add(new T.IcosahedronGeometry(1,0),mat('#d69a4a'),32);
@@ -366,7 +400,11 @@ export function animateExtraStreet(record,time,root,dt,streetMotionStep){
  if(d.batches.length||d.smoke||d.rat){d.g.updateWorldMatrix(true,false);d.inverse.copy(d.g.matrixWorld).invert();if(d.rat){d.g.matrixWorld.decompose(d.origin,d.dummy.quaternion,d.worldScale);scale=Math.max(.001,d.worldScale.y);}}
  if(teleport){d.credit=0;for(const b of d.batches)for(const p of b.particles)p.age=p.life;if(d.smoke){for(const p of d.smoke.particles)p.age=p.life;d.smoke.mesh.count=0;d.smoke.mesh.visible=false;}d.energy=0;if(d.rat){d.ratAge=99;d.rat.visible=false;}}
  if(record.clawMachine){const c=record.clawMachine,e=d.energy,t=time*8;const squeeze=(1+Math.sin(time*5))/2;c.crane.rotation.x=Math.sin(t*.83)*.48*e;c.crane.rotation.z=Math.cos(t)*.57*e;const len=.55+.19*squeeze;c.cord.scale.y=len;c.cord.position.y=-len/2;c.grip.position.y=-len;for(const jaw of c.jaws)jaw.rotation.z=.65-.86*squeeze;for(let i=0;i<c.piles.length;i++){c.piles[i].rotation.x=Math.sin(t+i*2)*.13*e;c.piles[i].rotation.z=Math.cos(t*1.2+i*2)*.18*e;}return;}
- if(record.portableToilet){record.portableToilet.door.rotation.y=-(.5+.5*Math.sin(time*9))*1.65*d.energy;if(!teleport){d.credit+=dt*20;while(d.credit>=1){d.credit--;const b=d.batches[d.seed%2];emit(d,b,(rng(d)-.5)*.65,.19,(rng(d)-.5)*.65,.25+speed*.06,-.55,.028+rng(d)*.022,1.2);}}for(const b of d.batches)updateBatch(d,b,dt);return;}
+ if(record.portableToilet){const toilet=record.portableToilet;toilet.door.rotation.y=-(.5+.5*Math.sin(time*9))*1.65*d.energy;
+  const height=airborne&&!teleport?Math.max(0,d.pos.y-d.floor)/d.toiletScale:0;
+  for(const stream of toilet.streams){stream.open=teleport?0:1;stream.jet.profile.length=Math.min(1.65,.12+height);updateColaStream(stream,time);}
+  return;
+ }
  for(const soft of record.softMeshes||[]){const a=soft.mesh.geometry.attributes.position,b=soft.base;if(d.energy<.002&&soft.resting)continue;soft.resting=d.energy<.002;
   for(let i=0;i<a.count;i++){const x=b[i*3],y=b[i*3+1],z=b[i*3+2],weight=soft.kind==='pharmacy'?Math.min(1,Math.abs(y-.87)*2.4):1,phase=time*9+y*6+x*5;const w=soft.amp*d.energy*weight;a.setXYZ(i,x+w*Math.sin(phase),y+w*.37*Math.sin(phase*1.4+z*6),z+w*Math.cos(phase+x*7));}a.needsUpdate=true;soft.mesh.geometry.computeVertexNormals();
  }
@@ -412,7 +450,8 @@ export function animateExtraStreet(record,time,root,dt,streetMotionStep){
 // Each stream has a moving breakup length, a curved liquid body and a rounded closed end.
 // Droplets leave the actual tip at their own emission time, following its tangent.
 function colaEnd(k,t){return k===0?1+.035*Math.sin(t*8.1)+.018*Math.sin(t*15.3):.68+.045*Math.sin(t*5.7+k*2.17)+.025*Math.sin(t*11.4+k*.91);}
-function colaPath(k,u,t,ca,sa,out){
+function colaPath(k,u,t,ca,sa,out,profile){
+ if(profile?.down){const p=t*13-u*17+profile.phase;out[0]=.025*u*Math.sin(p);out[1]=1.98-profile.length*u*u;out[2]=(.31+.028*Math.sin(p))*u;return;}
  const arm=k>0,p=t*10-u*15+k*1.7,breakup=arm?Math.max(0,Math.min(1,(u-.45)/.30)):Math.max(0,(u-.60)/.40),w=breakup*breakup;
  if(arm){
   const r=.03+.72*u+.035*w*Math.sin(p*1.3),side=.025*Math.sin(p)*u+.060*w*Math.sin(p*1.7+k);
@@ -422,14 +461,15 @@ function colaPath(k,u,t,ca,sa,out){
   out[1]=1.98+1.84*u+.045*w*Math.sin(p*1.2);out[2]=.07*Math.cos(p)*u+.045*w*Math.cos(p*1.3);
  }
 }
-function colaRadius(k,u,t){
+function colaRadius(k,u,t,profile){
+ if(profile?.down)return (.037+.008*Math.sin(t*13-u*18+profile.phase))*(1-.45*Math.min(1,u)**3)+.006;
  const p=t*10-u*15+k*1.7;
  // The tail pulses but never tapers into a needle. A short rounded cap closes it.
  return k>0?(.037+.012*Math.sin(p))*(.96-.52*Math.min(1,u)**2)+.004:
   (.069+.037*Math.sin(Math.PI*Math.min(1,u))+.011*Math.sin(p))*(1-.52*Math.min(1,u)**6)+.005;
 }
-export function createColaStream(T,g,record,mat){
- const n=40,sides=12,streams=9,positions=new Float32Array(streams*n*sides*3),indices=[];
+export function createColaStream(T,g,record,mat,profile=null){
+ const n=profile?.down?16:40,sides=profile?.down?8:12,streams=profile?.down?1:9,positions=new Float32Array(streams*n*sides*3),indices=[];
  const ring=Array.from({length:sides},(_,i)=>{const a=i*TAU/sides;return [Math.cos(a),Math.sin(a),Math.sin(3*a),Math.cos(3*a),Math.cos(5*a),Math.sin(5*a)];});
  for(let k=0;k<streams;k++){
   for(let j=0;j<n;j++)for(let i=0;i<sides;i++){
@@ -446,22 +486,22 @@ export function createColaStream(T,g,record,mat){
  const liquid=mat('#884326');liquid.roughness=.11;liquid.metalness=0;liquid.transparent=true;liquid.opacity=.72;liquid.depthWrite=false;liquid.side=T.FrontSide;
  const mesh=part(T,g,geo,liquid);mesh.visible=false;mesh.frustumCulled=false;
  const splash=mat('#ae633a');splash.roughness=.10;splash.metalness=0;splash.transparent=true;splash.opacity=.78;splash.depthWrite=false;splash.side=T.FrontSide;
- const dropCount=64,drops=new T.InstancedMesh(new T.SphereGeometry(1,8,6),splash,dropCount);
+ const dropCount=profile?.down?8:64,drops=new T.InstancedMesh(new T.SphereGeometry(1,8,6),splash,dropCount);
  drops.instanceMatrix.setUsage(T.DynamicDrawUsage);drops.count=0;drops.visible=false;drops.frustumCulled=false;g.add(drops);
- record.colaMotion.jet={mesh,n,sides,streams,drops,dropCount,ring,dummy:new T.Object3D(),up:new T.Vector3(0,1,0),direction:new T.Vector3(),tangent:new T.Vector3(),normal:new T.Vector3(),binormal:new T.Vector3(),p:new Float64Array(3),q:new Float64Array(3)};
+ record.colaMotion.jet={mesh,n,sides,streams,drops,dropCount,ring,profile,dummy:new T.Object3D(),up:new T.Vector3(0,1,0),direction:new T.Vector3(),tangent:new T.Vector3(),normal:new T.Vector3(),binormal:new T.Vector3(),p:new Float64Array(3),q:new Float64Array(3)};
 }
 export function updateColaStream(d,time){
- if(!d.jet)return;const {mesh,n,sides,streams,drops,dropCount,ring,dummy,up,direction,tangent,normal,binormal,p,q}=d.jet;
+ if(!d.jet)return;const {mesh,n,sides,streams,drops,dropCount,ring,profile,dummy,up,direction,tangent,normal,binormal,p,q}=d.jet;
  const open=d.open;mesh.visible=drops.visible=open>.03;if(!mesh.visible){drops.count=0;return;}
  const a=mesh.geometry.attributes.position,body=n-4;
  for(let k=0;k<streams;k++){
-  const end=colaEnd(k,time),angle=(k-1)*TAU/(streams-1)+.11*Math.sin(time*2+k),ca=Math.cos(angle),sa=Math.sin(angle),arm=k>0;
+  const end=profile?.down?1:colaEnd(k,time),angle=(k-1)*TAU/Math.max(1,streams-1)+.11*Math.sin(time*2+k),ca=Math.cos(angle),sa=Math.sin(angle),arm=k>0;
   for(let j=0;j<n;j++){
    const cap=j>=body,u=end*Math.min(1,j/(body-1)),phase=time*10-u*15+k*1.7;
-   colaPath(k,u,time,ca,sa,p);colaPath(k,u+.002,time,ca,sa,q);
+   colaPath(k,u,time,ca,sa,p,profile);colaPath(k,u+.002,time,ca,sa,q,profile);
    tangent.set(q[0]-p[0],q[1]-p[1],q[2]-p[2]).normalize();
-   binormal.set(arm?-sa:0,0,arm?ca:1);normal.crossVectors(tangent,binormal).normalize();binormal.crossVectors(normal,tangent).normalize();
-   const radius=colaRadius(k,u,time),capAngle=cap?(j-body+1)/4*1.32:0,axial=radius*.48*Math.sin(capAngle),round=Math.cos(capAngle);
+   binormal.set(profile?.down?1:arm?-sa:0,0,profile?.down?0:arm?ca:1);normal.crossVectors(tangent,binormal).normalize();binormal.crossVectors(normal,tangent).normalize();
+   const radius=colaRadius(k,u,time,profile),capAngle=cap?(j-body+1)/4*1.32:0,axial=radius*.48*Math.sin(capAngle),round=Math.cos(capAngle);
    const cx=p[0]+tangent.x*axial,cy=p[1]+tangent.y*axial,cz=p[2]+tangent.z*axial;
    const s1=Math.sin(phase),c1=Math.cos(phase);
    for(let i=0;i<sides;i++){
@@ -475,11 +515,12 @@ export function updateColaStream(d,time){
  a.needsUpdate=true;mesh.geometry.computeVertexNormals();
  for(let i=0;i<dropCount;i++){
   const k=i%streams,lifetime=.30+(i%7)*.025,phase=((time/lifetime+i*.61803398875)%1+1)%1,age=phase*lifetime,emitTime=time-age;
-  const u=colaEnd(k,emitTime),angle=(k-1)*TAU/(streams-1)+.11*Math.sin(emitTime*2+k),ca=Math.cos(angle),sa=Math.sin(angle);
-  colaPath(k,u,emitTime,ca,sa,p);colaPath(k,u+.002,emitTime,ca,sa,q);
+  const u=profile?.down?1:colaEnd(k,emitTime),angle=(k-1)*TAU/Math.max(1,streams-1)+.11*Math.sin(emitTime*2+k),ca=Math.cos(angle),sa=Math.sin(angle);
+  colaPath(k,u,emitTime,ca,sa,p,profile);colaPath(k,u+.002,emitTime,ca,sa,q,profile);
   tangent.set(q[0]-p[0],q[1]-p[1],q[2]-p[2]).normalize();
   const speed=.74+(i%5)*.16,spread=i*2.39996323,vx=tangent.x*speed+Math.cos(spread)*.38,vy=tangent.y*speed+.28*Math.sin(spread),vz=tangent.z*speed+Math.sin(spread)*.38;
   dummy.position.set((p[0]+vx*age)*open,1.98+(p[1]-1.98+vy*age-3.9*age*age)*open,(p[2]+vz*age)*open);
+  if(profile?.down)dummy.position.y=Math.max(1.98-profile.length-.025,dummy.position.y);
   direction.set(vx,vy-7.8*age,vz).normalize();dummy.quaternion.setFromUnitVectors(up,direction);
   const size=(.006+(i%11)*.0014)*open*Math.min(1,(1-phase)*9,phase*15+.1);
   dummy.scale.set(size,size*Math.min(1.85,1.12+Math.hypot(vx,vy-7.8*age,vz)*.22),size);dummy.updateMatrix();drops.setMatrixAt(i,dummy.matrix);
