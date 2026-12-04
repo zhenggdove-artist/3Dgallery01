@@ -705,7 +705,7 @@ export class TempleArena{
      const p=d.depthParts,eligible=root.visible&&p,visible=eligible&&artworkDepthVisible(root,p,view.frustum);
      const far=!visible&&!d.editing&&(!eligible||artworkDepthFar(root,p,view,true));
      if(needsArtworkResidencyPass(gif,far)){
-      const actions=gif.residencyActions??={retire:()=>retireGif(gif),wake:()=>resumeGif(gif),live:()=>artworkGifOwners.get(root)===gif&&!d.editing};
+      const actions=gif.residencyActions??={retire:()=>retireGif(gif),wake:()=>resumeGif(gif),live:()=>artworkGifOwners.get(root)===gif&&!root.userData.editing};
       updateResidency(gif,far,now,actions.retire,actions.wake,true,manager,'artworkGif',actions.live);
      }
      tickGif(gif,now,visible||!!d.editing);continue;
@@ -717,7 +717,7 @@ export class TempleArena{
      far=artworkDepthFar(root,p,view);
     }
     if(needsArtworkResidencyPass(image,far)){
-     const actions=image.residencyActions??={retire:()=>image.texture.dispose(),wake:()=>{image.texture.needsUpdate=true;},live:()=>artworkImageResidency.get(root)===image&&!d.editing};
+     const actions=image.residencyActions??={retire:()=>image.texture.dispose(),wake:()=>{image.texture.needsUpdate=true;},live:()=>artworkImageResidency.get(root)===image&&!root.userData.editing};
      updateResidency(image,far,now,actions.retire,actions.wake,true,manager,'artwork',actions.live);
     }
    }
