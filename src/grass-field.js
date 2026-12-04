@@ -276,7 +276,7 @@ class GrassVisibility{
   }
   this.repack();this.lastView=null;
  }
- prepare(frustum,length,pad,influence=null,guard=null,lodContext=null,fade=null){
+ prepare(frustum,length,pad,influence=null,guard=null,lodContext=null,fade=null,sameView=false){
   let needed=0,uncovered=false,pushTiles=0;
   const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad||this.basePad!==influence?.basePad||this.perPlayerPad!==influence?.perPlayerPad;
   const influenceChanged=this.influenceRevision!==influence?.revision||this.influenceRadius!==influence?.radius||boundsChanged;
@@ -288,14 +288,22 @@ class GrassVisibility{
    this.exactBoxes=this.boxes.map(tile=>tile.box);
   }
   // Refresh dynamic leaf bounds only when the displacement envelope changes.
+  let envelopesChanged=boundsChanged||!this.tileTree;
   if(influenceChanged)for(let i=0;i<this.boxes.length;i++){
    const tile=this.boxes[i],{box}=tile;
    const pushes=this.pushCounts[i];
    if(boundsChanged||tile.pushes!==pushes){
+    envelopesChanged=true;
     const localPad=influence?Math.min(pad,influence.basePad+pushes*influence.perPlayerPad):pad;
     box.min.set(tile.minX-localPad,-.1,tile.minZ-localPad);box.max.set(tile.maxX+localPad,tile.maxHeight*this.maxT*length+.10,tile.maxZ+localPad);
     tile.pushes=pushes;
    }
+  }
+  // A player can move within the same push envelope without changing any
+  // tile bounds or LOD eligibility. Preserve the exact submitted selection;
+  // wind and player uniforms still advance every gameplay frame.
+  if(sameView&&!envelopesChanged){
+   this.influenceRevision=influence?.revision;this.influenceRadius=influence?.radius;return;
   }
   // One exact leaf predicate, and no predicate for entirely included/excluded subtrees.
   this.tileTree.mark(frustum,this.next,this.exactBoxes);
@@ -500,16 +508,18 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
    const influence=this.tileInfluence;
    influence.count=u.uPlayerCount.value;influence.radius=u.uPushRadius.value;influence.revision=this.influenceRevision;
    influence.basePad=basePad;influence.perPlayerPad=perPlayerPad;
-   const unchanged=data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad&&data.basePad===basePad&&data.perPlayerPad===perPlayerPad&&data.influenceRevision===influence.revision&&data.influenceRadius===influence.radius&&data.lastPixelHeight===pixelHeight&&data.lastMeadowRadius===fade?.radius;
+   const sameView=!!data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad&&data.basePad===basePad&&data.perPlayerPad===perPlayerPad&&data.lastPixelHeight===pixelHeight&&data.lastMeadowRadius===fade?.radius;
+   const unchanged=sameView&&data.influenceRevision===influence.revision&&data.influenceRadius===influence.radius;
    // V214: preserve the already-uploaded conservative visibility set across
    // pauses. Exact compaction at rest discards the guard and forces GPU
    // uploads again when the player resumes turning. No visible tile is deferred.
    if(unchanged)continue;
-   (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;data.lastPixelHeight=pixelHeight;data.lastMeadowRadius=fade?.radius;
    // Identity world transforms share the exact camera frustum.
    const identity=local.equals(view),exact=identity?worldFrustum:frustum.setFromProjectionMatrix(local);
    const guard=identity&&sharedView?.guardFrustum?sharedView.guardFrustum:visibilityGuard(local,guardMatrix,guardFrustum);
-   data.prepare(exact,length,pad,influence,guard,data.lod?{camera,pixelHeight,uniforms:u}:null,fade);
+   data.prepare(exact,length,pad,influence,guard,data.lod?{camera,pixelHeight,uniforms:u}:null,fade,sameView);
+   // Commit the cache only after a successful visibility pass.
+   (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;data.lastPixelHeight=pixelHeight;data.lastMeadowRadius=fade?.radius;
   }
  }
  setDistanceFog(fog){const u=this.mesh.material.uniforms;fog.color.getRGB(u.uDistanceFogColor.value,THREE.SRGBColorSpace);u.uDistanceFogDensity.value=fog.density;}
