@@ -46,10 +46,10 @@ test('claw encloses actual head, opens and closes while idle, and swings plush p
 test('portable toilet reuses falling films and rivulets, spreads at the floor, flows down on jumps and clears on teleport',()=>withCanvas(()=>{
  const {root,model}=rig(),r=attachOutfit(T,model,itemById('outfit-portable-toilet-disguise')),d=r.extraStreetMotion;
  animateOutfit(r,0,root,.1);for(let i=1;i<=8;i++)animateOutfit(r,i*.1,root,.1);
- const streams=r.portableToilet.streams;assert.equal(d.batches.length,0);assert.equal(streams.length,2);
+ const streams=r.portableToilet.streams;assert.equal(d.batches.length,0);assert.equal(streams.length,1);
  const initial=streams.map(({jet})=>({jet,geometry:jet.mesh.geometry,array:jet.mesh.geometry.attributes.position.array,before:jet.mesh.geometry.attributes.position.array.slice()}));
  for(const {jet} of streams){
-  assert.equal(jet.streams,2);assert.equal(jet.n*jet.sides*jet.streams,320);assert.equal(jet.drops.count,8);assert.ok(jet.mesh.visible);
+  assert.equal(jet.streams,2);assert.equal(jet.n*jet.sides*jet.streams,320);assert.equal(jet.drops.count,16);assert.equal(jet.profile.wide,2);assert.equal(jet.mesh.material.color.getHexString(),'d8b72b');assert.ok(jet.mesh.visible);
   assert.ok(jet.mesh.geometry.attributes.position.array.every(Number.isFinite));assert.ok(jet.mesh.geometry.attributes.normal.array.every(Number.isFinite));assert.ok(jet.mesh.geometry.index.count>0);
   assert.ok(jet.mesh.material.transparent&&jet.mesh.material.opacity<.65&&jet.mesh.material.roughness<.1);
   const a=jet.mesh.geometry.attributes.position,floor=1.98-jet.profile.length;
@@ -62,7 +62,27 @@ test('portable toilet reuses falling films and rivulets, spreads at the floor, f
  drive(r,root,7,.1,.9);assert.ok(Math.abs(r.portableToilet.door.rotation.y)>.01);assert.ok(streams.every(({jet})=>jet.profile.driftX<-.01));
  root.userData.current='jump';root.position.y+=.8;animateOutfit(r,1.7,root,.1);
  for(const {jet} of streams){assert.ok(jet.profile.length>length);const a=jet.mesh.geometry.attributes.position;assert.ok(a.getY(a.count-1)<a.getY(0)-.25);assert.ok(a.array.every(Number.isFinite));}
- root.position.x+=20;animateOutfit(r,1.8,root,.1);assert.ok(streams.every(({jet})=>!jet.mesh.visible&&jet.drops.count===0&&jet.profile.driftX===0));disposeOutfit(r);
+ root.position.x+=20;animateOutfit(r,1.8,root,.1);assert.ok(streams.every(({jet})=>!jet.mesh.visible&&jet.drops.count===0&&jet.profile.driftX===0));assert.equal(r.portableToilet.wet.mesh.visible,false);disposeOutfit(r);
+}));
+test('V279 only yellow double-width flow, airborne spray follows opposite velocity and wet patch grows to a fixed diameter while idle and walking',()=>withCanvas(()=>{
+ const {root,model}=rig(),r=attachOutfit(T,model,itemById('outfit-portable-toilet-disguise')),toilet=r.portableToilet,wet=toilet.wet,jet=toilet.streams[0].jet;
+ const geo=wet.mesh.geometry,mat=wet.mesh.material,positions=jet.mesh.geometry.attributes.position.array;
+ animateOutfit(r,0,root,.1);
+ for(let i=1;i<=20;i++)animateOutfit(r,i*.1,root,.1);
+ assert.ok(wet.mesh.visible&&wet.size>.3&&wet.size<.6);
+ const size=wet.size;drive(r,root,40,.1,2);
+ assert.ok(wet.size>size);assert.equal(wet.size,1);assert.equal(wet.maxRadius*2,2.24);
+ assert.equal(wet.mesh.geometry,geo);assert.equal(wet.mesh.material,mat);assert.equal(jet.mesh.geometry.attributes.position.array,positions);
+ assert.ok(Math.abs(wet.center.x-root.position.x)<=r.extraStreetMotion.toiletScale*.42+.001);
+ wet.mesh.updateWorldMatrix(true,false);const point=wet.mesh.getWorldPosition(new T.Vector3());assert.ok(Math.abs(point.y-.018)<.001);
+ // Forward flight (+Z in canonical rig) must push both film and droplets rearward.
+ root.userData.current='fly';root.position.y+=.8;
+ for(let i=1;i<=6;i++){root.position.z+=.35;animateOutfit(r,6+i*.1,root,.1);}
+ assert.ok(jet.profile.airborne&&jet.profile.driftZ<-.35&&jet.profile.sprayZ<-1);
+ assert.ok(wet.opacity<1);const a=jet.mesh.geometry.attributes.position;assert.ok(a.getZ((jet.n-1)*jet.sides)<-.2);
+ root.position.z+=20;animateOutfit(r,6.7,root,.1);
+ assert.equal(wet.size,0);assert.equal(wet.mesh.visible,false);assert.equal(jet.drops.count,0);assert.equal(jet.profile.sprayZ,0);
+ disposeOutfit(r);assert.equal(wet.mesh.parent?.parent,null);
 }));
 test('Taiwan sign and toilet paint are static shared textures with exact menu and GG stickers',()=>withCanvas(()=>{
  const canvasText=[];const doc=globalThis.document,create=doc.createElement;doc.createElement=()=>{const canvas=create();const context=canvas.getContext();context.fillText=(s)=>canvasText.push(s);canvas.getContext=()=>context;return canvas;};
