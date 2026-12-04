@@ -4,11 +4,12 @@ export function changedWorldFields(previous,next,skip=new Set()){
  const fields={};
  for(const [key,value] of Object.entries(next)){
   if(skip.has(key)||value===undefined)continue;
+  if(key==='wallPaint'&&previous.wallPaint!==undefined&&Number.isSafeInteger(previous.wallPaintRevision)&&previous.wallPaintRevision===next.wallPaintRevision)continue;
   if(key==='spacePaint'&&previous.spacePaint!==undefined&&previous.spacePaintRevision===next.spacePaintRevision)continue;
   if(key==='spacePaintSurface'&&previous.spacePaintSurface!==undefined&&previous.spacePaintSurfaceRevision===next.spacePaintSurfaceRevision)continue;
   const old=previous[key];if(value===old)continue;
   if(typeof value==='string'&&typeof old==='string'||typeof value==='boolean'&&typeof old==='boolean'||typeof value==='number'&&typeof old==='number'&&Number.isFinite(value)&&Number.isFinite(old)){fields[key]=value;continue;}
-  if(!equalHttpSceneValue(value,old)&&JSON.stringify(value)!==JSON.stringify(old))fields[key]=value;
+  if(JSON.stringify(value)!==JSON.stringify(old))fields[key]=value;
  }
  return fields;
 }
@@ -20,7 +21,7 @@ export function createWorldPatch(previous,next,ignoreProfile=false,serializeNext
  const skip=surfaceDelta?(ignoreProfile?surfaceCommonHeaderKeys:surfaceHeaderKeys):(ignoreProfile?commonHeaderKeys:headerKeys);
  const fields=changedWorldFields(previous,next,paintDelta?new Set([...skip,'spacePaint']):skip),city={};
  const oldCity=previous.cityDamage||{},newCity=next.cityDamage||{};
- for(const [id,record] of Object.entries(newCity))if(!equalHttpSceneValue(record,oldCity[id])&&serializeNextCityRecord(id,record)!==JSON.stringify(oldCity[id]))city[id]=record;
+ for(const [id,record] of Object.entries(newCity))if(record!==oldCity[id]&&serializeNextCityRecord(id,record)!==JSON.stringify(oldCity[id]))city[id]=record;
  for(const id of Object.keys(oldCity))if(!Object.hasOwn(newCity,id))city[id]=null;
  let spaceSurface;
  if(surfaceDelta&&(previous.spacePaintSurfaceRevision!==next.spacePaintSurfaceRevision||previous.spacePaintSurface===undefined)){
