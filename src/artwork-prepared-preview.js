@@ -34,3 +34,9 @@ export async function readArtworkPrefix(response,length){
   reader.releaseLock();
  }
 }
+
+// A nearby active owner with no far observation cannot have a queued
+// retirement: updateResidency cancels it before clearing farSince.
+export function needsArtworkResidencyPass(state,far){
+ return far||state.dormant===true||state.farSince!=null;
+}
