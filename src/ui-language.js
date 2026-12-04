@@ -478,6 +478,9 @@ NHI Pharmacy Medicine Bag|健保藥局藥袋
 GG Fried Sauce Noodles|GG 炸醬麵
 Blue Wheelchair|藍色輪椅
 Joss Paper Burner|金爐
+GG Betel Nut Sign|GG檳榔
+Claw Machine|夾娃娃機
+Portable Toilet|流動廁所
 Rough Wooden Plank Wings|粗木板翅膀
 Triple Balloon Wings|三氣球翅膀
 Tattered Rag Wings|破布翅膀
