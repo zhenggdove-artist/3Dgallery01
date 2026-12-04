@@ -77,8 +77,8 @@ try{
   const own=button.setPointerCapture,has=button.hasPointerCapture,rel=button.releasePointerCapture;
   let captured=null;
   button.setPointerCapture=id=>{captured=id;};button.hasPointerCapture=id=>captured===id;button.releasePointerCapture=id=>{if(captured===id)captured=null;};
-  const event=id=>({pointerId:id,preventDefault(){}});
-  try{button.onpointerdown(event(101));window.dispatchEvent(new Event('blur'));button.onpointerdown(event(102));button.onpointerup(event(102));}
+  const event=(type,id)=>new PointerEvent(type,{pointerId:id,pointerType:'mouse',button:0,bubbles:true,cancelable:true});
+  try{button.dispatchEvent(event('pointerdown',101));window.dispatchEvent(new Event('blur'));button.dispatchEvent(event('pointerdown',102));button.dispatchEvent(event('pointerup',102));}
   finally{button.setPointerCapture=own;button.hasPointerCapture=has;button.releasePointerCapture=rel;ui.emit=emit;}
   return events;
  });
