@@ -14,6 +14,7 @@ const SOURCES=Object.freeze({
   color:'#62ff79',speed:1.6,duration:7.5,density:.5}
 });
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+const ACTIVE_LIMIT=6;
 
 function makeNative(kind){
  const definition=SOURCES[kind];
@@ -40,7 +41,7 @@ export class PlantUltimateEffects{
   this.scene=scene;
   this.active=[];
   this.pools={palm:[],planter:[]};
-  this.limit=6;
+  this.limit=ACTIVE_LIMIT;
  }
  create(kind){return makeNative(kind);}
  async warm(renderer,camera){
@@ -50,18 +51,22 @@ export class PlantUltimateEffects{
   const target=new THREE.WebGLRenderTarget(32,32,{depthBuffer:true,type:THREE.HalfFloatType});
   const previous=renderer.getRenderTarget();
   try{
-   // Keep one genuine compiled GPU instance of each large effect for the
-   // first cast. Exercise non-zero stages, then reset before storing.
-   for(const kind of ['palm','planter']){
-    const entry=this.create(kind);
-    entry.group.position.x=kind==='palm'?-5:5;
-    if(kind==='palm'&&typeof entry.fx.seek==='function')entry.fx.seek(2.4);
-    else entry.fx.update(.5);
-    stage.add(entry.group);entries.push(entry);
+   // Overlapping primary skills and echoes can fill the existing active
+   // limit with one effect type. Prewarm those exact native buffers.
+   for(let i=0;i<ACTIVE_LIMIT;i++){
+    for(const kind of ['palm','planter']){
+     const entry=this.create(kind);
+     entries.push(entry);
+     entry.group.position.x=kind==='palm'?-5:5;
+     if(kind==='palm'&&typeof entry.fx.seek==='function')entry.fx.seek(2.4);
+     else entry.fx.update(.5);
+     stage.add(entry.group);
+    }
+    renderer.setRenderTarget(target);
+    await renderer.compileAsync(stage,view,this.scene);
+    renderer.render(stage,view);
+    stage.clear();
    }
-   renderer.setRenderTarget(target);
-   await renderer.compileAsync(stage,view,this.scene);
-   renderer.render(stage,view);
   }finally{
    renderer.setRenderTarget(previous);target.dispose();
    for(const entry of entries){
@@ -76,15 +81,11 @@ export class PlantUltimateEffects{
   if(!event?.ultimate||item?.exotic||!SOURCES[item?.family])return false;
   const kind=item.family,pool=this.pools[kind];
   if(this.active.length>=this.limit)this.recycle(this.active[0]);
-  const entry=pool.pop()||this.create(kind),definition=SOURCES[kind];
-  entry.fx.setOptions?.({
-   color:definition.color,size:1,density:definition.density,
-   speed:definition.speed,detail:1,
-   ...(kind==='planter'?{quantity:8,spread:1,spriteChains:true}:{})
-  });
-  entry.fx.reset?.();
+  // The vendor options are identical for every cast. World radius and pose
+  // are applied to the parent, so there is no reason to rebuild native buffers.
+  const entry=pool.pop()||this.create(kind);
   entry.fx.group.visible=true;
-  entry.age=0;entry.duration=kind==='palm'?PALM_STORM_DURATION_MS/1000:definition.duration/definition.speed+.15;
+  entry.age=0;entry.duration=kind==='palm'?PALM_STORM_DURATION_MS/1000:SOURCES[kind].duration/SOURCES[kind].speed+.15;
   const origin=Array.isArray(event.origin)?event.origin:[0,1,0];
   const direction=Array.isArray(event.direction)?event.direction:[0,0,1];
   const range=Math.max(1,Number(event.range)||12);
@@ -106,10 +107,10 @@ export class PlantUltimateEffects{
   entry.group.removeFromParent();entry.fx.group.visible=false;
   entry.fx.reset?.();
   const pool=this.pools[entry.kind];
-  if(pool.length<1){entry.idleSince=performance.now();pool.push(entry);}else entry.fx.dispose();
+  if(pool.length<ACTIVE_LIMIT){entry.idleSince=performance.now();pool.push(entry);}else entry.fx.dispose();
  }
  update(dt){
-  const delta=Number.isFinite(dt)?clamp(dt,0,.12):0;
+  const delta=Number.isFinite(dt)?Math.max(0,dt):0;
   for(const entry of [...this.active]){
    try{
     entry.age+=delta;if(entry.age>=entry.duration){this.recycle(entry);continue;}
@@ -121,7 +122,7 @@ export class PlantUltimateEffects{
    }
   }
  }
- idlePoolGroups(){return Object.values(this.pools).map(list=>({kind:'plantVfx',list,keep:1,idleMs:60000,root:e=>e.group,since:e=>e.idleSince,dispose:e=>e.fx.dispose()}));}
+ idlePoolGroups(){return Object.values(this.pools).map(list=>({kind:'plantVfx',list,keep:ACTIVE_LIMIT,idleMs:60000,root:e=>e.group,since:e=>e.idleSince,dispose:e=>e.fx.dispose()}));}
  dispose(){
   for(const entry of [...this.active]){
    this.active.splice(this.active.indexOf(entry),1);

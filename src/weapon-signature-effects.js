@@ -1,6 +1,7 @@
 import {disposeOwnedVisual,manageNativeEffect,registerRenderOwner,renderOwnerKind} from './shared-render-resources.js';
 import {createFlexibleGiraffe,animateFlexibleGiraffe} from './reletter/flexible-giraffe.js';
 import * as THREE from 'three';
+import {drawNativeWarmStage} from './numbered-weapon-effects.js';
 import {itemById} from './shared/catalog.js';
 import {oddParts} from './reletter/odd-weapon-art.js';
 import {calicoPellets,CALICO_PELLET_COUNT} from './shared/calico-pellets.js';
@@ -10,6 +11,8 @@ import {projectileFlightMs} from './shared/combat-balance.js';
 import nativeArcRay from '../vendor/00gamedevs/arc-ray.js';
 
 const TAU=Math.PI*2;
+const CALICO_PALETTE=['#ff326d','#ffbd39','#fcff63','#29e8ac','#41beff','#9e69ff','#ff82dd','#ffffff'];
+const CALICO_COLORS=CALICO_PALETTE.map(hex=>new THREE.Color(hex));
 const sphere=new THREE.SphereGeometry(1,16,12);
 const geomCone=new THREE.ConeGeometry(1,1,6);
 const geomBox=new THREE.BoxGeometry(1,1,1);
@@ -34,7 +37,7 @@ export class WeaponSignatureEffects {
  }
  disposeGroup(obj){
   if(obj.userData.nativeElectric){obj.userData.nativeElectric.dispose();delete obj.userData.nativeElectric;}
-  disposeOwnedVisual(obj,{borrowGeometry:g=>[sphere,geomBox,geomCone].includes(g)});
+  disposeOwnedVisual(obj,{borrowGeometry:g=>g===sphere||g===geomBox||g===geomCone||g===this.shotgunHaloGeometry||this.shotgunGeometries?.includes(g)});
  }
  remove(e){
   const index=this.active.indexOf(e);if(index<0)return;
@@ -60,7 +63,10 @@ export class WeaponSignatureEffects {
   const event={id:'prewarm',origin:[0,1,0],direction:[0,0,1],range:18,
    qualityScale:1,qualityTier:2,qualityDuration:1,ultimate:true,time:1234,
    area:{mode:'area',center:[0,.1,10],visualCenter:[0,.1,10],radius:4}};
-  const stage=new THREE.Scene();
+  const stage=new THREE.Scene(),view=camera.clone();
+  // The gameplay camera has not been positioned during entry warmup. Aim
+  // at the sample effects so the GPU actually receives their mesh buffers.
+  view.position.set(8,6,14);view.lookAt(0,1,6);view.updateMatrixWorld(true);
   try{
    // Both first-tap bubbles and charged creatures must already have GPU
    // buffers and shaders. Warm multiple goldfish schools for overlapping casts.
@@ -71,11 +77,10 @@ export class WeaponSignatureEffects {
     if(item)this.play(event,item,null);
    }
    for(const e of this.active){stage.add(e.obj);e.update(.016);}
-   await renderer.compileAsync(stage,camera);
    if(typeof renderer.getRenderTarget==='function'&&typeof renderer.setRenderTarget==='function'&&typeof renderer.render==='function'){
     const target=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),prior=renderer.getRenderTarget();
-    try{renderer.setRenderTarget(target);await renderer.compileAsync(stage,camera,this.scene);renderer.render(stage,camera);}finally{renderer.setRenderTarget(prior);target.dispose();}
-   }
+    try{renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);drawNativeWarmStage(renderer,stage,view);}finally{renderer.setRenderTarget(prior);target.dispose();}
+   }else await renderer.compileAsync(stage,view);
   }finally{
    for(const e of [...this.active])this.remove(e);
    this.warmReserve=new Map(Array.from(this.recycled,([key,list])=>[key,list.length]));
@@ -118,32 +123,40 @@ export class WeaponSignatureEffects {
    group.userData.ball.shell.material.opacity=.32*(1-t*.4);
   },key);
  }
+ shotgunPelletGeometry(i){
+  const textureColors=CALICO_COLORS;
+  const shapes=this.shotgunGeometries??=[];
+  if(shapes[i])return shapes[i];
+  // Every pellet has hundreds of shaded faces with its OWN intertwined
+  // ribbons, marbling and iridescent colours, not one flat disc/colour.
+  const geometry=new THREE.SphereGeometry(1,40,28);
+  const positions=geometry.attributes.position,colors=new Float32Array(positions.count*3);
+  const color=new THREE.Color();
+  for(let n=0;n<positions.count;n++){
+   const x=positions.getX(n),y=positions.getY(n),z=positions.getZ(n);
+   const latitude=Math.atan2(y,Math.hypot(x,z)),longitude=Math.atan2(z,x);
+   const ribbon=Math.sin(longitude*7+latitude*5+i*1.39)+.56*Math.sin(longitude*15-latitude*9-i*.83);
+   const marble=Math.sin(x*13.4+y*9.2-z*11.7+i*2.1)*Math.cos(y*18.1+z*7.6+i);
+   const contour=Math.sin(longitude*23+latitude*15+i*.41);
+   const index=Math.abs(Math.floor((ribbon*2.2+marble*2.1+contour+12+i*2.13)*2))%textureColors.length;
+   const next=(index+2+(i%3))%textureColors.length;
+   const blend=.22+.24*(.5+.5*Math.sin(longitude*12-latitude*21+i));
+   color.copy(textureColors[index]).lerp(textureColors[next],blend);
+   const bright=.75+.25*(.5+.5*Math.cos(x*28+y*19+z*13+i));
+   colors.set([color.r*bright,color.g*bright,color.b*bright],n*3);
+  }
+  geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  shapes[i]=geometry;
+  return geometry;
+ }
  shotgun(event){
   const source=vec(event.origin),full=!!event.ultimate,scale=event.qualityScale||1,
    rays=event.pellets?.length===CALICO_PELLET_COUNT?event.pellets:calicoPellets(event.direction,full,event.time).map(p=>p.direction),
    group=this.take('shotgun')||new THREE.Group(),balls=[];
   group.name='Twenty independent glowing rainbow shotgun spheres';
-  const palette=['#ff326d','#ffbd39','#fcff63','#29e8ac','#41beff','#9e69ff','#ff82dd','#ffffff'];
-  const textureColors=palette.map(hex=>new THREE.Color(hex));
+  const palette=CALICO_PALETTE;
   if(!group.children.length)rays.forEach((ray,i)=>{
-   // Every pellet has hundreds of shaded faces with its OWN intertwined
-   // ribbons, marbling and iridescent colours, not one flat disc/colour.
-   const geometry=new THREE.SphereGeometry(1,40,28);
-   const positions=geometry.attributes.position,colors=new Float32Array(positions.count*3);
-   for(let n=0;n<positions.count;n++){
-    const x=positions.getX(n),y=positions.getY(n),z=positions.getZ(n);
-    const latitude=Math.atan2(y,Math.hypot(x,z)),longitude=Math.atan2(z,x);
-    const ribbon=Math.sin(longitude*7+latitude*5+i*1.39)+.56*Math.sin(longitude*15-latitude*9-i*.83);
-    const marble=Math.sin(x*13.4+y*9.2-z*11.7+i*2.1)*Math.cos(y*18.1+z*7.6+i);
-    const contour=Math.sin(longitude*23+latitude*15+i*.41);
-    const index=Math.abs(Math.floor((ribbon*2.2+marble*2.1+contour+12+i*2.13)*2))%textureColors.length;
-    const next=(index+2+(i%3))%textureColors.length;
-    const blend=.22+.24*(.5+.5*Math.sin(longitude*12-latitude*21+i));
-    const color=textureColors[index].clone().lerp(textureColors[next],blend);
-    const bright=.75+.25*(.5+.5*Math.cos(x*28+y*19+z*13+i));
-    colors.set([color.r*bright,color.g*bright,color.b*bright],n*3);
-   }
-   geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+   const geometry=this.shotgunPelletGeometry(i);
    const surface=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.12,metalness:.06,
     clearcoat:1,clearcoatRoughness:.04,emissive:palette[i%palette.length],
     emissiveIntensity:.38,toneMapped:false,transparent:true,opacity:1,depthWrite:false});
@@ -153,7 +166,7 @@ export class WeaponSignatureEffects {
    ball.position.copy(source);
    ball.rotation.set(i*.41,i*.69,i*.23);
    // Additive halo stays attached to its real raycasted 3D projectile.
-   const halo=new THREE.Mesh(new THREE.SphereGeometry(1.16,12,8),
+   const halo=new THREE.Mesh(this.shotgunHaloGeometry??=new THREE.SphereGeometry(1.16,12,8),
     new THREE.MeshBasicMaterial({color:palette[i%palette.length],transparent:true,opacity:.30,
       depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));
    halo.scale.setScalar(1.45);halo.name='Prismatic glow '+(i+1);
@@ -697,7 +710,7 @@ diffuseColor.a*=0.84+0.16*smoothstep(-0.6,0.6,vhsLine);`);
    if(nativeElectric){
     const delta=Math.max(0,age-(group.userData.nativeElectricAge||0));
     group.userData.nativeElectricAge=age;
-    nativeElectric.update(Math.min(.11,delta));
+    nativeElectric.update(delta);
    }
   },key);
  }
@@ -732,5 +745,8 @@ diffuseColor.a*=0.84+0.16*smoothstep(-0.6,0.6,vhsLine);`);
   for(const e of [...this.active])this.remove(e);
   for(const list of this.recycled.values())for(const group of list)this.disposeGroup(group);
   this.recycled.clear();this.recycledCount=0;
+  for(const geometry of this.shotgunGeometries||[])geometry?.dispose();
+  this.shotgunGeometries=null;
+  this.shotgunHaloGeometry?.dispose();this.shotgunHaloGeometry=null;
  }
 }

@@ -86,8 +86,8 @@ export class TempleArena{
   buildEnvironment(){
     this.insects=createPlantInsects(this.scene);
     buildReletterEnvironment(this.scene,this.renderer);
-    const rings=new THREE.Mesh(new THREE.RingGeometry(SAFE_ZONE.radius-1,SAFE_ZONE.radius,64),new THREE.MeshBasicMaterial({color:'#b9ac70',transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false}));rings.rotation.x=-Math.PI/2;rings.position.y=.025;this.scene.add(rings);
-    this.buildPlatforms();this.buildDust();this.grass=new GrassField(this.scene,{mobile:touch,lod:touch,stable:touch});this.outerCity=new OuterCity(this.scene,{mobile:touch,renderer:this.renderer});
+    const rings=new THREE.Mesh(new THREE.RingGeometry(SAFE_ZONE.radius-1,SAFE_ZONE.radius,64),new THREE.MeshBasicMaterial({color:'#b9ac70',transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false,forceSinglePass:true}));rings.rotation.x=-Math.PI/2;rings.position.y=.025;this.scene.add(rings);
+    this.buildPlatforms();this.buildDust();this.grass=new GrassField(this.scene,{mobile:touch,lod:touch,stable:touch,distantMeadow:true});this.outerCity=new OuterCity(this.scene,{mobile:touch,renderer:this.renderer});
     for(let i=0;i<(touch?3:5);i++){const light=new THREE.PointLight('#e6d49a',0,18,2);this.scene.add(light);this.lightPool.push(light);}
   }
   buildCentralPlant(){
@@ -110,7 +110,7 @@ export class TempleArena{
   }
   createPlayer(color='#43b59a',admin=false,name='Pilgrim'){
     const root=new THREE.Group(),model=cloneSkeleton(this.characterAsset.scene);model.scale.setScalar(100);model.updateMatrixWorld(true);const poseCache=this.avatarIdlePose?.asset===this.characterAsset?this.avatarIdlePose:null;model.position.y=poseCache?poseCache.baseY:-new THREE.Box3().setFromObject(model).min.y;const baseY=model.position.y;tintCharacter(model,color,admin);root.add(model);
-    const ring=new THREE.Mesh(new THREE.RingGeometry(.46,.53,24),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.65,side:THREE.DoubleSide,depthWrite:false}));ring.rotation.x=-Math.PI/2;ring.position.y=.03;root.add(ring);const label=makeNameSprite(name,admin);label.position.y=-.25;root.add(label);const weaponMount=new THREE.Group();weaponMount.position.set(.48,1.05,.1);weaponMount.rotation.set(0,0,-.55);root.add(weaponMount);const mixer=new THREE.AnimationMixer(model),actions={};for(const clip of this.characterAsset.animations)actions[clip.name]=mixer.clipAction(clip);actions.idle?.play();mixer.update(.001);model.updateMatrixWorld(true);let chatHeadY;if(poseCache){model.position.y=poseCache.idleY;model.updateMatrixWorld(true);chatHeadY=poseCache.chatHeadY;}else{const idleBounds=new THREE.Box3().setFromObject(model,true);model.position.y-=idleBounds.min.y;model.updateMatrixWorld(true);chatHeadY=idleBounds.max.y-idleBounds.min.y+.4;this.avatarIdlePose={asset:this.characterAsset,baseY,idleY:model.position.y,chatHeadY};}root.userData={model,mixer,actions,current:'idle',ring,label,displayName:name,weaponMount,weaponId:null,chatHeadY,portraitBase:{position:model.position.clone(),quaternion:model.quaternion.clone(),scale:model.scale.clone()}};this.mixers.push(mixer);return root;
+    const ring=new THREE.Mesh(new THREE.RingGeometry(.46,.53,24),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.65,side:THREE.DoubleSide,depthWrite:false,forceSinglePass:true}));ring.rotation.x=-Math.PI/2;ring.position.y=.03;root.add(ring);const label=makeNameSprite(name,admin);label.position.y=-.25;root.add(label);const weaponMount=new THREE.Group();weaponMount.position.set(.48,1.05,.1);weaponMount.rotation.set(0,0,-.55);root.add(weaponMount);const mixer=new THREE.AnimationMixer(model),actions={};for(const clip of this.characterAsset.animations)actions[clip.name]=mixer.clipAction(clip);actions.idle?.play();mixer.update(.001);model.updateMatrixWorld(true);let chatHeadY;if(poseCache){model.position.y=poseCache.idleY;model.updateMatrixWorld(true);chatHeadY=poseCache.chatHeadY;}else{const idleBounds=new THREE.Box3().setFromObject(model,true);model.position.y-=idleBounds.min.y;model.updateMatrixWorld(true);chatHeadY=idleBounds.max.y-idleBounds.min.y+.4;this.avatarIdlePose={asset:this.characterAsset,baseY,idleY:model.position.y,chatHeadY};}root.userData={model,mixer,actions,current:'idle',ring,label,displayName:name,weaponMount,weaponId:null,chatHeadY,portraitBase:{position:model.position.clone(),quaternion:model.quaternion.clone(),scale:model.scale.clone()}};this.mixers.push(mixer);return root;
   }
   setPlayerName(root,name,admin){if(!root||root.userData.displayName===name)return;const old=root.userData.label;if(old){const label=makeNameSprite(name,admin);label.position.copy(old.position);root.add(label);old.removeFromParent();disposeNameSprite(old);root.userData.label=label;}root.userData.displayName=name;}
   setPlayerEquipment(root,equipment){if(root)this.presentation.equipment(root,equipment);}
@@ -493,7 +493,7 @@ export class TempleArena{
   update(dt,time,camera,playerRoots=new Map(),viewerRoot=null,vitalFor=null,animationDt=dt){
     this.presentation.beforeAnimation();const frameNow=performance.now(),wallNow=Date.now();for(const root of playerRoots.values())updateHitFlash(root,frameNow);
     this.clock=time;this.displayPlatforms?.update(time);this.scene.userData.moonlitSky?.update(camera,time);this.grass?.update(time,playerRoots);this.outerCity?.syncDamage(this.world?.cityDamage||EMPTY_CITY_DAMAGE,this.world?.revision??-1);this.outerCity?.update(time,dt,camera);for(const mixer of this.mixers){if(mixer.templeCollectorRoot&&!mixer.templeCollectorRoot.visible){mixer.templeDeferredDt=(mixer.templeDeferredDt||0)+animationDt;continue;}const deferred=mixer.templeDeferredDt||0;if(deferred)mixer.templeDeferredDt=0;mixer.update(animationDt+deferred);}if(this.dust){this.dust.rotation.y=time*.004;const positions=this.dust.geometry.attributes.position.array;for(let i=1;i<positions.length;i+=3){positions[i]+=dt*.025;if(positions[i]>22)positions[i]=0;}this.dust.geometry.attributes.position.needsUpdate=true;}if(this.water)this.water.material.opacity=.72+Math.sin(time*1.4)*.05;
-    if(this.coinMesh&&this.world){const hidden=this.hiddenCoinMatrix??=new Set();let dirty=false;PLATFORMS.forEach((p,i)=>{const available=this.world.coins?.[p.id]?.available&&!this.pickupPreviews.has('pickup-coin',p.id);const fly=this.coinFlights?.get(p.id);if(!available&&!fly&&hidden.has(i))return;if(!available&&!fly)hidden.add(i);else hidden.delete(i);tempPosition.fromArray(p.coinPosition);if(fly)fly.age+=dt;const t=fly?fly.age/.8:1;if(fly&&t>=1)this.coinFlights.delete(p.id);tempPosition.y=fly?fly.y+Math.min(1,t)*5:tempPosition.y+Math.sin(time*1.8+i)*.4;tempQuaternion.setFromEuler(tempEuler.set(0,time*(fly?6:2)+i,0));tempScale.setScalar(fly?1.6*Math.max(0,1-t):available?1.6:0);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);this.coinMesh.setMatrixAt(i,tempMatrix);dirty=true;});if(dirty)this.coinMesh.instanceMatrix.needsUpdate=true;}
+    if(this.coinMesh&&this.world)this.updatePlatformCoins(dt,time);
     for(const mesh of this.heartDrops.values()){
       const seed=mesh.userData.seed;mesh.position.y=mesh.userData.baseY+.32*Math.sin(time*2.1+seed);
       mesh.rotation.set(.09*Math.sin(time*.9+seed),time*1.55+seed,.10*Math.sin(time*1.1+seed));
@@ -591,6 +591,62 @@ export class TempleArena{
   updateArtLights(camera){const visible=this.artLightRoots??=[],distances=this.artLightDistances??=[];visible.length=0;distances.length=0;const count=this.lightPool.length;for(const root of this.artworks.values()){if(!root.visible)continue;const d=root.position.distanceToSquared(camera.position);let i=distances.length;while(i>0&&d<distances[i-1])i--;if(i>=count)continue;visible.splice(i,0,root);distances.splice(i,0,d);if(visible.length>count){visible.pop();distances.pop();}}this.lightPool.forEach((light,i)=>{const art=visible[i];light.intensity=art?(i?18:24):0;if(art){light.position.copy(art.position);light.position.y+=2;light.position.z+=2.5;light.color.set(i%2?'#d6dfff':'#ffe1b8');}});}
   retireUnusedBuildTextures(manager){return retireUnusedBuildTextures([this.structureGroup,...this.collapsingShells],manager);}
   buildTextureCount(){return buildTextureCount();}
+  updatePlatformCoins(dt,time){
+   const matrices=this.platformCoinMatrices??=PLATFORMS.map(()=>new THREE.Matrix4());
+   const active=this.platformCoinActive??=new Uint8Array(PLATFORMS.length);
+   for(let i=0;i<PLATFORMS.length;i++){
+    const p=PLATFORMS[i],fly=this.coinFlights?.get(p.id);
+    const available=this.world.coins?.[p.id]?.available&&!this.pickupPreviews.has('pickup-coin',p.id);
+    if(fly)fly.age+=dt;
+    const t=fly?fly.age/.8:1;
+    if(fly&&t>=1)this.coinFlights.delete(p.id);
+    const scale=fly?1.6*Math.max(0,1-t):available?1.6:0;
+    active[i]=scale>0;
+    if(!active[i])continue;
+    tempPosition.fromArray(p.coinPosition);
+    tempPosition.y=fly?fly.y+Math.min(1,t)*5:tempPosition.y+Math.sin(time*1.8+i)*.4;
+    tempQuaternion.setFromEuler(tempEuler.set(0,time*(fly?6:2)+i,0));
+    matrices[i].compose(tempPosition,tempQuaternion,tempScale.setScalar(scale));
+   }
+  }
+  prepareCoinVisibility(frustum){
+   const mesh=this.coinMesh,matrices=this.platformCoinMatrices;
+   if(!mesh||!matrices)return;
+   const geometry=mesh.geometry;
+   if(!geometry.boundingSphere)geometry.computeBoundingSphere();
+   const sphere=this.platformCoinSphere??=new THREE.Sphere();
+   let count=0;
+   for(let i=0;i<matrices.length;i++){
+    if(!this.platformCoinActive[i])continue;
+    const matrix=matrices[i];
+    if(!frustum.intersectsSphere(sphere.copy(geometry.boundingSphere).applyMatrix4(matrix)))continue;
+    mesh.setMatrixAt(count++,matrix);
+   }
+   mesh.count=count;
+   if(count)mesh.instanceMatrix.needsUpdate=true;
+  }
+  async warmArtworkTextures(){
+   const uploaded=new Set();
+   for(const root of this.artworks.values()){
+    const texture=artworkImageResidency.get(root)?.texture;
+    if(!texture||uploaded.has(texture))continue;
+    // Decoding an image does not upload it to WebGL. Do this during loading
+    // so a first turn does not synchronously upload several full-size maps.
+    await new Promise(resolve=>setTimeout(resolve,0));
+    if(this.renderer.getContext().isContextLost())break;
+    this.renderer.initTexture(texture);
+    uploaded.add(texture);
+   }
+   return uploaded.size;
+  }
+  prepareRoomArtworks(){
+   for(const [id,root] of this.artworks){
+    const layout=this.world?.artworkLayout?.[id]||this.defaultLayout[id];
+    if(layout){root.userData.titleOverride=layout.title;root.userData.authorOverride=layout.author;}
+    applyArtworkAppearance(root,layout?.appearance);
+   }
+   this.displayPlatforms?.sync();
+  }
   updateImageResidency(view,now,manager=null){
    for(const root of this.artworks.values()){
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);

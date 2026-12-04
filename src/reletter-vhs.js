@@ -112,10 +112,34 @@ export function createVHS(renderer){
  // Fullscreen opaque pass never tests depth. Its camera and quad never move.
  scene.updateMatrixWorld(true);scene.matrixWorldAutoUpdate=false;camera.updateMatrixWorld(true);camera.matrixWorldAutoUpdate=false;
  let width=0,height=0;const size=new THREE.Vector2(),frame={matrixWorld:new THREE.Matrix4(),projectionMatrixInverse:new THREE.Matrix4(),time:0,dizzy:0,intensity:1};let presented=false;
- return {async warm(world,view,time,renderWorld=null){
-  // Link the actual HalfFloat scene variant and initialize the same target
-  // used during play. Compiling the default framebuffer misses this variant.
-  const previous=renderer.getRenderTarget();try{renderer.setRenderTarget(target);await renderer.compileAsync(world,view);}finally{renderer.setRenderTarget(previous);}
+ async function prepareWorld(world,view){
+  const previous=renderer.getRenderTarget(),known=new Set(renderer.info.programs),selected=new Set();
+  let ready;
+  try{
+   renderer.setRenderTarget(target);ready=renderer.compileAsync(world,view);
+   // The managed compiler selects each program synchronously before polling.
+   world.traverse(node=>{
+    for(const material of Array.isArray(node.material)?node.material:node.material?[node.material]:[]){
+     const program=renderer.properties.get(material).currentProgram;
+     if(program)selected.add(program);
+    }
+   });
+   for(const program of renderer.info.programs)if(!known.has(program))selected.add(program);
+  }finally{renderer.setRenderTarget(previous);}
+  await ready;
+  // Reflect uniforms and attributes while input is still behind the entry UI.
+  // A linked program can otherwise block on its first real draw in Chrome.
+  let slice=performance.now();
+  for(const program of selected){
+   if(!renderer.info.programs.includes(program))continue;
+   if(renderer.getContext().isContextLost())throw Error('Room shader preparation interrupted by WebGL context loss');
+   program.getUniforms();
+   if(performance.now()-slice>=8){await new Promise(resolve=>setTimeout(resolve,0));slice=performance.now();}
+  }
+ }
+ return {prepareWorld,async warm(world,view,time,renderWorld=null){
+  // Prepare the actual HalfFloat variant used during play.
+  await prepareWorld(world,view);
   this.render(world,view,time,renderWorld);presented=false;
  },screenRay(event,rect){return paintScreenRay(event,rect,presented?frame:null);},setDizzy(amount){material.uniforms.dizzy.value=Math.max(0,Math.min(1,amount));},render(world,view,time,renderWorld=null,fullScreenNative=false){/* Always composite native flame/ice passes through VHS. */renderer.getDrawingBufferSize(size);if(width!==size.x||height!==size.y){width=size.x;height=size.y;target.setSize(width,height);material.uniforms.resolution.value.copy(size);}const autoReset=renderer.info.autoReset;renderer.info.autoReset=false;renderer.info.reset();const previous=renderer.getRenderTarget();try{renderer.setRenderTarget(target);if(renderWorld)renderWorld(renderer,world,view);else renderer.render(world,view);renderer.setRenderTarget(previous);material.uniforms.tDiffuse.value=target.texture;material.uniforms.time.value=time;renderer.render(scene,camera);frame.matrixWorld.copy(view.matrixWorld);frame.projectionMatrixInverse.copy(view.projectionMatrixInverse);frame.time=time;frame.dizzy=material.uniforms.dizzy.value;frame.intensity=material.uniforms.intensity.value;presented=true;}finally{if(renderer.getRenderTarget()!==previous)renderer.setRenderTarget(previous);renderer.info.autoReset=autoReset;}}};
 }

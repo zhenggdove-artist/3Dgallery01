@@ -8,6 +8,7 @@ import {equippedItem} from '../src/shared/fusion-adapter.js';
 import {ITEMS,itemById,attackStats} from '../src/shared/catalog.js';
 import {normalMeleeFootprint} from '../src/shared/melee-contact.js';
 import {PlayerController} from '../src/player-controller.js';
+import {bindPlantHover} from '../src/plant-hover.js';
 import {MonsterAttackEffects} from '../src/monster-attack-effects.js';
 import {STAFF_RAISE_SECONDS,advanceStaffRaise} from '../src/staff-raise-pose.js';
 import {VerdantRestorationChannel,RESTORATION_GROUND_SIZE} from '../src/verdant-restoration-channel.js';
@@ -158,6 +159,47 @@ test('mouse camera rotates during held cast even when attack button captured the
   globalThis.addEventListener=prior.add;globalThis.document=prior.doc;
   globalThis.matchMedia=prior.media;globalThis.innerWidth=prior.width;globalThis.innerHeight=prior.height;
  }
+});
+
+test('replacing the local player removes retired camera input listeners',()=>{
+ const old={add:globalThis.addEventListener,document:globalThis.document,media:globalThis.matchMedia,width:globalThis.innerWidth,height:globalThis.innerHeight};
+ const windowEvents=new EventTarget(),documentEvents=new EventTarget(),canvas=new EventTarget();
+ let retired,next;
+ try{
+  globalThis.addEventListener=windowEvents.addEventListener.bind(windowEvents);
+  globalThis.document=documentEvents;globalThis.matchMedia=()=>({matches:false});
+  globalThis.innerWidth=1000;globalThis.innerHeight=800;
+  const make=()=>new PlayerController({canvas,camera:new THREE.PerspectiveCamera(60,1,.1,300),arena:{groundHeight:()=>0},root:new THREE.Group()});
+  retired=make();retired.setEnabled(true);retired.channelAiming=true;
+  retired.dispose();
+  next=make();next.setEnabled(true);next.channelAiming=true;
+  const motion=new Event('pointermove');
+  Object.assign(motion,{pointerType:'mouse',movementX:100,movementY:0,clientX:200,clientY:160});
+  documentEvents.dispatchEvent(motion);
+  assert.equal(retired.yaw,0);
+  assert.equal(next.yaw,-.4);
+  const key=new Event('keydown');Object.assign(key,{code:'KeyW'});windowEvents.dispatchEvent(key);
+  assert.equal(retired.keys.has('KeyW'),false);
+  assert.equal(next.keys.has('KeyW'),true);
+ }finally{
+  retired?.dispose();next?.dispose();
+  globalThis.addEventListener=old.add;globalThis.document=old.document;globalThis.matchMedia=old.media;
+  globalThis.innerWidth=old.width;globalThis.innerHeight=old.height;
+ }
+});
+
+test('a camera drag back to its starting point never performs hover picking on release',()=>{
+ const old=globalThis.document,canvas=new EventTarget();let picks=0;
+ try{
+  globalThis.document={createElement:()=>({}),body:{append(){}}};
+  canvas.getBoundingClientRect=()=>{picks++;return {width:0,height:0};};
+  bindPlantHover({canvas,camera:new THREE.PerspectiveCamera(),arena:{},controller:()=>({}),ui:{}});
+  const send=(type,x,buttons)=>canvas.dispatchEvent(Object.assign(new Event(type),{pointerId:1,clientX:x,clientY:40,buttons}));
+  send('pointerdown',20,1);send('pointermove',70,1);send('pointermove',20,1);send('pointerup',20,0);
+  assert.equal(picks,0);
+  send('pointerdown',20,1);send('pointerup',20,0);
+  assert.equal(picks,1);
+ }finally{globalThis.document=old;}
 });
 
 test('desktop BAG uses exactly seven visible columns and six grid rows; mobile layout remains separate',()=>{

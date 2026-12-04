@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import {createToken} from './token-model.js';
 import {createOddWeapon,animateOddWeapon} from './odd-weapon-art.js';
 let globalTime=0;
-function glowMaterial(color,opacity=1){return new THREE.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide});}
+// Additive glows have no depth writes. Both faces contribute in one pass.
+function glowMaterial(color,opacity=1){return new THREE.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,forceSinglePass:true});}
 export function setHeldTime(time){globalTime=time;}
 const boneCache=new WeakMap(),handPosition=new THREE.Vector3(),handRotation=new THREE.Quaternion(),auraRotation=new THREE.Quaternion(),inverseAura=new THREE.Matrix4(),matrixPosition=new THREE.Vector3(),matrixScale=new THREE.Vector3(),worldQ=new THREE.Quaternion(),up=new THREE.Vector3(),desired=new THREE.Vector3(),correction=new THREE.Quaternion(),parent=new THREE.Quaternion();
 function rightHand(model){if(!boneCache.has(model)){let hand;model.traverse(b=>{if(b.isBone&&b.name.replace(/[^a-z]/gi,'').endsWith('RightHand'))hand=b;});boneCache.set(model,hand);}return boneCache.get(model);}

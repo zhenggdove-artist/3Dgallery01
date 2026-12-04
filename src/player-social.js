@@ -102,6 +102,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  // Only click/tap, no additional work in the render loop. Bounds reject most
  // characters before exact mesh raycast. Preserve all gameplay input events.
  canvas.addEventListener('pointerdown',e=>{press=canPick()&&e.button===0&&e.isPrimary!==false?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;},{capture:true});
+ canvas.addEventListener('pointermove',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>5)press=null;},{capture:true});
  canvas.addEventListener('pointercancel',()=>{press=null;},{capture:true});
  canvas.addEventListener('pointerup',e=>{
   const start=press;press=null;if(!start||start.id!==e.pointerId||Math.hypot(e.clientX-start.x,e.clientY-start.y)>5||!canPick())return;

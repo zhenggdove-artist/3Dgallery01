@@ -1,5 +1,6 @@
 import {equipmentTuning,applySkillAreaScale} from './shared/equipment-tuning.js';
 import * as THREE from 'three';
+import {drawNativeWarmStage} from './numbered-weapon-effects.js';
 import {attackStats} from './shared/catalog.js';
 import {SNIPER_RANGE} from './shared/combat-balance.js';
 import {chargedArea,spellGroundHeight,spellFootprint,scaleUltimateFootprint,castBaseOrigin} from './shared/charge-area.js';
@@ -14,7 +15,7 @@ export const runeColorFor=()=>BLUE;
 function circle(radius,width){
  const mesh=new THREE.Mesh(new THREE.RingGeometry(radius-width/2,radius+width/2,96),
   new THREE.MeshBasicMaterial({color:BLUE,transparent:true,opacity:.84,depthTest:true,
-   depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,toneMapped:false}));
+   depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,blending:THREE.AdditiveBlending,toneMapped:false}));
  mesh.rotation.x=-Math.PI/2;
  return mesh;
 }
@@ -47,32 +48,30 @@ export class ChargeTargetPreview {
   for(const glow of this.glows){glow.material.opacity=.32;glow.renderOrder=17;}
   this.group.add(...this.glows,this.outer,this.inner,this.middle,this.symbols);
   for(const part of [this.outer,this.inner,this.middle,this.symbols])part.renderOrder=18;
-  scene.add(this.group);this.group.visible=false;
+  this.group.visible=false;
   this.sector=createSector({color:BLUE,size:3,angleDeg:90,progressMode:'manual',detail:1});
   this.rectangle=createRectangle({color:BLUE,length:6,width:3,fillMode:'forward',progressMode:'manual',detail:1});
   for(const [fx,num] of [[this.sector,58],[this.rectangle,59]]){
    fx.group.name='00GameDevs original blue warning #'+num;
    fx.group.userData.vfxSource='00GameDevs';
    fx.group.userData.vfxNumber=num;
-   fx.group.visible=false;scene.add(fx.group);
+   fx.group.visible=false;
   }
-  this.guides=[];this.t=0;this.activeShape=null;this.lastParams=null;this.footprint=null;
+  this.groups=[this.group,this.sector.group,this.rectangle.group];
+  this.guides=[];this.t=0;this.activeShape=null;this.lastParams={sector:null,rectangle:null};this.footprint=null;
  }
  async warm(renderer,camera){
   // Original 00GameDevs #58/#59 warning assets were invisible in normal
   // scene compilation, so the FIRST charged attack still compiled them.
-  const stage=new THREE.Scene(),parts=[this.group,this.sector.group,this.rectangle.group];
-  const oldVisible=parts.map(g=>g.visible);
+  const stage=new THREE.Scene();
   try{
-   for(const group of parts){stage.add(group);group.position.set(0,.03,-5);group.visible=true;}
+   for(const group of this.groups){stage.add(group);group.position.set(0,.03,-5);group.visible=true;}
    this.sector.setProgress(.8);this.rectangle.setProgress(.8);
    this.sector.update(.016);this.rectangle.update(.016);
-   await renderer.compileAsync(stage,camera);
-   const target=new THREE.WebGLRenderTarget(32,32),oldTarget=renderer.getRenderTarget();
-   try{renderer.setRenderTarget(target);renderer.render(stage,camera);}
+   const target=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),oldTarget=renderer.getRenderTarget();
+   try{renderer.setRenderTarget(target);await renderer.compileAsync(stage,camera,this.scene);drawNativeWarmStage(renderer,stage,camera);}
    finally{renderer.setRenderTarget(oldTarget);target.dispose();}
   }finally{
-   for(let i=0;i<parts.length;i++){const group=parts[i];this.scene.add(group);group.visible=oldVisible[i];}
    this.hide();
   }
  }
@@ -106,7 +105,7 @@ export class ChargeTargetPreview {
   const footprint=spellFootprint(equipped,origin,direction,stats,area,ground);
   const type=footprint.shape;
   if(this.activeShape!==type){
-   this.hide();this.activeShape=type;this.lastParams=null;
+   this.hide();this.activeShape=type;
    if(type==='sector')this.sector.reset();
    if(type==='rectangle')this.rectangle.reset();
   }
@@ -114,6 +113,8 @@ export class ChargeTargetPreview {
   this.group.visible=type==='circle';
   this.sector.group.visible=type==='sector';
   this.rectangle.group.visible=type==='rectangle';
+  const active=type==='circle'?this.group:type==='sector'?this.sector.group:this.rectangle.group;
+  if(active.parent!==this.scene)this.scene.add(active);
   this.t+=Math.max(0,dt);
   if(type==='circle'){
    this.group.position.fromArray(footprint.position);
@@ -139,7 +140,7 @@ export class ChargeTargetPreview {
    ?{color:BLUE,size:footprint.radius/factor,angleDeg:footprint.angleDeg}
    :{color:BLUE,length:footprint.length/factor,width:localWidth,fillMode:'forward'};
   const key=JSON.stringify(params);
-  if(this.lastParams!==key){fx.setOptions(params);this.lastParams=key;}
+  if(this.lastParams[type]!==key){fx.setOptions(params);this.lastParams[type]=key;}
   fx.group.position.fromArray(footprint.position);
   fx.group.rotation.set(0,footprint.yaw,0);
   if(type==='rectangle')
@@ -151,8 +152,8 @@ export class ChargeTargetPreview {
  hide(){
   if(this.activeShape==='sector')this.sector.reset();
   if(this.activeShape==='rectangle')this.rectangle.reset();
-  this.activeShape=null;this.footprint=null;this.lastParams=null;
-  this.group.visible=false;this.sector.group.visible=false;this.rectangle.group.visible=false;
+  this.activeShape=null;this.footprint=null;
+  for(const group of this.groups)if(group.parent||group.visible){group.visible=false;group.removeFromParent();}
  }
  dispose(){
   this.hide();this.group.removeFromParent();

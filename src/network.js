@@ -197,6 +197,7 @@ export class TempleNetwork extends EventTarget{
    this.worldRead=read;return read.promise;
   }
   async request(path,{method='GET',body,auth=true,identityToken='',timeoutMs=0,abortController=null}={}){
+    if(auth&&this.closedByUser)throw new Error('Temple session is closed');
     const headers={'Content-Type':'application/json'};if(identityToken)headers.Authorization=`Bearer ${identityToken}`;else if(auth&&this.token)headers.Authorization=`Bearer ${this.token}`;
     const controller=abortController||(timeoutMs>0?new AbortController():null);
     const timer=controller&&timeoutMs>0?setTimeout(()=>controller.abort(),timeoutMs):null;

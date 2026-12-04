@@ -1095,18 +1095,30 @@ body.panel-open #panel.gallery-guide-floating{width:min(320px,calc(100vw - 16px)
 #panel .gallery-guide-copy{font-size:13px;line-height:1.65;margin:5px 3px 8px;overflow-wrap:anywhere}
 #panel.gallery-guide-floating .build-resize,#panel.sky-color-floating .build-resize{display:none}
 
-/* V037: unread guide attention, a single CSS pulse with no game-loop work. */
+/* Keep both glow shapes rasterized. Only their opacity changes during play. */
 #gallery-guide.guide-unread{
  background:#fff0a1;color:#8a5600;border-color:#f5c44f;
  animation:gallery-guide-yellow-pulse 1.6s ease-in-out infinite;
 }
 #gallery-guide.guide-unread svg{fill:#ffe371;stroke:#835200}
-@keyframes gallery-guide-yellow-pulse{
- 0%,100%{box-shadow:0 0 3px 1px #e8bd4b66;filter:brightness(.94)}
- 50%{box-shadow:0 0 9px 3px #ffd940b0,0 0 16px 4px #ffcc4044;filter:brightness(1.18)}
+#gallery-guide.guide-unread::before,#gallery-guide.guide-unread::after{
+ content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;
 }
+#gallery-guide.guide-unread::before{
+ box-shadow:0 0 3px 1px #e8bd4b66;animation:gallery-guide-glow-soft 1.6s ease-in-out infinite;
+}
+#gallery-guide.guide-unread::after{
+ box-shadow:0 0 9px 3px #ffd940b0,0 0 16px 4px #ffcc4044;animation:gallery-guide-glow 1.6s ease-in-out infinite;
+}
+@keyframes gallery-guide-yellow-pulse{
+ 0%,100%{filter:brightness(.94)}
+ 50%{filter:brightness(1.18)}
+}
+@keyframes gallery-guide-glow{0%,100%{opacity:0}50%{opacity:1}}
+@keyframes gallery-guide-glow-soft{0%,100%{opacity:1}50%{opacity:0}}
 @media(prefers-reduced-motion:reduce){
  #gallery-guide.guide-unread{animation:none;box-shadow:0 0 8px 2px #ffd94099}
+ #gallery-guide.guide-unread::before,#gallery-guide.guide-unread::after{display:none}
 }
 body.panel-open #panel.gallery-guide-floating{
  width:min(360px,calc(100vw - 16px))!important;
