@@ -141,6 +141,7 @@ export function buildTreeDisguise(T,g,record,mat){
 
  // All three props use the same owner, canonical frame and shared texture cache as older street outfits.
  function buildTaiwanStreetCostume(T,g,kind,record,mat){
+  if(kind!=='gg-betel-sign-disguise'&&kind!=='claw-machine-disguise'&&kind!=='portable-toilet-disguise')return null;
   const boxGeo=new T.BoxGeometry(1,1,1);
   const box=(parent,m,x,y,z,w,h,d)=>part(T,parent,boxGeo,m,x,y,z,w,h,d);
   if(kind==='gg-betel-sign-disguise'){
