@@ -266,6 +266,8 @@ jobs:
         run: node tests/v208-meadow-pixel-parity.mjs
       - name: Compare actual opaque render buffers and pixels during rotation
         run: node tests/v266-render-streams.mjs
+      - name: Compare fixed vegetation batches and exact shader collapse
+        run: node tests/v272-render-comparison.mjs
 
       - name: Measure camera rotation against V209 with identical visible pixels
         run: node tests/v210-rotation-browser.mjs

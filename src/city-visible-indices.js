@@ -123,7 +123,7 @@ export class CityVisibleIndices{
   // The guard is bounded by index count rather than number of buildings.
   if(guard&&!uncovered&&needed>=this.covered*.90)return;
   let covered=needed;
-  if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length;i++){
+  if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length&&covered<limit;i++){
    if(!required[i]&&covered+this.weights[i]<=limit&&guard.intersectsBox(this.currentBoxes[i])){required[i]=1;covered+=this.weights[i];}
   }}
   let same=true;for(let i=0;i<required.length;i++)if(required[i]!==this.visibleBoxes[i]){same=false;break;}
