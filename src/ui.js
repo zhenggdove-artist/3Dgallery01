@@ -1,3 +1,4 @@
+import {bindAttackInput} from './attack-input.js';
 import {initUiLanguage,uiLanguage,setUiLanguage,translateUi} from './ui-language.js';
 import {GRAPHICS_QUALITIES,loadGraphicsQuality,saveGraphicsQuality} from './graphics-quality.js';
 import {gmArtworkGroups} from './shared/gm-artwork-manager.js';
@@ -223,42 +224,12 @@ export class TempleUI extends EventTarget{
       this.emit('join',{name:$('player-name').value.trim(),color:$('clothing-color').value,
         firebaseIdToken:this.firebaseIdToken,backendUrl:window.TEMPLE_CONFIG.backendUrl});
     });
-    const charge=$('attack-button');let attackPointer=null;
-    const cancelAttackPointer=()=>{
-      const pointer=attackPointer;attackPointer=null;
-      if(pointer!==null)try{if(charge.hasPointerCapture(pointer))charge.releasePointerCapture(pointer);}catch{}
-      this.emit('attack-cancel');
-    };
-    charge.onpointerdown=event=>{
-      event.preventDefault();if(attackPointer!==null)return;
-      // Capture can fail on WebKit after a simultaneous joystick touch.
-      // Window release handlers still guarantee the matching end event.
-      attackPointer=event.pointerId;
-      try{charge.setPointerCapture(event.pointerId);}catch{}
-      this.emit('attack-start');
-    };
-    const endAttack=(event,cancel=false)=>{
-      if(event.pointerId!==attackPointer)return;
-      attackPointer=null;this.emit(cancel?'attack-cancel':'attack-release');
-    };
-    addEventListener('pointerup',e=>endAttack(e),true);
-    addEventListener('pointercancel',e=>endAttack(e,true),true);
-    // Keep the element handlers as well as the global fallback; endAttack is idempotent.
-    charge.onpointerup=e=>endAttack(e);
-    charge.onpointercancel=charge.onlostpointercapture=e=>endAttack(e,true);
-    // A native touch ending with no remaining finger on A is authoritative
-    // even when Safari omits the corresponding pointer terminal event.
-    for(const type of ['touchend','touchcancel'])addEventListener(type,e=>{
-      if(attackPointer===null||!Array.from(e.changedTouches).some(t=>charge.contains(t.target))||Array.from(e.touches).some(t=>charge.contains(t.target)))return;
-      const pointer=attackPointer;attackPointer=null;
-      try{if(charge.hasPointerCapture(pointer))charge.releasePointerCapture(pointer);}catch{}
-      this.emit(type==='touchcancel'?'attack-cancel':'attack-release');
-    },{capture:true,passive:true});
+    bindAttackInput($('attack-button'),{emit:type=>this.emit(type)});
     const jump=document.querySelector('[data-action=jump]');
     jump.onpointerdown=e=>{e.preventDefault();try{jump.setPointerCapture(e.pointerId);}catch{}this.emit('jump');};
     jump.onclick=e=>{if(e.detail===0)this.emit('jump');e.stopPropagation();};
     addEventListener('keydown',event=>{if(!this.photoMode&&this.self&&!this.panelName&&event.code==='KeyQ'&&!event.repeat&&!/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName)){event.preventDefault();this.emit('attack-start');}});
-    addEventListener('keyup',event=>{if(event.code==='KeyQ')this.emit('attack-release');});for(const type of ['blur','pagehide','orientationchange','gm-mobile-preview-beforechange'])addEventListener(type,cancelAttackPointer);document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAttackPointer();});
+    addEventListener('keyup',event=>{if(event.code==='KeyQ')this.emit('attack-release');});
     addEventListener('gm-mobile-preview-change',()=>{this.syncGmInteraction();this.shopGift=null;if(this.panelName)this.closePanel();});$('photo-button').onclick=()=>this.emit('photo-request');$('graphics-button').onclick=()=>this.openPanel('graphics');$('gallery-guide').onclick=()=>this.openPanel('gallery-guide');$('wing-gift-button').onclick=()=>this.openPanel('wing-personal-painter');$('panel-close').onclick=()=>this.closePanel();document.getElementById('dock').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.panel)this.openPanel(button.dataset.panel);else if(button.id==='wing-gift-button')this.openPanel('wing-personal-painter');else if(button.dataset.action)this.emit(button.dataset.action);});
     $('build-confirm').onclick=()=>this.emit('build-confirm');$('build-rotate').onclick=()=>this.emit('build-rotate');$('build-cancel').onclick=()=>this.emit('build-cancel');
     this.content.addEventListener('click',event=>this.panelClick(event));this.content.addEventListener('submit',event=>this.panelSubmit(event));
