@@ -27,5 +27,10 @@ export function resizeControl(r,handle,dx,dy,width,height,min=24){
  return {x:sx<0?r.x+r.w-w:r.x,y:sy<0?r.y+r.h-h:r.y,w,h};
 }
 
-export const CONTROL_DEVICES=Object.freeze(['mobile','desktop']);
-export function controlsForDevice(value,device){return value?.devices?.[device]??value?.controls??{};}
+export const CONTROL_DEVICES=Object.freeze(['mobile','tablet','desktop']);
+// Legacy layouts were authored in the phone viewport. Never enlarge them onto tablets.
+export function controlsForDevice(value,device){return value?.devices?.[device]??(device==='tablet'?{}:value?.controls??{});}
+export function classifyControlDevice({width,height,screenWidth,screenHeight,coarse=false,ipad=false}){
+ if(ipad||coarse&&Math.min(screenWidth||width,screenHeight||height)>=600)return 'tablet';
+ return coarse||width<=720?'mobile':'desktop';
+}

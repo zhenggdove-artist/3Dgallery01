@@ -1,4 +1,4 @@
-import {validControlLayout} from './control-layout.js';
+import {validControlLayout,CONTROL_DEVICES} from './control-layout.js';
 import {normalizeEntrySettings} from './entry-settings.js';
 import {validateGmHouse,gmHouseBlocked} from './arena.js';
 import {isDelisted,reclaimDelisted,retireShopItem,relistShopItem,removeShopAsset} from './shop-retirement.js';
@@ -479,11 +479,11 @@ export function applyAction(world,actor,body,context={}){
   }
   if(body.action==='gm-control-layout'){
    if(!profile.admin||actor.admin!==true)return {error:'GM only'};
-   if(!validControlLayout(body.controls)||body.device!==undefined&&!['mobile','desktop'].includes(body.device))return {error:'Invalid control layout'};
+   if(!validControlLayout(body.controls)||body.device!==undefined&&!CONTROL_DEVICES.includes(body.device))return {error:'Invalid control layout'};
    const previous=world.controlLayout;
    const revision=(previous?.revision||0)+1;
    if(body.device)world.controlLayout={controls:clone(previous?.controls||{}),devices:{...previous?.devices,[body.device]:clone(body.controls)},revision};
-   else world.controlLayout={controls:clone(body.controls),revision};
+   else world.controlLayout={controls:clone(body.controls),revision,...(previous?.devices?.tablet?{devices:{tablet:clone(previous.devices.tablet)}}:{})};
    world.revision=(world.revision||0)+1;
    return {notice:'全服操作介面配置已儲存',controlLayout:clone(world.controlLayout)};
   }
@@ -491,7 +491,10 @@ export function applyAction(world,actor,body,context={}){
    if(!profile.admin||actor.admin!==true)return {error:'GM only'};
    const {x,y}=body;
    if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1||y<0||y>1)return {error:'Invalid chat position'};
-   world.chatDefault={x,y,revision:(world.chatDefault?.revision||0)+1};
+   if(body.device!==undefined&&!CONTROL_DEVICES.includes(body.device))return {error:'Invalid chat device'};
+   const prior=world.chatDefault;
+   if(body.device==='tablet')world.chatDefault={...prior,tablet:{x,y,revision:(prior?.tablet?.revision||0)+1}};
+   else world.chatDefault={x,y,revision:(prior?.revision||0)+1,...(prior?.tablet?{tablet:prior.tablet}:{})};
    world.revision=(world.revision||0)+1;
    return {notice:'全服 CHAT 預設位置已儲存'};
   }

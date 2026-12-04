@@ -1347,3 +1347,17 @@ body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 .control-layout-box [data-edge=nw]{left:0;top:0;cursor:nwse-resize}.control-layout-box [data-edge=n]{left:50%;top:0;cursor:ns-resize}.control-layout-box [data-edge=ne]{left:100%;top:0;cursor:nesw-resize}.control-layout-box [data-edge=e]{left:100%;top:50%;cursor:ew-resize}.control-layout-box [data-edge=se]{left:100%;top:100%;cursor:nwse-resize}.control-layout-box [data-edge=s]{left:50%;top:100%;cursor:ns-resize}.control-layout-box [data-edge=sw]{left:0;top:100%;cursor:nesw-resize}.control-layout-box [data-edge=w]{left:0;top:50%;cursor:ew-resize}
 
 .control-layout-tools [data-layout-device][aria-pressed=true]{background:#173c53;color:white;border-style:inset}
+
+/* V267: tablet has its own layout, never scaled from a phone draft.
+   Leave mobile/desktop CSS untouched; explicit tablet GM inline rectangles win. */
+#hud[data-control-device=tablet]{
+ --tablet-stick:112px;--tablet-attack:90px;--tablet-jump:60px;
+ --comfort-slot-size:47px;--tablet-bottom:max(24px,env(safe-area-inset-bottom) + 12px);
+ --tablet-right:max(16px,env(safe-area-inset-right) + 8px);
+ --comfort-bottom:calc(var(--tablet-bottom) + var(--tablet-attack) + 16px);
+}
+#hud[data-control-device=tablet] #mobile-stick{left:max(16px,env(safe-area-inset-left) + 8px);bottom:var(--tablet-bottom);width:var(--tablet-stick);height:var(--tablet-stick)}
+#hud[data-control-device=tablet] #dock #attack-button{right:calc(var(--tablet-right) + var(--tablet-jump) + 18px);bottom:var(--tablet-bottom);width:var(--tablet-attack);height:var(--tablet-attack)}
+#hud[data-control-device=tablet] #dock [data-action=jump]{right:var(--tablet-right);bottom:var(--tablet-bottom);width:var(--tablet-jump);height:var(--tablet-jump)}
+#hud[data-control-device=tablet] #comfort-hotbar{right:var(--tablet-right);bottom:var(--comfort-bottom)}
+#hud[data-control-device=tablet] #chat-hud{bottom:calc(var(--comfort-bottom) + var(--comfort-slot-size) + 12px)!important}
