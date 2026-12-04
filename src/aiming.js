@@ -10,7 +10,13 @@ export const BEAM_RETICLE_DISTANCE=90; // World-space target is beyond the avata
 export const crosshairNdc=(height=viewHeight()||720)=>new THREE.Vector2(0,2*AIM_RAISE_PX/Math.max(1,height));
 const ray=new THREE.Raycaster(),box=new THREE.Box3(),sphere=new THREE.Sphere(),hit=new THREE.Vector3(),ground=new THREE.Plane(new THREE.Vector3(0,1,0),0);
 const reticleNdc=new THREE.Vector2(),structureHits=[];
-function prepareReticle(camera){camera.updateMatrixWorld();ray.setFromCamera(reticleNdc.set(0,2*AIM_RAISE_PX/Math.max(1,viewHeight()||720)),camera);}
+const reticleWorld=new THREE.Matrix4(),reticleProjection=new THREE.Matrix4();let reticleCamera=null,reticleHeight=0;
+function prepareReticle(camera){
+ camera.updateMatrixWorld();const height=Math.max(1,viewHeight()||720);
+ if(camera===reticleCamera&&height===reticleHeight&&reticleWorld.equals(camera.matrixWorld)&&reticleProjection.equals(camera.projectionMatrixInverse))return;
+ reticleCamera=camera;reticleHeight=height;reticleWorld.copy(camera.matrixWorld);reticleProjection.copy(camera.projectionMatrixInverse);
+ ray.setFromCamera(reticleNdc.set(0,2*AIM_RAISE_PX/height),camera);
+}
 export function cameraAimDirection(camera){
  prepareReticle(camera);
  return ray.ray.direction.clone();

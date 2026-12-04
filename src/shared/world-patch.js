@@ -8,7 +8,7 @@ export function changedWorldFields(previous,next,skip=new Set()){
   if(key==='spacePaintSurface'&&previous.spacePaintSurface!==undefined&&previous.spacePaintSurfaceRevision===next.spacePaintSurfaceRevision)continue;
   const old=previous[key];if(value===old)continue;
   if(typeof value==='string'&&typeof old==='string'||typeof value==='boolean'&&typeof old==='boolean'||typeof value==='number'&&typeof old==='number'&&Number.isFinite(value)&&Number.isFinite(old)){fields[key]=value;continue;}
-  if(JSON.stringify(value)!==JSON.stringify(old))fields[key]=value;
+  if(!equalHttpSceneValue(value,old)&&JSON.stringify(value)!==JSON.stringify(old))fields[key]=value;
  }
  return fields;
 }
@@ -20,7 +20,7 @@ export function createWorldPatch(previous,next,ignoreProfile=false,serializeNext
  const skip=surfaceDelta?(ignoreProfile?surfaceCommonHeaderKeys:surfaceHeaderKeys):(ignoreProfile?commonHeaderKeys:headerKeys);
  const fields=changedWorldFields(previous,next,paintDelta?new Set([...skip,'spacePaint']):skip),city={};
  const oldCity=previous.cityDamage||{},newCity=next.cityDamage||{};
- for(const [id,record] of Object.entries(newCity))if(serializeNextCityRecord(id,record)!==JSON.stringify(oldCity[id]))city[id]=record;
+ for(const [id,record] of Object.entries(newCity))if(!equalHttpSceneValue(record,oldCity[id])&&serializeNextCityRecord(id,record)!==JSON.stringify(oldCity[id]))city[id]=record;
  for(const id of Object.keys(oldCity))if(!Object.hasOwn(newCity,id))city[id]=null;
  let spaceSurface;
  if(surfaceDelta&&(previous.spacePaintSurfaceRevision!==next.spacePaintSurfaceRevision||previous.spacePaintSurface===undefined)){
@@ -104,7 +104,7 @@ export function reuseHttpSceneFields(previous,next,aliases=null){
   if(old===fresh||old==null||fresh==null||typeof old!=='object'||typeof fresh!=='object')continue;
   // The authoritative stroke/surface revisions already gate socket deltas.
   // Identical valid revisions allow reuse without serializing the archive.
-  const revisionKey=key==='spacePaint'?'spacePaintRevision':key==='spacePaintSurface'?'spacePaintSurfaceRevision':null;
+  const revisionKey=key==='spacePaint'?'spacePaintRevision':key==='spacePaintSurface'?'spacePaintSurfaceRevision':key==='wallPaint'?'wallPaintRevision':null;
   const unchanged=revisionKey&&Number.isSafeInteger(previous[revisionKey])&&previous[revisionKey]===next[revisionKey];
   if(unchanged||aliases?.get(fresh)===old||equalHttpSceneValue(old,fresh)){if(result===next)result={...next};result[key]=old;aliases?.set(fresh,old);}
  }

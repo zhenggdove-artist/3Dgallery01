@@ -716,22 +716,30 @@ export class TempleArena{
     const remember=result=>{this.nearestCache={x:position[0],y:position[1],z:position[2],until,artworks:world.artworks,coins:world.coins,layout:world.artworkLayout,custom:world.customArtworks,removed:world.removedArtworkIds,drops:world.groundDrops,structures:world.structures,plants:world.plants,result};return result;};
     let artwork=null,candidate=null;
     const consider=(type,id,distance)=>{if(distance<4.4&&(!candidate||distance<candidate.distance))candidate={type,id,distance};};
-    for(const p of this.artworkRenderDefinitions()){
-      const art=this.world.artworks?.[p.id],coin=this.world.coins?.[p.id];
+    const definitions=this.artworkRenderDefinitions();
+    let index=this.nearestArtworkIndex;
+    if(!index||index.definitions!==definitions||index.layout!==world.artworkLayout){
+     const arts=[],coins=[];let radius=4.4;
+     for(const p of definitions){
+      const layout=world.artworkLayout?.[p.id],reach=layout?(this.artworkPickupReaches??=new WeakMap()).get(layout)||this.cacheArtworkPickupReach(layout):DEFAULT_PICKUP_REACH;
+      arts.push({id:p.id,position:layout?.position||p.artPosition,reach});radius=Math.max(radius,reach.horizontal);
+      if(p.coinPosition)coins.push({id:p.id,position:p.coinPosition});
+     }
+     index=this.nearestArtworkIndex={definitions,layout:world.artworkLayout,arts,coins,radius};
+    }
+    for(const row of nearbySnapshotRows(index.arts,position[0],position[2],index.radius)){
+      const {id,position:artPosition,reach}=row,art=world.artworks?.[id];
       if(art&&!art.holder&&art.availableAt>now)until=Math.min(until,art.availableAt);
-      const layout=this.world.artworkLayout?.[p.id];
-      const artPosition=layout?.position||p.artPosition;
-      const reach=layout?(this.artworkPickupReaches??=new WeakMap()).get(layout)||this.cacheArtworkPickupReach(layout):DEFAULT_PICKUP_REACH;
       // A large displayed work must remain reachable at its visible edge,
       // and decorative structures cannot mask an available artwork.
       if(art&&!art.holder&&now>=(art.availableAt||0)&&
          Math.abs((position[1]||0)-artPosition[1])<=reach.vertical){
         const distance=distance2d(position,artPosition);
-        if(distance<=reach.horizontal&&(!artwork||distance<artwork.distance))artwork={type:'artwork',id:p.id,distance};
+        if(distance<=reach.horizontal&&(!artwork||distance<artwork.distance))artwork={type:'artwork',id,distance};
       }
-      if(coin?.available)consider('coin',p.id,distance2d(position,p.coinPosition));
     }
     if(artwork)return remember(artwork);
+    for(const row of nearbySnapshotRows(index.coins,position[0],position[2],4.4))if(world.coins?.[row.id]?.available)consider('coin',row.id,distance2d(position,row.position));
     for(const drop of nearbySnapshotRows(this.world.groundDrops,position[0],position[2],4.4))consider('drop',drop.id,distance2d(position,drop.position));
     for(const structure of nearbySnapshotRows(this.world.structures,position[0],position[2],4.4))consider('structure',structure.id,distance2d(position,structure.position));
     for(const plant of nearbySnapshotRows(this.world.plants,position[0],position[2],4.4))consider('plant',plant.id,distance2d(position,plant.position));

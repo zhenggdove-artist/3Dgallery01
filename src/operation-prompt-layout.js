@@ -1,8 +1,8 @@
-import {viewWidth,viewHeight,gmMobilePreviewActive,previewLocalRect,viewScale} from './gm-mobile-preview.js';
+import {viewWidth,viewHeight,gmMobilePreviewActive,gmPreviewDevice,previewLocalRect,viewScale} from './gm-mobile-preview.js';
 import {operationPromptLayout,promptPlacement,PROMPT_LIMITS} from './shared/operation-prompt.js';
 
 const $=id=>document.getElementById(id);
-const device=()=>gmMobilePreviewActive()||matchMedia('(max-width:720px),(pointer:coarse)').matches?'mobile':'desktop';
+const device=()=>gmPreviewDevice()||(matchMedia('(max-width:720px),(pointer:coarse)').matches?'mobile':'desktop');
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 function anchor(){
  const r=previewLocalRect($('attack-button')?.getBoundingClientRect());

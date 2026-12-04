@@ -193,7 +193,6 @@ export class TempleNetwork extends EventTarget{
    if(result.world&&paintBaseline){if(result.world.spacePaint===undefined&&result.world.spacePaintRevision===paintBaseline.spacePaintRevision)result.world.spacePaint=paintBaseline.spacePaint;if(result.world.spacePaintSurface===undefined&&result.world.spacePaintSurfaceRevision===paintBaseline.spacePaintSurfaceRevision)result.world.spacePaintSurface=paintBaseline.spacePaintSurface;}
    this.actionTimings.push({action,phase:data.phase||null,transport:socket?'ws':'http',elapsedMs:Math.round(performance.now()-started),at:Date.now()});
    if(this.actionTimings.length>64)this.actionTimings.shift();
-   if(result.world)this.notePresentedWorld(result.world);
    this.scheduleWorldRecovery(result.worldRevision);
    return result;
   }
