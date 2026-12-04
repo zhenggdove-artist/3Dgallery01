@@ -390,12 +390,12 @@ export function meadowGroundTexture(size=512){
  const t=new THREE.DataTexture(bytes,size,size,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
 export class GrassField{
- constructor(scene,{mobile=false,count,lod=false,stable=false,distantMeadow=false}={}){
+ constructor(scene,{mobile=false,count,lod=false,stable=false,stableInner=false,distantMeadow=false}={}){
   this.count=count??(mobile?MEADOW_COUNTS.mobile:MEADOW_COUNTS.desktop);
   this.distantMeadow=distantMeadow;
   this.meadowFade={value:new THREE.Vector2()};
   const geo=bladeGeometry(),seed=grassPositions(this.count);
-  this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,typeof stable==='object'?!!stable.inner:stable);
+  this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,
    uniforms:{uTime:{value:0},uPlayers:{value:positions},uPlayerCount:{value:0},uPlayerBounds:{value:new THREE.Vector4()},uDistanceFogColor:{value:new THREE.Color()},uDistanceFogDensity:{value:0},uGrassLength:{value:1},uPlantWidth:{value:1},uWindSpeed:{value:1},uWindStrength:{value:1},uPushRadius:{value:2.4},uPushStrength:{value:1},uGrassDelta:{value:new THREE.Vector3()}}});
@@ -408,7 +408,7 @@ export class GrassField{
   this.outerCount=mobile?MEADOW_COUNTS.outerMobile:MEADOW_COUNTS.outerDesktop;
   const cityGeo=bladeGeometry({segments:2,blades:3}),city=grassPositions(this.outerCount,73917,
    CITY_INNER_RADIUS-.5,CITY_OUTER_RADIUS+.5);
-  this.outerVisibility=new GrassVisibility(cityGeo,city,this.outerCount,lod,typeof stable==='object'?!!stable.outer:stable);
+  this.outerVisibility=new GrassVisibility(cityGeo,city,this.outerCount,lod,stable);
   this.outerMesh=new THREE.Mesh(cityGeo,material);
   this.outerMesh.name='Dense living wind-blown city grass - full ruined district';
   this.outerMesh.frustumCulled=false;scene.add(this.outerMesh);
@@ -417,14 +417,14 @@ export class GrassField{
   const flowerUniforms={...material.uniforms,uGrassLength:{value:1},uPlantWidth:{value:1},
    uFlowerYellow:{value:new THREE.Vector3()},uFlowerPurple:{value:new THREE.Vector3()},uFlowerBlue:{value:new THREE.Vector3()}};
   const flowerMaterial=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:flowerFragment,side:THREE.DoubleSide,depthWrite:true,uniforms:flowerUniforms});
-  const addFlowers=(count,seed,inner,outer,stableFlowers)=>{
+  const addFlowers=(count,seed,inner,outer)=>{
    const g=flowerGeometry(),samples=grassPositions(count,seed,inner,outer);
    for(let i=0;i<count;i++){const shade=samples.shades[i];samples.heights[i]=(.38+samples.heights[i]*.75)*(shade>=.3333&&shade<.6667?1.12:.82);}
-   const visibility=new GrassVisibility(g,samples,count,false,stableFlowers),mesh=new THREE.Mesh(g,flowerMaterial);
+   const visibility=new GrassVisibility(g,samples,count,false,stable),mesh=new THREE.Mesh(g,flowerMaterial);
    mesh.name='Interactive instanced wildflowers';mesh.frustumCulled=false;scene.add(mesh);return {mesh,visibility};
   };
-  const innerFlowers=addFlowers(Math.ceil(this.count*.11),48119,11,CITY_INNER_RADIUS-2,typeof stable==='object'?!!stable.innerFlowers:stable);
-  const outerFlowers=addFlowers(Math.ceil(this.outerCount*.11),84227,CITY_INNER_RADIUS-.5,CITY_OUTER_RADIUS+.5,typeof stable==='object'?!!stable.outerFlowers:stable);
+  const innerFlowers=addFlowers(Math.ceil(this.count*.11),48119,11,CITY_INNER_RADIUS-2);
+  const outerFlowers=addFlowers(Math.ceil(this.outerCount*.11),84227,CITY_INNER_RADIUS-.5,CITY_OUTER_RADIUS+.5);
   this.flowerMesh=innerFlowers.mesh;this.flowerVisibility=innerFlowers.visibility;
   this.outerFlowerMesh=outerFlowers.mesh;this.outerFlowerVisibility=outerFlowers.visibility;
   // Continuous terrain underneath the 3D meadow, with naturally exposed soil.
