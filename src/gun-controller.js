@@ -28,7 +28,7 @@ export class GunController {
     // Capture before canvas firing handlers: only a TOUCH on the black mask
     // dismisses zoom. Mouse buttons (including pointer lock) always fire.
     addEventListener('pointerdown',e=>{
-      if(e.target.closest?.('.sniper-fire-button')||this.mode!==2||e.button>0||!shouldDismissScopePointer(e.pointerType,viewClientX(e.clientX),viewClientY(e.clientY),viewWidth(),viewHeight()))return;
+      if(e.target.closest?.('.sniper-fire-button,#attack-button')||this.mode!==2||e.button>0||!shouldDismissScopePointer(e.pointerType,viewClientX(e.clientX),viewClientY(e.clientY),viewWidth(),viewHeight()))return;
       e.preventDefault();e.stopImmediatePropagation();this.end();
     },true);
     // Right mouse button cycles shoulder/scope without firing.
