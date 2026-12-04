@@ -91,6 +91,13 @@ varying float vLeafEdge;
 varying float vFogDepth;
 void main(){
  float t=position.y;
+ vec2 fromEye=aOffset-cameraPosition.xz;
+ float distanceSquared=dot(fromEye,fromEye);
+ if(uMeadowFade.y>0.&&distanceSquared>=uMeadowFade.y*uMeadowFade.y){
+  vec4 eye=modelViewMatrix*vec4(aOffset.x,.014,aOffset.y,1.);
+  vHeight=t;vShade=aShade;vWind=0.;vLeafEdge=uv.x;vFogDepth=-eye.z;
+  gl_Position=projectionMatrix*eye;return;
+ }
  float c=cos(aAngle),s=sin(aAngle);
  vec2 blade=vec2(position.x*c-position.z*s,position.x*s+position.z*c)*uPlantWidth;
  float clock=uTime*uWindSpeed;
@@ -122,8 +129,6 @@ void main(){
  vec2 bend=(wind+trample)*t*t;
  vec3 p=vec3(aOffset.x+blade.x+bend.x,.014+t*aHeight*uGrassLength*(1.-min(.48,pressure*.34*uPushStrength)*t),aOffset.y+blade.y+bend.y);
  if(uMeadowFade.y>0.){
-  vec2 fromEye=aOffset-cameraPosition.xz;
-  float distanceSquared=dot(fromEye,fromEye);
   if(distanceSquared>uMeadowFade.x*uMeadowFade.x){
    float retention=1.-smoothstep(uMeadowFade.x,uMeadowFade.y,sqrt(distanceSquared));
    p.xz=mix(aOffset,p.xz,retention);

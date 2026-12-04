@@ -39,7 +39,7 @@ export function farMesh(mesh,v,margin=12,worldMatrixReady=false){
 export function updateResidency(state,far,now,suspend,resume,allowSuspend=true,manager=null,kind='scene',isLive=null){
  if(!far){manager?.cancelSceneRetirement?.(state);state.farSince=null;if(state.dormant){resume();state.dormant=false;manager?.recordWake(kind);}return false;}
  if(state.farSince==null)state.farSince=now;
- if(!state.dormant&&allowSuspend&&now-state.farSince>=15000){if(manager?.deferSceneRetirement){const since=state.farSince;manager.queueSceneRetirement(state,kind,()=>{suspend();state.dormant=true;},()=>!state.dormant&&state.farSince===since&&(!isLive||isLive()));return false;}if(manager&&!manager.retire(kind,suspend))return false;if(!manager)suspend();state.dormant=true;return true;}
+ if(!state.dormant&&allowSuspend&&now-state.farSince>=15000){if(manager?.deferSceneRetirement){if(!manager.renewSceneRetirement?.(state,kind)){const since=state.farSince;manager.queueSceneRetirement(state,kind,()=>{suspend();state.dormant=true;},()=>!state.dormant&&state.farSince===since&&(!isLive||isLive()));}return false;}if(manager&&!manager.retire(kind,suspend))return false;if(!manager)suspend();state.dormant=true;return true;}
  return false;
 }
 // Lossless per-tile packing: solid tiles need only one word. Preserve
@@ -93,6 +93,11 @@ export class RenderMemoryManager{
  beginMaintenance(){this.frameRetires=0;this.frameMaintenanceMs=0;}
  // Observed candidates are scoped to the last live frame, never a long-lived
  // queue of resources that could become visible or be deleted in the meantime.
+ renewSceneRetirement(key,kind){
+  const job=this.sceneRetirements.get(key);
+  if(!job||job.kind!==kind)return false;
+  job.epoch=this.visibilityEpoch;return true;
+ }
  queueSceneRetirement(key,kind,dispose,valid){
   if((this.sceneRetryAt.get(key)||0)>performance.now())return false;
   if(this.sceneRetirements.size>=32&&!this.sceneRetirements.has(key))return false;

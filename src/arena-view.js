@@ -69,6 +69,16 @@ export function artworkDepthVisible(root,p,frustum){
  return false;
 }
 
+// Use the same conservative retirement distance as ordinary artwork textures.
+// rootReady avoids repeating the root transform after the visibility test.
+export function artworkDepthFar(root,p,view,rootReady=false){
+ if(!rootReady)root.updateWorldMatrix(true,false);
+ for(const part of [p.front,p.back,p.side]){
+  part.updateWorldMatrix(part.parent!==root,false);
+  if(!farMesh(part,view,12,true))return false;
+ }
+ return true;
+}
 export class TempleArena{
   constructor(scene,renderer){
     this.scene=scene;this.renderer=renderer;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
@@ -671,15 +681,13 @@ export class TempleArena{
   updateImageResidency(view,now,manager=null){
    for(const root of this.artworks.values()){
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
-    if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;const visible=eligible&&artworkDepthVisible(root,p,view.frustum);updateArtworkVideoFrame(video,!!visible,manager);retireArtworkVideoScratch(video,now,manager);continue;}
-    if(gif){const p=d.depthParts,eligible=root.visible&&p;const visible=eligible&&artworkDepthVisible(root,p,view.frustum);updateResidency(gif,!visible&&!d.editing,now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif',()=>artworkGifOwners.get(root)===gif&&!d.editing);tickGif(gif,now,visible||!!d.editing);continue;}
+    if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;const visible=eligible&&artworkDepthVisible(root,p,view.frustum);updateArtworkVideoFrame(video,!!visible,manager);retireArtworkVideoScratch(video,now,manager,!visible&&(!eligible||artworkDepthFar(root,p,view,true)));continue;}
+    if(gif){const p=d.depthParts,eligible=root.visible&&p;const visible=eligible&&artworkDepthVisible(root,p,view.frustum);updateResidency(gif,!visible&&!d.editing&&(!eligible||artworkDepthFar(root,p,view,true)),now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif',()=>artworkGifOwners.get(root)===gif&&!d.editing);tickGif(gif,now,visible||!!d.editing);continue;}
     const image=artworkImageResidency.get(root);if(!image)continue;
     const p=d.depthParts;
     let far=false;
     if(!d.editing&&p){
-     root.updateWorldMatrix(true,false);
-     const partFar=mesh=>{mesh.updateWorldMatrix(mesh.parent!==root,false);return farMesh(mesh,view,12,true);};
-     far=partFar(p.front)&&partFar(p.back)&&partFar(p.side);
+     far=artworkDepthFar(root,p,view);
     }
     updateResidency(image,far,now,()=>{image.texture.dispose();},()=>{image.texture.needsUpdate=true;},true,manager,'artwork',()=>artworkImageResidency.get(root)===image&&!d.editing);
    }

@@ -1,14 +1,25 @@
 // Reuse every immutable span already at the same offset, even after equal-size changes.
 export function repackVisibleSpans(attribute,previous,next,stats=null){
- let j=0,oldOffset=0,end=0,low=Infinity,high=0;
+ let j=0,oldOffset=0,end=0,low=Infinity,high=0,first=null,sourceEnd=0,dest=0,amount=0;
+ const flush=()=>{
+  if(!first)return;
+  attribute.array.set(amount===first.length?first:new first.constructor(first.buffer,first.byteOffset,amount),dest);
+  first=null;amount=0;
+ };
  for(const span of next){
   while(j<previous.length&&oldOffset<end)oldOffset+=previous[j++].length;
   if(oldOffset!==end||previous[j]!==span){
-   attribute.array.set(span,end);if(stats)stats.copiedBytes+=span.byteLength;
-   if(span.length){low=Math.min(low,end);high=Math.max(high,end+span.length);}
-  }
+   if(span.length){
+    if(first&&(first.buffer!==span.buffer||sourceEnd!==span.byteOffset||dest+amount!==end||first.constructor!==span.constructor))flush();
+    if(!first){first=span;dest=end;}
+    amount+=span.length;sourceEnd=span.byteOffset+span.byteLength;
+    if(stats)stats.copiedBytes+=span.byteLength;
+    low=Math.min(low,end);high=Math.max(high,end+span.length);
+   }
+  }else if(span.length)flush();
   end+=span.length;
  }
+ flush();
  if(high>low){
   if(stats)stats.dirtyBytes+=(high-low)*attribute.array.BYTES_PER_ELEMENT;
   // A second update before rendering must not discard the first pending upload.
