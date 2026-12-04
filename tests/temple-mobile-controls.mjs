@@ -101,6 +101,21 @@ try {
  await page.waitForFunction(()=>!templeTest.ui.photoMode);
  assert.equal(await page.locator('#photo-button').isVisible(),true);
  assert.equal(await page.locator('#minimap').isVisible(),true);
+ // Observe the real attack receipt BEFORE installing the existing scope fixtures.
+ // No mock response or synthetic ui.emit: a trusted tap must reach the Worker.
+ await page.waitForFunction(()=>templeTest.network.spawnConfirmed);
+ await page.evaluate(()=>{
+  const network=templeTest.network,original=network.action.bind(network);
+  window.realMobileAttacks=[];
+  network.action=async function(action,...args){
+   const result=await original(action,...args);
+   if(action==='attack')window.realMobileAttacks.push({phase:args[0]?.phase||null,charge:args[0]?.charge||0,accepted:!!result.attackEvent});
+   return result;
+  };
+ });
+ await page.locator('#attack-button').tap();
+ await page.waitForFunction(()=>realMobileAttacks.some(x=>x.accepted&&x.phase===null&&x.charge===0),null,{timeout:15000});
+ assert.equal(await page.evaluate(()=>realMobileAttacks.filter(x=>x.accepted&&x.phase===null).length),1,'One trusted A tap must produce exactly one authoritative attack');
  const initial=await page.evaluate(()=>{
   const t=templeTest;
   const e=document.querySelector('[data-action="interact"]');
