@@ -84,7 +84,7 @@ OUTFITS.push(...r106Outfits.map(([creature,name,color,tier,templePrice,bonuses])
   ['joss-burner-disguise','Joss Paper Burner','#655e58',3,2950,2,{}],
   ['naughty-snack-disguise','不乖餅乾袋','#88c62b',3,2950,2,{}],
   ['taiwan-beer-disguise','台灣啤酒','#e5e8de',3,2950,2,{}],
-  ['gg-betel-sign-disguise','GG檳榔','#08764b',3,2950,2,{}],
+  ['gg-betel-sign-disguise','GG Betel Nut Sign','#08764b',3,2950,2,{}],
   ['claw-machine-disguise','Claw Machine','#ffca16',3,2950,1.8,{}],
   ['portable-toilet-disguise','Portable Toilet','#244b9a',3,2950,1.2,{}]
  ];

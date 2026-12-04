@@ -12,6 +12,9 @@ test('V227 English default, local persistence, Chinese built-in equipment and co
  assert.equal(translateUi('Collector'),'收藏家');
  assert.equal(translateUi('COLLECTOR · APPRAISAL'),'收藏家 · 鑑賞');
  assert.equal(translateUi('White Cat SMG'),'白貓衝鋒槍');
+ assert.equal(translateUi('GG Betel Nut Sign'),'GG檳榔');
+ assert.equal(translateUi('Claw Machine'),'夾娃娃機');
+ assert.equal(translateUi('Portable Toilet'),'流動廁所');
  assert.equal(translateUi('Blue Radiant Tide','zh-Hant',true),'藍色 輝耀 潮汐');
  assert.equal(translateUi('A · TAKE ARTWORK'),'A · 拿起作品');
  assert.equal(translateUi('Empty-handed? How embarrassingly predictable.'),'空手而來？真是令人難堪地毫無意外。');
