@@ -40,3 +40,5 @@ test('desktop mouse and pointer-only touch preserve press and release',()=>{
   assert.deepEqual(calls,['attack-start','attack-release']);
  }
 });
+
+test('touch-capable browser with only PointerEvents still attacks and releases',()=>{const {calls,pointer}=setup(true);pointer('pointerdown',77);pointer('pointerup',77);assert.deepEqual(calls,['attack-start','attack-release']);});

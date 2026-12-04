@@ -1,3 +1,4 @@
+import {validControlLayout} from './control-layout.js';
 import {normalizeEntrySettings} from './entry-settings.js';
 import {validateGmHouse,gmHouseBlocked} from './arena.js';
 import {isDelisted,reclaimDelisted,retireShopItem,relistShopItem,removeShopAsset} from './shop-retirement.js';
@@ -308,7 +309,7 @@ export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,
        radiusScale:v.gmTuning?.radiusScale??1,consumed:clone(v.fishConsumed||[])
     })),
     collector:clone(world.collector),collectorExtras:clone(world.collectorExtras||[]),collectorSale:clone(world.lastCollectorSale),collectorSales:clone((world.collectorSales||[]).filter(s=>now-s.time<10_000)),
-    delistedShopItems:clone(world.delistedShopItems||{}),removedShopAssets:clone(world.removedShopAssets||{}),discPaint:scene(world.discPaint||{}),spacePaint:scene(world.spacePaint||[]),spacePaintRevision:world.spacePaintRevision||0,spacePaintSurface:scene(world.spacePaintSurface||{}),spacePaintSurfaceRevision:world.spacePaintSurfaceRevision||0,pickupReceipts:clone(world.pickupReceipts||[]),wantedSettings:wantedSettings(world),entrySettings:normalizeEntrySettings(world.entrySettings),chatDefault:clone(world.chatDefault||null),artworkPromptPositions:clone(world.artworkPromptPositions||{}),shopPrices:clone(world.shopPrices||{}),equipmentTuning:clone(world.equipmentTuning||{}),profile:worldProfileView(world,actorKey,now),
+    delistedShopItems:clone(world.delistedShopItems||{}),removedShopAssets:clone(world.removedShopAssets||{}),discPaint:scene(world.discPaint||{}),spacePaint:scene(world.spacePaint||[]),spacePaintRevision:world.spacePaintRevision||0,spacePaintSurface:scene(world.spacePaintSurface||{}),spacePaintSurfaceRevision:world.spacePaintSurfaceRevision||0,pickupReceipts:clone(world.pickupReceipts||[]),wantedSettings:wantedSettings(world),entrySettings:normalizeEntrySettings(world.entrySettings),chatDefault:clone(world.chatDefault||null),controlLayout:clone(world.controlLayout||null),artworkPromptPositions:clone(world.artworkPromptPositions||{}),shopPrices:clone(world.shopPrices||{}),equipmentTuning:clone(world.equipmentTuning||{}),profile:worldProfileView(world,actorKey,now),
     reletter:{},economy:ECONOMY,damageEvents:clone((world.damageEvents||[]).filter(e=>now-e.time<8000)),killEvents:clone((world.killEvents||[]).filter(e=>now-e.time<8000)),monsterDeathEvents:clone((world.monsterDeathEvents||[]).filter(e=>now-e.time>=0&&now-e.time<8000))};
 }
 
@@ -475,6 +476,13 @@ export function applyAction(world,actor,body,context={}){
    world.artworkPromptPositions={...(world.artworkPromptPositions||{}),[device]:{...(world.artworkPromptPositions?.[device]||{}),x,gap}};
    world.revision=(world.revision||0)+1;
    return {notice:'作品提示框位置已儲存'};
+  }
+  if(body.action==='gm-control-layout'){
+   if(!profile.admin||actor.admin!==true)return {error:'GM only'};
+   if(!validControlLayout(body.controls))return {error:'Invalid control layout'};
+   world.controlLayout={controls:clone(body.controls),revision:(world.controlLayout?.revision||0)+1};
+   world.revision=(world.revision||0)+1;
+   return {notice:'全服操作介面配置已儲存',controlLayout:clone(world.controlLayout)};
   }
   if(body.action==='gm-chat-default'){
    if(!profile.admin||actor.admin!==true)return {error:'GM only'};

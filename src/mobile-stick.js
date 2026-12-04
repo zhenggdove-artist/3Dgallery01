@@ -23,10 +23,10 @@ export function bindMobileStick(stick,{enabled,write,win=window,doc=document,nat
   // The fixed joystick's geometry is invariant during a gesture; its
   // animated knob transform does not change the control's hit geometry.
   // Avoid forcing a synchronous layout read after every touchmove write.
-  if(!metrics){const r=stick.getBoundingClientRect(),scale=viewScale();metrics={x:r.left+r.width/2,y:r.top+r.height/2,scale,radius:Math.max(20,(r.width/scale-knob.offsetWidth)/2-4)};}
-  const {x:cx,y:cy,scale,radius}=metrics,dx=(x-cx)/scale,dy=(y-cy)/scale;
-  const f=radius/Math.max(radius,Math.hypot(dx,dy));
-  write(dx*f/radius,dy*f/radius);knob.style.transform='translate('+dx*f+'px,'+dy*f+'px)';
+  if(!metrics){const r=stick.getBoundingClientRect(),scale=viewScale();metrics={x:r.left+r.width/2,y:r.top+r.height/2,scale,radius:Math.max(20,(r.width/scale-knob.offsetWidth)/2-4),radiusY:stick.dataset?.gmControlLayout?Math.max(20,(r.height/scale-(knob.offsetHeight||knob.offsetWidth))/2-4):Math.max(20,(r.width/scale-knob.offsetWidth)/2-4)};}
+  const {x:cx,y:cy,scale,radius,radiusY}=metrics,dx=(x-cx)/scale,dy=(y-cy)/scale;
+  const f=1/Math.max(1,Math.hypot(dx/radius,dy/radiusY));
+  write(dx*f/radius,dy*f/radiusY);knob.style.transform='translate('+dx*f+'px,'+dy*f+'px)';
  }
  const find=(list,id)=>{
   if(!list)return undefined;
