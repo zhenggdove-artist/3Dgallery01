@@ -423,8 +423,12 @@ export function animateExtraStreet(record,time,root,dt,streetMotionStep){
    stream.open=teleport?0:1;
    const outlet=d.origin.y+m[1]*p.x+m[5]*.13+m[9]*.47;
    p.groundLength=Math.max(.035,(outlet-d.floor)/scale);
-   p.length=Math.min(3,p.groundLength);p.airborne=airborne&&!teleport;
-   p.flight=Math.max(.07,Math.sqrt(2*p.length*scale/9.8));
+   p.airborne=airborne&&!teleport;
+   const baseLength=Math.min(3,p.groundLength);
+   // Airborne film: triple the V279 cross-section diameter, one-third the
+   // vertical fall length. Keep V279 advection timing and rearward splash.
+   p.length=baseLength*(p.airborne?1/3:1);p.wide=p.airborne?6:2;
+   p.flight=Math.max(.07,Math.sqrt(2*baseLength*scale/9.8));
    const limit=p.airborne?1.65:.42,gain=p.airborne?.95:.40,dx=-vx*p.flight*gain,dz=-vz*p.flight*gain,mag=Math.hypot(dx,dz),clamp=Math.min(1,limit/Math.max(.001,mag));
    const tx=teleport?0:dx*clamp,tz=teleport?0:dz*clamp;
    p.driftX=teleport?0:p.driftX+(tx-p.driftX)*smooth;p.driftZ=teleport?0:p.driftZ+(tz-p.driftZ)*smooth;
