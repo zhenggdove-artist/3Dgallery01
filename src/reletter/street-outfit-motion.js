@@ -426,7 +426,7 @@ export function animateExtraStreet(record,time,root,dt,streetMotionStep){
    p.airborne=airborne&&!teleport;
    const baseLength=Math.min(3,p.groundLength);
    // Airborne film: triple the V279 cross-section diameter, one-third the
-   // vertical fall length. Keep V279 advection timing and rearward splash.
+   // centerline length. Keep V279 advection timing and rearward splash.
    p.length=baseLength*(p.airborne?1/3:1);p.wide=p.airborne?6:2;
    p.flight=Math.max(.07,Math.sqrt(2*baseLength*scale/9.8));
    const limit=p.airborne?1.65:.42,gain=p.airborne?.95:.40,dx=-vx*p.flight*gain,dz=-vz*p.flight*gain,mag=Math.hypot(dx,dz),clamp=Math.min(1,limit/Math.max(.001,mag));
@@ -511,6 +511,7 @@ function colaPath(k,u,t,ca,sa,out,profile){
   out[0]=profile.driftX*v*v+split+w*(.036*wave+.019*Math.sin(p*.71+u*9))+groundTail*(k?.10:-.075)*(.8+.2*Math.sin(p))+tail*air*profile.driftX*.28;
   out[1]=1.98-profile.length*(.19*v+.81*v*v)+groundTail*.008;
   out[2]=(.18*(1-air)+profile.driftZ)*v+(.035*Math.cos(p)+.018*Math.sin(p*2.1))*w+groundTail*(1-air)*(.24+.055*Math.sin(p*.82))+tail*air*profile.driftZ*.28;
+  if(profile.airborne){out[0]/=3;out[2]/=3;}
   return;
  }
  const arm=k>0,p=t*10-u*15+k*1.7,breakup=arm?Math.max(0,Math.min(1,(u-.45)/.30)):Math.max(0,(u-.60)/.40),w=breakup*breakup;
@@ -571,7 +572,7 @@ export function updateColaStream(d,time){
    binormal.set(profile?.down?1:arm?-sa:0,0,profile?.down?0:arm?ca:1);
    if(profile?.down&&Math.abs(tangent.x)>.96)binormal.set(0,0,1);
    normal.crossVectors(tangent,binormal).normalize();binormal.crossVectors(normal,tangent).normalize();
-   const radius=colaRadius(k,u,time,profile),capAngle=cap?(j-body+1)/4*1.32:0,axial=radius*.48*Math.sin(capAngle),round=Math.cos(capAngle);
+   const radius=colaRadius(k,u,time,profile),capAngle=cap?(j-body+1)/4*1.32:0,axial=radius*.48*Math.sin(capAngle)*(profile?.down&&profile.airborne?1/9:1),round=Math.cos(capAngle);
    const cx=p[0]+tangent.x*axial,cy=p[1]+tangent.y*axial,cz=p[2]+tangent.z*axial;
    const s1=Math.sin(phase),c1=Math.cos(phase);
    // Thin, asymmetric cross-section and moving necks prevent solid-cylinder
