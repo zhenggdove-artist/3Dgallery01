@@ -72,7 +72,7 @@ export class RenderMemoryManager{
  constructor({mobile=false,deferSceneRetirement=false}={}){
   this.deferSceneRetirement=deferSceneRetirement;this.sceneRetirements=new Map();this.frameSerial=0;this.retirementQueued=0;this.retirementCancelled=0;this.visibilityEpoch=0;this.visibilityOpen=false;
   this.retireLimit=mobile?2:4;this.maintenanceMs=mobile?1.5:3;
-  this.counts=Object.create(null);this.wakes=Object.create(null);
+  this.counts=Object.create(null);this.wakes=Object.create(null);this.retirementCosts=Object.create(null);this.sceneRetryAt=new WeakMap();this.lastRetirementError=null;
   this.poolSnapshot={idle:0,reserved:0,surplus:0,eligible:0,estimatedBufferBytes:0};
   this.accountNodeLimit=mobile?48:96;this.accounting=null;this.accountedNodes=0;this.sceneSnapshot=null;this.retireCandidates=[];this.poolScan=null;
   this.beginFrame();
@@ -94,6 +94,7 @@ export class RenderMemoryManager{
  // Observed candidates are scoped to the last live frame, never a long-lived
  // queue of resources that could become visible or be deleted in the meantime.
  queueSceneRetirement(key,kind,dispose,valid){
+  if((this.sceneRetryAt.get(key)||0)>performance.now())return false;
   if(this.sceneRetirements.size>=32&&!this.sceneRetirements.has(key))return false;
   const job=this.sceneRetirements.get(key);
   // Preserve FIFO order and reuse the entry if the same cold resource is
@@ -105,14 +106,22 @@ export class RenderMemoryManager{
  cancelSceneRetirement(key){if(this.sceneRetirements.delete(key))this.retirementCancelled++;}
  advanceSceneRetirement(limit=Infinity,camera=null){this.endVisibilityPass();if(camera&&this.sceneRetirements.size&&!this.retirementViewCurrent(camera))return 0;let n=0;for(const [key,job] of this.sceneRetirements){
   if(n>=limit)break;
-  if(!job.valid()){this.cancelSceneRetirement(key);continue;}
-  if(!this.retire(job.kind,job.dispose))break;
-  this.sceneRetirements.delete(key);n++;
+  try{
+   if(!job.valid()){this.cancelSceneRetirement(key);continue;}
+   if(!this.retire(job.kind,job.dispose))break;
+   this.sceneRetirements.delete(key);this.sceneRetryAt.delete(key);n++;
+  }catch(error){
+   // One broken owner must not block every later cold resource or spin the
+   // idle lane on each render. Reobserve it normally after a bounded retry.
+   this.cancelSceneRetirement(key);this.sceneRetryAt.set(key,performance.now()+1000);
+   this.lastRetirementError={kind:job.kind,message:String(error?.message||error),at:Date.now()};
+  }
  }return n;}
  hasPendingMaintenance(){return this.sceneRetirements.size>0||this.retireCandidates.length>0||!!this.accounting||!!this.poolScan;}
  retire(kind,dispose){
   if(this.frameRetires>=this.retireLimit||this.frameMaintenanceMs>=this.maintenanceMs)return false;
-  const t=performance.now();try{dispose();}finally{this.frameMaintenanceMs+=performance.now()-t;this.frameRetires++;}
+  const cost=this.retirementCosts[kind]??={calls:0,failures:0,totalMs:0,maxMs:0};
+  const t=performance.now();try{dispose();}catch(error){cost.failures++;this.lastRetirementError={kind,message:String(error?.message||error),at:Date.now()};throw error;}finally{const ms=performance.now()-t;this.frameMaintenanceMs+=ms;this.frameRetires++;cost.calls++;cost.totalMs+=ms;cost.maxMs=Math.max(cost.maxMs,ms);}
   this.counts[kind]=(this.counts[kind]||0)+1;return true;
  }
  recordWake(kind){this.wakes[kind]=(this.wakes[kind]||0)+1;}
@@ -198,7 +207,7 @@ export class RenderMemoryManager{
   }
   return n;
  }
- snapshot(){return {retired:{...this.counts},wakes:{...this.wakes},pools:{...this.poolSnapshot,accountingPending:!!this.accounting,accountedNodes:this.accountedNodes},pendingSceneRetirements:this.sceneRetirements.size,retirementQueued:this.retirementQueued,retirementCancelled:this.retirementCancelled,sharedOutfitTextures:outfitTextureResources.snapshot(),wearables:wearableResourceSnapshot(),scene:this.sceneSnapshot};}
+ snapshot(){return {retired:{...this.counts},wakes:{...this.wakes},pools:{...this.poolSnapshot,accountingPending:!!this.accounting,accountedNodes:this.accountedNodes},pendingSceneRetirements:this.sceneRetirements.size,retirementQueued:this.retirementQueued,retirementCancelled:this.retirementCancelled,retirementCosts:Object.fromEntries(Object.entries(this.retirementCosts).map(([kind,cost])=>[kind,{...cost}])),lastRetirementError:this.lastRetirementError,sharedOutfitTextures:outfitTextureResources.snapshot(),wearables:wearableResourceSnapshot(),scene:this.sceneSnapshot};}
 }
 
 // Estimate logical texture payload, not WebKit process memory or actual GPU allocation.
