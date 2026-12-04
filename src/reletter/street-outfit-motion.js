@@ -138,7 +138,109 @@ export function buildTreeDisguise(T,g,record,mat){
  leaves.computeBoundingBox();crown.add(leaves);record.treeMotion={motion,clusters,leafGeo};return {crown,trunkRadius:y=>.37+(.14-.37)*Math.max(0,Math.min(1,y/2.05))};
 }
 
+
+ // All three props use the same owner, canonical frame and shared texture cache as older street outfits.
+ function buildTaiwanStreetCostume(T,g,kind,record,mat){
+  if(kind!=='gg-betel-sign-disguise'&&kind!=='claw-machine-disguise'&&kind!=='portable-toilet-disguise')return null;
+  const boxGeo=new T.BoxGeometry(1,1,1);
+  const box=(parent,m,x,y,z,w,h,d)=>part(T,parent,boxGeo,m,x,y,z,w,h,d);
+  if(kind==='gg-betel-sign-disguise'){
+   const frame=mat('#b0b4a5',.5),panel=mat('#ffffff');
+   panel.map=tex(T,record,512,1024,(x,w,h)=>{
+    x.fillStyle='#08764b';x.fillRect(0,0,w,h);
+    x.strokeStyle='#eff4df';x.lineWidth=15;x.strokeRect(24,24,w-48,h-48);
+    x.fillStyle='#f9f9e8';x.textAlign='center';x.font='bold 132px sans-serif';x.fillText('GG',w/2,178);
+    x.font='bold 214px sans-serif';x.fillText('檳',w/2,409);x.fillText('榔',w/2,643);
+    x.font='bold 31px sans-serif';x.fillText('特大普多菁',w/2,710);
+    x.fillText('幼口通粒仔',w/2,755);
+   },'street:gg-betel-sign-v276');
+   panel.emissive.set('#ffffff');panel.emissiveMap=panel.map;panel.emissiveIntensity=.8;
+   box(g,frame,0,.91,0,1.08,1.82,.20);
+   for(const side of [-1,1])box(g,panel,0,.91,side*.11,1.00,1.74,.025);
+   const colors=['#ff1538','#ff8020','#ffe52a','#25ff5c','#20cfff','#4554ff','#ee30ff'],lamps=[];
+   const positions=[];for(const z of [-.145,.145]){
+    for(let j=0;j<13;j++)for(const side of [-1,1])positions.push([side*.55,.04+j*.145,z]);
+    for(let j=1;j<8;j++)for(const y of [.04,1.78])positions.push([-.55+j*.1375,y,z]);
+   }
+   const bulbGeo=new T.SphereGeometry(.045,8,6),dummy=new T.Object3D();
+   for(let i=0;i<colors.length;i++){
+    const lamp=mat(colors[i]);lamp.emissive.set(colors[i]);lamp.emissiveIntensity=1.8;
+    const count=positions.filter((_,j)=>j%colors.length===i).length,mesh=new T.InstancedMesh(bulbGeo,lamp,count);
+    let n=0;for(let j=i;j<positions.length;j+=colors.length){dummy.position.set(...positions[j]);dummy.updateMatrix();mesh.setMatrixAt(n++,dummy.matrix);}
+    mesh.instanceMatrix.needsUpdate=true;g.add(mesh);lamps.push(lamp);
+   }
+   record.betelSign={panel,lamps};return {openingY:.40,frontZ:.13};
+  }
+  if(kind==='claw-machine-disguise'){
+   const yellow=mat('#ffca16'),orange=mat('#e58c15'),black=mat('#29272b'),steel=mat('#c2c6cb',.65);
+   const printed=mat('#ffffff');printed.map=tex(T,record,512,512,(x,w,h)=>{
+    x.fillStyle='#ffca16';x.fillRect(0,0,w,h);x.fillStyle='#f08b22';x.fillRect(0,0,w,66);
+    x.fillStyle='#fff5cf';x.font='bold 58px sans-serif';x.textAlign='center';x.fillText('LUCKY STORE',w/2,62);
+    for(let i=0;i<18;i++){const px=26+(i*71)%460,py=90+(i*113)%380;x.fillStyle=['#e64d48','#f4e7a7','#3b9fca','#63ad43'][i%4];x.beginPath();x.arc(px,py,16+i%4*4,0,TAU);x.fill();}
+   },'street:claw-machine-v276');
+   box(g,printed,0,.34,0,1.12,.68,.94);box(g,printed,0,2.05,0,1.12,.26,.94);
+   box(g,printed,0,1.34,-.45,1.08,1.38,.055);
+   for(const x of [-.53,.53])for(const z of [-.43,.43])box(g,yellow,x,1.32,z,.075,1.40,.075);
+   for(const x of [-.54,.54])box(g,yellow,x,.72,0,.075,.08,.94);
+   box(g,black,0,.70,0,1.03,.05,.87);box(g,orange,0,.64,.49,1.02,.13,.22);
+   box(g,black,.27,.71,.58,.15,.025,.10);part(T,g,new T.SphereGeometry(.045,10,8),mat('#dd292e'),.27,.77,.58);
+   box(g,black,-.22,.33,.478,.30,.20,.025);box(g,steel,.38,.44,.48,.12,.12,.03);
+   const glass=mat('#e7f8ff');glass.transparent=true;glass.opacity=.10;glass.depthWrite=false;glass.side=T.DoubleSide;glass.roughness=.18;
+   for(const side of [-1,1])box(g,glass,side*.53,1.34,0,.014,1.22,.82);
+   box(g,glass,0,1.34,.43,1.00,1.22,.014);
+   const dollMat=mat('#ffffff'),dollGeo=new T.SphereGeometry(1,10,7),dummy=new T.Object3D(),piles=[];
+   const palette=['#df535b','#8bcfea','#b3d267','#f9d077','#f8a4ce','#9e7bd5','#edb078'];
+   // Two independently rocking groups; all plush bodies, heads and ears are baked into two batches.
+   for(let p=0;p<2;p++){
+    const pile=new T.Group();pile.position.set(0,.73,0);g.add(pile);piles.push(pile);
+    const mesh=new T.InstancedMesh(dollGeo,dollMat,8*4);let n=0;
+    const add=(x,y,z,sx,sy,sz,color)=>{dummy.position.set(x,y,z);dummy.scale.set(sx,sy,sz);dummy.updateMatrix();mesh.setMatrixAt(n,dummy.matrix);mesh.setColorAt(n++,new T.Color(color));};
+    for(let i=0;i<8;i++){
+     const x=(i%4-1.5)*.24,z=(p?-.21:.22)+(i>=4?.06:-.06),y=i>=4?.19:.07,c=palette[(i+p*3)%palette.length];
+     add(x,y,z,.093,.11,.085,c);add(x,y+.125,z,.085,.08,.078,c);
+     add(x-.048,y+.19,z,.037,.049,.033,c);add(x+.048,y+.19,z,.037,.049,.033,c);
+    }
+    mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;pile.add(mesh);
+   }
+   box(g,steel,0,1.90,0,.85,.045,.075);
+   const crane=new T.Group();crane.position.set(0,1.91,0);g.add(crane);
+   const cord=part(T,crane,new T.CylinderGeometry(.012,.012,1,8),black,0,-.30,0,1,.60,1);
+   const grip=new T.Group();grip.position.y=-.60;crane.add(grip);part(T,grip,new T.CylinderGeometry(.085,.065,.10,12),steel,0,0,0);
+   const jaws=[];
+   for(let i=0;i<3;i++){
+    const radial=new T.Group();radial.rotation.y=i*TAU/3;grip.add(radial);
+    const joint=new T.Group();joint.position.x=.065;radial.add(joint);
+    const upper=box(joint,steel,.025,-.095,0,.035,.20,.045);upper.rotation.z=.25;
+    const tip=box(joint,steel,.035,-.22,0,.035,.12,.04);tip.rotation.z=-.75;jaws.push(joint);
+   }
+   record.clawMachine={crane,cord,grip,jaws,piles};return {openingY:1.10,interiorHead:true};
+  }
+  if(kind==='portable-toilet-disguise'){
+   const blue=mat('#244b9a'),gray=mat('#aeb5b9'),white=mat('#e8e8e2'),dark=mat('#293339'),hinge=mat('#c8c8c0',.4);
+   const vandal=mat('#ffffff');vandal.map=tex(T,record,512,1024,(x,w,h)=>{
+    x.fillStyle='#244b9a';x.fillRect(0,0,w,h);
+    x.strokeStyle='#18366d';x.lineWidth=13;x.strokeRect(24,28,w-48,h-56);
+    for(let i=0;i<32;i++){const px=29+(i*127)%448,py=45+(i*173)%910;x.save();x.translate(px,py);x.rotate(Math.sin(i*2.4)*.65);x.fillStyle=['#f8de34','#eee8dc','#ea4b65','#87d5c4','#ee812b','#151724'][i%6];x.fillRect(-38,-18,76,36);x.fillStyle=i%6===5?'#fff':'#191a20';x.font='bold 15px sans-serif';x.textAlign='center';x.fillText(['GG','NO WC','ART','404','垃圾','WTF'][i%6],0,5);x.restore();}
+    for(let i=0;i<9;i++){x.strokeStyle=['#f5eef4','#ff548b','#1c1e24','#f3c631'][i%4];x.lineWidth=5+i%3;x.beginPath();const y=100+i*92;for(let j=0;j<9;j++){const xx=28+j*56,yy=y+Math.sin(i*4+j*2.7)*36;if(j===0)x.moveTo(xx,yy);else x.lineTo(xx,yy);}x.stroke();}
+   },'street:portable-toilet-v276');
+   box(g,gray,0,.09,0,1.12,.18,.99);box(g,vandal,0,1.02,-.46,1.08,1.77,.07);
+   for(const side of [-1,1]){box(g,vandal,side*.51,1.02,0,.075,1.77,.90);box(g,blue,side*.46,1.04,.43,.10,1.80,.08);}
+   box(g,white,0,1.97,0,1.14,.20,1.01);box(g,gray,0,1.83,0,1.10,.08,.96);
+   box(g,blue,0,.20,.43,1.02,.10,.08);box(g,blue,0,1.80,.43,1.02,.10,.08);
+   box(g,white,0,.50,-.21,.49,.23,.50);box(g,dark,0,.63,-.21,.36,.035,.35);
+   const door=new T.Group();door.position.set(-.43,.24,.46);g.add(door);
+   box(door,vandal,.43,.77,0,.86,1.54,.065);
+   for(const y of [.23,1.28])box(door,hinge,.02,y,.044,.09,.12,.04);
+   box(door,dark,.76,.77,.045,.065,.19,.06);box(door,white,.48,1.15,.046,.16,.16,.018);
+   const badge=mat('#ffffff');badge.map=tex(T,record,128,128,(x,w,h)=>{x.fillStyle='#f5f4e9';x.fillRect(0,0,w,h);x.fillStyle='#2353ad';x.font='bold 44px sans-serif';x.textAlign='center';x.fillText('WC',w/2,77);},'street:portable-toilet-badge-v276');
+   box(door,badge,.48,1.15,.06,.15,.15,.012);
+   record.portableToilet={door};return {openingY:1.48,interiorHead:true};
+  }
+  return null;
+ }
+
 export function buildNewStreetProp(T,g,kind,record,mat){
+ const taiwan=buildTaiwanStreetCostume(T,g,kind,record,mat);if(taiwan)return taiwan;
  const packageProp=buildPackageProp(T,g,kind,record,mat);if(packageProp)return packageProp;
  const newProp=buildMobilityStreetProp(T,g,kind,record,mat);if(newProp)return newProp;
  if(kind==='pharmacy-bag-disguise'){
@@ -205,13 +307,14 @@ function smokeBatch(T,g,record){
 }
 function envelopeGeometry(T){const shape=new T.Shape();shape.moveTo(-.11,-.07);shape.lineTo(.11,-.07);shape.lineTo(.11,.07);shape.lineTo(-.11,.07);shape.closePath();const geo=new T.ShapeGeometry(shape),uv=geo.attributes.uv,a=geo.attributes.position;for(let i=0;i<uv.count;i++)uv.setXY(i,a.getX(i)/.22+.5,a.getY(i)/.14+.5);return geo;}
 export function attachStreetMotion(T,g,kind,record,mat){
- if(!['chimney-disguise','trash-can-disguise','garbage-bag-disguise','fried-chicken-disguise','postbox-disguise','pharmacy-bag-disguise','goldfish-bowl-disguise','cardboard-disguise','utility-pole-disguise','tree-disguise','gg-noodle-disguise','wheelchair-disguise','joss-burner-disguise','naughty-snack-disguise','taiwan-beer-disguise'].includes(kind))return;
+ if(!['chimney-disguise','trash-can-disguise','garbage-bag-disguise','fried-chicken-disguise','postbox-disguise','pharmacy-bag-disguise','goldfish-bowl-disguise','cardboard-disguise','utility-pole-disguise','tree-disguise','gg-noodle-disguise','wheelchair-disguise','joss-burner-disguise','naughty-snack-disguise','taiwan-beer-disguise','gg-betel-sign-disguise','claw-machine-disguise','portable-toilet-disguise'].includes(kind))return;
  const d={T,g,kind,pos:new T.Vector3(),last:null,delta:new T.Vector3(),inverse:new T.Matrix4(),dummy:new T.Object3D(),origin:new T.Vector3(),local:new T.Vector3(),worldScale:new T.Vector3(),run:0,air:0,grace:0,elapsed:0,credit:0,energy:0,floor:null,batches:[],seed:7823};
  record.extraStreetMotion=d;
  if(record.noodleProp||record.chairProp||record.burnerProp){attachMobilityMotion(T,g,record,mat,d);return;}
  const twoSided=color=>{const m=mat(color);m.side=T.DoubleSide;return m;};
  const add=(geo,m,n)=>{const b=batch(T,g,geo,m,n);d.batches.push(b);return b;};
  if(record.cardboard||record.snackProp||record.beerProp){attachFoodSpill(T,g,record,mat,d);}
+ if(record.portableToilet){for(const color of ['#79502b','#e4c22e']){const liquid=mat(color);liquid.roughness=.24;const geo=new T.SphereGeometry(1,8,6);geo.scale(.66,1.7,.66);add(geo,liquid,24);}}
  if(kind==='chimney-disguise')d.smoke=smokeBatch(T,g,record);
  if(kind==='tree-disguise'){const leaf=mat('#62813c');leaf.side=T.DoubleSide;leaf.roughness=.85;add(record.treeMotion.leafGeo.clone(),leaf,220);}
  if(kind==='fried-chicken-disguise')add(new T.IcosahedronGeometry(1,0),mat('#d69a4a'),32);
@@ -249,7 +352,9 @@ function updateBatch(d,b,dt){
  b.mesh.count=n;b.mesh.visible=n>0;if(n)b.mesh.instanceMatrix.needsUpdate=true;
 }
 export function animateExtraStreet(record,time,root,dt,streetMotionStep){
- const d=record.extraStreetMotion;if(!d||!root)return;dt=Math.max(.001,Math.min(.1,dt));root.getWorldPosition(d.pos);
+ const d=record.extraStreetMotion;if(!d)return;
+ if(record.betelSign){const sign=record.betelSign;const phase=Math.floor(time*9);if(sign.phase!==phase){sign.phase=phase;sign.panel.emissiveIntensity=phase%7===0?.12:phase%3===0?2.1:.85;for(let i=0;i<sign.lamps.length;i++)sign.lamps[i].emissiveIntensity=(phase+i)%5<2?.04:2.8;}return;}
+ if(!root)return;dt=Math.max(.001,Math.min(.1,dt));root.getWorldPosition(d.pos);
  if(!d.last){d.last=d.pos.clone();d.floor=d.pos.y;return;}
  d.delta.copy(d.pos).sub(d.last);d.last.copy(d.pos);
  const speed=Math.hypot(d.delta.x,d.delta.z)/dt,mode=root.userData?.current,teleport=d.delta.length()>3;
@@ -260,6 +365,8 @@ export function animateExtraStreet(record,time,root,dt,streetMotionStep){
  let scale=1;
  if(d.batches.length||d.smoke||d.rat){d.g.updateWorldMatrix(true,false);d.inverse.copy(d.g.matrixWorld).invert();if(d.rat){d.g.matrixWorld.decompose(d.origin,d.dummy.quaternion,d.worldScale);scale=Math.max(.001,d.worldScale.y);}}
  if(teleport){d.credit=0;for(const b of d.batches)for(const p of b.particles)p.age=p.life;if(d.smoke){for(const p of d.smoke.particles)p.age=p.life;d.smoke.mesh.count=0;d.smoke.mesh.visible=false;}d.energy=0;if(d.rat){d.ratAge=99;d.rat.visible=false;}}
+ if(record.clawMachine){const c=record.clawMachine,e=d.energy,t=time*8;const squeeze=(1+Math.sin(time*5))/2;c.crane.rotation.x=Math.sin(t*.83)*.48*e;c.crane.rotation.z=Math.cos(t)*.57*e;const len=.55+.19*squeeze;c.cord.scale.y=len;c.cord.position.y=-len/2;c.grip.position.y=-len;for(const jaw of c.jaws)jaw.rotation.z=.65-.86*squeeze;for(let i=0;i<c.piles.length;i++){c.piles[i].rotation.x=Math.sin(t+i*2)*.13*e;c.piles[i].rotation.z=Math.cos(t*1.2+i*2)*.18*e;}return;}
+ if(record.portableToilet){record.portableToilet.door.rotation.y=-(.5+.5*Math.sin(time*9))*1.65*d.energy;if(!teleport){d.credit+=dt*20;while(d.credit>=1){d.credit--;const b=d.batches[d.seed%2];emit(d,b,(rng(d)-.5)*.65,.19,(rng(d)-.5)*.65,.25+speed*.06,-.55,.028+rng(d)*.022,1.2);}}for(const b of d.batches)updateBatch(d,b,dt);return;}
  for(const soft of record.softMeshes||[]){const a=soft.mesh.geometry.attributes.position,b=soft.base;if(d.energy<.002&&soft.resting)continue;soft.resting=d.energy<.002;
   for(let i=0;i<a.count;i++){const x=b[i*3],y=b[i*3+1],z=b[i*3+2],weight=soft.kind==='pharmacy'?Math.min(1,Math.abs(y-.87)*2.4):1,phase=time*9+y*6+x*5;const w=soft.amp*d.energy*weight;a.setXYZ(i,x+w*Math.sin(phase),y+w*.37*Math.sin(phase*1.4+z*6),z+w*Math.cos(phase+x*7));}a.needsUpdate=true;soft.mesh.geometry.computeVertexNormals();
  }

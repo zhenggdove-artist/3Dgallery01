@@ -465,6 +465,9 @@ function buildOutfit(T,model,item,{hood=true}={}){if(!item)return null;model.upd
   g.position.copy(frame.base).addScaledVector(frame.up,-bounds.min.y*factor);
   if(street?.seated){
    prepareWheelchairPose(T,record,bones,g,model);
+  }else if(street?.interiorHead){
+   // Cabinet costumes retain the actual head at the interior mechanism, not a cut-out in the front wall.
+   const headCenter=frame.head.clone().addScaledVector(frame.up,frame.unit*.42);g.position.copy(headCenter).addScaledVector(frame.up,-street.openingY*factor);
   }else if(street?.waterHead){
    const headCenter=frame.head.clone().addScaledVector(frame.up,frame.unit*.42);g.position.copy(headCenter).addScaledVector(frame.up,-street.openingY*factor-frame.unit*.35);
   }else if(item.exposedHead&&giant){
