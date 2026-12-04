@@ -141,6 +141,10 @@ try {
  await layout.locator('[data-layout-device=desktop]').click();
  assert.deepEqual(await page.evaluate(async()=>{const p=await import('/src/gm-mobile-preview.js');return [p.gmPreviewDevice(),p.viewWidth(),p.viewHeight()];}),['desktop',1280,720]);
  assert.deepEqual(await page.evaluate(()=>templeTest.ui.controlLayout.editor.drafts.desktop),{});
+ await layout.locator('[data-layout-device=tablet]').click();
+ assert.deepEqual(await page.evaluate(async()=>{const p=await import('/src/gm-mobile-preview.js');return [p.gmPreviewDevice(),p.viewWidth(),p.viewHeight(),p.controlDevice()];}),['tablet',1024,704,'tablet']);
+ assert.deepEqual(await page.evaluate(()=>templeTest.ui.controlLayout.editor.drafts.tablet),{});
+ await page.waitForFunction(()=>{const ids=['#mobile-stick','#attack-button','#dock [data-action=jump]','#comfort-hotbar','#chat-hud'];const r=ids.map(id=>document.querySelector(id).getBoundingClientRect());return r.every(a=>a.width>0&&a.height>0)&&r.every((a,i)=>r.slice(i+1).every(b=>a.right<=b.left||a.left>=b.right||a.bottom<=b.top||a.top>=b.bottom));});
  await layout.locator('[data-layout-device=mobile]').click();assert.deepEqual(await page.evaluate(()=>templeTest.ui.controlLayout.editor.drafts.mobile),mobileDraft);
  await layout.locator('[data-layout-cancel]').click();
  await page.evaluate(()=>{const ui=templeTest.ui;ui.closePanel();ui.setSelf(layoutOriginalSelf);});

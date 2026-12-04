@@ -5,7 +5,7 @@ import {GRAPHICS_QUALITIES,loadGraphicsQuality,saveGraphicsQuality} from './grap
 import {gmArtworkGroups} from './shared/gm-artwork-manager.js';
 import {GIF_LIMIT_LABEL} from './shared/artwork-gif.js';
 import {galleryGuideCopy} from './entry-presentation.js';
-import {viewWidth,viewHeight,gmMobilePreviewActive,gmEditingEnabled,setGmMobilePreview,previewLocalRect} from './gm-mobile-preview.js';
+import {viewWidth,viewHeight,gmMobilePreviewActive,gmEditingEnabled,setGmMobilePreview,previewLocalRect,controlDevice} from './gm-mobile-preview.js';
 import {equipmentStatRows,levelXpRequired} from './shared/player-stats.js';
 import {terrainStyle,TERRAIN_DEFAULTS,TERRAIN_SLIDERS} from './shared/terrain-style.js';
 import {equippedItem} from './shared/fusion-adapter.js';
@@ -326,7 +326,7 @@ export class TempleUI extends EventTarget{
        else if(action==='operation-prompt-edit')this.operationPrompts.edit();
       else if(action==='control-layout-edit')this.controlLayout.edit();
       else if(action==='chat-position-edit'){this.closePanel();this.chatLayout?.prepare();this.toast('拖曳 CHAT 的 ＋ 至指定位置，再開啟 GM 控制中心儲存');}
-      else if(action==='chat-position-save'){this.closePanel();requestAnimationFrame(()=>{const position=this.chatLayout?.position();if(position)this.emit('server-action',{action:'gm-chat-default',...position});});}
+      else if(action==='chat-position-save'){this.closePanel();requestAnimationFrame(()=>{const position=this.chatLayout?.position();if(position)this.emit('server-action',{action:'gm-chat-default',device:controlDevice(),...position});});}
       else if(action==='recover-misplaced-artwork')this.emit('server-action',{action:'recover-misplaced-artwork'});
       else if(action==='reset-buildings')this.emit('server-action',{action:'reset-buildings'});
        else if(action==='clean-graffiti'&&window.confirm('確定清除全部永久保存的房屋塗鴉？這個操作無法復原。'))this.emit('server-action',{action:'clean-graffiti'});

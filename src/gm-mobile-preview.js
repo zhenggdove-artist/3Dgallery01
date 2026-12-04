@@ -1,7 +1,13 @@
+import {CONTROL_DEVICES,classifyControlDevice} from './shared/control-layout.js';
 // GM-only local viewport. Keep one live world, renderer and input session.
 let active=false,device='mobile',view=null,mediaRules=[],unitRules=[],chrome=null,style=null;
 export const gmMobilePreviewActive=()=>active;
 export const gmPreviewDevice=()=>active?device:null;
+export function controlDevice(){
+ if(active)return device;
+ const n=globalThis.navigator,s=globalThis.screen;
+ return classifyControlDevice({width:globalThis.innerWidth,height:globalThis.innerHeight,screenWidth:s?.width,screenHeight:s?.height,coarse:matchMedia('(pointer:coarse)').matches,ipad:/iPad/i.test(n?.userAgent||'')||(/Mac/i.test(n?.platform||'')&&(n?.maxTouchPoints||0)>1)});
+}
 // A viewport preview must never grant privileged interaction merely because
 // the account is an administrator. Account identity remains authoritative.
 export const gmEditingEnabled=(profile,preview=active)=>profile?.admin===true&&!preview;
@@ -26,11 +32,14 @@ export function previewLocalRect(rect,left=viewClientLeft(),top=viewClientTop(),
 // The 105 CSS px joystick measures about 233 image pixels, so the
 // logical width is 375 and the actual visible game height is about 628.
 // Keep the requested 9:16 outer frame; the game itself is letterboxed.
-export function desktopPreviewDimensions(width,height){
- const w=1280,h=720,scale=Math.max(.001,Math.min(1,width/w,(height-48)/h)),displayWidth=w*scale,displayHeight=h*scale;
+function widePreviewDimensions(width,height,w,h){
+ const scale=Math.max(.001,Math.min(1,width/w,(height-48)/h)),displayWidth=w*scale,displayHeight=h*scale;
  const left=Math.max(0,(width-displayWidth)/2),top=Math.max(0,(height-48-displayHeight)/2);
  return {width:w,height:h,offsetLeft:0,offsetTop:0,scale,displayWidth,displayHeight,frameLeft:left,frameTop:top,frameHeight:displayHeight,clientLeft:left,clientTop:top};
 }
+export const desktopPreviewDimensions=(width,height)=>widePreviewDimensions(width,height,1280,720);
+// Reference iPad landscape game area (browser chrome excluded).
+export const tabletPreviewDimensions=(width,height)=>widePreviewDimensions(width,height,1024,704);
 export const GM_PHONE_REFERENCE=Object.freeze({width:375,height:628,frameHeight:375*16/9});
 export function gmPreviewDimensions(width,height){
  const {width:w,height:h,frameHeight}=GM_PHONE_REFERENCE;
@@ -78,15 +87,16 @@ function collectRules(){
 function resizePreview(){
  if(!active)return;
  if(window.innerWidth<9||window.innerHeight<64)return;
- const next=device==='mobile'?gmPreviewDimensions(window.innerWidth,window.innerHeight):desktopPreviewDimensions(window.innerWidth,window.innerHeight);
+ const dimensions=device==='mobile'?gmPreviewDimensions:device==='tablet'?tabletPreviewDimensions:desktopPreviewDimensions;
+ const next=dimensions(window.innerWidth,window.innerHeight);
  if(view&&view.scale===next.scale&&view.clientLeft===next.clientLeft&&view.clientTop===next.clientTop)return;
  view=next;
  const {width,height,clientLeft,clientTop,scale,displayWidth,frameTop,frameHeight}=view;
  // Use existing mobile CSS, in its original cascade order, rather than copy HUD styles.
- for(const entry of mediaRules)entry.media.mediaText=gmPreviewMediaMatches(entry.original,width,height,undefined,device==='mobile'?'coarse':'fine')?'all':'not all';
+ for(const entry of mediaRules)entry.media.mediaText=gmPreviewMediaMatches(entry.original,width,height,undefined,device==='desktop'?'fine':'coarse')?'all':'not all';
  for(const {decl,name,original,priority} of unitRules)decl.setProperty(name,gmPreviewUnits(original,width,height),priority);
  style.textContent='html.gm-mobile-preview-root{background:#101010!important}html.gm-mobile-preview-root body{position:relative!important;margin:0!important;left:'+clientLeft+'px!important;top:'+clientTop+'px!important;width:'+width+'px!important;height:'+height+'px!important;transform-origin:0 0!important;transform:scale('+scale+')!important;clip-path:inset(0)!important;overflow:hidden!important}#gm-mobile-preview-exit{position:fixed!important;left:'+(clientLeft+displayWidth/2)+'px!important;top:'+(frameTop+frameHeight+8)+'px!important;transform:translateX(-50%)!important;white-space:nowrap!important;z-index:2147483647!important;padding:6px 12px!important;min-height:32px!important;color:#111!important;background:#ece9e1!important;border:1px solid #777!important;font:13px/1.3 system-ui!important;cursor:pointer!important;touch-action:manipulation!important}';
- chrome.textContent=(device==='mobile'?'9:16 · Safari ':'16:9 · Desktop ')+width+' × '+height+' · 結束預覽';
+ chrome.textContent=(device==='mobile'?'9:16 · Safari ':device==='tablet'?'iPad · Landscape ':'16:9 · Desktop ')+width+' × '+height+' · 結束預覽';
 }
 function restore(){
  window.removeEventListener('resize',resizePreview,true);
@@ -97,7 +107,7 @@ function restore(){
  chrome?.remove();style?.remove();chrome=null;style=null;
 }
 export function setGmMobilePreview(enabled,nextDevice='mobile'){
- if(!['mobile','desktop'].includes(nextDevice))throw Error('Invalid preview device');
+ if(!CONTROL_DEVICES.includes(nextDevice))throw Error('Invalid preview device');
  if(!!enabled===active&&(!enabled||nextDevice===device))return;
  if(!window.dispatchEvent(new CustomEvent('gm-mobile-preview-beforechange',{cancelable:true,detail:{active:!!enabled}})))return;
  if(!enabled){restore();window.dispatchEvent(new CustomEvent('gm-mobile-preview-change',{detail:{active:false}}));window.dispatchEvent(new Event('resize'));return;}

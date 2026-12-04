@@ -1,11 +1,10 @@
-import {CONTROL_KEYS,controlsForDevice,controlPixels,controlNormalized,resizeControl} from './shared/control-layout.js';
-import {viewWidth,viewHeight,previewLocalRect,viewScale,gmPreviewDevice,setGmMobilePreview} from './gm-mobile-preview.js';
+import {CONTROL_KEYS,CONTROL_DEVICES,controlsForDevice,controlPixels,controlNormalized,resizeControl} from './shared/control-layout.js';
+import {viewWidth,viewHeight,previewLocalRect,viewScale,gmPreviewDevice,setGmMobilePreview,controlDevice} from './gm-mobile-preview.js';
 const SELECTORS={stick:'#mobile-stick',attack:'#attack-button',jump:'#dock [data-action=jump]',quickbar:'#comfort-hotbar'};
 const LABELS={stick:'方向鍵',attack:'A',jump:'跳躍',quickbar:'補品三格'};
 const edges=['nw','n','ne','e','se','s','sw','w'];
 const props=['left','top','right','bottom','width','height','min-width','min-height','max-width','max-height','transform','--control-slot-w','--control-slot-h'];
 const el=k=>document.querySelector(SELECTORS[k]);
-const nativeDevice=()=>matchMedia('(max-width:720px),(pointer:coarse)').matches?'mobile':'desktop';
 export class ControlLayout{
  constructor(ui){this.ui=ui;this.config=null;this.revision=-1;this.editor=null;this.frame=0;this.applied=null;
   addEventListener('resize',()=>this.schedule());addEventListener('gm-mobile-preview-change',()=>this.schedule());
@@ -14,7 +13,8 @@ export class ControlLayout{
  setWorld(value){const rev=value?.revision||0;if(rev===this.revision)return;this.revision=rev;this.config=value;this.schedule();}
  apply(){
   const width=viewWidth(),height=viewHeight();if(!width||!height)return;
-  const device=gmPreviewDevice()||nativeDevice(),draft=this.editor&&gmPreviewDevice()?this.editor.drafts[device]:controlsForDevice(this.config,device);
+  const device=controlDevice();document.getElementById('hud').dataset.controlDevice=device;
+  const draft=this.editor&&gmPreviewDevice()?this.editor.drafts[device]:controlsForDevice(this.config,device);
   if(!draft)return;
   const signature=JSON.stringify([device,width,height,draft]);if(signature===this.applied)return;this.applied=signature;
   for(const k of CONTROL_KEYS){const node=el(k);if(!node)continue;const rect=draft[k];
@@ -30,12 +30,12 @@ export class ControlLayout{
   if(this.ui.self?.role!=='fighter'||this.ui.photoMode){this.ui.toast('Enter as a fighter to edit controls');return;}
   this.ui.closePanel();
   const overlay=document.createElement('section');overlay.id='gm-control-layout-editor';
-  overlay.innerHTML='<div class="control-layout-tools"><strong>全服操作介面配置</strong><div><button type="button" data-layout-device="mobile">手機／平板</button><button type="button" data-layout-device="desktop">電腦</button></div><small>實際遊戲預覽 · 四角等比、四邊單軸縮放</small><div>'+CONTROL_KEYS.map(k=>'<button type="button" data-layout-select="'+k+'">'+LABELS[k]+'</button>').join('')+'</div><div><button type="button" data-layout-save>儲存此裝置</button><button type="button" data-layout-reset>還原此裝置</button><button type="button" data-layout-cancel>關閉</button></div><small role="status" data-layout-status></small></div>';
+  overlay.innerHTML='<div class="control-layout-tools"><strong>全服操作介面配置</strong><div><button type="button" data-layout-device="mobile">手機</button><button type="button" data-layout-device="tablet">平板</button><button type="button" data-layout-device="desktop">電腦</button></div><small>實際遊戲預覽 · 四角等比、四邊單軸縮放</small><div>'+CONTROL_KEYS.map(k=>'<button type="button" data-layout-select="'+k+'">'+LABELS[k]+'</button>').join('')+'</div><div><button type="button" data-layout-save>儲存此裝置</button><button type="button" data-layout-reset>還原此裝置</button><button type="button" data-layout-cancel>關閉</button></div><small role="status" data-layout-status></small></div>';
   const boxes=new Map();
   for(const key of CONTROL_KEYS){const box=document.createElement('div');box.className='control-layout-box';box.dataset.control=key;box.innerHTML='<span>'+LABELS[key]+'</span>'+edges.map(h=>'<i data-edge="'+h+'" aria-hidden="true"></i>').join('');overlay.append(box);boxes.set(key,box);}
   document.body.append(overlay);
-  const drafts={mobile:structuredClone(controlsForDevice(this.config,'mobile')),desktop:structuredClone(controlsForDevice(this.config,'desktop'))};
-  let device=nativeDevice(),drag=null,busy=false,selected='attack';
+  const drafts=Object.fromEntries(CONTROL_DEVICES.map(k=>[k,structuredClone(controlsForDevice(this.config,k))]));
+  let device=controlDevice(),drag=null,busy=false,selected='attack';
   const status=overlay.querySelector('[data-layout-status]');
   const dimensions=()=>({w:viewWidth(),h:viewHeight()});
   const rectFor=key=>{const {w,h}=dimensions();if(drafts[device][key])return controlPixels(drafts[device][key],w,h);const r=previewLocalRect(el(key).getBoundingClientRect());return {x:r.left,y:r.top,w:r.width,h:r.height};};

@@ -1,4 +1,4 @@
-import {viewWidth,viewHeight,viewVisualViewport,gmMobilePreviewActive,gmPreviewDevice,previewLocalRect,viewScale} from './gm-mobile-preview.js';
+import {viewWidth,viewHeight,viewVisualViewport,gmMobilePreviewActive,gmPreviewDevice,controlDevice,previewLocalRect,viewScale} from './gm-mobile-preview.js';
 // Three-step chat sizing: max -> two-line medium -> + only -> max.
 // Tap +/− to cycle size. Drag the toggle 5px at any size; the panel body retains its existing long-press gesture.
 // The manual-position key is stable across game releases. Default placement
@@ -12,12 +12,13 @@ export function bindChatLayout(){
  // Suppress browser long-press selection menus only on non-interactive chat surfaces.
  panel.addEventListener('contextmenu',e=>{if(!e.target.closest('button,input,textarea,select,form'))e.preventDefault();});
  const STORAGE_KEY='temple-chat-position-v3';
+ const storageKey=()=>controlDevice()==='tablet'?STORAGE_KEY+'-tablet':STORAGE_KEY;
  const DRAG_HOLD_MS=1000;
  const MINI_DRAG_HOLD_MS=180,MINI_DRAG_SLOP=5;
  const sizes=['max','medium','min'];
  let unread=0;
  const refreshUnread=()=>{if(size==='min'&&unread){toggle.dataset.unread=unread>=9?'9+':String(unread);toggle.setAttribute('aria-label','Expand chat, '+(unread>=9?'9+':unread)+' unread messages');}else delete toggle.dataset.unread;};
- let size='medium',active=null,timer=null,ignoreClickUntil=0,manualPosition=false,manualAnchor=null,globalDefault=null,globalRevision=-1,previewChatState=null;
+ let size='medium',active=null,timer=null,ignoreClickUntil=0,manualPosition=false,manualAnchor=null,globalDefault=null,globalRevision=-1,globalConfig=null,layoutScope='';
  const limit=(n,min,max)=>Math.max(min,Math.min(Math.max(min,max),n));
  const mediumHeight=92;
  const maxHeight=()=>Math.min(220,Math.max(114,viewHeight()*.42));
@@ -29,7 +30,7 @@ export function bindChatLayout(){
  const clearInline=()=>{for(const property of ['left','top','right','bottom','transform'])panel.style.removeProperty(property);};
  const resetPosition=()=>{
   manualPosition=false;manualAnchor=null;clearInline();
-  try{localStorage.removeItem(STORAGE_KEY);}catch{}
+  try{localStorage.removeItem(storageKey());}catch{}
  };
  function bounds(){
   const v=viewVisualViewport();
@@ -40,7 +41,7 @@ export function bindChatLayout(){
  function anchorAt(left,top){
   const b=bounds();return {x:limit((left-b.left)/Math.max(1,b.right-b.left),0,1),y:limit((top-b.top)/Math.max(1,b.bottom-b.top),0,1)};
  }
- function relocate(left,top){
+ function relocate(left,top,force=false){
   if(!panel.offsetWidth||!panel.offsetHeight)return false;
   const b=bounds(),w=panel.offsetWidth,h=panel.offsetHeight,obs=blocking();
   const x=limit(left,b.left,b.right),y=limit(top,b.top,b.bottom);
@@ -59,7 +60,7 @@ export function bindChatLayout(){
   }
   // Prefer nearby obstacle-free positions, but do not snap a large window
   // back to its only legal slot. Keep it in viewport even on crowded phones.
-  return place(!best||size!=='min'&&distance>24*24?target:best);
+  return place(!best||!force&&size!=='min'&&distance>24*24?target:best);
  }
  function place(r){
   const style=panel.style;
@@ -70,7 +71,7 @@ export function bindChatLayout(){
  }
  const save=()=>{if(!manualPosition)return;try{const r=previewLocalRect(panel.getBoundingClientRect());
   manualAnchor=anchorAt(r.left,r.top);
-  if(!gmMobilePreviewActive())localStorage.setItem(STORAGE_KEY,JSON.stringify({...manualAnchor,revision:globalRevision}));}catch{}};
+  if(!gmMobilePreviewActive())localStorage.setItem(storageKey(),JSON.stringify({...manualAnchor,revision:globalRevision}));}catch{}};
  function fitSafely(){
   if(!panel.offsetWidth||!panel.offsetHeight||panel.closest('[hidden]')||getComputedStyle(panel).visibility==='hidden')return;
   if(active||miniDrag)return;
@@ -79,20 +80,21 @@ export function bindChatLayout(){
   // Fit must never change the selected size or search for a different HUD
   // position. The saved GM/user anchor (or the original CSS default) wins.
   // Obstacle avoidance remains available only during an explicit drag.
-  if(!anchor){clearInline();return;}
-  const b=bounds();
-  place({left:b.left+(b.right-b.left)*anchor.x,top:b.top+(b.bottom-b.top)*anchor.y});
+  if(!anchor){clearInline();if(controlDevice()==='tablet'){const r=previewLocalRect(panel.getBoundingClientRect());if(blocking().some(o=>collide(r,o)))relocate(r.left,r.top,true);}return;}
+  const b=bounds(),left=b.left+(b.right-b.left)*anchor.x,top=b.top+(b.bottom-b.top)*anchor.y;
+  if(controlDevice()==='tablet')relocate(left,top,true);else place({left,top});
  }
- function applyDefault(value){
-  const revision=Number(value?.revision)||0;
-  if(revision===globalRevision)return;
-  globalRevision=revision;
+ function applyDefault(config){
+  globalConfig=config;const device=controlDevice(),scope=(gmMobilePreviewActive()?'preview:':'native:')+device;
+  const value=device==='tablet'?config?.tablet:config,revision=Number(value?.revision)||0;
+  if(revision===globalRevision&&scope===layoutScope)return;
+  layoutScope=scope;globalRevision=revision;
   globalDefault=value&&Number.isFinite(value.x)&&Number.isFinite(value.y)?{x:limit(value.x,0,1),y:limit(value.y,0,1)}:null;
   if(gmMobilePreviewActive()){manualPosition=false;manualAnchor=null;requestAnimationFrame(fitSafely);return;}
-  try{const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
+  try{const saved=JSON.parse(localStorage.getItem(storageKey())||'null');
    manualPosition=!!saved&&saved.revision===revision&&Number.isFinite(saved.x)&&Number.isFinite(saved.y);
    manualAnchor=manualPosition?{x:limit(saved.x,0,1),y:limit(saved.y,0,1)}:null;
-   if(!manualPosition)localStorage.removeItem(STORAGE_KEY);
+   if(!manualPosition)localStorage.removeItem(storageKey());
   }catch{manualPosition=false;manualAnchor=null;}
   requestAnimationFrame(fitSafely);
  }
@@ -226,8 +228,7 @@ export function bindChatLayout(){
  let fitFrame=0;
  const scheduleFit=()=>{if(!fitFrame)fitFrame=requestAnimationFrame(()=>{fitFrame=0;fitSafely();});};
  const onViewportResize=()=>{
-  if(gmMobilePreviewActive()&&!previewChatState){previewChatState={manualPosition,manualAnchor,revision:globalRevision};manualPosition=false;manualAnchor=null;}
-  else if(!gmMobilePreviewActive()&&previewChatState){manualPosition=previewChatState.revision===globalRevision&&previewChatState.manualPosition;manualAnchor=manualPosition?previewChatState.manualAnchor:null;previewChatState=null;}
+  applyDefault(globalConfig);
   if(size==='max')panel.style.setProperty('--chat-height',maxHeight()+'px');
   scheduleFit();
  };
