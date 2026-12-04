@@ -11,8 +11,8 @@ export function bindAttackInput(button,{emit,win=window,doc=document,nativeTouch
  };
  const start=(kind,id)=>{if(owner)return;owner={kind,id};emit('attack-start');};
  const pointerDown=e=>{
-  if(nativeTouch&&e.pointerType==='touch'||e.button>0||owner)return;
-  e.preventDefault();start('pointer',e.pointerId);
+  if(e.button>0||owner)return;
+  e.preventDefault();start('pointer',e.pointerId);if(owner)owner.pointerType=e.pointerType;
   if(owner?.kind==='pointer'&&owner.id===e.pointerId)try{button.setPointerCapture(e.pointerId);}catch{}
  };
  const pointerEnd=e=>{if(owner?.kind==='pointer'&&owner.id===e.pointerId)finish(e.type!=='pointerup');};
@@ -26,9 +26,14 @@ export function bindAttackInput(button,{emit,win=window,doc=document,nativeTouch
    // A reused identifier on a new touchstart is a new gesture, not a hold.
    if(!belongs(current)||changed&&e.type==='touchstart')finish(true);
   }
-  if(e.type==='touchstart'&&!owner){
+  if(e.type==='touchstart'){
    const fresh=Array.from(e.changedTouches||[]).find(t=>belongs(t)&&find(e.touches,t.identifier));
-   if(fresh){if(e.cancelable)e.preventDefault();start('touch',fresh.identifier);}
+   if(!fresh)return;
+   if(e.cancelable)e.preventDefault();
+   // Pointer-first browsers start immediately; the corresponding native
+   // touch takes ownership without repeating the attack-start event.
+   if(owner?.kind==='pointer'&&owner.pointerType==='touch'){const old=owner;owner={kind:'touch',id:fresh.identifier};try{if(button.hasPointerCapture(old.id))button.releasePointerCapture(old.id);}catch{}}
+   else if(!owner)start('touch',fresh.identifier);
   }
  }
  button.addEventListener('pointerdown',pointerDown,{passive:false});

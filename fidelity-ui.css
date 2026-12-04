@@ -1333,3 +1333,15 @@ body.photo-mode #photo-notice:not([hidden]){display:block}
 body.photo-mode #mobile-stick{opacity:.5;pointer-events:auto;animation:photo-stick-idle 2s steps(1,end) forwards}
 body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 @keyframes photo-stick-idle{from{opacity:.5}to{opacity:0}}
+
+/* GM-authored control layout; absent configuration retains the original CSS. */
+#mobile-stick[data-gm-control-layout] i{width:40%;height:40%;left:30%;top:30%}
+#comfort-hotbar[data-gm-control-layout]{gap:4px;align-items:stretch}
+#comfort-hotbar[data-gm-control-layout] .comfort-quick-slot{width:var(--control-slot-w);height:var(--control-slot-h);min-width:0;min-height:0;box-sizing:border-box}
+#gm-control-layout-editor{position:fixed;inset:0;z-index:300;pointer-events:auto;touch-action:none;user-select:none;background:#0001}
+.control-layout-tools{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:3;display:grid;gap:5px;width:min(410px,calc(100% - 24px));padding:8px;background:#eee;color:#111;border:2px outset #eee;font:13px/1.35 system-ui}
+.control-layout-tools div{display:flex;gap:4px;flex-wrap:wrap}.control-layout-tools button{background:#eee;color:#111;border:2px outset #ddd;padding:5px;cursor:pointer}
+.control-layout-box{position:absolute;border:1px dashed #08eaff;box-sizing:border-box;cursor:move;background:#00d9ff13;touch-action:none;z-index:1}
+.control-layout-box span{position:absolute;top:0;left:0;background:#143042;color:white;font:11px system-ui;pointer-events:none}
+.control-layout-box i{position:absolute;width:13px;height:13px;background:white;border:1px solid #005f7b;box-sizing:border-box;transform:translate(-50%,-50%);touch-action:none}
+.control-layout-box [data-edge=nw]{left:0;top:0;cursor:nwse-resize}.control-layout-box [data-edge=n]{left:50%;top:0;cursor:ns-resize}.control-layout-box [data-edge=ne]{left:100%;top:0;cursor:nesw-resize}.control-layout-box [data-edge=e]{left:100%;top:50%;cursor:ew-resize}.control-layout-box [data-edge=se]{left:100%;top:100%;cursor:nwse-resize}.control-layout-box [data-edge=s]{left:50%;top:100%;cursor:ns-resize}.control-layout-box [data-edge=sw]{left:0;top:100%;cursor:nesw-resize}.control-layout-box [data-edge=w]{left:0;top:50%;cursor:ew-resize}
