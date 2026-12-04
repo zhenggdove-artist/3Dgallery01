@@ -1,7 +1,6 @@
 import {readArtworkPrefix} from './artwork-prepared-preview.js';
-import {GIF_MAX_BYTES,parseArtworkGif} from './shared/artwork-gif.js';
-import {validateArtworkBytes,fastStartMP4,deduplicateGLB} from './shared/artwork-media-format.js';
-import {losslessPNG} from './artwork-png-lossless.js';
+import {prepareEncodedArtworkOnce} from './artwork-upload-task.js';
+import {deduplicateGLB} from './shared/artwork-media-format.js';
 import {loadArtworkVideo} from './artwork-surface.js';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -13,24 +12,17 @@ export async function prepareArtwork(files,{maxBytes=8*1024*1024}={}){
  const file=files.find(f=>/\.(glb|gltf|fbx)$/i.test(f.name))||files.find(f=>/\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(f.name));if(!file)throw Error('Choose PNG / JPEG / WebP / GIF, MP4 / WebM, or GLB / glTF / FBX.');
  if(files.reduce((n,f)=>n+f.size,0)>64*1024*1024)throw Error('Selected files exceed 64 MB.');
  const ext=file.name.split('.').pop().toLowerCase(),title=file.name.replace(/\.[^.]+$/,'');let blob=file;
- if(ext==='gif'){
-  if(file.size>Math.min(GIF_MAX_BYTES,maxBytes))throw Error('GIF exceeds 2 MB');
-  parseArtworkGif(await file.arrayBuffer());
-  blob=new Blob([file],{type:'image/gif'});
- }else if(['png','jpg','jpeg','webp'].includes(ext)){
-  const type=ext==='png'?'image/png':ext==='webp'?'image/webp':'image/jpeg';
-  const {width,height}=validateArtworkBytes(new Uint8Array(await file.arrayBuffer()),type);
-  const image=await createImageBitmap(file);try{if(!image.width||!image.height)throw Error('Image has no pixels.');}finally{image.close();}
-  // Keep original encoded colour/alpha and resolution; optionally recompress PNG scanlines losslessly.
-  blob=ext==='png'?await losslessPNG(file,width,height):file;
-  if(blob.type!==type)blob=new Blob([blob],{type});
- }
- else if(['mp4','webm'].includes(ext)){
-  const type=ext==='mp4'?'video/mp4':'video/webm',bytes=new Uint8Array(await file.arrayBuffer());
-  validateArtworkBytes(bytes,type);const normalized=ext==='mp4'?fastStartMP4(bytes):bytes;
-  blob=new Blob([normalized],{type});const url=URL.createObjectURL(blob);let video;
-  try{video=await loadArtworkVideo(url,title,undefined,15000);if(video.videoWidth>3840||video.videoHeight>2160)throw Error('Video resolution exceeds 4K; export a smaller copy.');}
-  finally{if(video){video.pause();video.removeAttribute('src');video.load();}URL.revokeObjectURL(url);}
+ if(['gif','png','jpg','jpeg','webp','mp4','webm'].includes(ext)){
+  blob=await prepareEncodedArtworkOnce(file,ext,maxBytes);
+  // Preserve the original browser-native decode checks. The worker only
+  // handles encoded bytes, not the browser's image/video decoder contract.
+  if(['png','jpg','jpeg','webp'].includes(ext)){
+   const image=await createImageBitmap(file);try{if(!image.width||!image.height)throw Error('Image has no pixels.');}finally{image.close();}
+  }else if(ext==='mp4'||ext==='webm'){
+   const url=URL.createObjectURL(blob);let video;
+   try{video=await loadArtworkVideo(url,title,undefined,15000);if(video.videoWidth>3840||video.videoHeight>2160)throw Error('Video resolution exceeds 4K; export a smaller copy.');}
+   finally{if(video){video.pause();video.removeAttribute('src');video.load();}URL.revokeObjectURL(url);}
+  }
  }
  else{
   const urls=[],manager=new THREE.LoadingManager(),errors=[];let pending=0,finish;const done=new Promise(r=>finish=r),start=manager.itemStart.bind(manager),end=manager.itemEnd.bind(manager);manager.itemStart=url=>{pending++;start(url);};manager.itemEnd=url=>{end(url);pending--;if(!pending)finish();};manager.onError=url=>errors.push(url);
