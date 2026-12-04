@@ -6,6 +6,9 @@ test('unread bulb uses a yellow CSS pulse, with reduced-motion fallback',()=>{
  const css=read('fidelity-ui.css'),html=read('index.html');
  assert.match(html,/id="gallery-guide" class="guide-unread"/);
  assert.match(css,/#gallery-guide\.guide-unread\{[\s\S]*?animation:gallery-guide-yellow-pulse/);
+ const pulse=css.slice(css.indexOf('@keyframes gallery-guide-yellow-pulse'),css.indexOf('@keyframes gallery-guide-glow'));
+ assert.doesNotMatch(pulse,/box-shadow/);
+ assert.match(css,/@keyframes gallery-guide-glow\{0%,100%\{opacity:0\}50%\{opacity:1\}\}/);
  assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*#gallery-guide\.guide-unread\{animation:none/);
 });
 test('guide attention is persisted separately for each player and stops on rendering the guide',()=>{

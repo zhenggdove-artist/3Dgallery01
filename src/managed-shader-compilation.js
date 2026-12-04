@@ -16,9 +16,9 @@ export function installManagedShaderCompilation(renderer,{timeoutMs=30000,pollMs
   if(disposed||renderer.getContext().isContextLost()){abort('Shader compilation context unavailable');return;}
   for(const job of jobs){
    try{
-    if(performance.now()>=job.deadline)throw Error('Shader compilation timed out');
     for(const program of job.programs)if(program.isReady())job.programs.delete(program);
     if(!job.programs.size)finish(job);
+    else if(performance.now()>=job.deadline)finish(job,Error('Shader compilation timed out'));
    }catch(error){finish(job,error);}
   }
   schedule();

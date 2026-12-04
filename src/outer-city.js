@@ -675,6 +675,7 @@ export class OuterCity{
   const stamp=[tier.toFixed(4),shakeX.toFixed(4),shakeZ.toFixed(4)].join(':');
   if(this.poseCache.get(index)===stamp)return;
   this.poseCache.set(index,stamp);this.renderedTiers.set(index,tier);
+  if(tier||shakeX||shakeZ)this.markVisibilityLotDeformed(index);
   if(tier>=10)this.hidden.add(index);else this.hidden.delete(index);
   // Each animated frame applies exact precomputed diagonal geometry,
   // keeping all mesh, sign, window, paint and roof details intact.
@@ -693,10 +694,13 @@ export class OuterCity{
   if(tier>=10&&shakeX===0&&shakeZ===0)this.wallPaint?.collapseLot(index);
   else this.wallPaint?.deformTier(index,tier,shakeX,shakeZ);
  }
+ markVisibilityLotDeformed(index){
+  for(const batch of this.visibilityBatches||[])if(batch.markLotDeformed(index))this.cityLastView=null;
+ }
  hidePart(index,part){
   const key=index+':'+part;
   this.partsHidden??=new Set();if(this.partsHidden.has(key))return;
-  this.partsHidden.add(key);this.wallPaint?.hideSign(index,part);
+  this.partsHidden.add(key);this.markVisibilityLotDeformed(index);this.wallPaint?.hideSign(index,part);
   for(const [a,b] of this.walls.userData.partRanges?.get(key)||[])this.hideRange(this.walls,a,b);
   for(const [a,b] of this.signs.userData.partRanges?.get(key)||[])this.hideRange(this.signs,a,b);
   // Independent street signs and painted wall grime must survive the loss of
@@ -990,6 +994,8 @@ export class OuterCity{
   this.damage={};this.lastDamage=null;this.appliedDamageRecords?.clear();this.liveDamageRevisions?.clear();this.predictedDamage?.clear();this.hidden.clear();this.partsHidden.clear();this.facade.reset();
   this.fireField?.reset();this.splinters?.reset();
   this.gpuPose?.reset();
+  for(const batch of this.visibilityBatches||[])batch.resetLotBounds();
+  this.cityLastView=null;
   this.renderedTiers.clear();this.poseCache.clear();this.deformationBasis?.clear();
   this.basisIdleQueue.length=0;this.fixtureWarmQueue.length=0;this.basisLastNearby=0;
   this.collapseAnimations.clear();this.shakes.clear();this.seenCityEvents.clear();

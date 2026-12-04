@@ -148,3 +148,16 @@ test('the blue #59 strip is narrower than old charged AoE and matches each staff
  v.dispose();
  assert.equal(s.children.length,0);
 });
+
+test('only the charged warning in use is attached to the live scene',()=>{
+ const s=scene(),root=new THREE.Group(),preview=new ChargeTargetPreview(s);
+ assert.equal(s.children.length,0);
+ for(const id of ['ember-1','clam','saber-2']){
+  preview.update(root,itemById(id),.75,[1,0,0],{world});
+  assert.equal(s.children.length,1,id);
+  assert.ok(s.children[0].visible,id);
+  preview.hide();
+  assert.equal(s.children.length,0,id);
+ }
+ preview.dispose();
+});

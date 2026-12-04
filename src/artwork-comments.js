@@ -25,6 +25,7 @@ export function bindArtworkComments({canvas,camera,arena,ui,network,canPick}){
  header.onpointerup=header.onpointercancel=header.onlostpointercapture=()=>{drag=null;};
  window.addEventListener('resize',()=>{if(!panel.hidden)clamp();});window.visualViewport?.addEventListener('resize',()=>{if(!panel.hidden)clamp();});
  canvas.addEventListener('pointerdown',e=>{press=canPick()&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;});
+ canvas.addEventListener('pointermove',e=>{if(press?.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>6)press=null;});
  canvas.addEventListener('pointercancel',()=>{press=null;});
  canvas.addEventListener('pointerup',e=>{
   const p=press;press=null;if(e.templePlayerPicked||!p||p.id!==e.pointerId||Math.hypot(e.clientX-p.x,e.clientY-p.y)>6||!canPick())return;

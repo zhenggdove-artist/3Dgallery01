@@ -78,10 +78,20 @@ test('the botanical VFX prewarms each 3D emitter before the loading screen close
   render:()=>{rendered++;}
  };
  await system.warm(renderer,new THREE.PerspectiveCamera());
- assert.equal(compiled,1);assert.equal(rendered,1);
- assert.equal(system.pools.palm.length,1);
- assert.equal(system.pools.planter.length,1);
+ assert.equal(compiled,6);assert.equal(rendered,6);
+ assert.equal(system.pools.palm.length,6);
+ assert.equal(system.pools.planter.length,6);
  assert.equal(scene.children.length,0);
+ system.create=()=>assert.fail('Main skill and two fusion echoes must use prewarmed copies');
+ for(const entry of system.pools.palm)entry.fx.setOptions=()=>assert.fail('A fixed effect must retain its native buffer layout');
+ const palm=itemById('palm-1');
+ for(let cast=0;cast<2;cast++){
+  assert.ok(system.play(event(palm.id),palm));
+  for(let slot=0;slot<2;slot++)assert.ok(system.play({...event(palm.id),fusionEcho:true,fusionSlot:slot},palm));
+ }
+ assert.equal(new Set(system.active.map(entry=>entry.group)).size,6);
+ system.update(.18);
+ assert.ok(system.active.every(entry=>Math.abs(entry.age-.18)<1e-6),'the visual clock must retain the full frame gap');
  system.dispose();
 });
 

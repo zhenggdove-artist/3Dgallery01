@@ -19,11 +19,11 @@ export class IslandEnemies{
   await Promise.all([
    ...ISLAND_ENEMIES.map(async kind=>{
     const root=makeInvisible(await islandModel(kind,ENEMY_HEIGHT));
-    root.name='Giant Nangan enemy: '+kind;this.models.set(kind,root);this.scene.add(root);
+    root.name='Giant Nangan enemy: '+kind;this.models.set(kind,root);
    }),
    ...Array.from({length:MONSTER_PACK_SIZE},(_,i)=>(async()=>{
     const kind=ISLAND_ENEMIES[i%ISLAND_ENEMIES.length],root=makeInvisible(await islandModel(kind,ENEMY_HEIGHT));
-    root.name='Sixfold outer monster '+(i+1)+' · '+kind;this.extraModels[i]=root;this.scene.add(root);
+    root.name='Sixfold outer monster '+(i+1)+' · '+kind;this.extraModels[i]=root;
    })())
   ]);
  }
@@ -71,11 +71,13 @@ export class IslandEnemies{
   this.state=state;
   const next=state?.active?this.models.get(state.model)||this.models.get(ISLAND_ENEMIES[0]):null;
   if(this.current!==next||this.generation!==state?.id){
-   if(this.current)this.current.visible=false;
+   if(this.current){this.current.visible=false;this.current.removeFromParent();}
    this.current=next;this.generation=state?.id;
    if(next)next.position.fromArray(state.position);
   }
-  if(next)next.visible=true;
+  // Park dormant rigs outside the scene so Three does not walk their bones.
+  // Keep their models, mixers, textures and warmed GPU objects for reuse.
+  if(next){next.visible=true;if(next.parent!==this.scene)this.scene.add(next);}
   this.extraStates=extras;
   this.extraLive=[];
   for(let i=0;i<this.extraModels.length;i++){
@@ -83,9 +85,10 @@ export class IslandEnemies{
    if(!root)continue;
    root.visible=!!mob?.active&&!mob.gmTest;
    if(root.visible){
+    if(root.parent!==this.scene)this.scene.add(root);
     if(root.userData.monsterId!==mob.id){root.userData.monsterId=mob.id;root.position.fromArray(mob.position);}
     this.extraLive.push({root,state:mob});
-   }
+   }else if(root.parent===this.scene)root.removeFromParent();
   }
   this.syncTestModels(extras);
  }
@@ -167,7 +170,8 @@ export class IslandEnemies{
  }
  mouthWorld(root,camera=null,viewportHeight=0){
   if(!root)return null;
-  root.updateWorldMatrix(true,true);
+  // The head and pivot world getters update their own ancestor chains.
+  // The beam never reads any of the other bones or meshes in this rig.
   const bones=root.userData.bones||{},head=bones.Head||bones.head||bones.HeadTopEnd;
   const mouth=head?head.getWorldPosition(new THREE.Vector3()):root.position.clone().add(new THREE.Vector3(0,ENEMY_HEIGHT*.84,0));
   const facing=new THREE.Vector3(0,0,1).applyQuaternion(root.userData.pivot.getWorldQuaternion(new THREE.Quaternion()));

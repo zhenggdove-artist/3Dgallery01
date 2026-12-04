@@ -41,3 +41,19 @@ test('every signature VFX shader and model is prepared before gameplay',async()=
  assert.equal(scene.children.length,0);
  effects.dispose();
 });
+
+test('overlapping Calico volleys share the exact mesh buffers and own their fade separately',()=>{
+ const scene=new THREE.Scene(),effects=new WeaponSignatureEffects(scene),item=itemById('calico-cat');
+ for(let i=0;i<3;i++)assert.ok(effects.play({...event,id:'simultaneous-'+i},item));
+ const [a,b,c]=effects.active.map(entry=>entry.obj);
+ const pellet=a.children[0],halo=pellet.children[0];
+ for(const group of [b,c]){
+  assert.equal(group.children[0].geometry,pellet.geometry);
+  assert.equal(group.children[0].children[0].geometry,halo.geometry);
+  assert.notEqual(group.children[0].material,pellet.material);
+ }
+ let disposed=0;pellet.geometry.addEventListener('dispose',()=>disposed++);
+ effects.disposeGroup(a);assert.equal(disposed,0);
+ assert.equal(b.parent,scene);
+ effects.dispose();assert.equal(disposed,1);
+});
