@@ -1345,3 +1345,5 @@ body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 .control-layout-box span{position:absolute;top:0;left:0;background:#143042;color:white;font:11px system-ui;pointer-events:none}
 .control-layout-box i{position:absolute;width:13px;height:13px;background:white;border:1px solid #005f7b;box-sizing:border-box;transform:translate(-50%,-50%);touch-action:none}
 .control-layout-box [data-edge=nw]{left:0;top:0;cursor:nwse-resize}.control-layout-box [data-edge=n]{left:50%;top:0;cursor:ns-resize}.control-layout-box [data-edge=ne]{left:100%;top:0;cursor:nesw-resize}.control-layout-box [data-edge=e]{left:100%;top:50%;cursor:ew-resize}.control-layout-box [data-edge=se]{left:100%;top:100%;cursor:nwse-resize}.control-layout-box [data-edge=s]{left:50%;top:100%;cursor:ns-resize}.control-layout-box [data-edge=sw]{left:0;top:100%;cursor:nesw-resize}.control-layout-box [data-edge=w]{left:0;top:50%;cursor:ew-resize}
+
+.control-layout-tools [data-layout-device][aria-pressed=true]{background:#173c53;color:white;border-style:inset}

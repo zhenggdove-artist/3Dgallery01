@@ -26,3 +26,6 @@ export function resizeControl(r,handle,dx,dy,width,height,min=24){
  else if(sy)h=clamp(r.h+sy*dy,Math.min(minH,maxH),maxH);
  return {x:sx<0?r.x+r.w-w:r.x,y:sy<0?r.y+r.h-h:r.y,w,h};
 }
+
+export const CONTROL_DEVICES=Object.freeze(['mobile','desktop']);
+export function controlsForDevice(value,device){return value?.devices?.[device]??value?.controls??{};}

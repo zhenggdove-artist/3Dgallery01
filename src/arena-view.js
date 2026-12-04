@@ -710,11 +710,15 @@ export class TempleArena{
   cacheArtworkPickupReach(layout){const reach=artworkPickupReach(layout);this.artworkPickupReaches.set(layout,reach);return reach;}
   nearest(position){
     if(!this.world)return null;
+    const world=this.world,now=Date.now(),cached=this.nearestCache;
+    if(cached&&cached.x===position[0]&&cached.y===position[1]&&cached.z===position[2]&&now<cached.until&&cached.artworks===world.artworks&&cached.coins===world.coins&&cached.layout===world.artworkLayout&&cached.custom===world.customArtworks&&cached.removed===world.removedArtworkIds&&cached.drops===world.groundDrops&&cached.structures===world.structures&&cached.plants===world.plants)return cached.result;
+    let until=Infinity;
+    const remember=result=>{this.nearestCache={x:position[0],y:position[1],z:position[2],until,artworks:world.artworks,coins:world.coins,layout:world.artworkLayout,custom:world.customArtworks,removed:world.removedArtworkIds,drops:world.groundDrops,structures:world.structures,plants:world.plants,result};return result;};
     let artwork=null,candidate=null;
     const consider=(type,id,distance)=>{if(distance<4.4&&(!candidate||distance<candidate.distance))candidate={type,id,distance};};
-    const now=Date.now();
     for(const p of this.artworkRenderDefinitions()){
       const art=this.world.artworks?.[p.id],coin=this.world.coins?.[p.id];
+      if(art&&!art.holder&&art.availableAt>now)until=Math.min(until,art.availableAt);
       const layout=this.world.artworkLayout?.[p.id];
       const artPosition=layout?.position||p.artPosition;
       const reach=layout?(this.artworkPickupReaches??=new WeakMap()).get(layout)||this.cacheArtworkPickupReach(layout):DEFAULT_PICKUP_REACH;
@@ -727,11 +731,11 @@ export class TempleArena{
       }
       if(coin?.available)consider('coin',p.id,distance2d(position,p.coinPosition));
     }
-    if(artwork)return artwork;
+    if(artwork)return remember(artwork);
     for(const drop of nearbySnapshotRows(this.world.groundDrops,position[0],position[2],4.4))consider('drop',drop.id,distance2d(position,drop.position));
     for(const structure of nearbySnapshotRows(this.world.structures,position[0],position[2],4.4))consider('structure',structure.id,distance2d(position,structure.position));
     for(const plant of nearbySnapshotRows(this.world.plants,position[0],position[2],4.4))consider('plant',plant.id,distance2d(position,plant.position));
-    return candidate;
+    return remember(candidate);
   }
   groundHeight(x,z,y=0){
     // The preceding movement step already evaluated this exact support.

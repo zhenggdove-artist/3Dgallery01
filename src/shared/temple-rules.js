@@ -479,8 +479,11 @@ export function applyAction(world,actor,body,context={}){
   }
   if(body.action==='gm-control-layout'){
    if(!profile.admin||actor.admin!==true)return {error:'GM only'};
-   if(!validControlLayout(body.controls))return {error:'Invalid control layout'};
-   world.controlLayout={controls:clone(body.controls),revision:(world.controlLayout?.revision||0)+1};
+   if(!validControlLayout(body.controls)||body.device!==undefined&&!['mobile','desktop'].includes(body.device))return {error:'Invalid control layout'};
+   const previous=world.controlLayout;
+   const revision=(previous?.revision||0)+1;
+   if(body.device)world.controlLayout={controls:clone(previous?.controls||{}),devices:{...previous?.devices,[body.device]:clone(body.controls)},revision};
+   else world.controlLayout={controls:clone(body.controls),revision};
    world.revision=(world.revision||0)+1;
    return {notice:'全服操作介面配置已儲存',controlLayout:clone(world.controlLayout)};
   }

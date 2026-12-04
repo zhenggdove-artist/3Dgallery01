@@ -27,3 +27,14 @@ test('closing the session stops authenticated background requests',async t=>{
  await assert.rejects(network.world(),/session is closed/);
  assert.equal(fetch.mock.callCount(),0);
 });
+
+test('receipt revisions already recovered do not request the same world again',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const n=new TempleNetwork({backendUrl:'https://example.invalid'});n.wireWorld={revision:2};n.token='test';let reads=0,events=0;
+ n.world=async()=>{reads++;return {world:{revision:5}};};n.dispatch=()=>events++;
+ n.scheduleWorldRecovery(4);n.scheduleWorldRecovery(5);t.mock.timers.tick(850);
+ await Promise.resolve();await Promise.resolve();await Promise.resolve();
+ assert.equal(reads,1);assert.equal(events,1);assert.equal(n.wireWorld.revision,2);assert.equal(n.knownWorldRevision(),5);
+ n.scheduleWorldRecovery(5);t.mock.timers.tick(850);assert.equal(reads,1);
+ n.notePresentedWorld({revision:7});n.scheduleWorldRecovery(6);t.mock.timers.tick(850);assert.equal(reads,1);
+});
