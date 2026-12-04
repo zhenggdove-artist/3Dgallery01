@@ -338,13 +338,13 @@ export function attachStreetMotion(T,g,kind,record,mat){
  const add=(geo,m,n)=>{const b=batch(T,g,geo,m,n);d.batches.push(b);return b;};
  if(record.cardboard||record.snackProp||record.beerProp){attachFoodSpill(T,g,record,mat,d);}
  if(record.portableToilet){
-  // Reuse the existing rounded continuous liquid mesh (GGcola/beer).
-  // Two compact one-stream profiles replace the 48 individually simulated grains.
+  // Reuse the existing GGcola/beer tube and droplet buffers, with a broad
+  // falling film and a smaller separating rivulet per colour in the same draw.
   record.portableToilet.streams=[];
-  d.toiletScale=Math.max(.001,g.getWorldScale(d.worldScale).y);
+  d.toiletScale=Math.max(.001,Math.abs(g.getWorldScale(d.worldScale).y));
   for(const [x,color,phase] of [[-.25,'#79502b',0],[.23,'#d8b72b',2.1]]){
    const nozzle=new T.Group();nozzle.position.set(x,.13-1.98,.47);g.add(nozzle);
-   const stream={colaMotion:{open:1}},profile={down:true,length:.12,phase};
+   const stream={colaMotion:{open:1}},profile={down:true,length:.12,phase,x,driftX:0,driftZ:0,flight:.16};
    createColaStream(T,nozzle,stream,()=>mat(color),profile);
    record.portableToilet.streams.push(stream.colaMotion);
   }
@@ -401,8 +401,21 @@ export function animateExtraStreet(record,time,root,dt,streetMotionStep){
  if(teleport){d.credit=0;for(const b of d.batches)for(const p of b.particles)p.age=p.life;if(d.smoke){for(const p of d.smoke.particles)p.age=p.life;d.smoke.mesh.count=0;d.smoke.mesh.visible=false;}d.energy=0;if(d.rat){d.ratAge=99;d.rat.visible=false;}}
  if(record.clawMachine){const c=record.clawMachine,e=d.energy,t=time*8;const squeeze=(1+Math.sin(time*5))/2;c.crane.rotation.x=Math.sin(t*.83)*.48*e;c.crane.rotation.z=Math.cos(t)*.57*e;const len=.55+.19*squeeze;c.cord.scale.y=len;c.cord.position.y=-len/2;c.grip.position.y=-len;for(const jaw of c.jaws)jaw.rotation.z=.65-.86*squeeze;for(let i=0;i<c.piles.length;i++){c.piles[i].rotation.x=Math.sin(t+i*2)*.13*e;c.piles[i].rotation.z=Math.cos(t*1.2+i*2)*.18*e;}return;}
  if(record.portableToilet){const toilet=record.portableToilet;toilet.door.rotation.y=-(.5+.5*Math.sin(time*9))*1.65*d.energy;
-  const height=airborne&&!teleport?Math.max(0,d.pos.y-d.floor)/d.toiletScale:0;
-  for(const stream of toilet.streams){stream.open=teleport?0:1;stream.jet.profile.length=Math.min(1.65,.12+height);updateColaStream(stream,time);}
+  // Measure the actual outlet against the last grounded elevation, including
+  // the cabinet's existing head alignment. A jump extends the falling film;
+  // walking makes it trail the previous emission location rather than swing as a rod.
+  d.g.getWorldPosition(d.origin);const m=d.g.matrixWorld.elements,scale=d.toiletScale,inv=1/(scale*scale*dt);
+  const vx=(m[0]*d.delta.x+m[2]*d.delta.z)*inv,vz=(m[8]*d.delta.x+m[10]*d.delta.z)*inv;
+  const smooth=1-Math.exp(-dt*12);
+  for(const stream of toilet.streams){const p=stream.jet.profile;
+   stream.open=teleport?0:1;
+   const outlet=d.origin.y+m[1]*p.x+m[5]*.13+m[9]*.47;
+   p.length=Math.max(.035,Math.min(3,(outlet-d.floor)/scale));
+   p.flight=Math.max(.07,Math.sqrt(2*p.length*scale/9.8));
+   const tx=teleport?0:Math.max(-.42,Math.min(.42,-vx*p.flight*.48)),tz=teleport?0:Math.max(-.20,Math.min(.20,-vz*p.flight*.35));
+   p.driftX=teleport?0:p.driftX+(tx-p.driftX)*smooth;p.driftZ=teleport?0:p.driftZ+(tz-p.driftZ)*smooth;
+   updateColaStream(stream,time);
+  }
   return;
  }
  for(const soft of record.softMeshes||[]){const a=soft.mesh.geometry.attributes.position,b=soft.base;if(d.energy<.002&&soft.resting)continue;soft.resting=d.energy<.002;
@@ -451,7 +464,17 @@ export function animateExtraStreet(record,time,root,dt,streetMotionStep){
 // Droplets leave the actual tip at their own emission time, following its tangent.
 function colaEnd(k,t){return k===0?1+.035*Math.sin(t*8.1)+.018*Math.sin(t*15.3):.68+.045*Math.sin(t*5.7+k*2.17)+.025*Math.sin(t*11.4+k*.91);}
 function colaPath(k,u,t,ca,sa,out,profile){
- if(profile?.down){const p=t*13-u*17+profile.phase;out[0]=.025*u*Math.sin(p);out[1]=1.98-profile.length*u*u;out[2]=(.31+.028*Math.sin(p))*u;return;}
+ if(profile?.down){
+  // Time is retarded along the fall, so changing flow propagates from outlet
+  // to tip instead of the entire column bending in phase. The primary film
+  // turns into a shallow spreading tongue on contact; the rivulet breaks off above it.
+  const v=Math.min(1,u/.78),tail=Math.max(0,(u-.78)/.22),p=(t-v*profile.flight)*19+profile.phase+k*2.7;
+  const wave=Math.sin(p)+.48*Math.sin(p*1.91+v*7),w=v*(.35+.65*v),split=k?(.12+.025*Math.sin(p*.77))*v:0;
+  out[0]=profile.driftX*v*v+split+w*(.036*wave+.019*Math.sin(p*.71+u*9))+tail*(k?.10:-.075)*(.8+.2*Math.sin(p));
+  out[1]=1.98-profile.length*(.19*v+.81*v*v)+tail*.008;
+  out[2]=(.18+profile.driftZ)*v+(.035*Math.cos(p)+.018*Math.sin(p*2.1))*w+tail*(.24+.055*Math.sin(p*.82));
+  return;
+ }
  const arm=k>0,p=t*10-u*15+k*1.7,breakup=arm?Math.max(0,Math.min(1,(u-.45)/.30)):Math.max(0,(u-.60)/.40),w=breakup*breakup;
  if(arm){
   const r=.03+.72*u+.035*w*Math.sin(p*1.3),side=.025*Math.sin(p)*u+.060*w*Math.sin(p*1.7+k);
@@ -462,14 +485,19 @@ function colaPath(k,u,t,ca,sa,out,profile){
  }
 }
 function colaRadius(k,u,t,profile){
- if(profile?.down)return (.037+.008*Math.sin(t*13-u*18+profile.phase))*(1-.45*Math.min(1,u)**3)+.006;
+ if(profile?.down){
+  const v=Math.min(1,u/.78),p=(t-v*profile.flight)*19+profile.phase+k*2.7;
+  const pulse=.76+.23*Math.sin(p)+.12*Math.sin(p*2.13+u*5);
+  const neck=1-.48*Math.pow(v,.65),spread=k?0:.66*Math.max(0,(u-.70)/.30);
+  return (k?.023:.065)*(neck+spread)*pulse+.003;
+ }
  const p=t*10-u*15+k*1.7;
  // The tail pulses but never tapers into a needle. A short rounded cap closes it.
  return k>0?(.037+.012*Math.sin(p))*(.96-.52*Math.min(1,u)**2)+.004:
   (.069+.037*Math.sin(Math.PI*Math.min(1,u))+.011*Math.sin(p))*(1-.52*Math.min(1,u)**6)+.005;
 }
 export function createColaStream(T,g,record,mat,profile=null){
- const n=profile?.down?16:40,sides=profile?.down?8:12,streams=profile?.down?1:9,positions=new Float32Array(streams*n*sides*3),indices=[];
+ const n=profile?.down?20:40,sides=profile?.down?8:12,streams=profile?.down?2:9,positions=new Float32Array(streams*n*sides*3),indices=[];
  const ring=Array.from({length:sides},(_,i)=>{const a=i*TAU/sides;return [Math.cos(a),Math.sin(a),Math.sin(3*a),Math.cos(3*a),Math.cos(5*a),Math.sin(5*a)];});
  for(let k=0;k<streams;k++){
   for(let j=0;j<n;j++)for(let i=0;i<sides;i++){
@@ -484,8 +512,10 @@ export function createColaStream(T,g,record,mat,profile=null){
  // Slightly translucent volumetric tubes; standard lighting retains liquid highlights
  // without a costly full-scene transmission framebuffer or layered alpha sheets.
  const liquid=mat('#884326');liquid.roughness=.11;liquid.metalness=0;liquid.transparent=true;liquid.opacity=.72;liquid.depthWrite=false;liquid.side=T.FrontSide;
+ if(profile?.down){liquid.opacity=.57;liquid.roughness=.055;}
  const mesh=part(T,g,geo,liquid);mesh.visible=false;mesh.frustumCulled=false;
  const splash=mat('#ae633a');splash.roughness=.10;splash.metalness=0;splash.transparent=true;splash.opacity=.78;splash.depthWrite=false;splash.side=T.FrontSide;
+ if(profile?.down){splash.opacity=.53;splash.roughness=.06;}
  const dropCount=profile?.down?8:64,drops=new T.InstancedMesh(new T.SphereGeometry(1,8,6),splash,dropCount);
  drops.instanceMatrix.setUsage(T.DynamicDrawUsage);drops.count=0;drops.visible=false;drops.frustumCulled=false;g.add(drops);
  record.colaMotion.jet={mesh,n,sides,streams,drops,dropCount,ring,profile,dummy:new T.Object3D(),up:new T.Vector3(0,1,0),direction:new T.Vector3(),tangent:new T.Vector3(),normal:new T.Vector3(),binormal:new T.Vector3(),p:new Float64Array(3),q:new Float64Array(3)};
@@ -495,35 +525,47 @@ export function updateColaStream(d,time){
  const open=d.open;mesh.visible=drops.visible=open>.03;if(!mesh.visible){drops.count=0;return;}
  const a=mesh.geometry.attributes.position,body=n-4;
  for(let k=0;k<streams;k++){
-  const end=profile?.down?1:colaEnd(k,time),angle=(k-1)*TAU/Math.max(1,streams-1)+.11*Math.sin(time*2+k),ca=Math.cos(angle),sa=Math.sin(angle),arm=k>0;
+  const end=profile?.down?(k?.66+.075*Math.sin(time*6+profile.phase):.96+.035*Math.sin(time*7+profile.phase)):colaEnd(k,time),angle=(k-1)*TAU/Math.max(1,streams-1)+.11*Math.sin(time*2+k),ca=Math.cos(angle),sa=Math.sin(angle),arm=k>0;
   for(let j=0;j<n;j++){
    const cap=j>=body,u=end*Math.min(1,j/(body-1)),phase=time*10-u*15+k*1.7;
    colaPath(k,u,time,ca,sa,p,profile);colaPath(k,u+.002,time,ca,sa,q,profile);
    tangent.set(q[0]-p[0],q[1]-p[1],q[2]-p[2]).normalize();
-   binormal.set(profile?.down?1:arm?-sa:0,0,profile?.down?0:arm?ca:1);normal.crossVectors(tangent,binormal).normalize();binormal.crossVectors(normal,tangent).normalize();
+   binormal.set(profile?.down?1:arm?-sa:0,0,profile?.down?0:arm?ca:1);
+   if(profile?.down&&Math.abs(tangent.x)>.96)binormal.set(0,0,1);
+   normal.crossVectors(tangent,binormal).normalize();binormal.crossVectors(normal,tangent).normalize();
    const radius=colaRadius(k,u,time,profile),capAngle=cap?(j-body+1)/4*1.32:0,axial=radius*.48*Math.sin(capAngle),round=Math.cos(capAngle);
    const cx=p[0]+tangent.x*axial,cy=p[1]+tangent.y*axial,cz=p[2]+tangent.z*axial;
    const s1=Math.sin(phase),c1=Math.cos(phase);
+   // Thin, asymmetric cross-section and moving necks prevent solid-cylinder
+   // silhouettes. The same tube mesh becomes a spreading wet film at the floor.
+   const contact=profile?.down&&!k?Math.max(0,Math.min(1,(u-.68)/.18)):0;
+   const thickness=profile?.down?(k?.70:.53)*(1-.84*contact):1;
+   const width=profile?.down?(k?.78:1.45+.22*Math.sin(phase))*(1+1.8*contact):1;
    for(let i=0;i<sides;i++){
     const [ct,st,s3,c3,c5,s5]=ring[i];
     const w=radius*round*(1+.14*(s3*c1+c3*s1)+.08*(c5*c1+s5*s1));
-    const c=ct*w,ss=st*w;
-    a.setXYZ((k*n+j)*sides+i,(cx+normal.x*c+binormal.x*ss)*open,1.98+(cy-1.98+normal.y*c+binormal.y*ss)*open,(cz+normal.z*c+binormal.z*ss)*open);
+    const c=ct*w*thickness,ss=st*w*width;
+    const y=1.98+(cy-1.98+normal.y*c+binormal.y*ss)*open;
+    a.setXYZ((k*n+j)*sides+i,(cx+normal.x*c+binormal.x*ss)*open,profile?.down?Math.max(1.98-profile.length+.002,y):y,(cz+normal.z*c+binormal.z*ss)*open);
    }
   }
  }
  a.needsUpdate=true;mesh.geometry.computeVertexNormals();
  for(let i=0;i<dropCount;i++){
   const k=i%streams,lifetime=.30+(i%7)*.025,phase=((time/lifetime+i*.61803398875)%1+1)%1,age=phase*lifetime,emitTime=time-age;
-  const u=profile?.down?1:colaEnd(k,emitTime),angle=(k-1)*TAU/Math.max(1,streams-1)+.11*Math.sin(emitTime*2+k),ca=Math.cos(angle),sa=Math.sin(angle);
+  const u=profile?.down?(k?.66+.075*Math.sin(emitTime*6+profile.phase):.96+.035*Math.sin(emitTime*7+profile.phase)):colaEnd(k,emitTime),angle=(k-1)*TAU/Math.max(1,streams-1)+.11*Math.sin(emitTime*2+k),ca=Math.cos(angle),sa=Math.sin(angle);
   colaPath(k,u,emitTime,ca,sa,p,profile);colaPath(k,u+.002,emitTime,ca,sa,q,profile);
   tangent.set(q[0]-p[0],q[1]-p[1],q[2]-p[2]).normalize();
   const speed=.74+(i%5)*.16,spread=i*2.39996323,vx=tangent.x*speed+Math.cos(spread)*.38,vy=tangent.y*speed+.28*Math.sin(spread),vz=tangent.z*speed+Math.sin(spread)*.38;
   dummy.position.set((p[0]+vx*age)*open,1.98+(p[1]-1.98+vy*age-3.9*age*age)*open,(p[2]+vz*age)*open);
-  if(profile?.down)dummy.position.y=Math.max(1.98-profile.length-.025,dummy.position.y);
+  const ground=profile?.down?1.98-profile.length+.003:-Infinity,landed=profile?.down&&dummy.position.y<=ground;
+  if(landed)dummy.position.y=ground;
   direction.set(vx,vy-7.8*age,vz).normalize();dummy.quaternion.setFromUnitVectors(up,direction);
   const size=(.006+(i%11)*.0014)*open*Math.min(1,(1-phase)*9,phase*15+.1);
-  dummy.scale.set(size,size*Math.min(1.85,1.12+Math.hypot(vx,vy-7.8*age,vz)*.22),size);dummy.updateMatrix();drops.setMatrixAt(i,dummy.matrix);
+  if(landed){dummy.quaternion.identity();dummy.scale.set(size*(1.3+phase*2.1),size*.20,size*(1.1+phase*1.7));}
+  else if(profile?.down){dummy.scale.set(size*.68,size*Math.min(4.1,2.1+Math.abs(vy-7.8*age)*.6),size*.68);}
+  else dummy.scale.set(size,size*Math.min(1.85,1.12+Math.hypot(vx,vy-7.8*age,vz)*.22),size);
+  dummy.updateMatrix();drops.setMatrixAt(i,dummy.matrix);
  }
  drops.count=dropCount;drops.instanceMatrix.needsUpdate=true;
 }
