@@ -64,10 +64,29 @@ export function validateArtworkGif(bytes){
  for(const f of gif.frames)decodeGifFrame(f,scratch);
  return gif;
 }
+// Compile small GIFs to immutable palette indices once. The total cache is
+// at most 512 KiB per GIF (4 MiB across the existing eight-GIF room limit).
+// No full RGBA frame archive; larger GIFs keep the original streaming path.
+// Drop the compressed payload for compiled frames to avoid retaining both.
+export const GIF_PREPARED_INDEX_BYTES=512*1024;
+export function prepareGifPlayback(input){
+ const gif=parseArtworkGif(input);
+ const pixels=gif.frames.reduce((n,f)=>n+f.w*f.h,0);
+ if(pixels>GIF_PREPARED_INDEX_BYTES)return gif;
+ const scratch=gifDecodeScratch(gif.width*gif.height);
+ const indices=new Uint8Array(pixels);let offset=0;
+ for(const frame of gif.frames){
+  const size=frame.w*frame.h;
+  const target=indices.subarray(offset,offset+size);
+  target.set(decodeGifFrame(frame,scratch).subarray(0,size));
+  frame.indices=target;delete frame.data;offset+=size;
+ }
+ return gif;
+}
 // Compositor has one RGBA image, one reusable index buffer and an optional
 // restore-previous buffer. No allocation per decoded frame.
 export class GifCompositor{
- constructor(gif,rgba){this.gif=gif;this.rgba=rgba;this.scratch=gifDecodeScratch(gif.width*gif.height);this.previous=gif.frames.some(f=>f.disposal===3)?new Uint8ClampedArray(rgba.length):null;this.words=rgba.byteOffset%4===0&&rgba.byteLength%4===0?new Uint32Array(rgba.buffer,rgba.byteOffset,rgba.byteLength/4):null;this.palettes=new WeakMap();this.reset();}
+ constructor(gif,rgba){this.gif=gif;this.rgba=rgba;this.scratch=gif.frames.every(f=>f.indices)?null:gifDecodeScratch(gif.width*gif.height);this.previous=gif.frames.some(f=>f.disposal===3)?new Uint8ClampedArray(rgba.length):null;this.words=rgba.byteOffset%4===0&&rgba.byteLength%4===0?new Uint32Array(rgba.buffer,rgba.byteOffset,rgba.byteLength/4):null;this.palettes=new WeakMap();this.reset();}
  paletteWords(colors){
   let words=this.palettes.get(colors);if(words)return words;
   const bytes=new Uint8Array(colors.length/3*4);for(let i=0,j=0;i<colors.length;i+=3,j+=4){bytes[j]=colors[i];bytes[j+1]=colors[i+1];bytes[j+2]=colors[i+2];bytes[j+3]=255;}
@@ -84,7 +103,7 @@ export class GifCompositor{
   if(last?.disposal===2)this.background(last,last.x,last.y,last.w,last.h);
   else if(last?.disposal===3&&this.previous)this.rgba.set(this.previous);
   if(f.disposal===3&&this.previous)this.previous.set(this.rgba);
-  const src=decodeGifFrame(f,this.scratch),rgba=this.rgba,width=this.gif.width;let i=0;
+  const src=f.indices??decodeGifFrame(f,this.scratch),rgba=this.rgba,width=this.gif.width;let i=0;
   const words=this.words,colors=words?this.paletteWords(f.colors):null;
   const row=words?y=>{let dest=(f.y+y)*width+f.x;for(let x=0;x<f.w;x++,dest++){const c=src[i++];if(c!==f.transparent)words[dest]=colors[c];}}:y=>{let dest=((f.y+y)*width+f.x)*4;for(let x=0;x<f.w;x++,dest+=4){const c=src[i++];if(c===f.transparent)continue;const k=c*3;rgba[dest]=f.colors[k];rgba[dest+1]=f.colors[k+1];rgba[dest+2]=f.colors[k+2];rgba[dest+3]=255;}};
   if(f.interlace){for(let y=0;y<f.h;y+=8)row(y);for(let y=4;y<f.h;y+=8)row(y);for(let y=2;y<f.h;y+=4)row(y);for(let y=1;y<f.h;y+=2)row(y);}else for(let y=0;y<f.h;y++)row(y);
