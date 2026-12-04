@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {claimPreparedStaticArtwork,readArtworkPrefix} from '../src/artwork-prepared-preview.js';
+import {claimPreparedStaticArtwork,readArtworkPrefix,needsArtworkResidencyPass} from '../src/artwork-prepared-preview.js';
 const record={id:'bomb-new',owner:'player',bomb:true,type:'image',mime:'image/png',mediaId:'verified-media'};
 function fixture(){
  const group={userData:{actualArtwork:true,publishOwner:'player',publishKnownIds:new Set(['bomb-old'])},children:[]};
@@ -39,4 +39,11 @@ test('short readback remains short so original byte verification detects truncat
 test('normal range response preserves every requested byte',async()=>{
  const bytes=Uint8Array.from({length:32},(_,i)=>i);
  assert.deepEqual(await readArtworkPrefix(new Response(bytes,{status:206}),32),bytes);
+});
+test('near active artworks need no residency work; far, pending and dormant still transition',()=>{
+ assert.equal(needsArtworkResidencyPass({farSince:null,dormant:false},false),false);
+ assert.equal(needsArtworkResidencyPass({farSince:null},false),false);
+ assert.equal(needsArtworkResidencyPass({farSince:null,dormant:false},true),true);
+ assert.equal(needsArtworkResidencyPass({farSince:0,dormant:false},false),true);
+ assert.equal(needsArtworkResidencyPass({farSince:null,dormant:true},false),true);
 });
