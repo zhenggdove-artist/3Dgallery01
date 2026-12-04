@@ -390,12 +390,12 @@ export function meadowGroundTexture(size=512){
  const t=new THREE.DataTexture(bytes,size,size,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
 export class GrassField{
- constructor(scene,{mobile=false,count,lod=false,stable=false,distantMeadow=false}={}){
+ constructor(scene,{mobile=false,count,lod=false,stable=false,stableInner=false,distantMeadow=false}={}){
   this.count=count??(mobile?MEADOW_COUNTS.mobile:MEADOW_COUNTS.desktop);
   this.distantMeadow=distantMeadow;
   this.meadowFade={value:new THREE.Vector2()};
   const geo=bladeGeometry(),seed=grassPositions(this.count);
-  this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable);
+  this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,
    uniforms:{uTime:{value:0},uPlayers:{value:positions},uPlayerCount:{value:0},uPlayerBounds:{value:new THREE.Vector4()},uDistanceFogColor:{value:new THREE.Color()},uDistanceFogDensity:{value:0},uGrassLength:{value:1},uPlantWidth:{value:1},uWindSpeed:{value:1},uWindStrength:{value:1},uPushRadius:{value:2.4},uPushStrength:{value:1},uGrassDelta:{value:new THREE.Vector3()}}});
