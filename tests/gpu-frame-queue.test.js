@@ -35,3 +35,35 @@ test('transient failed fences rearm and persistent failures back off only probes
  now+=1000;q.submitted();assert.equal(q.enabled,true);gl.status=gl.CONDITION_SATISFIED;assert.equal(q.canSubmit(),true);
  assert.equal(q.pending.length,0);assert.equal(q.diagnostics().recoveryAttempts,3);
 });
+
+test('600 permanent timeout polls request recovery once without dropping pending work',()=>{
+ let now=0,requests=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now,{onStall:d=>{requests++;assert.equal(d.pending,2);}});
+ q.submitted();q.submitted();
+ for(let i=1;i<=600;i++){now=i*1000/60;assert.equal(q.canSubmit(),false);}
+ assert.equal(requests,1);assert.equal(q.diagnostics().stallEpisodes,1);assert.equal(q.diagnostics().stallCallbackFailures,0);
+ assert.equal(q.diagnostics().oldestPendingMs,10000);assert.equal(q.pending.length,2);assert.equal(gl.deleted,0);assert.equal(gl.created,2);
+});
+test('short timeout never requests recovery; real signal clears stall',()=>{
+ let now=0,requests=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now,{onStall:()=>requests++});
+ q.submitted();q.submitted();now=999;assert.equal(q.canSubmit(),false);assert.equal(requests,0);
+ now=1000;assert.equal(q.canSubmit(),false);assert.equal(requests,1);
+ gl.status=gl.ALREADY_SIGNALED;assert.equal(q.canSubmit(),true);assert.equal(q.diagnostics().stallActive,false);assert.equal(gl.deleted,2);
+});
+test('callback failure cannot disable queue or drop fences',()=>{
+ let now=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now,{onStall:()=>{throw Error('test')}});
+ q.submitted();q.submitted();now=1000;assert.equal(q.canSubmit(),false);now=2000;assert.equal(q.canSubmit(),false);
+ assert.equal(q.diagnostics().stallCallbackFailures,1);assert.equal(q.enabled,true);assert.equal(q.pending.length,2);assert.equal(gl.deleted,0);
+});
+test('confirmed stall retains pending work on WAIT_FAILED until actual context loss',()=>{
+ let now=0,requests=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now,{onStall:()=>requests++});
+ q.submitted();q.submitted();now=1000;assert.equal(q.canSubmit(),false);
+ gl.status=gl.WAIT_FAILED;assert.equal(q.canSubmit(),false);assert.equal(q.pending.length,2);assert.equal(gl.deleted,0);
+ gl.lost=true;assert.equal(q.canSubmit(),false);q.reset();gl.lost=false;q.restore(gl);
+ assert.equal(q.canSubmit(),true);assert.equal(q.diagnostics().stallActive,false);assert.equal(q.pending.length,0);
+ gl.status=gl.TIMEOUT_EXPIRED;q.submitted();q.submitted();now=2000;assert.equal(q.canSubmit(),false);assert.equal(requests,2);
+});
+test('partial render exception still counts submitted GPU commands in finally',()=>{
+ const gl=mockGL(),q=new GPUFrameQueue(gl,true,2);let successes=0;
+ for(let i=0;i<2;i++){try{throw Error('compositor fault');successes++;}catch{}finally{q.submitted();}}
+ assert.equal(successes,0);assert.equal(q.pending.length,2);assert.equal(q.canSubmit(),false);
+});
