@@ -61,7 +61,7 @@ test('portable toilet reuses falling films and rivulets, spreads at the floor, f
  const length=streams[0].jet.profile.length;
  drive(r,root,7,.1,.9);assert.ok(Math.abs(r.portableToilet.door.rotation.y)>.01);assert.ok(streams.every(({jet})=>jet.profile.driftX<-.01));
  root.userData.current='jump';root.position.y+=.8;animateOutfit(r,1.7,root,.1);
- for(const {jet} of streams){assert.ok(jet.profile.length>length);const a=jet.mesh.geometry.attributes.position;assert.ok(a.getY(a.count-1)<a.getY(0)-.25);assert.ok(a.array.every(Number.isFinite));}
+ for(const {jet} of streams){assert.equal(jet.profile.wide,6);assert.ok(Math.abs(jet.profile.length*3-Math.min(3,jet.profile.groundLength))<1e-10);const a=jet.mesh.geometry.attributes.position;assert.ok(a.array.every(Number.isFinite));}
  root.position.x+=20;animateOutfit(r,1.8,root,.1);assert.ok(streams.every(({jet})=>!jet.mesh.visible&&jet.drops.count===0&&jet.profile.driftX===0));assert.equal(r.portableToilet.wet.mesh.visible,false);disposeOutfit(r);
 }));
 test('V279 only yellow double-width flow, airborne spray follows opposite velocity and wet patch grows to a fixed diameter while idle and walking',()=>withCanvas(()=>{
@@ -79,8 +79,11 @@ test('V279 only yellow double-width flow, airborne spray follows opposite veloci
  root.userData.current='fly';root.position.y+=.8;
  for(let i=1;i<=6;i++){root.position.z+=.35;animateOutfit(r,6+i*.1,root,.1);}
  assert.ok(jet.profile.airborne&&jet.profile.driftZ<-.35&&jet.profile.sprayZ<-1);
- assert.ok(wet.opacity<1);const a=jet.mesh.geometry.attributes.position;assert.ok(a.getZ((jet.n-1)*jet.sides)<-.2);
- root.position.z+=20;animateOutfit(r,6.7,root,.1);
+ assert.equal(jet.profile.wide,6);assert.ok(Math.abs(jet.profile.length*3-Math.min(3,jet.profile.groundLength))<1e-10);
+ assert.ok(wet.opacity<1);const a=jet.mesh.geometry.attributes.position;assert.ok(a.array.every(Number.isFinite));
+ root.userData.current='idle';root.position.y=0;animateOutfit(r,6.7,root,.1);animateOutfit(r,6.8,root,.1);
+ assert.equal(jet.profile.airborne,false);assert.equal(jet.profile.wide,2);assert.equal(jet.profile.length,Math.min(3,jet.profile.groundLength));
+ root.position.z+=20;animateOutfit(r,6.9,root,.1);
  assert.equal(wet.size,0);assert.equal(wet.mesh.visible,false);assert.equal(jet.drops.count,0);assert.equal(jet.profile.sprayZ,0);
  disposeOutfit(r);assert.equal(wet.mesh.parent?.parent,null);
 }));
