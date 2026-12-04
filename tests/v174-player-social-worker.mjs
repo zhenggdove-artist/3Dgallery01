@@ -22,9 +22,12 @@ try{
  }
  const wrongName=await call('/api/join',{...gmBody,name:'Alice',previewGmKey:'local-fixture-only'});assert.equal(wrongName.status,400);
  const gm=await checked(call('/api/join',{...gmBody,previewGmKey:'local-fixture-only'}));assert.equal(gm.self.profile.admin,true);
+ const controls={attack:{x:.8,y:.7,w:.2,h:.15},stick:{x:.1,y:.9,w:.25,h:.25},quickbar:{x:.5,y:.5,w:.4,h:.12}};
+ const layout=await checked(call('/api/action',{action:'gm-control-layout',requestId:'layout-test-1',controls},gm.token));assert.deepEqual(layout.controlLayout.controls,controls);
+ assert.deepEqual((await checked(call('/api/world',undefined,gm.token))).world.controlLayout,layout.controlLayout);
  const release=await call('/api/preview-release',undefined,gm.token);assert.equal(release.status,404);
  await checked(call('/api/disconnect',{},gm.token));
- const a=await join('Alice'),b=await join('Bob'),c=await join('Carol');assert.equal(a.self.profile.admin,false);
+ const a=await join('Alice'),b=await join('Bob'),c=await join('Carol');assert.equal(a.self.profile.admin,false);assert.deepEqual(a.world.controlLayout.controls,controls);const denied=await call('/api/action',{action:'gm-control-layout',requestId:'layout-test-2',controls:{}},a.token);assert.notEqual(denied.status,200);
  const social='/api/player-social',get=(p,key)=>checked(call(social+(key?'?key='+encodeURIComponent(key):''),undefined,p.token)),act=(p,action,fields={})=>checked(call(social,{action,...fields},p.token));
  assert.equal((await call(social)).status,401);assert.equal((await call('/api/preview-release',undefined,a.token)).status,404);
  const added=await act(a,'friend-add',{target:b.self.key});assert.equal(added.friends[0].key,b.self.key);assert.equal((await get(b)).friends.length,0);

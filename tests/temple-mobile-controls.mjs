@@ -116,6 +116,29 @@ try {
  await page.locator('#attack-button').tap();
  await page.waitForFunction(()=>realMobileAttacks.some(x=>x.accepted&&x.phase===null&&x.charge===0),null,{timeout:15000});
  assert.equal(await page.evaluate(()=>realMobileAttacks.filter(x=>x.accepted&&x.phase===null).length),1,'One trusted A tap must produce exactly one authoritative attack');
+ // An actual pointer-only input on a touch-capable browser must not disappear.
+ await page.waitForTimeout(1100);
+ await page.evaluate(()=>{const button=document.querySelector('#attack-button');for(const type of ['pointerdown','pointerup'])button.dispatchEvent(new PointerEvent(type,{pointerType:'touch',pointerId:971,button:0,bubbles:true,cancelable:true}));});
+ await page.waitForFunction(()=>realMobileAttacks.filter(x=>x.accepted&&x.phase===null).length===2,null,{timeout:15000});
+ // Real layout DOM and drag handles, isolated draft only (GM authorization is
+ // verified separately against the Worker). Restore the original profile.
+ await page.evaluate(()=>{const ui=templeTest.ui;window.layoutOriginalSelf=ui.self;ui.setSelf({...ui.self,profile:{...ui.self.profile,admin:true}});ui.controlLayout.edit();});
+ const layout=page.locator('#gm-control-layout-editor'),box=layout.locator('[data-control=attack]');
+ await layout.waitFor({state:'visible'});
+ assert.equal(await layout.locator('.control-layout-box').count(),4);
+ assert.equal(await layout.locator('[data-edge]').count(),32);
+ const originalRect=await box.boundingBox();
+ await page.mouse.move(originalRect.x+originalRect.width/2,originalRect.y+originalRect.height/2);
+ await page.mouse.down();await page.mouse.move(originalRect.x+originalRect.width/2-30,originalRect.y+originalRect.height/2-45,{steps:5});await page.mouse.up();
+ const moved=await box.boundingBox();assert.ok(Math.abs(moved.x-originalRect.x+30)<2&&Math.abs(moved.y-originalRect.y+45)<2,'GM drag moves actual A control');
+ const corner=await box.locator('[data-edge=nw]').boundingBox();
+ await page.mouse.move(corner.x+corner.width/2,corner.y+corner.height/2);await page.mouse.down();await page.mouse.move(corner.x+corner.width/2-15,corner.y+corner.height/2-15,{steps:4});await page.mouse.up();
+ const scaled=await box.boundingBox();assert.ok(scaled.width>moved.width+10&&Math.abs(scaled.width/scaled.height-moved.width/moved.height)<.02,'corner scales proportionally');
+ const edge=await box.locator('[data-edge=e]').boundingBox();await page.mouse.move(edge.x+edge.width/2,edge.y+edge.height/2);await page.mouse.down();await page.mouse.move(edge.x+edge.width/2+15,edge.y+edge.height/2,{steps:4});await page.mouse.up();
+ const stretched=await box.boundingBox();assert.ok(stretched.width>scaled.width+10&&Math.abs(stretched.height-scaled.height)<2,'edge changes only one dimension');
+ await layout.locator('[data-layout-cancel]').click();
+ await page.evaluate(()=>{const ui=templeTest.ui;ui.closePanel();ui.setSelf(layoutOriginalSelf);});
+ assert.equal(await page.locator('#attack-button').getAttribute('data-gm-control-layout'),null,'cancel restores original control');
  const initial=await page.evaluate(()=>{
   const t=templeTest;
   const e=document.querySelector('[data-action="interact"]');
