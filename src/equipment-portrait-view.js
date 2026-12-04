@@ -161,7 +161,6 @@ export class EquipmentPortraitViewport{
   }
   const {center,size}=this.focus;
   this.camera.aspect=width/height;
-  this.camera.updateProjectionMatrix();
   const fov=THREE.MathUtils.degToRad(this.camera.fov);
   // Temple's Mixamo bind-pose is extremely small (~0.01 scene units).
   // Never impose a human-height world-unit minimum: it caused 6-pixel dolls.
