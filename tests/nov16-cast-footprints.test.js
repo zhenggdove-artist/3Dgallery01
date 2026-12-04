@@ -109,7 +109,11 @@ test('cat A tap cycles the camera; long A hold can now charge a firearm ultimate
  const main=await readFile(new URL('../src/main.js',import.meta.url),'utf8');
  const gun=await readFile(new URL('../src/gun-controller.js',import.meta.url),'utf8');
  const ui=await readFile(new URL('../src/ui.js',import.meta.url),'utf8');
- assert.match(ui,/charge\.onpointerdown=.*?emit\('attack-start'\)/s);
+ const input=await readFile(new URL('../src/attack-input.js',import.meta.url),'utf8');
+ assert.match(ui,/bindAttackInput\(\$\('attack-button'\),\{emit:type=>this\.emit\(type\)\}\)/);
+ assert.match(input,/start\('touch',fresh\.identifier\)/);
+ assert.match(input,/start\('pointer',e\.pointerId\)/);
+ assert.match(input,/emit\('attack-start'\)/);
  assert.match(main,/if\(weapon\?\.firstPerson&&heldMs<STAFF_TAP_MAX_MS\)\{gun\.cycle\(\);return;\}/);
  assert.match(main,/chargeDelayTimer=setTimeout\(/);
  assert.match(main,/if\(artworkThrow\.started!==null\)\{[\s\S]*?return artworkThrow\.release\(\)/);

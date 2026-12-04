@@ -2,18 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
+import {bindAttackInput} from '../src/attack-input.js';
 import {PlayerController,bindGameCanvasZoomGuard} from '../src/player-controller.js';
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
-test('A pointer release and native terminal fallback are idempotent with a simultaneous joystick',()=>{
- const s=read('src/ui.js'),start=s.indexOf("    const charge=$('attack-button');let attackPointer=null;"),end=s.indexOf('    jump.onclick=',start);
- assert.ok(start>=0&&end>start);
- const events=[],handlers=new Map(),button=()=>({contains(t){return t===this;},setPointerCapture(){},hasPointerCapture(){return false;},releasePointerCapture(){}}),a=button(),j=button(),other=button();
- new Function('$','document','addEventListener',s.slice(start,end)).call({emit:n=>events.push(n)},()=>a,{querySelector:()=>j},(type,fn)=>{const list=handlers.get(type)||[];list.push(fn);handlers.set(type,list);});
- const touch=(identifier,target)=>({identifier,target}),native=(type,touches,changedTouches)=>{for(const fn of handlers.get(type)||[])fn({type,touches,changedTouches});},ptr=pointerId=>({pointerId,pointerType:'touch',preventDefault(){}});
+test('A native touch release and pointer-only fallback are idempotent with a simultaneous joystick',()=>{
+ const events=[],handlers=new Map(),local=new Map(),a={contains(t){return t===this;},setPointerCapture(){},hasPointerCapture(){return false;},releasePointerCapture(){},addEventListener(type,fn){local.set(type,fn);}},other={};
+ const win={addEventListener(type,fn){handlers.set(type,fn);}},doc={addEventListener(){}};
+ bindAttackInput(a,{emit:n=>events.push(n),win,doc,nativeTouch:true});
+ const touch=(identifier,target)=>({identifier,target}),native=(type,touches,changedTouches)=>handlers.get(type)({type,touches,changedTouches,cancelable:true,preventDefault(){}}),ptr=(type,pointerId,pointerType='touch')=>({type,pointerId,pointerType,button:0,preventDefault(){}});
  const t=touch(1,a),stick=touch(2,other);
- a.onpointerdown(ptr(101));native('touchend',[stick],[t]);a.onpointerup(ptr(101));
- a.onpointerdown(ptr(102));a.onpointercancel(ptr(102));native('touchcancel',[stick],[t]);
- a.onpointerdown(ptr(103));for(const fn of handlers.get('pointerup')||[])fn(ptr(103));a.onpointerup(ptr(103));j.onpointerdown(ptr(104));
+ local.get('pointerdown')(ptr('pointerdown',101));native('touchstart',[t,stick],[t]);native('touchend',[stick],[t]);handlers.get('pointerup')(ptr('pointerup',101));
+ native('touchstart',[t,stick],[t]);handlers.get('pointercancel')(ptr('pointercancel',102));native('touchcancel',[stick],[t]);
+ local.get('pointerdown')(ptr('pointerdown',103,'mouse'));handlers.get('pointerup')(ptr('pointerup',103,'mouse'));local.get('lostpointercapture')(ptr('lostpointercapture',103,'mouse'));
+ const source=read('src/ui.js'),start=source.indexOf("    const jump=document.querySelector"),end=source.indexOf('    jump.onclick=',start);
+ assert.ok(start>=0&&end>start);
+ const j={setPointerCapture(){}};
+ new Function('document',source.slice(start,end)).call({emit:n=>events.push(n)},{querySelector:()=>j});j.onpointerdown(ptr('pointerdown',104));
  assert.deepEqual(events,['attack-start','attack-release','attack-start','attack-cancel','attack-start','attack-release','jump']);
 });
 test('camera substeps keep identical smoothing and final pose at positive and negative pitch',()=>{
