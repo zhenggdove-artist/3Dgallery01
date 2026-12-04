@@ -83,7 +83,10 @@ OUTFITS.push(...r106Outfits.map(([creature,name,color,tier,templePrice,bonuses])
   ['wheelchair-disguise','Blue Wheelchair','#244e91',3,2950,1,{}],
   ['joss-burner-disguise','Joss Paper Burner','#655e58',3,2950,2,{}],
   ['naughty-snack-disguise','不乖餅乾袋','#88c62b',3,2950,2,{}],
-  ['taiwan-beer-disguise','台灣啤酒','#e5e8de',3,2950,2,{}]
+  ['taiwan-beer-disguise','台灣啤酒','#e5e8de',3,2950,2,{}],
+  ['gg-betel-sign-disguise','GG檳榔','#08764b',3,2950,2,{}],
+  ['claw-machine-disguise','Claw Machine','#ffca16',3,2950,1.8,{}],
+  ['portable-toilet-disguise','Portable Toilet','#244b9a',3,2950,1.2,{}]
  ];
  OUTFITS.push(...disguises.map(([creature,name,color,tier,templePrice,disguiseHeight,bonuses])=>({
   id:'outfit-'+creature,name,color,tier,price:templePrice,templePrice,slot:'outfit',family:'outfit',
@@ -92,6 +95,7 @@ OUTFITS.push(...r106Outfits.map(([creature,name,color,tier,templePrice,bonuses])
   ...(!['wooden-horse-disguise'].includes(creature)?{exposedHead:true}:{}),
   ...(creature==='mutton-sign-disguise'?{shopRelease:121}:{}),
   ...(['ggcola-disguise','bei7-road-disguise','traffic-light-disguise','taipower-box-disguise'].includes(creature)?{shopRelease:122}:{}),
+  ...(['gg-betel-sign-disguise','claw-machine-disguise','portable-toilet-disguise'].includes(creature)?{shopRelease:276}:{}),
   ...(creature==='pooh-plush-disguise'?{shopRelease:123}:{}),
   ...(['goldfish-bowl-disguise','pharmacy-bag-disguise'].includes(creature)?{shopRelease:124}:{}),
   ...(['gg-noodle-disguise','wheelchair-disguise','joss-burner-disguise'].includes(creature)?{shopRelease:151}:{}),
