@@ -21,3 +21,17 @@ test('unsupported or failed fences gracefully use original renderer path',()=>{
  assert.equal(new GPUFrameQueue({},true).canSubmit(),true);
  const lost=new GPUFrameQueue(gl);gl.lost=true;assert.equal(lost.canSubmit(),false);
 });
+
+test('transient failed fences rearm and persistent failures back off only probes',()=>{
+ let now=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now);
+ q.submitted();gl.status=gl.WAIT_FAILED;assert.equal(q.canSubmit(),true);assert.equal(q.enabled,false);
+ q.submitted();assert.equal(q.enabled,true);assert.equal(q.pending.length,1);
+ gl.status=gl.CONDITION_SATISFIED;now=20;assert.equal(q.canSubmit(),true);assert.equal(q.pending.length,0);
+ q.submitted();gl.status=gl.TIMEOUT_EXPIRED;q.submitted();now=120;
+ assert.equal(q.canSubmit(),false);assert.equal(q.diagnostics().oldestPendingMs,100);assert.equal(q.diagnostics().maxSkipStreak,1);
+ gl.status=gl.WAIT_FAILED;assert.equal(q.canSubmit(),true);q.submitted();assert.equal(q.enabled,true);
+ assert.equal(q.canSubmit(),true);assert.equal(q.enabled,false);q.submitted();assert.equal(q.enabled,false);
+ gl.lost=true;assert.equal(q.canSubmit(),false);gl.lost=false;
+ now+=1000;q.submitted();assert.equal(q.enabled,true);gl.status=gl.CONDITION_SATISFIED;assert.equal(q.canSubmit(),true);
+ assert.equal(q.pending.length,0);assert.equal(q.diagnostics().recoveryAttempts,3);
+});

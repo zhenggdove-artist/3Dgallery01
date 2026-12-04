@@ -1115,23 +1115,30 @@ export class OuterCity{
   for(const mesh of [this.bags,this.litter,this.rats,this.tails,this.dumpsters,this.flies])mesh.visible=profile.ambientCity;
   this.wires.visible=profile.cityWires;
  }
- updateAmbientInstances(time,frustum){
+ updateAmbientInstances(time,frustum,viewMatrix=null){
   if(this.ambientEnabled===false)return;
   const tmp=this.frameTransform??=new THREE.Object3D(),sphere=this.ambientSphere??=new THREE.Sphere();
   const visible=(p,r)=>{if(!frustum)return true;sphere.center.set(p.x,0,p.z);sphere.radius=r;return frustum.intersectsSphere(sphere);};
+  // Fixed conservative spheres: cache exact membership, not the animation.
+  const lists=this.ambientVisibleLists??=[[],[],[]],sources=this.ambientVisibleSources??=[];
+  const unchanged=!!viewMatrix&&this.ambientLastView?.equals(viewMatrix)&&sources[0]===this.bagRecords&&sources[1]===this.litterRecords&&sources[2]===this.ratRecords;
+  if(!unchanged){
+   for(let i=0;i<3;i++){const source=i===0?this.bagRecords:i===1?this.litterRecords:this.ratRecords,r=i===0?.65:i===1?1.3:2.2,list=lists[i];list.length=0;for(const p of source)if(visible(p,r))list.push(p);sources[i]=source;}
+   if(viewMatrix)(this.ambientLastView??=new THREE.Matrix4()).copy(viewMatrix);else this.ambientLastView=null;
+  }
   const upload=(mesh,count)=>{mesh.count=count;if(count){mesh.instanceMatrix.clearUpdateRanges?.();mesh.instanceMatrix.addUpdateRange?.(0,count*16);mesh.instanceMatrix.needsUpdate=true;}};
   let count=0;
-  for(const p of this.bagRecords){if(!visible(p,.65))continue;
+  for(const p of lists[0]){
    tmp.position.set(p.x,.18+Math.abs(Math.sin(time+p.phase))*.1,p.z);
    tmp.scale.set(.6,.7,.6);tmp.rotation.set(p.phase,time*.15,0);tmp.updateMatrix();this.bags.setMatrixAt(count++,tmp.matrix);
   }
   upload(this.bags,count);count=0;
-  for(const p of this.litterRecords){if(!visible(p,1.3))continue;
+  for(const p of lists[1]){
    tmp.position.set(p.x+Math.sin(time*.4+p.phase)*.5,.12+Math.abs(Math.sin(time+p.phase))*.6,p.z);
    tmp.rotation.set(time+p.phase,time*.7,p.phase);tmp.scale.set(.5,.7,1);tmp.updateMatrix();this.litter.setMatrixAt(count++,tmp.matrix);
   }
   upload(this.litter,count);count=0;
-  for(const p of this.ratRecords){if(!visible(p,2.2))continue;
+  for(const p of lists[2]){
    const a=time*.8+p.phase,x=p.x+Math.cos(a)*1.25,z=p.z+Math.sin(a)*1.15;
    tmp.position.set(x,.25,z);tmp.rotation.set(0,-a,0);tmp.scale.set(1.3,.67,1.8);tmp.updateMatrix();this.rats.setMatrixAt(count,tmp.matrix);
    tmp.position.set(x-.3*Math.sin(a),.15,z-.3*Math.cos(a));tmp.scale.set(1,1,1);tmp.rotation.set(.7,a,0);tmp.updateMatrix();this.tails.setMatrixAt(count++,tmp.matrix);
@@ -1146,7 +1153,7 @@ export class OuterCity{
    matrix=(this.cityVisibleMatrix??=new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
   }
   if(!frustum)frustum=(this.cityVisibleFrustum??=new THREE.Frustum()).setFromProjectionMatrix(matrix);
-  this.updateAmbientInstances(this.ambientTime??0,frustum);
+  this.updateAmbientInstances(this.ambientTime??0,frustum,matrix);
   // Observe rubble in the same visibility epoch and with the final render
   // camera. Previously the gameplay update queued it in the OLD epoch,
   // so endVisibilityPass cancelled those retirement jobs before maintenance.
