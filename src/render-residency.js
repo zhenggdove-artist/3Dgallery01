@@ -15,13 +15,18 @@ export function visibilityGuard(matrix,outMatrix,outFrustum){
  return outFrustum.setFromProjectionMatrix(outMatrix);
 }
 const view={matrix,frustum,guardFrustum,eye,distance:0};
+const lastViewMatrix=new THREE.Matrix4(),lastProjection=new THREE.Matrix4();let lastViewCamera=null;
 const sampleRef=value=>typeof WeakRef==='function'?new WeakRef(value):value;
 const sampleNode=ref=>typeof WeakRef==='function'&&ref instanceof WeakRef?ref.deref():ref;
 export function residencyView(camera,retirementDistance=Infinity){
  camera.updateWorldMatrix(true,false);
- frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
- visibilityGuard(matrix,guardMatrix,guardFrustum);
- eye.setFromMatrixPosition(camera.matrixWorld);view.distance=Math.min(camera.far,retirementDistance);return view;
+ if(lastViewCamera!==camera||!lastViewMatrix.equals(camera.matrixWorld)||!lastProjection.equals(camera.projectionMatrix)){
+  lastViewCamera=camera;lastViewMatrix.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);
+  frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  visibilityGuard(matrix,guardMatrix,guardFrustum);
+  eye.setFromMatrixPosition(camera.matrixWorld);
+ }
+ view.distance=Math.min(camera.far,retirementDistance);return view;
 }
 export function farMesh(mesh,v,margin=12,worldMatrixReady=false){
  const g=mesh.geometry;if(!g)return false;

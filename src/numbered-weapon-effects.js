@@ -757,13 +757,14 @@ export class NumberedWeaponEffects {
   return this.active.some(e=>(e.spec.number===70||e.spec.number===73)&&typeof e.fx.render==='function');
  }
  render(renderer,world,camera){
-  const post=this.active.find(e=>e.spec.number===73&&typeof e.fx.render==='function')||
-   this.active.find(e=>e.spec.number===70&&typeof e.fx.render==='function');
   // VHS always renders into an offscreen framebuffer. The vendor's #70/#73
   // custom pass resets that framebuffer and has caused browser stalls.
-  if(post&&typeof renderer.getRenderTarget==='function'&&renderer.getRenderTarget()===null)
-   post.fx.render(renderer,world,camera);
-  else renderer.render(world,camera);
+  if(typeof renderer.getRenderTarget==='function'&&renderer.getRenderTarget()===null){
+   const post=this.active.find(e=>e.spec.number===73&&typeof e.fx.render==='function')||
+    this.active.find(e=>e.spec.number===70&&typeof e.fx.render==='function');
+   if(post){post.fx.render(renderer,world,camera);return;}
+  }
+  renderer.render(world,camera);
  }
  stop(root){
   for(const e of [...this.active])if(e.channel&&e.root===root&&(e.spec.number!==20||e.fusionEcho))this.remove(e);
