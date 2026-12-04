@@ -1,6 +1,6 @@
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue} from './native-artwork-load-queue.js';
-import {claimPreparedStaticArtwork} from './artwork-prepared-preview.js';
+import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
 import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
 import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
@@ -701,14 +701,25 @@ export class TempleArena{
    for(const root of this.artworks.values()){
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
     if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;const visible=eligible&&artworkDepthVisible(root,p,view.frustum);updateArtworkVideoFrame(video,!!visible,manager);retireArtworkVideoScratch(video,now,manager,!visible&&(!eligible||artworkDepthFar(root,p,view,true)));continue;}
-    if(gif){const p=d.depthParts,eligible=root.visible&&p;const visible=eligible&&artworkDepthVisible(root,p,view.frustum);updateResidency(gif,!visible&&!d.editing&&(!eligible||artworkDepthFar(root,p,view,true)),now,()=>retireGif(gif),()=>resumeGif(gif),true,manager,'artworkGif',()=>artworkGifOwners.get(root)===gif&&!d.editing);tickGif(gif,now,visible||!!d.editing);continue;}
+    if(gif){
+     const p=d.depthParts,eligible=root.visible&&p,visible=eligible&&artworkDepthVisible(root,p,view.frustum);
+     const far=!visible&&!d.editing&&(!eligible||artworkDepthFar(root,p,view,true));
+     if(needsArtworkResidencyPass(gif,far)){
+      const actions=gif.residencyActions??={retire:()=>retireGif(gif),wake:()=>resumeGif(gif),live:()=>artworkGifOwners.get(root)===gif&&!d.editing};
+      updateResidency(gif,far,now,actions.retire,actions.wake,true,manager,'artworkGif',actions.live);
+     }
+     tickGif(gif,now,visible||!!d.editing);continue;
+    }
     const image=artworkImageResidency.get(root);if(!image)continue;
     const p=d.depthParts;
     let far=false;
     if(!d.editing&&p){
      far=artworkDepthFar(root,p,view);
     }
-    updateResidency(image,far,now,()=>{image.texture.dispose();},()=>{image.texture.needsUpdate=true;},true,manager,'artwork',()=>artworkImageResidency.get(root)===image&&!d.editing);
+    if(needsArtworkResidencyPass(image,far)){
+     const actions=image.residencyActions??={retire:()=>image.texture.dispose(),wake:()=>{image.texture.needsUpdate=true;},live:()=>artworkImageResidency.get(root)===image&&!d.editing};
+     updateResidency(image,far,now,actions.retire,actions.wake,true,manager,'artwork',actions.live);
+    }
    }
    for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden,manager);}}
   }
