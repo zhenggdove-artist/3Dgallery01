@@ -62,7 +62,7 @@ test('runtime passes the local player into label visibility and preserves giraff
  const main=source('src/main.js');
  const warning=source('src/charge-target-preview.js');
  const rules=source('src/shared/temple-rules.js');
- assert.match(main,/arena\.update\(dt,time,camera,roots,localRoot,combatVital\)/);
+ assert.match(main,/arena\.update\(dt,time,camera,roots,localRoot,combatVital,animationDt\)/);
  assert.match(arena,/updateArtworkTitleVisibility\(root,viewerRoot\?\.position\)/);
  assert.doesNotMatch(arena,/updateArtworkTitleVisibility\(root,camera\.position\)/);
  assert.match(warning,/equipped\.id==='giraffe'&&stats\.ultimate/);

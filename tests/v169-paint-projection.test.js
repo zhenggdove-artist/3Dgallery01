@@ -1,10 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {paintScreenRay} from '../src/reletter-vhs.js';
+import {createVHS,paintScreenRay} from '../src/reletter-vhs.js';
 import {CityWallPainter} from '../src/city-wall-painter.js';
 import {CITY_LOTS,cityWallPoint,cityPaintHit,CITY_PAINT_DECAL_OUTSET} from '../src/shared/city-layout.js';
 const near=(a,b,eps=1e-7)=>assert.ok(Math.abs(a-b)<eps,a+' != '+b);
+test('room preparation links and reflects the live HalfFloat program before the first draw',async()=>{
+ const room=new THREE.Scene(),view=new THREE.PerspectiveCamera(),mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial());
+ room.add(mesh);
+ const previous={},programs=[],properties=new Map(),reflected=[];
+ let target=previous,finish;
+ const program={getUniforms(){reflected.push('room');}};
+ const renderer={info:{programs},properties,getContext:()=>({isContextLost:()=>false}),
+  getRenderTarget:()=>target,setRenderTarget:value=>{target=value;},
+  compileAsync(scene,camera){
+   assert.equal(scene,room);assert.equal(camera,view);assert.equal(target.texture.type,THREE.HalfFloatType);
+   programs.push(program);properties.set(mesh.material,{currentProgram:program});
+   return new Promise(resolve=>{finish=resolve;});
+  }};
+ const prepared=createVHS(renderer).prepareWorld(room,view);
+ assert.equal(target,previous);assert.deepEqual(reflected,[]);
+ finish();await prepared;
+ assert.deepEqual(reflected,['room']);
+ mesh.material.dispose();mesh.geometry.dispose();
+});
 test('screen picking is independent of DPR, simulated viewport scale and translation, uses last rendered camera',()=>{
  const camera=new THREE.PerspectiveCamera(55,375/628,.1,1000);camera.position.set(3,5,12);camera.lookAt(0,2,0);camera.updateMatrixWorld(true);
  const frame={matrixWorld:camera.matrixWorld.clone(),projectionMatrixInverse:camera.projectionMatrixInverse.clone(),time:2.6,dizzy:0,intensity:1};

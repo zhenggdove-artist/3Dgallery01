@@ -6,7 +6,7 @@ import {ElementalCharge} from './elemental-charge.js';
 import {SaberImpact} from './saber-impact.js';
 import {WeaponParticleEffects} from './weapon-particle-effects.js';
 import {WeaponSignatureEffects} from './weapon-signature-effects.js';
-import {NumberedWeaponEffects} from './numbered-weapon-effects.js';
+import {NumberedWeaponEffects,drawNativeWarmStage} from './numbered-weapon-effects.js';
 import {VerdantRestorationChannel} from './verdant-restoration-channel.js';
 import {PlantUltimateEffects} from './plant-ultimate-effects.js';
 import {isChannelStaff,STAFF_ORB_SHELL_RADIUS,STAFF_ORB_SHELL_PULSE,staffOrbVisualScale} from './shared/weapon-abilities.js';
@@ -32,6 +32,9 @@ import astral from '../vendor/00gamedevs/astral-convergence.js';
 import barrier from '../vendor/00gamedevs/magic-barrier.js';
 import burning from '../vendor/00gamedevs/burning-ground.js';
 
+const ACTIVE_NATIVE_LIMIT=24;
+const FROST_POOL='frost-segment';
+const FROST_OPTIONS=Object.freeze({color:'#a7e4ff',size:1,density:.65,quantity:9,speed:1});
 const factories={'azure-sweep':sweep,'weapon-smear':smear,'plasma-bolt':plasma,'ice-shard':ice,'arcane-missile':arcane,'pulse-beam':pulse,'charged-beam':charged,'arc-ray':arc,'energy-burst':burst,shockwave:shock,'ice-shatter':shatter,'flame-surge':flame,'tidal-surge':tidal,'venom-stream':venomStream,'thorn-crown':thorn,'spiral-gale':gale,'astral-convergence':astral,'magic-barrier':barrier,'burning-ground':burning};
 const projectiles=new Set(['plasma-bolt','ice-shard','arcane-missile']);
 const beams=new Set(['pulse-beam','charged-beam','arc-ray']);
@@ -44,11 +47,12 @@ export const WEAPON_VFX=Object.freeze({
 export function effectFor(item,ultimate=false){const pair=WEAPON_VFX[item.id]||WEAPON_VFX[item.family];if(!pair)throw Error('Unmapped weapon: '+item.id);return pair[ultimate?1:0];}
 export class WeaponVFX{
  constructor(scene){this.scene=scene;this.active=[];this.snipers=[];this.staffOrbs=[];this.orbPools=new Map();this.channelStreams=new Map();this.waterStreams=new Map();this.iceEruptions=[];this.pools=new Map();this.charger=null;this.aura=new ElementalCharge(scene);this.saberImpact=new SaberImpact(scene);this.created=0;this.replayed=0;this.particleSkills=new WeaponParticleEffects(scene);this.signatureEffects=new WeaponSignatureEffects(scene);this.numberedEffects=new NumberedWeaponEffects(scene,(root,item,fallback)=>this.channelMuzzle(root,item,fallback));this.restoration=new VerdantRestorationChannel(scene);this.plantUltimates=new PlantUltimateEffects(scene);}
- create(id){this.created++;const fx=manageNativeEffect(factories[id]());fx.group.userData.vfxSource='00GameDevs';fx.group.userData.vfxId=id;return fx;}
+ create(id,options){this.created++;const fx=manageNativeEffect(factories[id](options));fx.group.userData.vfxSource='00GameDevs';fx.group.userData.vfxId=id;return fx;}
  async warm(renderer,camera){
-  const warmScene=new THREE.Scene(),fxs=[];
+  const warmScene=new THREE.Scene(),fxs=[],view=camera.clone();
+  view.position.set(8,6,14);view.lookAt(0,1,0);view.updateMatrixWorld(true);
   for(const id of Object.keys(factories)){const fx=this.create(id);fx.update(.18);warmScene.add(fx.group);fxs.push([id,fx]);}
-  const sniper=createOddEffect(THREE,{charge:1,range:50,origin:[0,0,0],direction:[0,0,-1]},{pattern:'sniper',color:'#ffffff'});warmScene.add(sniper.root);await renderer.compileAsync(warmScene,camera,this.scene);if(typeof renderer.getRenderTarget==='function'&&typeof renderer.setRenderTarget==='function'&&typeof renderer.render==='function'){const gpuWarmTarget=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),priorTarget=renderer.getRenderTarget();try{renderer.setRenderTarget(gpuWarmTarget);await renderer.compileAsync(warmScene,camera,this.scene);renderer.render(warmScene,camera);}finally{renderer.setRenderTarget(priorTarget);gpuWarmTarget.dispose();}}sniper.root.removeFromParent();sniper.root.material.dispose();
+  const sniper=createOddEffect(THREE,{charge:1,range:50,origin:[0,0,0],direction:[0,0,-1]},{pattern:'sniper',color:'#ffffff'});warmScene.add(sniper.root);await renderer.compileAsync(warmScene,view,this.scene);if(typeof renderer.getRenderTarget==='function'&&typeof renderer.setRenderTarget==='function'&&typeof renderer.render==='function'){const gpuWarmTarget=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),priorTarget=renderer.getRenderTarget();try{renderer.setRenderTarget(gpuWarmTarget);await renderer.compileAsync(warmScene,view,this.scene);drawNativeWarmStage(renderer,warmScene,view);}finally{renderer.setRenderTarget(priorTarget);gpuWarmTarget.dispose();}}sniper.root.removeFromParent();sniper.root.material.dispose();
   for(const [id,fx]of fxs){fx.group.removeFromParent();fx.reset();fx.group.visible=false;this.pools.set(id,[fx]);}
   // Native skills frequently produce two or more simultaneous pooled bursts.
   // Upload the second copy's vertex buffers before leaving the loading screen.
@@ -60,20 +64,13 @@ export class WeaponVFX{
    for(const id of frequentlyLayered){
     const fx=this.create(id);fx.update(.18);layeredScene.add(fx.group);layered.push([id,fx]);
    }
-   await renderer.compileAsync(layeredScene,camera);
    const target=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),prior=renderer.getRenderTarget();
    try{
-    renderer.setRenderTarget(target);await renderer.compileAsync(layeredScene,camera,this.scene);renderer.render(layeredScene,camera);
-    // More than two overlapping ice segments reach a fresh material after
-    // the pool is exhausted. Its existing shader then links against the
-    // arena's light/fog variant, not this detached scene's warmup variant.
-    // Pre-link that same offscreen program here without an additional draw.
-    const iceStage=new THREE.Scene();
-    iceStage.add(layered.find(([id])=>id==='ice-shatter')[1].group);
-    try{await renderer.compileAsync(iceStage,camera,this.scene);}
-    catch(error){console.warn('Ice shatter arena program prewarm incomplete',error);}
-   }
-   finally{renderer.setRenderTarget(prior);target.dispose();}
+    renderer.setRenderTarget(target);
+    await renderer.compileAsync(layeredScene,view,this.scene);
+    drawNativeWarmStage(renderer,layeredScene,view);
+    await this.warmFrostSegments(renderer,view);
+   }finally{renderer.setRenderTarget(prior);target.dispose();}
   }finally{
    for(const [id,fx] of layered){
     fx.group.removeFromParent();fx.reset();fx.group.visible=false;
@@ -89,12 +86,36 @@ export class WeaponVFX{
   try{await this.restoration.warm(renderer,camera);}catch(error){console.warn('Original Verdant Restoration warmup incomplete',error);}
   return {source:'00GameDevs',effects:fxs.length,numbered};
  }
+ async warmFrostSegments(renderer,view){
+  // A primary and two fusion echoes can request 30 staggered segments.
+  // Reserve the existing maximum concurrent native entries, with the same
+  // density and shard count as the actual eruption instead of the impact burst.
+  const stage=new THREE.Scene(),pool=[];
+  this.pools.set(FROST_POOL,pool);
+  const batchSize=4;
+  for(let i=0;i<ACTIVE_NATIVE_LIMIT;i+=batchSize){
+   const batch=[];
+   try{
+    for(let j=i;j<Math.min(ACTIVE_NATIVE_LIMIT,i+batchSize);j++){
+     const fx=this.create('ice-shatter',FROST_OPTIONS);
+     batch.push(fx);fx.update(.18);stage.add(fx.group);
+    }
+    await renderer.compileAsync(stage,view,this.scene);
+    drawNativeWarmStage(renderer,stage,view);
+    for(const fx of batch){fx.reset();fx.group.visible=false;}
+    pool.push(...batch);
+   }catch(error){for(const fx of batch)fx.dispose();throw error;}
+   finally{stage.clear();}
+  }
+ }
  acquire(id,options={}){
-  if(this.active.length>=24)this.release(this.active[0]);
-  const pool=this.pools.get(id)||[],fx=pool.pop()||this.create(id);this.pools.set(id,pool);
+  if(this.active.length>=ACTIVE_NATIVE_LIMIT)this.release(this.active[0]);
+  const fixed=options===FROST_OPTIONS,poolKey=fixed?FROST_POOL:id;
+  const pool=this.pools.get(poolKey)||[],fx=pool.pop()||this.create(id,fixed?options:undefined);
+  this.pools.set(poolKey,pool);
   fx.detachWeapon?.();fx.reset();fx.group.position.set(0,0,0);fx.group.quaternion.identity();fx.group.scale.setScalar(1);fx.group.visible=true;
-  fx.setOptions({size:1,speed:1,color:options.color||'#a5eaff',...options});
-  const entry={id,fx,age:0,stopAt:Infinity,stopped:false};this.scene.add(fx.group);this.active.push(entry);this.replayed++;return entry;
+  if(!fixed)fx.setOptions({size:1,speed:1,color:options.color||'#a5eaff',...options});
+  const entry={id,fx,poolKey,age:0,stopAt:Infinity,stopped:false};this.scene.add(fx.group);this.active.push(entry);this.replayed++;return entry;
  }
  release(entry){const i=this.active.indexOf(entry);if(i<0)return;this.active.splice(i,1);
   if(entry.waterKey)this.waterStreams.delete(entry.waterKey);
@@ -111,8 +132,9 @@ export class WeaponVFX{
    entry.tideCores.material.dispose();
    entry.tideCores=null;
   }
-  const {id,fx}=entry;fx.detachWeapon?.();fx.group.removeFromParent();fx.group.visible=false;
-  const pool=this.pools.get(id)||[];if(pool.length<3){fx.group.userData.templeIdleSince=performance.now();pool.push(fx);this.pools.set(id,pool);}else fx.dispose();if(this.charger===entry)this.charger=null;
+  const {id,fx,poolKey=id}=entry;fx.detachWeapon?.();fx.group.removeFromParent();fx.group.visible=false;
+  const capacity=poolKey===FROST_POOL?ACTIVE_NATIVE_LIMIT:3;
+  const pool=this.pools.get(poolKey)||[];if(pool.length<capacity){fx.group.userData.templeIdleSince=performance.now();pool.push(fx);this.pools.set(poolKey,pool);}else fx.dispose();if(this.charger===entry)this.charger=null;
  }
  // The local geometry origin of a real held staff (or clam). Unlike
  // a fixed server event origin, this socket follows walking and hand poses.
@@ -242,7 +264,7 @@ export class WeaponVFX{
  advanceIceEruptions(dt){
   for(const cast of this.iceEruptions){cast.age+=dt*1000;
    while(cast.next<cast.segments.length&&cast.segments[cast.next].delayMs<=cast.age){
-    const segment=cast.segments[cast.next++],spell=this.acquire('ice-shatter',{color:'#a7e4ff',size:1,density:.65,quantity:9,speed:1});
+    const segment=cast.segments[cast.next++],spell=this.acquire('ice-shatter',FROST_OPTIONS);
     spell.fx.group.position.fromArray(segment.position);spell.fx.group.position.y+=.28;
     spell.fx.group.rotation.set(0,Math.atan2(cast.forward[0],cast.forward[1]),0);
     spell.fx.update(.02);spell.iceRadius=Math.max(.35,cast.radius/2.5);
@@ -591,7 +613,7 @@ export class WeaponVFX{
  }
  idlePoolGroups(){
   const groups=[];
-  for(const list of this.pools.values())groups.push({kind:'nativeVfx',list,keep:2,idleMs:30000,root:e=>e.group,since:e=>e.group.userData.templeIdleSince,dispose:e=>e.dispose()});
+  for(const [key,list] of this.pools)groups.push({kind:'nativeVfx',list,keep:key===FROST_POOL?ACTIVE_NATIVE_LIMIT:2,idleMs:30000,root:e=>e.group,since:e=>e.group.userData.templeIdleSince,dispose:e=>e.dispose()});
   for(const list of this.orbPools.values())groups.push({kind:'staffOrb',list,keep:2,idleMs:30000,root:e=>e.group,since:e=>e.idleSince,dispose:e=>disposeOwnedVisual(e.group)});
   return groups.concat(this.numberedEffects.idlePoolGroups(),this.particleSkills.idlePoolGroups(),this.signatureEffects.idlePoolGroups(),this.plantUltimates.idlePoolGroups(),this.restoration.idlePoolGroups());
  }

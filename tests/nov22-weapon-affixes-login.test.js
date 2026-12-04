@@ -77,7 +77,8 @@ test('fusion preserves each prefix in acquisition order and inherits 30 percent 
 
 test('login completion no longer references the deleted previousHealHp variable',()=>{
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
- assert.match(main,/joined=true;lastHealVisualAt=0;ui\.enter\(data\)/);
+ assert.match(main,/joined=true;lastHealVisualAt=0;/);
+ assert.match(main,/await warmPlayableScene\(\);[\s\S]*?roomSceneReady=true;ui\.enter\(/);
  assert.doesNotMatch(main,/previousHealHp/);
  assert.match(main,/catch\(error\)\{if\(!joined&&network\.token\)\{network\.close\(\);[^}]*\}ui\.joinError\(error\.message\);\}/);
 });

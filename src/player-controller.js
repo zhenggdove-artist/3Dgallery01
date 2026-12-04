@@ -23,11 +23,13 @@ export class PlayerController{
     root.position.fromArray(PLAYER_SPAWNS[seat]||PLAYER_SPAWNS[0]);root.position.y=arena.groundHeight(root.position.x,root.position.z);this.bind(mobileStick);this.updateCamera(1);
   }
   bind(stick){
-    addEventListener('keydown',e=>{if(!this.enabled||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName))return;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))this.wantedArtworkView=null;this.keys.add(e.code);if(e.code==='Space'&&!e.repeat)this.jump();});
-    addEventListener('keyup',e=>this.keys.delete(e.code));
+    const {signal}=this.inputBindings=new AbortController();
+    const listen=(target,type,handler,options)=>target.addEventListener(type,handler,typeof options==='boolean'?{capture:options,signal}:{...options,signal});
+    listen(globalThis,'keydown',e=>{if(!this.enabled||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName))return;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))this.wantedArtworkView=null;this.keys.add(e.code);if(e.code==='Space'&&!e.repeat)this.jump();});
+    listen(globalThis,'keyup',e=>this.keys.delete(e.code));
     const reset=()=>this.resetInput();
-    for(const event of ['blur','pagehide','orientationchange','gm-mobile-preview-beforechange'])addEventListener(event,reset);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
+    for(const event of ['blur','pagehide','orientationchange','gm-mobile-preview-beforechange'])listen(globalThis,event,reset);
+    listen(document,'visibilitychange',()=>{if(document.hidden)reset();});
      // A-button pointer capture delivers mouse movement to the document,
      // NOT to the game canvas. Listen in CAPTURE phase even when LMB is held.
      // Only one camera handler runs; canvas drag is suppressed while channeling.
@@ -43,7 +45,7 @@ export class PlayerController{
       this.channelMouseLast={x:e.clientX,y:e.clientY};
       this.yaw-=dx/viewScale()/viewWidth()*4;
       this.pitch=THREE.MathUtils.clamp(this.pitch+dy/viewScale()/viewHeight()*2,-1.15,1.4);
-     },true);
+     },{capture:true,signal});
     // A gesture belongs to the pointers that actually started on the canvas.
     // Losing capture or lifting either finger must retire the pinch immediately;
     // otherwise a subsequent SINGLE finger can inherit a stale zoom gesture.
@@ -64,7 +66,7 @@ export class PlayerController{
       const [id,point]=entries[0]||[];
       this.drag=point?{id,x:point.x,y:point.y,yaw:this.yaw,pitch:this.pitch}:null;
     };
-    this.canvas.addEventListener('pointerdown',e=>{
+    listen(this.canvas,'pointerdown',e=>{
       if(e.pointerType==='touch'&&this.nativeCameraActive)return;
       if(!this.enabled||this.status.freeze||e.button>0)return;this.wantedArtworkView=null;
       if(this.pointers.has(e.pointerId)||(e.pointerType==='touch'&&this.pointers.size>=2))return;
@@ -88,7 +90,7 @@ export class PlayerController{
       this.yaw=this.drag.yaw-(e.clientX-this.drag.x)/viewScale()/viewWidth()*4;
       this.pitch=THREE.MathUtils.clamp(this.drag.pitch+(e.clientY-this.drag.y)/viewScale()/viewHeight()*2,-1.15,1.4);
     };
-    this.canvas.addEventListener('pointermove',e=>{
+    listen(this.canvas,'pointermove',e=>{
       if(e.pointerType==='touch'&&this.nativeCameraActive)return;
       moveCamera(e);
     });
@@ -98,8 +100,8 @@ export class PlayerController{
       rebuildCameraGesture();
     };
     for(const event of ['pointerup','pointercancel','lostpointercapture']){
-      this.canvas.addEventListener(event,release);
-      addEventListener(event,release,true);
+      listen(this.canvas,event,release);
+      listen(globalThis,event,release,true);
     }
     // Native TouchList IDs are stable across Safari pointer cancellation.
     // Switch ownership only on a real canvas touchstart, leaving mouse and
@@ -149,9 +151,15 @@ export class PlayerController{
       if(!this.pointers.size)this.nativeCameraActive=false;
     };
     for(const event of ['touchstart','touchmove','touchend','touchcancel'])
-      addEventListener(event,reconcileTouches,{capture:true,passive:true});
-    this.canvas.addEventListener('wheel',e=>{if(!this.enabled)return;e.preventDefault();this.wantedArtworkView=null;this.distance=THREE.MathUtils.clamp(this.distance+e.deltaY*.015,3,50);},{passive:false});
+      listen(globalThis,event,reconcileTouches,{capture:true,passive:true});
+    listen(this.canvas,'wheel',e=>{if(!this.enabled)return;e.preventDefault();this.wantedArtworkView=null;this.distance=THREE.MathUtils.clamp(this.distance+e.deltaY*.015,3,50);},{passive:false});
     if(stick)this.mobileStick=bindMobileStick(stick,{enabled:()=>this.enabled,write:(x,y)=>{if(Math.hypot(x,y)>.1)this.wantedArtworkView=null;this.move.set(x,y);}});
+  }
+  dispose(){
+    this.inputBindings?.abort();
+    this.setEnabled(false);
+    this.mobileStick?.dispose();
+    this.mobileStick=null;
   }
   jump(){if(this.paintFlight)return;if(this.awaitingSpawn||this.vortexSpin||this.panBlastFlight||!this.enabled||this.status.freeze||this.status.root||this.status.confuse||performance.now()<(this.stunUntil||0)||this.role!=='fighter')return;if(this.stats.impulse){const now=performance.now();if(now-(this.lastFlap||-Infinity)<this.stats.flapMs||this.root.position.y>=64)return;this.lastFlap=now;if(this.grounded)this.jumpVelocity.copy(this.direction).multiplyScalar(this.speed);this.walkOffMomentum=false;this.grounded=false;this.velocityY=this.stats.impulse*this.stats.jump;this.onJump?.();return;}if(!this.grounded)return;this.fallStartY=this.root.position.y;this.walkOffMomentum=false;this.grounded=false;this.velocityY=10*this.stats.jump;this.onJump?.();this.jumpVelocity.copy(this.direction).multiplyScalar(this.speed);}
   setPaintFlight(active){

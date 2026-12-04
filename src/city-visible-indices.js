@@ -4,18 +4,31 @@ import {repackVisibleSpans,StableSpanStream,flushStableRanges} from './visible-s
 // candidate leaf uses the original Three.js intersectsBox predicate; pruning
 // a parent is safe because it encloses every child, including deformation.
 export class CityVisibilityTree{
- constructor(boxes){
-  this.boxes=boxes;const build=ids=>{
+ constructor(boxes,{mutable=false}={}){
+  this.boxes=boxes;this.leaves=mutable?new Array(boxes.length):null;
+  const build=(ids,parent=null)=>{
    if(!ids.length)return null;
    const bounds=new THREE.Box3().makeEmpty();
    for(const i of ids)bounds.union(boxes[i]);
-   if(ids.length<=8)return {bounds,ids};
+   if(ids.length<=8){
+    const leaf={bounds,ids,parent};
+    if(this.leaves)for(const i of ids)this.leaves[i]=leaf;
+    return leaf;
+   }
    const axis=(bounds.max.x-bounds.min.x)>=(bounds.max.z-bounds.min.z)?'x':'z';
    ids.sort((a,b)=>(boxes[a].min[axis]+boxes[a].max[axis])-(boxes[b].min[axis]+boxes[b].max[axis]));
    const mid=ids.length>>1;
-   return {bounds,left:build(ids.slice(0,mid)),right:build(ids.slice(mid))};
+   const node={bounds,parent};
+   node.left=build(ids.slice(0,mid),node);node.right=build(ids.slice(mid),node);
+   return node;
   };
   this.root=build(boxes.map((_,i)=>i));
+ }
+ updateBox(index,box){
+  const leaf=this.leaves[index];this.boxes[index]=box;
+  leaf.bounds.makeEmpty();
+  for(const id of leaf.ids)leaf.bounds.union(this.boxes[id]);
+  for(let node=leaf.parent;node;node=node.parent)node.bounds.copy(node.left.bounds).union(node.right.bounds);
  }
  mark(frustum,out,leafBoxes=this.boxes){
   out.fill(0);let tests=0;
@@ -71,9 +84,12 @@ export class CityVisibleIndices{
   }
   // Diagonal corner displacement <= sqrt(2)*2.65, shear <= .35,
   // plus shake. Hidden faces are moved down to -120 by the existing system.
+  const intactBoxes=Array.from(bounds.values(),box=>box.clone());
   for(const box of bounds.values()){box.expandByScalar(8);box.min.y=Math.min(-128,box.min.y);}
-  const boxIndices=new Map();this.boxes=[];for(const box of bounds.values()){boxIndices.set(box,this.boxes.length);this.boxes.push(box);}this.visibleBoxes=new Uint8Array(this.boxes.length);this.visibleBoxes.fill(1);this.requiredBoxes=new Uint8Array(this.boxes.length);this.visibilityTree=new CityVisibilityTree(this.boxes);this.weights=new Uint32Array(this.boxes.length);this.covered=0;this.stats={repacks:0,copiedBytes:0,dirtyBytes:0};this.nextSpans=[];
-   for(let start=0;start<this.source.length;){
+  const boxIndices=new Map();this.boxes=[];for(const box of bounds.values()){boxIndices.set(box,this.boxes.length);this.boxes.push(box);}this.visibleBoxes=new Uint8Array(this.boxes.length);this.visibleBoxes.fill(1);this.requiredBoxes=new Uint8Array(this.boxes.length);this.weights=new Uint32Array(this.boxes.length);this.covered=0;this.stats={repacks:0,copiedBytes:0,dirtyBytes:0};this.nextSpans=[];
+  this.intactBoxes=intactBoxes;this.resetLotBounds();
+  this.boxIndexByLot=new Map(Array.from(bounds,([id,box])=>[id,boxIndices.get(box)]));
+  for(let start=0;start<this.source.length;){
    const id=ids.getX(this.source[start]);let end=start+3;
    while(end<this.source.length&&ids.getX(this.source[end])===id)end+=3;
    const box=bounds.get(id);const boxIndex=boxIndices.get(box)??-1;this.runs.push({start,end,view:this.source.subarray(start,end),box,boxIndex,active:true});if(boxIndex>=0){this.weights[boxIndex]+=end-start;this.covered+=end-start;}start=end;
@@ -82,6 +98,16 @@ export class CityVisibleIndices{
   // Rendering compaction must not change picking/raycast results. The full
   // CPU index view is restored for raycasts only; never uploaded to the GPU.
   if(mesh){const raycast=mesh.raycast,full=new THREE.BufferAttribute(this.source,1);mesh.raycast=function(raycaster,hits){const draw=geometry.drawRange,count=draw.count,start=draw.start,renderIndex=geometry.index;geometry.index=full;geometry.setDrawRange(0,full.count);try{return raycast.call(this,raycaster,hits);}finally{geometry.index=renderIndex;geometry.setDrawRange(start,count);}};}
+ }
+ markLotDeformed(lotId){
+  const i=this.boxIndexByLot.get(lotId);
+  if(i===undefined||this.currentBoxes[i]===this.boxes[i])return false;
+  this.visibilityTree.updateBox(i,this.boxes[i]);
+  return true;
+ }
+ resetLotBounds(){
+  this.currentBoxes=this.intactBoxes.slice();
+  this.visibilityTree=new CityVisibilityTree(this.currentBoxes,{mutable:true});
  }
  prepare(frustum,guard=null){
   let changed=false,uncovered=false,needed=0;
@@ -98,7 +124,7 @@ export class CityVisibleIndices{
   if(guard&&!uncovered&&needed>=this.covered*.90)return;
   let covered=needed;
   if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length;i++){
-   if(!required[i]&&covered+this.weights[i]<=limit&&guard.intersectsBox(this.boxes[i])){required[i]=1;covered+=this.weights[i];}
+   if(!required[i]&&covered+this.weights[i]<=limit&&guard.intersectsBox(this.currentBoxes[i])){required[i]=1;covered+=this.weights[i];}
   }}
   let same=true;for(let i=0;i<required.length;i++)if(required[i]!==this.visibleBoxes[i]){same=false;break;}
   if(same)return;

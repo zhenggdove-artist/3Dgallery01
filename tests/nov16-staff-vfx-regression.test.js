@@ -99,3 +99,21 @@ test('repeated server pulses do not restart the moving water stream',()=>{
  vfx.dispose();root.removeFromParent();
  assert.equal(scene.children.length,0);
 });
+
+test('three overlapping frost ultimates reuse the exact eruption layout without a cold allocation',async()=>{
+ const scene=new THREE.Scene(),vfx=new WeaponVFX(scene),item=itemById('frost-5');
+ let warmDraws=0;
+ await vfx.warmFrostSegments({compileAsync:async()=>{},render:stage=>{warmDraws+=stage.children.length;}},new THREE.PerspectiveCamera());
+ assert.equal(warmDraws,24);
+ const created=vfx.created;
+ const segments=Array.from({length:10},(_,i)=>({position:[4,0,7+i],delayMs:i*140}));
+ for(let i=0;i<3;i++)vfx.play({...attack(item),ultimate:true,fusionEcho:i>0,area:{mode:'area',radius:4,segments}},item);
+ for(let i=0;i<10;i++)vfx.advanceIceEruptions(.141);
+ assert.equal(vfx.replayed,30);
+ assert.equal(vfx.created,created);
+ assert.equal(vfx.active.length,24);
+ assert.equal(vfx.iceEruptions.length,0);
+ assert.ok(vfx.active.every(({fx})=>fx.settings.density===.65&&fx.settings.quantity===9));
+ vfx.dispose();
+ assert.equal(scene.children.length,0);
+});

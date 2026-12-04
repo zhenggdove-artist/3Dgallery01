@@ -59,12 +59,16 @@ export function bindPlantHover({canvas,camera,arena,controller,ui}){
   label.style.left=Math.max(8,Math.min(viewWidth()-label.offsetWidth-8,viewClientX(e.clientX)+16))+'px';
   label.style.top=Math.max(8,Math.min(viewHeight()-label.offsetHeight-8,viewClientY(e.clientY)+20))+'px';
  }
- canvas.addEventListener('pointermove',e=>{if(e.buttons)return;if(performance.now()-last<45)return;last=performance.now();const hit=pick(e);pointerUntil=hit?last+700:0;show(e,hit);});
+ canvas.addEventListener('pointermove',e=>{
+  if(down?.id===e.pointerId&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>12)down.moved=true;
+  if(e.buttons)return;if(performance.now()-last<45)return;last=performance.now();const hit=pick(e);pointerUntil=hit?last+700:0;show(e,hit);
+ });
  canvas.addEventListener('pointerdown',e=>{down={id:e.pointerId,x:e.clientX,y:e.clientY};});
  canvas.addEventListener('pointerup',e=>{
-  const moved=!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>12;down=null;
+  const moved=!down||down.id!==e.pointerId||down.moved||Math.hypot(e.clientX-down.x,e.clientY-down.y)>12;down=null;
+  if(moved)return;
   const hit=pick(e);if(hit)show(e,hit);
-  if(moved||!hit)return;
+  if(!hit)return;
   ui.showPlantList(hit.entry?.id);
  });
  canvas.addEventListener('pointercancel',()=>{down=null;hide();});

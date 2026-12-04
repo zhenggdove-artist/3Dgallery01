@@ -74,6 +74,7 @@ attribute float aAngle;
 attribute float aPhase;
 attribute float aShade;
 uniform float uTime;
+uniform vec2 uMeadowFade;
 uniform float uGrassLength;
 uniform float uPlantWidth;
 uniform float uWindSpeed;
@@ -120,6 +121,15 @@ void main(){
  }
  vec2 bend=(wind+trample)*t*t;
  vec3 p=vec3(aOffset.x+blade.x+bend.x,.014+t*aHeight*uGrassLength*(1.-min(.48,pressure*.34*uPushStrength)*t),aOffset.y+blade.y+bend.y);
+ if(uMeadowFade.y>0.){
+  vec2 fromEye=aOffset-cameraPosition.xz;
+  float distanceSquared=dot(fromEye,fromEye);
+  if(distanceSquared>uMeadowFade.x*uMeadowFade.x){
+   float retention=1.-smoothstep(uMeadowFade.x,uMeadowFade.y,sqrt(distanceSquared));
+   p.xz=mix(aOffset,p.xz,retention);
+   p.y=mix(.014,p.y,retention);
+  }
+ }
  vHeight=t;vShade=aShade;vWind=length(wind+trample);vLeafEdge=uv.x;
  vec4 eye=modelViewMatrix*vec4(p,1.);vFogDepth=-eye.z;gl_Position=projectionMatrix*eye;
 }`;
@@ -167,6 +177,10 @@ void main(){
 }`;
 const GRASS_TILE=24,GRASS_BOUND_PAD=13;
 export const MEADOW_COUNTS=Object.freeze({mobile:37500,desktop:97500,outerMobile:110000,outerDesktop:250000});
+function tileWithinMeadowRange(tile,x,z,radius){
+ const dx=Math.max(tile.minX-x,0,x-tile.maxX),dz=Math.max(tile.minZ-z,0,z-tile.maxZ);
+ return dx*dx+dz*dz<radius*radius;
+}
 // The shader only pushes a blade if its root is within uPushRadius of a
 // player. Count only players that could influence this tile, using a padded
 // rectangle (never an approximate distance to its center). The old global
@@ -262,7 +276,7 @@ class GrassVisibility{
   }
   this.repack();this.lastView=null;
  }
- prepare(frustum,length,pad,influence=null,guard=null,lodContext=null){
+ prepare(frustum,length,pad,influence=null,guard=null,lodContext=null,fade=null){
   let needed=0,uncovered=false,pushTiles=0;
   const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad||this.basePad!==influence?.basePad||this.perPlayerPad!==influence?.perPlayerPad;
   const influenceChanged=this.influenceRevision!==influence?.revision||this.influenceRadius!==influence?.radius||boundsChanged;
@@ -287,6 +301,7 @@ class GrassVisibility{
   this.tileTree.mark(frustum,this.next,this.exactBoxes);
   for(let i=0;i<this.boxes.length;i++){
    const tile=this.boxes[i];if(tile.pushes)pushTiles++;
+   if(this.next[i]&&fade&&!tileWithinMeadowRange(tile,fade.x,fade.z,fade.radius))this.next[i]=0;
    if(this.next[i]){needed+=tile.count;uncovered||=!this.active[i];}
   }
   this.boundsLength=length;this.boundsPad=pad;this.basePad=influence?.basePad;this.perPlayerPad=influence?.perPlayerPad;
@@ -299,7 +314,7 @@ class GrassVisibility{
   // Limit speculative triangles to 10% of required instances.
   let covered=needed;
   if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length;i++){
-   const tile=this.boxes[i];if(!this.next[i]&&covered+tile.count<=limit&&guard.intersectsBox(tile.box)){this.next[i]=1;covered+=tile.count;}
+   const tile=this.boxes[i];if(!this.next[i]&&covered+tile.count<=limit&&guard.intersectsBox(tile.box)&&(!fade||tileWithinMeadowRange(tile,fade.x,fade.z,fade.radius))){this.next[i]=1;covered+=tile.count;}
   }}
   let changed=false;for(let i=0;i<this.active.length;i++)if(this.active[i]!==this.next[i]){changed=true;break;}
   if(changed)this.active.set(this.next);this.covered=covered;
@@ -375,13 +390,16 @@ export function meadowGroundTexture(size=512){
  const t=new THREE.DataTexture(bytes,size,size,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
 export class GrassField{
- constructor(scene,{mobile=false,count,lod=false,stable=false}={}){
+ constructor(scene,{mobile=false,count,lod=false,stable=false,distantMeadow=false}={}){
   this.count=count??(mobile?MEADOW_COUNTS.mobile:MEADOW_COUNTS.desktop);
+  this.distantMeadow=distantMeadow;
+  this.meadowFade={value:new THREE.Vector2()};
   const geo=bladeGeometry(),seed=grassPositions(this.count);
   this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,
    uniforms:{uTime:{value:0},uPlayers:{value:positions},uPlayerCount:{value:0},uPlayerBounds:{value:new THREE.Vector4()},uDistanceFogColor:{value:new THREE.Color()},uDistanceFogDensity:{value:0},uGrassLength:{value:1},uPlantWidth:{value:1},uWindSpeed:{value:1},uWindStrength:{value:1},uPushRadius:{value:2.4},uPushStrength:{value:1},uGrassDelta:{value:new THREE.Vector3()}}});
+  material.uniforms.uMeadowFade=this.meadowFade;
   this.mesh=new THREE.Mesh(geo,material);this.mesh.name='JS procedural wind and footsteps grass';this.mesh.frustumCulled=false;
   scene.add(this.mesh);
   // Match central grass with living wind/trample blades across every street,
@@ -412,9 +430,10 @@ export class GrassField{
   // Continuous terrain underneath the 3D meadow, with naturally exposed soil.
   this.groundTexture=meadowGroundTexture();
   this.canopy=new THREE.Mesh(new THREE.CircleGeometry(CITY_INNER_RADIUS,128),new THREE.ShaderMaterial({
-   uniforms:{uMeadowDelta:{value:new THREE.Vector3()},uFloorDelta:{value:new THREE.Vector3()},uGround:{value:this.groundTexture},uSoilExposure:{value:.4},uDistanceFogColor:material.uniforms.uDistanceFogColor,uDistanceFogDensity:material.uniforms.uDistanceFogDensity},
+   uniforms:{uMeadowDelta:{value:new THREE.Vector3()},uFloorDelta:{value:new THREE.Vector3()},uGround:{value:this.groundTexture},uSoilExposure:{value:.4},uDistanceFogColor:material.uniforms.uDistanceFogColor,uDistanceFogDensity:material.uniforms.uDistanceFogDensity,uMeadowFade:this.meadowFade,uGrassDelta:material.uniforms.uGrassDelta,uDistantCover:{value:0}},
    vertexShader:`varying vec2 grassPoint;varying float vFogDepth;void main(){grassPoint=position.xy;vec4 eye=modelViewMatrix*vec4(position,1.);vFogDepth=-eye.z;gl_Position=projectionMatrix*eye;}`,
    fragmentShader:`precision highp float;varying vec2 grassPoint;uniform vec3 uMeadowDelta;uniform vec3 uFloorDelta;uniform sampler2D uGround;uniform float uSoilExposure;
+    uniform vec2 uMeadowFade;uniform vec3 uGrassDelta;uniform float uDistantCover;
     varying float vFogDepth;
 uniform vec3 uDistanceFogColor;
 uniform float uDistanceFogDensity;
@@ -427,6 +446,12 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
      soil=mix(soil,vec3(.48,.44,.35),fine.b*.65)+uFloorDelta;
      vec3 moss=mix(vec3(.065,.12,.034),vec3(.24,.32,.10),fine.r)+uMeadowDelta;
      vec3 col=mix(soil,moss,cover);
+     if(uDistantCover>0.){
+      float distanceToEye=length(grassPoint-vec2(cameraPosition.x,-cameraPosition.z));
+      float fade=smoothstep(uMeadowFade.x,uMeadowFade.y,distanceToEye)*uDistantCover;
+      vec3 distantMoss=mix(vec3(.11,.24,.065),vec3(.29,.43,.16),mix(fine.r,macro.r,.65))+uMeadowDelta+uGrassDelta*.5;
+      col=mix(col,mix(soil,distantMoss,.58+cover*.36),fade);
+     }
      gl_FragColor=vec4(distanceFog(clamp(col,0.,1.)),1.);
     }`,side:THREE.DoubleSide,depthWrite:true}));
   this.canopy.name='Continuous dense grass canopy';
@@ -434,6 +459,11 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   this.outerCanopy=new THREE.Mesh(new THREE.RingGeometry(CITY_INNER_RADIUS-.25,CITY_OUTER_RADIUS+1,192),this.canopy.material);
   this.outerCanopy.name='Full city meadow and textured natural soil';
   this.outerCanopy.rotation.x=-Math.PI/2;this.outerCanopy.position.y=.007;scene.add(this.outerCanopy);
+  for(const [ground,grass] of [[this.canopy,this.mesh],[this.outerCanopy,this.outerMesh]])ground.onBeforeRender=()=>{
+   const material=ground.material;
+   material.uniforms.uDistantCover.value=this.distantMeadow&&grass.visible?this.grassDensity:0;
+   material.uniformsNeedUpdate=true;
+  };
   // The grass edge meets the full-sphere nebula directly. No ocean or horizon mesh.
   this.influenceRevision=0;this.tileInfluence={players:positions,count:0,radius:0,basePad:0,perPlayerPad:0,revision:0};
   this.visibilityPairs=[[this.mesh,this.innerVisibility],[this.outerMesh,this.outerVisibility],[this.flowerMesh,this.flowerVisibility],[this.outerFlowerMesh,this.outerFlowerVisibility]];
@@ -456,6 +486,8 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   }
   const frustum=this.visibilityFrustum??=new THREE.Frustum();
   const guardMatrix=this.visibilityGuardMatrix??=new THREE.Matrix4(),guardFrustum=this.visibilityGuardFrustum??=new THREE.Frustum();
+  const fade=this.distantMeadow?(this.fadeView??={x:0,z:0,radius:0}):null;
+  if(fade){const eye=sharedView?.eye||camera.position;fade.x=eye.x;fade.z=eye.z;fade.radius=this.meadowFade.value.y;}
   for(const [mesh,data] of this.visibilityPairs){
    if(!mesh.visible||data.density===0)continue;
    const u=mesh.material.uniforms,length=u.uGrassLength.value;
@@ -468,16 +500,16 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
    const influence=this.tileInfluence;
    influence.count=u.uPlayerCount.value;influence.radius=u.uPushRadius.value;influence.revision=this.influenceRevision;
    influence.basePad=basePad;influence.perPlayerPad=perPlayerPad;
-   const unchanged=data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad&&data.basePad===basePad&&data.perPlayerPad===perPlayerPad&&data.influenceRevision===influence.revision&&data.influenceRadius===influence.radius&&data.lastPixelHeight===pixelHeight;
+   const unchanged=data.lastView?.equals(local)&&data.lastLength===length&&data.lastPad===pad&&data.basePad===basePad&&data.perPlayerPad===perPlayerPad&&data.influenceRevision===influence.revision&&data.influenceRadius===influence.radius&&data.lastPixelHeight===pixelHeight&&data.lastMeadowRadius===fade?.radius;
    // V214: preserve the already-uploaded conservative visibility set across
    // pauses. Exact compaction at rest discards the guard and forces GPU
    // uploads again when the player resumes turning. No visible tile is deferred.
    if(unchanged)continue;
-   (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;data.lastPixelHeight=pixelHeight;
+   (data.lastView??=new THREE.Matrix4()).copy(local);data.lastLength=length;data.lastPad=pad;data.lastPixelHeight=pixelHeight;data.lastMeadowRadius=fade?.radius;
    // Identity world transforms share the exact camera frustum.
    const identity=local.equals(view),exact=identity?worldFrustum:frustum.setFromProjectionMatrix(local);
    const guard=identity&&sharedView?.guardFrustum?sharedView.guardFrustum:visibilityGuard(local,guardMatrix,guardFrustum);
-   data.prepare(exact,length,pad,influence,guard,data.lod?{camera,pixelHeight,uniforms:u}:null);
+   data.prepare(exact,length,pad,influence,guard,data.lod?{camera,pixelHeight,uniforms:u}:null,fade);
   }
  }
  setDistanceFog(fog){const u=this.mesh.material.uniforms;fog.color.getRGB(u.uDistanceFogColor.value,THREE.SRGBColorSpace);u.uDistanceFogDensity.value=fog.density;}
@@ -486,6 +518,8 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   const grass=this.mesh.material.uniforms,canopy=this.canopy.material.uniforms;
   grass.uGrassLength.value=s.grassLength;grass.uPlantWidth.value=s.grassWidth;
   grass.uWindSpeed.value=s.windSpeed;grass.uWindStrength.value=s.windStrength;grass.uPushRadius.value=s.grassPushRadius;grass.uPushStrength.value=s.grassPushStrength;
+  this.grassDensity=s.grassDensity;
+  if(this.distantMeadow){const detail=Math.max(1,s.grassLength,s.flowerSize);this.meadowFade.value.set(72*detail,105*detail);}
   this.innerVisibility.setDensity(s.grassDensity);this.outerVisibility.setDensity(s.grassDensity);
   this.flowerVisibility.setDensity(s.flowerDensity);this.outerFlowerVisibility.setDensity(s.flowerDensity);
   const flowers=this.flowerMesh.material.uniforms;flowers.uGrassLength.value=s.flowerSize;flowers.uPlantWidth.value=s.flowerSize;

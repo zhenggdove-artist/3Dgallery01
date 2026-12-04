@@ -91,7 +91,7 @@ export class CollectorView{
   root.scale.setScalar(COLLECTOR_VISUAL_SCALE);
   const ring=new THREE.Mesh(
    new THREE.RingGeometry(COLLECTOR_RADIUS-.14,COLLECTOR_RADIUS,64),
-   new THREE.MeshBasicMaterial({color:'#f8d489',side:THREE.DoubleSide,transparent:true,opacity:.65,depthWrite:false})
+   new THREE.MeshBasicMaterial({color:'#f8d489',side:THREE.DoubleSide,transparent:true,opacity:.65,depthWrite:false,forceSinglePass:true})
   );
   ring.rotation.x=-Math.PI/2;
   ring.position.y=.08/COLLECTOR_VISUAL_SCALE;
@@ -125,7 +125,6 @@ export class CollectorView{
   this.showTaunt(shot.taunt);
   // Keep the warning-shot tracer visually attached to the enlarged hand,
   // rather than the server's pre-enlargement muzzle height.
-  this.root.updateMatrixWorld(true);
   const from=this.gunBone?
     this.gunBone.getWorldPosition(new THREE.Vector3()):
     this.root.localToWorld(new THREE.Vector3(.49,1.15,.30));
@@ -213,7 +212,6 @@ export class CollectorView{
   this.muzzle.visible=now<this.flashUntil&&firing;
   if(!firing){this.root.rotation.y=0;return;}
   // Follow the animated RightHand bone without a second humanoid model.
-  this.root.updateMatrixWorld(true);
   if(this.gunBone){
    this.gunBone.getWorldPosition(this.tmpHand);
    this.root.worldToLocal(this.tmpHand);
