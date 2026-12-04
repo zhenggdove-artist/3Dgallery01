@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {GifCompositor,parseArtworkGif} from '../src/shared/artwork-gif.js';
+import {GifCompositor} from '../src/shared/artwork-gif.js';
 import {createArtworkVideo,artworkVideoOwners,releaseArtworkVideo,setArtworkVideoPlaying,updateArtworkVideoFrame,videoScratchDiagnostics} from '../src/artwork-video-view.js';
 import {RenderMemoryManager} from '../src/render-residency.js';
 
@@ -43,7 +43,7 @@ test('removed or hidden video metadata jobs are cancelled before native extracti
   assert.ok(finish);assert.equal(videoScratchDiagnostics().queuedExtractions,1);
   updateArtworkVideoFrame(sb,false);assert.equal(videoScratchDiagnostics().queuedExtractions,0);
   assert.ok(videoScratchDiagnostics().cancelledExtractions>=1);assert.equal(started,3);
-  await sb.capture;await turn();assert.equal(sb.ready,null);assert.equal(sb.copyFailures,0);
+  await assert.rejects(sb.capture,/Video frame superseded/);await turn();assert.equal(sb.ready,null);assert.equal(sb.copyFailures,0);
   blocked=false;finish();await sa.capture;await turn();assert.equal(updateArtworkVideoFrame(sa,true),true);
   assert.equal(sa.texture.image.data[0],11);assert.equal(started,3);
  }finally{finish?.();releaseArtworkVideo(rootA);releaseArtworkVideo(rootB);for(const [k,value] of Object.entries(prior)){if(value===undefined)delete globalThis[k];else globalThis[k]=value;}}
