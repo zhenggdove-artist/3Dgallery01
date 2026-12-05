@@ -365,7 +365,7 @@ try{
  iphoneDiag?.mark('hud-context-created');await candidate.warm();
  if(candidate.contextLost||candidate.renderer.getContext().isContextLost())throw Error('HUD context lost during warmup');
  candidate.mount();vitalModels=candidate;iphoneDiag?.mark('hud-warm-done',performance.now()-hudStart);
-}catch(error){candidate?.dispose();vitalModels=null;iphoneDiag?.mark(candidate?'hud-warm-failed':'hud-context-failed');console.warn('HUD unavailable; retaining DOM vitals',error);}
+}catch(error){candidate?.dispose();vitalModels=null;document.getElementById('vitals').classList.add('vital-models-fallback');iphoneDiag?.mark(candidate?'hud-warm-failed':'hud-context-failed');console.warn('HUD unavailable; retaining DOM vitals',error);}
 timings.hudMs=performance.now()-hudStart;timings.assetsMs+=timings.hudMs;timings.totalMs=performance.now()-started;ui.setLoading(1,'100% · Ready');assetsReady=true;ui.ready();iphoneDiag?.mark('entry-ready',timings.totalMs);void initializeGoogleAuth();}
   catch(error){iphoneDiag?.mark('boot-failed');console.error(error);ui.setLoading(0,'Loading failed · reload to retry: '+error.message);ui.joinError(error.message);}
 }
