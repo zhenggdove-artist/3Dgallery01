@@ -1,4 +1,4 @@
-# V285 r397 — isolate startup HUD context overlap
+# V285 r398 — isolate startup HUD context overlap
 Baseline V284 r395 3a6e47b1ae5a36afe625d06a43e354ed90d0364a. V284 preview and production CI passed but user reports immediate iPhone crash persists. The only supplied device trace remains V283 ending at vfx-warm-start 6074 ms. It does not prove the process was killed during VFX or identify the cause. The V284 trace is missing.
  
 ## Single runtime intervention
@@ -12,3 +12,6 @@ Do not combine fence rollback, vendor geometry sharing, particle batching or pro
 
 ## r397 upload readback compatibility
 Two browser-smoke attempts failed with ERR_ABORTED for the artwork media URL, with a successful 206 prefix request and subsequent 200 artwork retrieval. The existing prefix reader cancels before observing EOF even for an exact-length range. r397 consumes EOF for 206 with exact Content-Length, preserves bounded cancellation for 200 or larger/unknown ranges, and rejects unexpected extra chunks. Existing end-to-end request-failure assertions are unchanged. This is a targeted suspected source of the CI error, not an established iPhone crash cause.
+
+## r398 recovery qualification
+r397 exact-head full Temple regression and preview succeeded (including prior artwork ERR_ABORTED); Chromium idle failed due to an app-requested context loss/restoration. At session 213298 ms, recovery-trigger recorded 2 pending, oldest fence 1050 ms, last successful submission only 461 ms earlier. recovery-request followed at 213299, main-context-lost at 214623, restored at 214665. This proves intentional reset, not a browser process crash or permanent GPU stall. Restore the narrowly scoped, previously tested foreground observation guard from 436bb9a2c8c72e35db19153bd492e877ff2ebe4d: measure bounded consecutive full-queue timeout observations, not elapsed fence age; interrupt on visibility changes without dropping fences. Maintain two in-flight fences, original logic cadence and recovery once confirmed. Restore all previous queue regression tests and add the recorded 1050/461-ms scenario. No weakening of actual idle assertions. No new recurring work or visual changes. This addresses the demonstrated recovery path, not a confirmed cause of iPhone process termination.
