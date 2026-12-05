@@ -19,7 +19,7 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V284-diag-r395');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V285-diag-r398');
  }
 });
 test('bounded two-run record and privacy-safe numeric payload',()=>{
@@ -33,8 +33,8 @@ test('storage failure is nonfatal; main canvas only; visibility persisted flag',
 test('rare and once prevent repeated writes',()=>{
  const x=start({preview:true});x.diag.rare('attack-input');x.diag.rare('attack-input');x.diag.once('first-walk');x.diag.once('first-walk');const e=JSON.parse(x.storage.get(key)).current.events;assert.equal(e.filter(v=>v[1]==='attack-input').length,1);assert.equal(e.filter(v=>v[1]==='first-walk').length,1);
 });
-test('previous V280/V281/V283/V284 diagnostic survives upgrade and is bounded',()=>{
- for(const version of ['V280-diag-r390','V281-diag-r392','V283-diag-r393','V284-diag-r395']){
+test('previous V280/V281/V283/V284/V285 diagnostic survives upgrade and is bounded',()=>{
+ for(const version of ['V280-diag-r390','V281-diag-r392','V283-diag-r393','V284-diag-r395','V285-diag-r398']){
   const storage=new Map([[key,JSON.stringify({current:{version,sha:'production',started:1796467564000,events:[[20000,'art-video-timeout',0,1]]}})]]);
   const x=start({preview:true,storage});const previous=JSON.parse(x.diag.snapshot('previous')).session;
   assert.equal(previous.version,version);assert.equal(previous.events[0][1],'art-video-timeout');assert.equal(previous.started,1796467564000);assert.ok(storage.get(key).length<=4096);

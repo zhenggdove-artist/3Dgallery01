@@ -8,11 +8,63 @@ try{
  const errors=[],crashes=[],navigations=[];
  page.on('pageerror',e=>errors.push(e.message));page.on('crash',()=>crashes.push('crash'));
  page.on('framenavigated',f=>{if(f===page.mainFrame())navigations.push(f.url());});
- await page.addInitScript(()=>{localStorage.setItem('temple-backend-url','http://127.0.0.1:8787');window.idleContextEvents=[];for(const name of ['webglcontextlost','webglcontextrestored'])document.addEventListener(name,e=>{if(e.target?.id==='game')idleContextEvents.push(name);},true);});
+ await page.addInitScript(()=>{localStorage.setItem('temple-backend-url','http://127.0.0.1:8787');window.idleContextEvents=[];window.bootStages=[];
+ // Test-only observation of the existing bounded opt-in recorder. The game
+ // has no additional listener, timer, traversal or persistent diagnostic.
+ const save=Storage.prototype.setItem;
+ Storage.prototype.setItem=function(key,value){
+  const result=save.call(this,key,value);
+  if(key==='temple-iphone-diag-v1'&&bootStages.length<256){
+   const event=JSON.parse(value).current?.events?.at(-1);
+   if(event)bootStages.push(event[1]);
+  }
+  return result;
+ };for(const name of ['webglcontextlost','webglcontextrestored'])document.addEventListener(name,e=>{if(e.target?.id==='game')idleContextEvents.push(name);},true);});
  const started=Date.now();await page.goto(base+'/?iphoneDiag=1',{waitUntil:'domcontentloaded',timeout:120000});
  const snapshot=async(label)=>{const result=await page.evaluate(()=>({events:JSON.parse(window.templeIphoneDiag.snapshot('current')).session.events,ready:document.body.classList.contains('ready'),contexts:window.idleContextEvents,submission:window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt||0}));console.log(engine+' '+label+' '+JSON.stringify(result));assert.deepEqual(crashes,[]);assert.deepEqual(errors,[]);assert.deepEqual(result.contexts,[]);assert.equal(navigations.length,1,'unexpected navigation/reload');return result;};
  await wait(Math.max(0,90000-(Date.now()-started)));await snapshot('navigation-90s');
  await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,null,{timeout:180000});
+ const boot=await page.evaluate(()=>{
+  const vfx=templeTest.arena.presentation.vfx;
+  // Account only reachable CPU array buffers, unique object identities and
+  // texture count. This is not VRAM, JS heap or native decoder memory.
+  const assets=[...vfx.pools].map(([key,list])=>({name:'native:'+key,list,root:e=>e.group}));
+  assets.push(...Array.from(vfx.numberedEffects.prewarmed,([key,list])=>({name:'numbered:'+key,list,root:e=>e.group})));
+  const other=vfx.idlePoolGroups().filter(g=>g.kind!=='nativeVfx'&&g.kind!=='numberedVfx');
+  for(const kind of new Set(other.map(g=>g.kind))){
+   const groups=other.filter(g=>g.kind===kind);
+   assets.push({name:kind,list:groups.flatMap(g=>g.list.map(e=>g.root(e))),root:e=>e});
+  }
+  const allBuffers=new Set(),allGeo=new Set(),allMat=new Set(),allTex=new Set();
+  const bytes=set=>Array.from(set).reduce((n,b)=>n+b.byteLength,0);
+  const rows=assets.map(asset=>{
+   const buffers=new Set(),geos=new Set(),mats=new Set(),tex=new Set();
+   const add=a=>{const b=a?.buffer;if(b&&typeof b.byteLength==='number'){buffers.add(b);allBuffers.add(b);}};
+   const texture=t=>{if(t?.isTexture){tex.add(t);allTex.add(t);add(t.image?.data);}};
+   for(const entry of asset.list)asset.root(entry)?.traverse(node=>{
+    const g=node.geometry;
+    if(g){geos.add(g);allGeo.add(g);add(g.index?.array);for(const a of Object.values(g.attributes||{}))add(a.array||a.data?.array);
+     for(const attributes of Object.values(g.morphAttributes||{}))for(const a of attributes)add(a.array||a.data?.array);}
+    add(node.instanceMatrix?.array);add(node.instanceColor?.array);
+    for(const m of Array.isArray(node.material)?node.material:node.material?[node.material]:[]){
+     mats.add(m);allMat.add(m);
+     for(const value of Object.values(m))texture(value);
+     for(const u of Object.values(m.uniforms||{}))texture(u?.value);
+    }
+   });
+   return {name:asset.name,instances:asset.list.length,geometries:geos.size,materials:mats.size,textures:tex.size,reachableArrayBytes:bytes(buffers)};
+  }).sort((a,b)=>b.reachableArrayBytes-a.reachableArrayBytes);
+  return {stages:window.bootStages,baseAndFrost:[...vfx.pools.values()].reduce((n,l)=>n+l.length,0),numbered:[...vfx.numberedEffects.prewarmed.values()].reduce((n,l)=>n+l.length,0),hud:!!templeTest.vitals(),audit:{rows,uniqueReachableArrayBytes:bytes(allBuffers),geometries:allGeo.size,materials:allMat.size,textures:allTex.size}};
+ });
+ console.log(engine+' boot-resource-audit '+JSON.stringify(boot));
+ const stage=name=>boot.stages.indexOf(name);
+ assert.ok(stage('vfx-warm-done')>=0&&stage('vfx-warm-done')<stage('item-preview-done'),'all VFX before preview completion');
+ assert.ok(stage('item-preview-done')<stage('hud-context-start')&&stage('hud-context-start')<stage('hud-warm-done')&&stage('hud-warm-done')<stage('entry-ready'),'HUD created and warmed only after preview disposal and before READY');
+ if(stage('preview-context-created')>=0)assert.ok(stage('preview-context-release')>stage('preview-context-created')&&stage('preview-context-release')<stage('hud-context-start'),'cold preview context released before HUD creation');
+ assert.equal(boot.hud,true);
+ assert.equal(boot.baseAndFrost,54,'retain 19 base + 11 layered + 24 frost');
+ assert.equal(boot.numbered,42,'retain all numbered/fusion warm instances');
+ assert.ok(boot.audit.uniqueReachableArrayBytes>0);
  await wait(90000);assert.equal((await snapshot('ready-90s')).ready,true);
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'IdleCI',color:'#43b59a',backendUrl:'http://127.0.0.1:8787'}));
  await page.waitForFunction(()=>window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&templeTest.controller()?.enabled,null,{timeout:180000});
