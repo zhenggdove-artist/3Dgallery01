@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {Worker} from 'node:worker_threads';
+import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import {makePlant,preparePlantData,createPlantFromData} from '../src/reletter/plants.js';
 import {PlantPreparation} from '../src/plant-preparation.js';
@@ -54,4 +56,29 @@ test('commit swaps only one model, retains old until replacement, and releases r
  assert.equal(wearableResourceSnapshot()['message-plant'].active,before+1);
  disposeGardenModel(view.plants.get('fresh'));view.plantPreparation.dispose();
  assert.equal(wearableResourceSnapshot()['message-plant'].active,before);
+});
+
+test('actual module worker imports vendored Three and transfers identical seeded geometry', {timeout:15000},async()=>{
+ const url=new URL('../src/plant-data-worker.js',import.meta.url);
+ url.search='?temple-release=test';
+ const source=`import {parentPort} from 'node:worker_threads';
+ globalThis.self={postMessage:(data,transfer)=>parentPort.postMessage(data,transfer)};
+ await import(${JSON.stringify(url.href)});
+ parentPort.on('message',data=>self.onmessage({data}));`;
+ const worker=new Worker(new URL('data:text/javascript,'+encodeURIComponent(source)));
+ try{
+  const response=once(worker,'message');
+  worker.postMessage({serial:1,seed:'actual worker geometry'});
+  const [result]=await response;
+  assert.equal(result.serial,1);assert.equal(result.error,undefined);
+  const expected=preparePlantData('actual worker geometry');
+  for(const k of ['position','normal','color','index','rotation'])assert.deepEqual(result.data[k],expected[k]);
+  for(const k of ['scale','emissive','plantH'])assert.equal(result.data[k],expected[k]);
+ }finally{await worker.terminate();}
+});
+test('settled plant selection does not scan the working set on every render frame',()=>{
+ const view=Object.create(AdventureView.prototype);let scans=0;
+ Object.assign(view,{plantPreparation:{job:null},plantWanted:{values(){scans++;return [][Symbol.iterator]();}},plants:new Map()});
+ view.requestNextPlant();for(let i=0;i<100;i++)view.requestNextPlant();
+ assert.equal(scans,1);assert.equal(view.plantWorkRemaining,false);
 });

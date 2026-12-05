@@ -68,7 +68,7 @@ export class AdventureView{
    const {x,y,z}=camera.position;
    const near=selectNearestPlants(this.world.plants,x,y,z,24,this.nearPlants??=[],this.nearPlantDistances??=[]);
    if(this.revealPlant&&!near.some(p=>p.id===this.revealPlant.id)){if(near.length===24)near.pop();near.push(this.revealPlant);}
-   this.plantWanted.clear();
+   this.plantWanted.clear();this.plantWorkRemaining=true;
    for(const p of near)this.plantWanted.set(p.id,p);
    this.plantPreparation.retain(this.plantWanted);
    // Keep old visible roots until replacement is ready, except when the set
@@ -82,10 +82,13 @@ export class AdventureView{
   for(const o of this.plants.values())this.animatePlant(o,time,now);
  }
  requestNextPlant(){
-  if(this.plantPreparation.job)return;
+  if(this.plantWorkRemaining===false||this.plantPreparation.job)return;
   let record=this.revealPlant&&this.plantWanted.get(this.revealPlant.id);
-  if(!record||this.plants.has(record.id))record=[...this.plantWanted.values()].find(p=>!this.plants.has(p.id));
+  if(!record||this.plants.has(record.id)){
+   record=null;for(const p of this.plantWanted.values())if(!this.plants.has(p.id)){record=p;break;}
+  }
   if(record)this.plantPreparation.request(record,performance.now()-Math.max(0,(this.world.serverTime||Date.now())-(record.createdAt||0)));
+  else this.plantWorkRemaining=false;
  }
  // Called only after the existing GPU fence admits a complete world submission.
  // One prepared geometry per submission; transferable arrays are not copied.
