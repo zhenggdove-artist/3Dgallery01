@@ -362,7 +362,12 @@ try{
  const plantedId=await page.evaluate(()=>templeTest.ui.world?.plants?.find(p=>p.text==='Browser-tested eternal message')?.id);
  assert.ok(plantedId,'WRITE must persist the message plant');
  assert.equal(plantedId,trace.confirmedId,'Visible reveal must refer to the durable server plant');
- await page.waitForFunction(id=>templeTest.arena.adventure.plants.has(id),plantedId,{timeout:20000});
+ try{
+  await page.waitForFunction(id=>templeTest.arena.adventure.plants.has(id),plantedId,{timeout:20000});
+ }catch(error){
+  const diagnostics=await page.evaluate(()=>{const v=templeTest.arena.adventure,q=v.plantPreparation,j=q?.job;return {phase:templeTest.writer.phase,pinned:v.revealPlant?.id,wanted:[...(v.plantWanted?.keys()||[])],installed:[...v.plants.keys()],workerUnavailable:q?.unavailable,job:j?{id:j.id,serial:j.serial,ready:j.ready,obsolete:j.obsolete}:null,lastCommit:v.lastPlantCommit,runtime:templeRenderDiagnostics.runtime()};});
+  throw Error('WRITE confirmed plant was not installed: '+JSON.stringify(diagnostics),{cause:error});
+ }
  const plantGrowth=await page.evaluate(id=>{
   const root=templeTest.arena.adventure.plants.get(id);
   if(!root)throw Error('Persisted plant disappeared before visual inspection: '+id);

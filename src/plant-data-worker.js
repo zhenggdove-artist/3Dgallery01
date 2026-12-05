@@ -2,10 +2,12 @@
 import * as THREE from '../vendor/three/build/three.module.js';
 const moduleURL=new URL('./reletter/plant-data.js',import.meta.url);
 moduleURL.search=new URL(import.meta.url).search;
-const {createPlantDataGenerator}=await import(moduleURL.href);
-const {preparePlantData}=createPlantDataGenerator(THREE);
-self.onmessage=({data:job})=>{
+const generator=import(moduleURL.href).then(({createPlantDataGenerator})=>createPlantDataGenerator(THREE));
+// Install the handler synchronously: browser module workers may dispatch the
+// first message while the dynamic dependency is still resolving.
+self.onmessage=async ({data:job})=>{
  try{
+  const {preparePlantData}=await generator;
   const start=performance.now();
   const data=preparePlantData(job.seed);
   self.postMessage({serial:job.serial,data,buildMs:performance.now()-start},
