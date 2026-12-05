@@ -22,7 +22,7 @@ export function releaseOutfitTexture(key,t){return outfitTextureResources.releas
 // Legacy wearable exports remain compatible; no resource class may guess shared ownership.
 // Weak keys never retain an abandoned model; counts are diagnostic, not an eviction policy.
 const wearableOwners=new WeakMap();
-const wearableCounts=Object.fromEntries(['head','outfit','wing','weapon','effect','shield','pickup','artwork','video','gif','sharedTexture','buildTexture','message-plant'].map(kind=>[kind,{active:0,created:0,released:0}]));
+const wearableCounts=Object.fromEntries(['head','outfit','wing','weapon','effect','shield','pickup','artwork','video','gif','sharedTexture','buildTexture'].map(kind=>[kind,{active:0,created:0,released:0}]));
 export function registerWearable(owner,kind){
  if(!owner||!wearableCounts[kind])throw Error('Invalid wearable owner');
  if(wearableOwners.has(owner))throw Error('Wearable registered twice');

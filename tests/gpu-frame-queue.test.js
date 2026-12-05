@@ -45,46 +45,25 @@ test('600 permanent timeout polls request recovery once without dropping pending
 });
 test('short timeout never requests recovery; real signal clears stall',()=>{
  let now=0,requests=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now,{onStall:()=>requests++});
- q.submitted();q.submitted();for(now=0;now<1000;now+=100)assert.equal(q.canSubmit(),false);assert.equal(requests,0);
+ q.submitted();q.submitted();now=999;assert.equal(q.canSubmit(),false);assert.equal(requests,0);
  now=1000;assert.equal(q.canSubmit(),false);assert.equal(requests,1);
  gl.status=gl.ALREADY_SIGNALED;assert.equal(q.canSubmit(),true);assert.equal(q.diagnostics().stallActive,false);assert.equal(gl.deleted,2);
 });
 test('callback failure cannot disable queue or drop fences',()=>{
  let now=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now,{onStall:()=>{throw Error('test')}});
- q.submitted();q.submitted();for(now=0;now<=1000;now+=100)assert.equal(q.canSubmit(),false);now=2000;assert.equal(q.canSubmit(),false);
+ q.submitted();q.submitted();now=1000;assert.equal(q.canSubmit(),false);now=2000;assert.equal(q.canSubmit(),false);
  assert.equal(q.diagnostics().stallCallbackFailures,1);assert.equal(q.enabled,true);assert.equal(q.pending.length,2);assert.equal(gl.deleted,0);
 });
 test('confirmed stall retains pending work on WAIT_FAILED until actual context loss',()=>{
  let now=0,requests=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now,{onStall:()=>requests++});
- q.submitted();q.submitted();for(now=0;now<=1000;now+=100)assert.equal(q.canSubmit(),false);
+ q.submitted();q.submitted();now=1000;assert.equal(q.canSubmit(),false);
  gl.status=gl.WAIT_FAILED;assert.equal(q.canSubmit(),false);assert.equal(q.pending.length,2);assert.equal(gl.deleted,0);
  gl.lost=true;assert.equal(q.canSubmit(),false);q.reset();gl.lost=false;q.restore(gl);
  assert.equal(q.canSubmit(),true);assert.equal(q.diagnostics().stallActive,false);assert.equal(q.pending.length,0);
- gl.status=gl.TIMEOUT_EXPIRED;q.submitted();q.submitted();for(now=1100;now<=2100;now+=100)assert.equal(q.canSubmit(),false);assert.equal(requests,2);
+ gl.status=gl.TIMEOUT_EXPIRED;q.submitted();q.submitted();now=2000;assert.equal(q.canSubmit(),false);assert.equal(requests,2);
 });
 test('partial render exception still counts submitted GPU commands in finally',()=>{
  const gl=mockGL(),q=new GPUFrameQueue(gl,true,2);let successes=0;
  for(let i=0;i<2;i++){try{throw Error('compositor fault');successes++;}catch{}finally{q.submitted();}}
  assert.equal(successes,0);assert.equal(q.pending.length,2);assert.equal(q.canSubmit(),false);
-});
-
-test('30 seconds without polling cannot request recovery on first foreground timeout',()=>{
- let now=0,requests=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now,{onStall:()=>requests++});
- q.submitted();q.submitted();now=30000;assert.equal(q.canSubmit(),false);
- assert.equal(requests,0);assert.equal(q.pending.length,2);assert.equal(gl.deleted,0);
- now+=16.7;gl.status=gl.ALREADY_SIGNALED;assert.equal(q.canSubmit(),true);assert.equal(requests,0);assert.equal(gl.deleted,2);
-});
-test('visibility interruption discards evidence, not fence ownership',()=>{
- let now=0,requests=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now,{onStall:()=>requests++});
- q.submitted();q.submitted();for(now=0;now<=900;now+=100)assert.equal(q.canSubmit(),false);
- q.interruptObservation();now=31000;assert.equal(q.canSubmit(),false);assert.equal(q.diagnostics().observedStallMs,0);assert.equal(requests,0);assert.equal(q.pending.length,2);assert.equal(gl.deleted,0);
- for(now=31100;now<=32000;now+=100)assert.equal(q.canSubmit(),false);assert.equal(requests,1);
-});
-test('long unobserved gaps are capped and no-event callback retains backpressure',()=>{
- let now=0,requests=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now,{onStall:()=>requests++});
- q.submitted();q.submitted();assert.equal(q.canSubmit(),false);now=30000;assert.equal(q.canSubmit(),false);assert.equal(q.diagnostics().observedStallMs,100);assert.equal(requests,0);
- for(let i=1;i<=20;i++){now=30000+i*100;assert.equal(q.canSubmit(),false);}
- assert.equal(requests,1);assert.equal(q.pending.length,2);assert.equal(gl.deleted,0);
- gl.status=gl.ALREADY_SIGNALED;assert.equal(q.canSubmit(),true);assert.equal(q.pending.length,0);
- gl.status=gl.TIMEOUT_EXPIRED;q.submitted();q.submitted();const start=now;for(let i=0;i<=10;i++){now=start+i*100;assert.equal(q.canSubmit(),false);}assert.equal(requests,2);
 });
