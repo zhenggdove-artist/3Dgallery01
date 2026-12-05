@@ -1,3 +1,4 @@
+import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue} from './native-artwork-load-queue.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
@@ -138,7 +139,8 @@ export class TempleArena{
       root.position.fromArray(platform.artPosition);root.rotation.y=platform.artYaw;this.scene.add(root);this.artworks.set(platform.id,root);complete++;onProgress(complete/selected.length);
     };
     // Avoid simultaneous decode of all large artwork images on mobile WebKit.
-    if(touch){for(let i=0;i<selected.length;i+=2)await Promise.all(selected.slice(i,i+2).map((record,j)=>loadOne(record,i+j)));}
+    if(useStablePaintPixels()){for(const [index,record] of selected.entries())await loadOne(record,index);}
+    else if(touch){for(let i=0;i<selected.length;i+=2)await Promise.all(selected.slice(i,i+2).map((record,j)=>loadOne(record,i+j)));}
     else await Promise.all(selected.map(loadOne));
   }
   createPlayer(color='#43b59a',admin=false,name='Pilgrim'){
@@ -687,6 +689,8 @@ export class TempleArena{
     await new Promise(resolve=>setTimeout(resolve,0));
     if(this.renderer.getContext().isContextLost())break;
     this.renderer.initTexture(texture);
+    // Complete the native upload before staging the next full-size image on WebKit.
+    if(useStablePaintPixels())await awaitNativeWarmGpu(this.renderer);
     uploaded.add(texture);
    }
    return uploaded.size;

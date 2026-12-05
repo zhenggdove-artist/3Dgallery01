@@ -88,7 +88,8 @@ export class WeaponVFX{
    try{
     stage.add(sniper.root);renderer.setRenderTarget(prior);await renderer.compileAsync(stage,view,this.scene);
     renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);drawNativeWarmStage(renderer,stage,view);await awaitNativeWarmGpu(renderer);
-   }finally{sniper.root.removeFromParent();sniper.root.material.dispose();renderer.setRenderTarget(prior);}
+    this.sniperWarmMaterial?.dispose();this.sniperWarmMaterial=sniper.root.material;
+   }finally{sniper.root.removeFromParent();if(this.sniperWarmMaterial!==sniper.root.material)sniper.root.material.dispose();renderer.setRenderTarget(prior);}
    diag?.mark('vfx-sniper-done');
    await this.warmNativeBatches(renderer,view,target,prior,frequentlyLayered,{phase:'layered'});
    await this.warmFrostSegments(renderer,view,target,prior);
@@ -653,6 +654,7 @@ export class WeaponVFX{
   console.error('Weapon animation failed; quarantined this instance',id,error);
  }
  dispose(){
+  this.sniperWarmMaterial?.dispose();this.sniperWarmMaterial=null;
   // Dispose the actual active native beam wrappers, liquid clouds and
   // additional instanced channels as a unit, including aborted casts.
   for(const e of [...this.waterStreams.values()])this.release(e);

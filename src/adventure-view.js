@@ -51,6 +51,24 @@ export class AdventureView{
  pinRevealPlant(record){if(!record?.id||!Array.isArray(record.position))return;this.revealPlant=record;this.revealPlantSeen=!!this.world?.plants?.some(p=>p.id===record.id);this.nextSync=0;}
  unpinRevealPlant(id){if(this.revealPlant?.id===id){this.revealPlant=null;this.revealPlantSeen=false;this.nextSync=0;}}
  reconcile(cache,records,create,remove=disposeGardenModel){const live=new Set();for(const record of records){live.add(record.id);if(!cache.has(record.id))cache.set(record.id,create(record));}for(const [id,o] of cache)if(!live.has(id)){remove(o);cache.delete(id);}}
+ createRoomPlant(p){
+  const o=makePlant(p.text||p.id);o.position.fromArray(p.position);o.userData.entry=p;o.userData.growDur=3100;
+    o.userData.growStart=performance.now()-Math.max(0,(this.world.serverTime||Date.now())-(p.createdAt||0));
+    o.userData.fullScale=o.scale.clone();o.scale.setScalar(.001);
+    o.children[0]?.geometry?.setDrawRange(0,0);
+    o.userData.phase=Math.random()*Math.PI*2;this.scene.add(o);return o;
+ }
+ async prepareEntryPlants(camera){
+  const {x,y,z}=camera.position;
+  const near=selectNearestPlants(this.world?.plants||[],x,y,z);
+  for(const record of near){
+   if(this.plants.has(record.id))continue;
+   this.plants.set(record.id,this.createRoomPlant(record));
+   // Yield between complete models while the entry screen still owns input.
+   await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  this.updatePlantGrowth(performance.now()/1000);
+ }
  update(dt,time,roots,camera){
   if(!this.world)return;
   if(time>=this.nextSync){this.nextSync=time+.5;
@@ -59,13 +77,12 @@ export class AdventureView{
    const {x,y,z}=camera.position;
    const near=selectNearestPlants(this.world.plants,x,y,z,24,this.nearPlants??=[],this.nearPlantDistances??=[]);
    if(this.revealPlant&&!near.some(p=>p.id===this.revealPlant.id)){if(near.length===24)near.pop();near.push(this.revealPlant);}
-   this.reconcile(this.plants,near,p=>{const o=makePlant(p.text||p.id);o.position.fromArray(p.position);o.userData.entry=p;o.userData.growDur=3100;
-    o.userData.growStart=performance.now()-Math.max(0,(this.world.serverTime||Date.now())-(p.createdAt||0));
-    o.userData.fullScale=o.scale.clone();o.scale.setScalar(.001);
-    o.children[0]?.geometry?.setDrawRange(0,0);
-    o.userData.phase=Math.random()*Math.PI*2;this.scene.add(o);return o;});
+   this.reconcile(this.plants,near,p=>this.createRoomPlant(p));
   }
   for(const o of this.loot.values()){const d=o.userData.drop;o.position.fromArray(d.position);o.position.y+=(o.userData.weaponDrop?.95:1.2)+Math.sin(time*2)*.15;if(o.userData.weaponDrop){o.rotation.y=time*.7;o.rotation.z=Math.sin(time*1.4)*.18;}}
+  this.updatePlantGrowth(time);
+ }
+ updatePlantGrowth(time){
   // Original RELETTER indexed growth and organic wriggle, not whole-plant scaling.
   const now=performance.now();
   for(const o of this.plants.values()){const m=o.children[0],t=Math.max(0,Math.min(1,(now-o.userData.growStart)/o.userData.growDur)),ease=t*t*(3-2*t),ph=o.userData.phase;
