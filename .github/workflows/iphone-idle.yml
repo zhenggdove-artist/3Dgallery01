@@ -1,0 +1,38 @@
+name: V283 iPhone idle diagnostic browser
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'index.html'
+      - 'tests/iphone-idle-browser.mjs'
+      - '.github/workflows/iphone-idle.yml'
+  workflow_dispatch:
+jobs:
+  idle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: npm run build:cloud
+      - name: Boot isolated Worker and local client
+        run: |
+          npx wrangler dev --local --port 8787 > /tmp/idle-worker.log 2>&1 &
+          npm run start > /tmp/idle-static.log 2>&1 &
+      - name: Test navigation, READY and entered world idle for 90 seconds each
+        env:
+          IDLE_ENGINE: ${{ matrix.engine }}
+        run: node tests/iphone-idle-browser.mjs
+      - if: failure()
+        run: |
+          cat /tmp/idle-worker.log || true
+          cat /tmp/idle-static.log || true

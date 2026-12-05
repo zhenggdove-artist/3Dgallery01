@@ -321,7 +321,9 @@ export class TempleArena{
       try{return await loadCustomArtwork(this,record,base,abort.signal);}catch(error){
        if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
        // One bounded retry for a slow first frame; no polling or retry storm.
-       return await loadCustomArtwork(this,record,base,abort.signal);
+        diag?.rare('art-video-timeout',this.customLoads.size,this.artworks.size);
+        diag?.rare('art-video-retry-start',this.customLoads.size,this.artworks.size);
+       try{const result=await loadCustomArtwork(this,record,base,abort.signal);diag?.rare('art-video-retry-result',1);return result;}catch(retryError){diag?.rare('art-video-retry-result',abort.signal.aborted?2:retryError.code==='ART_VIDEO_TIMEOUT'?3:0);throw retryError;}
       }
      }catch(error){if(abort?.signal.aborted||!this.expectedCustomIds?.has(record.id))return null;throw error;}finally{if(this.customGifAborts.get(record.id)===abort)this.customGifAborts.delete(record.id);}};
      const install=async root=>{
@@ -751,6 +753,7 @@ export class TempleArena{
    }
   }
   pauseArtworkVideos(){for(const roots of [this.artworks.values(),this.buildPreview?.children||[]])for(const root of roots){const video=artworkVideoOwners.get(root);if(video){setArtworkVideoAudio(video,0,this.gameAudio);video.audible=false;video.nextAudioAt=0;setArtworkVideoPlaying(video,false,performance.now());updateArtworkVideoFrame(video,false);}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
+  iphoneVideoCounts(){let loaded=0,playing=0,visible=0,audible=0;for(const root of this.artworks.values()){const s=artworkVideoOwners.get(root);if(!s)continue;loaded++;if(!s.video.paused)playing++;if(s.copyVisible)visible++;if(s.audible)audible++;}return [loaded,playing,visible,audible];}
   artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.width,height:s.height,route:s.route,pending:!!s.capture,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,audioLevel:s.audioLevel||0,audioDistanceSamples:s.audioDistanceSamples||0,audioError:s.audioError||null,error:s.error}]:[];});}
   artworkRenderDefinitions(){
    // Only custom artwork definitions and layout affect this render cache.

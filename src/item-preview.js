@@ -330,13 +330,13 @@ export function releaseIdleItemPreviewRenderer(){if(!pending.size&&!warmingPrevi
 function releasePreviewRenderer(){
  if(!renderer)return;
  const surface=renderer.domElement;
- renderer.dispose();renderer.forceContextLoss();surface.width=surface.height=0;
+ renderer.dispose();renderer.forceContextLoss();surface.width=surface.height=0;globalThis.templeIphoneDiag?.rare('preview-context-release');
  renderer=null;scene=null;camera=null;
 }
 async function renderPreview(item){
  if(renderer?.getContext().isContextLost())releasePreviewRenderer();
  if(!renderer){
-  renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});
+  globalThis.templeIphoneDiag?.rare('preview-context-start');renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});globalThis.templeIphoneDiag?.rare('preview-context-created');
   installManagedShaderCompilation(renderer);
   renderer.setSize(192,192);renderer.setPixelRatio(1);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
