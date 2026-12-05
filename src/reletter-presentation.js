@@ -85,21 +85,26 @@ export class ReletterPresentation{
    if(this.normalPreviews.size>128)this.normalPreviews.delete(this.normalPreviews.keys().next().value);
    return true;
   }
+  tryPlayAttackVisual(data,item,root,role){
+   try{this.vfx.play(data,item,root);return true;}
+   catch(error){this.attackVisualWarnings??=new Set();const key=role+':'+item.id;if(!this.attackVisualWarnings.has(key)){this.attackVisualWarnings.add(key);console.warn('Attack visual failed',role,item.id,error);}return false;}
+  }
   previewUltimate(root,item,inputId,data){
    if(!root)return false;
    this.ultimatePreviews??=new Map();
-   const d=root.userData,now=performance.now(),record={channel:data.channel,echoes:new Set()};
+   const d=root.userData,now=performance.now(),record={channel:data.channel,primary:false,echoes:new Set()};
    if(meleeFamilies.includes(item.family)&&d.weaponId===item.id){
     d.localSwing={inputId,at:now};d.attack={age:0,duration:meleeDuration(item.family,6),combo:6,data:{...item,...data},inputId};
    }
    if(isSpellWeapon(item))d.staffCastingUntil=now+(data.channel?Math.max(1700,(item.cooldown||700)*3):230);
-   try{this.vfx.play({...item,...data,inputId,localPredicted:true},item,root);}catch(error){console.warn('Local ultimate visual failed',error);return false;}
+   record.primary=this.tryPlayAttackVisual({...item,...data,inputId,localPredicted:true},item,root,'primary');
    for(const echo of data.fusionEchoes||[]){
     const source=itemById(echo.weapon);if(!source)continue;
-    try{this.vfx.play({...source,...echo,inputId,localPredicted:true},source,root);record.echoes.add(echo.fusionSlot);}catch(error){console.warn('Local fusion visual failed',error);}
+    if(this.tryPlayAttackVisual({...source,...echo,inputId,localPredicted:true},source,root,'echo'))record.echoes.add(echo.fusionSlot);
    }
+   if(!record.primary&&!record.echoes.size)return false;
    this.ultimatePreviews.set(inputId,record);if(this.ultimatePreviews.size>64)this.ultimatePreviews.delete(this.ultimatePreviews.keys().next().value);
-   return true;
+   return record.primary||record.echoes.size>0;
   }
   cancelUltimatePreview(root,inputId){const record=this.ultimatePreviews?.get(inputId);this.ultimatePreviews?.delete(inputId);if(record?.channel&&root)this.vfx.stopChannel(root);}
   confirmUltimatePreview(event){
@@ -133,7 +138,7 @@ export class ReletterPresentation{
       else d.attack={age:0,duration:meleeDuration(item.family,combo),combo,data};
     }
     const predictedNormal=event.inputId&&this.normalPreviews?.has(event.inputId),predictedUltimate=this.confirmUltimatePreview(event);
-    if(predictedNormal){this.normalPreviews.delete(event.inputId);this.vfx.confirmNormalImpact(data,item);}else if(!predictedUltimate)this.vfx.play(data,item,root);
+    if(predictedNormal){this.normalPreviews.delete(event.inputId);try{this.vfx.confirmNormalImpact(data,item);}catch(error){this.attackVisualWarnings??=new Set();const key='confirm:'+item.id;if(!this.attackVisualWarnings.has(key)){this.attackVisualWarnings.add(key);console.warn('Attack visual confirmation failed',item.id,error);}}}else if(!predictedUltimate?.primary)this.tryPlayAttackVisual(data,item,root,'primary');
     // Each bonus uses its real source weapon's ultimate and matched server collider.
     for(const echo of (event.fusionEchoes||[]).slice(0,2)){
        const source=itemById(echo.weapon);if(!source)continue;
@@ -141,7 +146,8 @@ export class ReletterPresentation{
        // Persist channel-staff echoes using the keyed native emitter. For
        // non-channel source ultimates, never allocate new multi-pass effects
        // on every 300–1000ms damage pulse.
-       if(event.channel&&!echo.channel){
+       let channelKey=null,channelAt=0;
+        if(event.channel&&!echo.channel){
          const key=event.owner+':'+(echo.fusionSlot||0)+':'+echo.weapon;
          // Keep every borrowed ultimate visually present while the main staff channels.
           // Pooled beams stay continuous; distinct one-shot weapon ultimates refresh
@@ -149,10 +155,12 @@ export class ReletterPresentation{
           const now=performance.now(),lifetime=({swatter:6000,whip:2100,pan:4200,planter:1800,palm:1700})[source.family]||
            (source.firstPerson?900:source.exotic?1900:1400);
          if(now-(this.fusionEchoLast.get(key)??-Infinity)<lifetime)continue;
-         this.fusionEchoLast.set(key,now);
-         if(this.fusionEchoLast.size>96)this.fusionEchoLast.delete(this.fusionEchoLast.keys().next().value);
+         channelKey=key;channelAt=now;
        }
-       this.vfx.play({...source,...echo},source,root);
+       if(this.tryPlayAttackVisual({...source,...echo},source,root,'echo')&&channelKey!==null){
+        this.fusionEchoLast.set(channelKey,channelAt);
+        if(this.fusionEchoLast.size>96)this.fusionEchoLast.delete(this.fusionEchoLast.keys().next().value);
+       }
      }
   }
   signature(data){const item=itemById(data.weapon);if(item)this.vfx.play(data,item,null);}

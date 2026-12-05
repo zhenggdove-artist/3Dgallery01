@@ -84,11 +84,21 @@ export class WeaponVFX{
   try{
    await this.warmNativeBatches(renderer,view,target,prior,ids,{phase:'base',compileDefault:true});
    diag?.mark('vfx-sniper-start');
-   const stage=new THREE.Scene(),sniper=createOddEffect(THREE,{charge:1,range:50,origin:[0,0,0],direction:[0,0,-1]},{pattern:'sniper',color:'#ffffff'});
+   const stage=new THREE.Scene();let anchor=null;
    try{
-    stage.add(sniper.root);renderer.setRenderTarget(prior);await renderer.compileAsync(stage,view,this.scene);
-    renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);drawNativeWarmStage(renderer,stage,view);await awaitNativeWarmGpu(renderer);
-   }finally{sniper.root.removeFromParent();sniper.root.material.dispose();renderer.setRenderTarget(prior);}
+    for(const charge of [1,0]){
+     const sniper=createOddEffect(THREE,{charge,range:50,origin:[0,0,0],direction:[0,0,-1]},{pattern:'sniper',color:'#ffffff'});
+     try{
+      stage.add(sniper.root);renderer.setRenderTarget(prior);await renderer.compileAsync(stage,view,this.scene);
+      renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);drawNativeWarmStage(renderer,stage,view);await awaitNativeWarmGpu(renderer);
+      if(charge===1)anchor=sniper.root.material;
+     }finally{
+      sniper.root.removeFromParent();renderer.setRenderTarget(prior);
+      if(sniper.root.material!==anchor)sniper.root.material.dispose();
+     }
+    }
+    const previousAnchor=this.sniperWarmMaterial;this.sniperWarmMaterial=anchor;anchor=null;previousAnchor?.dispose();
+   }finally{anchor?.dispose();}
    diag?.mark('vfx-sniper-done');
    await this.warmNativeBatches(renderer,view,target,prior,frequentlyLayered,{phase:'layered'});
    await this.warmFrostSegments(renderer,view,target,prior);
@@ -653,6 +663,7 @@ export class WeaponVFX{
   console.error('Weapon animation failed; quarantined this instance',id,error);
  }
  dispose(){
+  const sniperAnchor=this.sniperWarmMaterial;this.sniperWarmMaterial=null;sniperAnchor?.dispose();
   // Dispose the actual active native beam wrappers, liquid clouds and
   // additional instanced channels as a unit, including aborted casts.
   for(const e of [...this.waterStreams.values()])this.release(e);
