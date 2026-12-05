@@ -5,20 +5,20 @@ import vm from 'node:vm';
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const script=html.match(/<script id="iphone-crash-diagnostics">([\s\S]*?)<\/script>/)[1];
 const key='temple-iphone-diag-v1';
-function start({preview=false,hostname='example.test',search='?iphoneDiag=1',storage=new Map(),fail=false}={}){
+function start({preview=false,hostname='example.test',pathname='/',search='?iphoneDiag=1',storage=new Map(),fail=false}={}){
  const handlers={};
  const doc={hidden:false,addEventListener:(name,fn)=>{handlers[name]=fn;}};
  const window={TEMPLE_CONFIG:{preview,previewSha:'a'.repeat(40)}};
- vm.runInNewContext(script,{window,document:doc,location:{hostname,search},URLSearchParams,Date,JSON,Set,Number,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>{if(fail)throw Error('quota');storage.set(k,v);}},addEventListener:(name,fn)=>{handlers[name]=fn;}});
+ vm.runInNewContext(script,{window,document:doc,location:{hostname,pathname,search},URLSearchParams,Date,JSON,Set,Number,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>{if(fail)throw Error('quota');storage.set(k,v);}},addEventListener:(name,fn)=>{handlers[name]=fn;}});
  return {diag:window.templeIphoneDiag,handlers,doc,storage};
 }
-test('production and missing opt-in are inert',()=>{
- for(const opts of [{},{preview:true,search:''},{hostname:'localhost',search:''}]){
+test('unrelated origin, production without opt-in and preview without opt-in are inert',()=>{
+ for(const opts of [{},{preview:true,search:''},{hostname:'localhost',search:''},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/',search:''},{hostname:'zhenggdove-artist.github.io',pathname:'/other/'}]){
   const x=start(opts);assert.equal(x.diag,undefined);assert.equal(x.storage.size,0);assert.deepEqual(x.handlers,{});
  }
 });
-test('preview and explicit loopback record before module load',()=>{
- for(const opts of [{preview:true},{hostname:'127.0.0.1'}]){
+test('explicit production, preview and loopback record before module load',()=>{
+ for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
   const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');
  }
 });

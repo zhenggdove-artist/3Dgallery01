@@ -455,7 +455,8 @@ ui.addEventListener('join',async event=>{
     void resumeWingCheckout(network,ui);
     // Chat starts empty on every login; only post-login realtime messages appear.
     }
-  catch(error){iphoneDiag?.mark('join-failed');if(!joined&&network.token){network.close();network.token='';self=null;world=null;players=[];queuedWorld=null;}ui.joinError(error.message);}
+  catch(error){if(!joined&&network.token){network.close();network.token='';self=null;world=null;players=[];queuedWorld=null;}ui.joinError(error.message);}
+  finally{if(!roomSceneReady)iphoneDiag?.mark('join-failed');}
 });
 
 // The socket keeps its own authoritative patch baseline. Canonical identities
