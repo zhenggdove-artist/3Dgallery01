@@ -5,52 +5,6 @@ import * as THREE from 'three';
 import {registerRenderOwner,renderOwnerKind,releaseWearable} from './shared-render-resources.js';
 import {artworkAppearanceDefaults,LABEL_STYLE_DEFAULTS} from './shared/artwork-library.js';
 const artworkAnimations=new WeakMap();
-const artworkPlanes=new WeakMap(),planeMaterials=new WeakMap();
-const planeEye=new THREE.Vector3(),localPlaneEye=new THREE.Vector3(),planeInverse=new THREE.Matrix4(),planeMasks=[],planeMaskValues=[];
-const nativeCompile=THREE.Material.prototype.onBeforeCompile,nativeCacheKey=THREE.Material.prototype.customProgramCacheKey,nativeBeforeRender=THREE.Object3D.prototype.onBeforeRender,nativeAfterRender=THREE.Object3D.prototype.onAfterRender;
-function registerArtworkPlane(mesh){
- const entry={mesh,geometry:mesh.geometry,material:mesh.material,position:mesh.geometry.getAttribute('position'),version:mesh.geometry.getAttribute('position').version,index:mesh.geometry.index,indexVersion:mesh.geometry.index?.version,fragment:null,cacheKey:null};
- planeMaterials.set(mesh.material,entry);return entry;
-}
-function finiteMatrix(matrix){return matrix.elements.every(Number.isFinite);}
-function originalPlane(entry,root,side){
- const {mesh,geometry,material,position,version,index,indexVersion}=entry;
- return mesh.parent===root&&mesh.children.length===0&&mesh.isMesh&&!mesh.isInstancedMesh&&!mesh.isSkinnedMesh&&!mesh.castShadow&&
-  mesh.geometry===geometry&&mesh.material===material&&geometry.type==='PlaneGeometry'&&geometry.getAttribute('position')===position&&position.version===version&&geometry.index===index&&geometry.index?.version===indexVersion&&
-  !geometry.morphAttributes.position?.length&&mesh.matrixAutoUpdate&&mesh.matrixWorldAutoUpdate&&mesh.position.x===0&&mesh.position.y===0&&Number.isFinite(mesh.position.z)&&
-  mesh.quaternion.x===0&&mesh.quaternion.y===0&&mesh.quaternion.z===0&&mesh.quaternion.w===1&&mesh.scale.x===1&&mesh.scale.y===1&&mesh.scale.z===1&&
-  material.isMeshStandardMaterial&&!material.transparent&&material.alphaTest>0&&material.side===side&&!material.displacementMap&&!material.clippingPlanes?.length&&
-  mesh.onBeforeRender===nativeBeforeRender&&mesh.onAfterRender===nativeAfterRender&&
-  (material.onBeforeCompile===nativeCompile&&material.customProgramCacheKey===nativeCacheKey||
-   entry.fragment!==null&&material.onBeforeCompile===entry.fragment&&material.customProgramCacheKey===entry.cacheKey);
-}
-// Only the offscreen single-camera world draw calls this helper. The layer
-// changes are scoped to that draw; picking and media ownership are untouched.
-export function withArtworkPlaneCull(renderer,world,camera,roots,draw){
- if(!renderer.getRenderTarget?.()||renderer.xr?.isPresenting||world.overrideMaterial||!camera.isPerspectiveCamera||camera.isArrayCamera||planeMasks.length)return draw();
- const cameraDet=camera.matrixWorld.determinant(),projectionDet=camera.projectionMatrix.determinant();
- if(!finiteMatrix(camera.matrixWorld)||!Number.isFinite(cameraDet)||cameraDet<=0||!finiteMatrix(camera.projectionMatrix)||!Number.isFinite(projectionDet)||projectionDet===0)return draw();
- planeEye.setFromMatrixPosition(camera.matrixWorld);
- const mask=mesh=>{if(mesh.layers.mask){planeMasks.push(mesh);planeMaskValues.push(mesh.layers.mask);mesh.layers.mask=0;}};
- try{
-  for(const root of roots){
-   if(!root.visible||root.userData.editing||!(root.userData.appearance?.depth>0))continue;
-   let parent=root;while(parent&&parent!==world)parent=parent.parent;if(parent!==world)continue;
-   const pair=artworkPlanes.get(root);if(!pair||!originalPlane(pair.front,root,THREE.FrontSide)||!originalPlane(pair.back,root,THREE.BackSide))continue;
-   root.updateWorldMatrix(true,false);
-   const determinant=root.matrixWorld.determinant();if(!finiteMatrix(root.matrixWorld)||!Number.isFinite(determinant)||determinant===0)continue;
-   planeInverse.copy(root.matrixWorld).invert();if(!finiteMatrix(planeInverse))continue;
-   const eyeLocalZ=localPlaneEye.copy(planeEye).applyMatrix4(planeInverse).z;if(!Number.isFinite(eyeLocalZ))continue;
-   const epsilon=0.0001;
-   if(eyeLocalZ<pair.front.mesh.position.z-epsilon)mask(pair.front.mesh);
-   if(eyeLocalZ>pair.back.mesh.position.z+epsilon)mask(pair.back.mesh);
-  }
-  return draw();
- }finally{
-  for(let i=0;i<planeMasks.length;i++)planeMasks[i].layers.mask=planeMaskValues[i];
-  planeMasks.length=0;planeMaskValues.length=0;
- }
-}
 export const artworkImageResidency=new WeakMap();
 export function releaseArtworkAnimation(root){const record=artworkAnimations.get(root);if(!record)return;const {arena,mixer,model}=record;mixer.stopAllAction();mixer.uncacheRoot(model);const i=arena.mixers.indexOf(mixer);if(i>=0)arena.mixers.splice(i,1);artworkAnimations.delete(root);}
 // Merge only contiguous collinear boundaries, retaining exact shape and UV.
@@ -68,14 +22,13 @@ export function addArtworkDepth(root,texture,width,height,maskSource=texture.ima
  if(!root.userData.video&&!artworkGifOwners.has(root))artworkImageResidency.set(root,{texture,width,height,farSince:null,released:false});front.material.alphaTest=.035;front.material.transparent=false;
  front.material.side=THREE.FrontSide;
  const back=new THREE.Mesh(front.geometry.clone(),front.material.clone());back.material.side=THREE.BackSide;root.add(back);
- artworkPlanes.set(root,{front:registerArtworkPlane(front),back:registerArtworkPlane(back)});
  const positions=[],uv=[],size=128,canvas=document.createElement('canvas');canvas.width=canvas.height=size;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(maskSource,0,0,size,size);const pixels=ctx.getImageData(0,0,size,size).data,solid=(x,y)=>x>=0&&y>=0&&x<size&&y<size&&pixels[(y*size+x)*4+3]>9;
  const edge=(x1,y1,x2,y2)=>{const a=[(x1/size-.5)*width,(.5-y1/size)*height],b=[(x2/size-.5)*width,(.5-y2/size)*height];for(const [p,z]of [[a,-.5],[b,-.5],[b,.5],[a,-.5],[b,.5],[a,.5]]){positions.push(p[0],p[1],z);uv.push(p[0]/width+.5,p[1]/height+.5);}};
  forEachMaskEdge(size,solid,edge);
  canvas.width=canvas.height=0;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.computeVertexNormals();const side=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:texture,roughness:.8,side:THREE.DoubleSide}));root.add(side);root.userData.depthParts={front,back,side};
 }
 export function applyArtworkAppearance(root,value){const appearance={...artworkAppearanceDefaults(root.userData.record),...value,...root.userData.previewAppearance},signature=JSON.stringify(appearance);const title=root.userData.editTitleDraft??root.userData.titleOverride??(root.userData.record?.mediaId?root.userData.record.title:'');if(title||root.userData.titlePlate)addArtworkTitlePlate(root,title,appearance.labelBackground,appearance);if(root.userData.appearanceSignature===signature)return;root.userData.appearanceSignature=signature;root.userData.appearance=appearance;const p=root.userData.depthParts;if(p){p.back.visible=appearance.depth>0;const side=appearance.depth>0?THREE.FrontSide:THREE.DoubleSide;if(p.front.material.side!==side){p.front.material.side=side;p.front.material.needsUpdate=true;}p.front.position.z=appearance.depth/2;p.back.position.z=-appearance.depth/2;p.side.scale.z=Math.max(.00001,appearance.depth);p.side.visible=appearance.depth>0;}
- root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(!m.isMeshStandardMaterial&&!m.isMeshPhongMaterial)continue;let state=m.userData.artAdjust;if(!state){state=m.userData.artAdjust={gain:{value:new THREE.Vector4()},tint:{value:new THREE.Color()}};const old=m.onBeforeCompile;m.onBeforeCompile=shader=>{old?.(shader);shader.uniforms.artGain=state.gain;shader.uniforms.artTint=state.tint;shader.fragmentShader='uniform vec4 artGain;uniform vec3 artTint;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec3 adjusted=max(vec3(0.),(outgoingLight-vec3(artGain.w))/max(.05,1.-artGain.w));adjusted=(adjusted-.5)*artGain.y+.5;float gray=dot(adjusted,vec3(.2126,.7152,.0722));outgoingLight=max(vec3(0.),mix(vec3(gray),adjusted,artGain.z)*artGain.x*artTint);\n#include <opaque_fragment>`);};m.customProgramCacheKey=()=> 'temple-art-adjust-v1';const registered=planeMaterials.get(m);if(registered&&old===nativeCompile){registered.fragment=m.onBeforeCompile;registered.cacheKey=m.customProgramCacheKey;}m.needsUpdate=true;}state.gain.value.set(appearance.brightness,appearance.contrast,appearance.saturation,appearance.blackPoint);state.tint.value.set(appearance.tint);}});
+ root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(!m.isMeshStandardMaterial&&!m.isMeshPhongMaterial)continue;let state=m.userData.artAdjust;if(!state){state=m.userData.artAdjust={gain:{value:new THREE.Vector4()},tint:{value:new THREE.Color()}};const old=m.onBeforeCompile;m.onBeforeCompile=shader=>{old?.(shader);shader.uniforms.artGain=state.gain;shader.uniforms.artTint=state.tint;shader.fragmentShader='uniform vec4 artGain;uniform vec3 artTint;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec3 adjusted=max(vec3(0.),(outgoingLight-vec3(artGain.w))/max(.05,1.-artGain.w));adjusted=(adjusted-.5)*artGain.y+.5;float gray=dot(adjusted,vec3(.2126,.7152,.0722));outgoingLight=max(vec3(0.),mix(vec3(gray),adjusted,artGain.z)*artGain.x*artTint);\n#include <opaque_fragment>`);};m.customProgramCacheKey=()=> 'temple-art-adjust-v1';m.needsUpdate=true;}state.gain.value.set(appearance.brightness,appearance.contrast,appearance.saturation,appearance.blackPoint);state.tint.value.set(appearance.tint);}});
 }
 // Proximity fade operates on existing SpriteMaterial opacity; unlike texture
 // regeneration it is safe to evaluate on every render frame.

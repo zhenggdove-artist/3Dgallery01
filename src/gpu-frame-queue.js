@@ -20,18 +20,13 @@ export class GPUFrameQueue {
    if(this.pending.length>=this.limit){
     this.skipped++;this.skipStreak++;this.maxSkipStreak=Math.max(this.maxSkipStreak,this.skipStreak);
     // A timeout is not a completion; retain outstanding commands until a real signal or context loss.
-    // Fence age includes unobserved background time. Only credit bounded gaps
-    // between consecutive full-queue timeout observations in the foreground.
-    const now=this.clock();
-    if(this.lastTimeoutPoll!==null)this.observedStallMs+=Math.min(100,Math.max(0,now-this.lastTimeoutPoll));
-    this.lastTimeoutPoll=now;
-    if(!this.stallActive&&this.observedStallMs>=this.stallTimeoutMs&&this.skipStreak>=3){
+    if(!this.stallActive&&this.clock()-this.pendingTimes[0]>=this.stallTimeoutMs){
      this.stallActive=true;this.stallEpisodes++;
      try{this.onStall?.(this.diagnostics());}catch{this.stallCallbackFailures++;}
     }
     return false;
    }
-   this.stallActive=false;this.interruptObservation();return true;
+   this.stallActive=false;this.skipStreak=0;return true;
   }catch{if(this.stallActive)return false;this.disable();return true;}
  }
  submitted(){
@@ -48,11 +43,10 @@ export class GPUFrameQueue {
   }catch{this.disable();}
  }
  restore(gl=this.gl){this.reset();this.gl=gl;this.supported=!!(this.requested&&gl&&typeof gl.fenceSync==='function'&&typeof gl.clientWaitSync==='function');this.enabled=this.supported;this.retryAt=Infinity;this.failureStreak=0;}
- interruptObservation(){this.lastTimeoutPoll=null;this.observedStallMs=0;this.skipStreak=0;}
  reset(){
   for(const fence of this.pending){try{this.gl.deleteSync(fence);}catch{}}
-  this.pending.length=0;this.pendingTimes.length=0;this.interruptObservation();this.stallActive=false;
+  this.pending.length=0;this.pendingTimes.length=0;this.skipStreak=0;this.stallActive=false;
  }
  disable(){this.failures++;this.failureStreak++;this.reset();this.enabled=false;this.retryAt=this.clock()+(this.failureStreak>1?1000:0);}
- diagnostics(){return {enabled:this.enabled,supported:this.supported,failures:this.failures,recoveryAttempts:this.recoveries,pending:this.pending.length,oldestPendingMs:this.pendingTimes.length?Math.max(0,this.clock()-this.pendingTimes[0]):0,maxPendingMs:this.maxPendingMs,skipStreak:this.skipStreak,observedStallMs:this.observedStallMs,maxSkipStreak:this.maxSkipStreak,stallActive:this.stallActive,stallEpisodes:this.stallEpisodes,stallCallbackFailures:this.stallCallbackFailures};}
+ diagnostics(){return {enabled:this.enabled,supported:this.supported,failures:this.failures,recoveryAttempts:this.recoveries,pending:this.pending.length,oldestPendingMs:this.pendingTimes.length?Math.max(0,this.clock()-this.pendingTimes[0]):0,maxPendingMs:this.maxPendingMs,skipStreak:this.skipStreak,maxSkipStreak:this.maxSkipStreak,stallActive:this.stallActive,stallEpisodes:this.stallEpisodes,stallCallbackFailures:this.stallCallbackFailures};}
 }

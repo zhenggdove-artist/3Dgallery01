@@ -47,15 +47,3 @@ test('near active artworks need no residency work; far, pending and dormant stil
  assert.equal(needsArtworkResidencyPass({farSince:0,dormant:false},false),true);
  assert.equal(needsArtworkResidencyPass({farSince:null,dormant:true},false),true);
 });
-
-test('exact 206 range consumes EOF without aborting the completed HTTP request',async()=>{
- let cancelled=false,reads=0,released=false;
- const bytes=Uint8Array.from({length:32},(_,i)=>i);
- const response={status:206,headers:new Headers({'Content-Length':'32'}),body:{getReader:()=>({async read(){reads++;return reads===1?{done:false,value:bytes}:{done:true};},async cancel(){cancelled=true;},releaseLock(){released=true;}})}};
- assert.deepEqual(await readArtworkPrefix(response,32),bytes);assert.equal(reads,2);assert.equal(cancelled,false);assert.equal(released,true);
-});
-test('unexpected additional data in an exact range is rejected and cancelled',async()=>{
- let cancelled=false,reads=0;
- const response={status:206,headers:new Headers({'Content-Length':'4'}),body:{getReader:()=>({async read(){reads++;return {done:false,value:new Uint8Array(reads===1?4:1)};},async cancel(){cancelled=true;},releaseLock(){}})}};
- await assert.rejects(readArtworkPrefix(response,4),/exceeded/);assert.equal(reads,2);assert.equal(cancelled,true);
-});

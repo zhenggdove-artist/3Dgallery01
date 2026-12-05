@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';import {chromium} from 'playwright';import {readFile,mkdir} from 'node:fs/promises';
-if(process.env.V286_WEAPON_REGRESSION==='1'){await import('./v286-weapon-browser.mjs');process.exit(0);}
 const secret=(await readFile('.dev.vars','utf8')).match(/^TEMPLE_ADMIN_KEY=(.+)$/m)[1].trim();await mkdir('output/00-vfx',{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{const context=await browser.newContext({viewport:{width:1280,height:800}});await context.addInitScript(()=>localStorage.setItem('temple-backend-url','http://127.0.0.1:8788'));const page=await context.newPage(),errors=[];page.setDefaultTimeout(120000);page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});

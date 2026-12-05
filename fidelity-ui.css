@@ -1361,6 +1361,3 @@ body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 #hud[data-control-device=tablet] #dock [data-action=jump]{right:var(--tablet-right);bottom:var(--tablet-bottom);width:var(--tablet-jump);height:var(--tablet-jump)}
 #hud[data-control-device=tablet] #comfort-hotbar{right:var(--tablet-right);bottom:var(--comfort-bottom)}
 #hud[data-control-device=tablet] #chat-hud{bottom:calc(var(--comfort-bottom) + var(--comfort-slot-size) + 12px)!important}
-
-/* Only when auxiliary 3D HUD initialization failed: show the existing native HP meter. */
-#vitals.vital-models-fallback #hp{display:block;width:42px;flex:0 0 42px;}
