@@ -45,68 +45,94 @@ export const WEAPON_VFX=Object.freeze({
  'white-cat':['plasma-bolt','pulse-beam'],'black-cat':['pulse-beam','charged-beam'],'calico-cat':['plasma-bolt','energy-burst'],giraffe:['azure-sweep','arc-ray'],goldfish:['tidal-surge','tidal-surge'],clam:['shockwave','tidal-surge'],accordion:['shockwave','spiral-gale'],fan:['azure-sweep','spiral-gale'],telephone:['arc-ray','energy-burst'],jellybrella:['arcane-missile','magic-barrier'],'chiang-token':['arcane-missile','astral-convergence']
 });
 export function effectFor(item,ultimate=false){const pair=WEAPON_VFX[item.id]||WEAPON_VFX[item.family];if(!pair)throw Error('Unmapped weapon: '+item.id);return pair[ultimate?1:0];}
+// Startup only. A real GPU completion barrier bounds queued upload work, not
+// the authored effect, shader variants, retained pool or live frame cadence.
+// Never call gl.finish or request context loss; unsupported fences retain the
+// previous compile/draw behavior. Delete the fence even on timeout or loss.
+export async function awaitNativeWarmGpu(renderer,{timeoutMs=30000,clock=()=>performance.now(),pause=()=>new Promise(resolve=>setTimeout(resolve,10))}={}){
+ const gl=renderer.getContext?.();
+ if(!gl||typeof gl.fenceSync!=='function'||typeof gl.clientWaitSync!=='function'||typeof gl.deleteSync!=='function'||typeof gl.flush!=='function')return false;
+ if(gl.isContextLost?.())throw Error('VFX warmup context lost');
+ const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+ if(!fence)throw Error('VFX warmup fence unavailable');
+ try{
+  gl.flush();const deadline=clock()+timeoutMs;
+  for(;;){
+   if(gl.isContextLost?.())throw Error('VFX warmup context lost');
+   const status=gl.clientWaitSync(fence,0,0);
+   if(status===gl.ALREADY_SIGNALED||status===gl.CONDITION_SATISFIED)return true;
+   if(status!==gl.TIMEOUT_EXPIRED)throw Error('VFX warmup fence failed');
+   if(clock()>=deadline)throw Error('VFX warmup GPU completion timed out');
+   await pause();
+  }
+ }finally{gl.deleteSync(fence);}
+}
 export class WeaponVFX{
  constructor(scene){this.scene=scene;this.active=[];this.snipers=[];this.staffOrbs=[];this.orbPools=new Map();this.channelStreams=new Map();this.waterStreams=new Map();this.iceEruptions=[];this.pools=new Map();this.charger=null;this.aura=new ElementalCharge(scene);this.saberImpact=new SaberImpact(scene);this.created=0;this.replayed=0;this.particleSkills=new WeaponParticleEffects(scene);this.signatureEffects=new WeaponSignatureEffects(scene);this.numberedEffects=new NumberedWeaponEffects(scene,(root,item,fallback)=>this.channelMuzzle(root,item,fallback));this.restoration=new VerdantRestorationChannel(scene);this.plantUltimates=new PlantUltimateEffects(scene);}
  create(id,options){this.created++;const fx=manageNativeEffect(factories[id](options));fx.group.userData.vfxSource='00GameDevs';fx.group.userData.vfxId=id;return fx;}
  async warm(renderer,camera){
-  const warmScene=new THREE.Scene(),fxs=[],view=camera.clone();
+  const view=camera.clone(),diag=globalThis.templeIphoneDiag;
   view.position.set(8,6,14);view.lookAt(0,1,0);view.updateMatrixWorld(true);
-  for(const id of Object.keys(factories)){const fx=this.create(id);fx.update(.18);warmScene.add(fx.group);fxs.push([id,fx]);}
-  const sniper=createOddEffect(THREE,{charge:1,range:50,origin:[0,0,0],direction:[0,0,-1]},{pattern:'sniper',color:'#ffffff'});warmScene.add(sniper.root);await renderer.compileAsync(warmScene,view,this.scene);if(typeof renderer.getRenderTarget==='function'&&typeof renderer.setRenderTarget==='function'&&typeof renderer.render==='function'){const gpuWarmTarget=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),priorTarget=renderer.getRenderTarget();try{renderer.setRenderTarget(gpuWarmTarget);await renderer.compileAsync(warmScene,view,this.scene);drawNativeWarmStage(renderer,warmScene,view);}finally{renderer.setRenderTarget(priorTarget);gpuWarmTarget.dispose();}}sniper.root.removeFromParent();sniper.root.material.dispose();
-  for(const [id,fx]of fxs){fx.group.removeFromParent();fx.reset();fx.group.visible=false;this.pools.set(id,[fx]);}
-  // Native skills frequently produce two or more simultaneous pooled bursts.
-  // Upload the second copy's vertex buffers before leaving the loading screen.
+  const ids=Object.keys(factories);
   const frequentlyLayered=['tidal-surge','flame-surge','energy-burst','shockwave',
    'ice-shatter','azure-sweep','arc-ray','charged-beam','thorn-crown',
    'spiral-gale','plasma-bolt'];
-  const layeredScene=new THREE.Scene(),layered=[];
+  // Reuse one startup target across the exact existing three reserve groups.
+  // Keep both original base shader variants and actual uploads; do not retain
+  // extra effect instances, temporary stages or framebuffers.
+  const target=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),prior=renderer.getRenderTarget();
   try{
-   for(const id of frequentlyLayered){
-    const fx=this.create(id);fx.update(.18);layeredScene.add(fx.group);layered.push([id,fx]);
-   }
-   const target=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),prior=renderer.getRenderTarget();
+   await this.warmNativeBatches(renderer,view,target,prior,ids,{phase:'base',compileDefault:true});
+   diag?.mark('vfx-sniper-start');
+   const stage=new THREE.Scene(),sniper=createOddEffect(THREE,{charge:1,range:50,origin:[0,0,0],direction:[0,0,-1]},{pattern:'sniper',color:'#ffffff'});
    try{
-    renderer.setRenderTarget(target);
-    await renderer.compileAsync(layeredScene,view,this.scene);
-    drawNativeWarmStage(renderer,layeredScene,view);
-    await this.warmFrostSegments(renderer,view);
-   }finally{renderer.setRenderTarget(prior);target.dispose();}
-  }finally{
-   for(const [id,fx] of layered){
-    fx.group.removeFromParent();fx.reset();fx.group.visible=false;
-    this.pools.get(id).push(fx);
-   }
-  }
+    stage.add(sniper.root);renderer.setRenderTarget(prior);await renderer.compileAsync(stage,view,this.scene);
+    renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);drawNativeWarmStage(renderer,stage,view);await awaitNativeWarmGpu(renderer);
+   }finally{sniper.root.removeFromParent();sniper.root.material.dispose();renderer.setRenderTarget(prior);}
+   diag?.mark('vfx-sniper-done');
+   await this.warmNativeBatches(renderer,view,target,prior,frequentlyLayered,{phase:'layered'});
+   await this.warmFrostSegments(renderer,view,target,prior);
+  }finally{renderer.setRenderTarget(prior);target.dispose();}
   let numbered=0;
-  try{numbered=await this.numberedEffects.warm(renderer,camera);}catch(error){console.warn('Ultimate shader prewarm incomplete',error);}
-  try{await this.particleSkills.warm(renderer,camera);}catch(error){console.warn('Particle shader prewarm incomplete',error);}
-  try{await this.signatureEffects.warm(renderer,camera);}catch(error){console.warn('Signature shader prewarm incomplete',error);}
-  try{await this.plantUltimates.warm(renderer,camera);}catch(error){console.warn('Green botanical ultimate GPU prewarm incomplete',error);}
-  try{await this.warmStaffOrbs(renderer,camera);}catch(error){console.warn('Orb GPU warmup incomplete',error);}
-  try{await this.restoration.warm(renderer,camera);}catch(error){console.warn('Original Verdant Restoration warmup incomplete',error);}
-  return {source:'00GameDevs',effects:fxs.length,numbered};
+  diag?.mark('vfx-numbered-start');
+  try{numbered=await this.numberedEffects.warm(renderer,camera);diag?.mark('vfx-numbered-done',numbered);}catch(error){diag?.mark('vfx-numbered-failed');console.warn('Ultimate shader prewarm incomplete',error);}
+  diag?.mark('vfx-particles-start');
+  try{await this.particleSkills.warm(renderer,camera);diag?.mark('vfx-particles-done');}catch(error){diag?.mark('vfx-particles-failed');console.warn('Particle shader prewarm incomplete',error);}
+  diag?.mark('vfx-signature-start');
+  try{await this.signatureEffects.warm(renderer,camera);diag?.mark('vfx-signature-done');}catch(error){diag?.mark('vfx-signature-failed');console.warn('Signature shader prewarm incomplete',error);}
+  diag?.mark('vfx-plant-start');
+  try{await this.plantUltimates.warm(renderer,camera);diag?.mark('vfx-plant-done');}catch(error){diag?.mark('vfx-plant-failed');console.warn('Green botanical ultimate GPU prewarm incomplete',error);}
+  diag?.mark('vfx-orbs-start');
+  try{await this.warmStaffOrbs(renderer,camera);diag?.mark('vfx-orbs-done');}catch(error){diag?.mark('vfx-orbs-failed');console.warn('Orb GPU warmup incomplete',error);}
+  diag?.mark('vfx-restoration-start');
+  try{await this.restoration.warm(renderer,camera);diag?.mark('vfx-restoration-done');}catch(error){diag?.mark('vfx-restoration-failed');console.warn('Original Verdant Restoration warmup incomplete',error);}
+  return {source:'00GameDevs',effects:ids.length,numbered};
  }
- async warmFrostSegments(renderer,view){
-  // A primary and two fusion echoes can request 30 staggered segments.
-  // Reserve the existing maximum concurrent native entries, with the same
-  // density and shard count as the actual eruption instead of the impact burst.
-  const stage=new THREE.Scene(),pool=[];
-  this.pools.set(FROST_POOL,pool);
-  const batchSize=4;
-  for(let i=0;i<ACTIVE_NATIVE_LIMIT;i+=batchSize){
+ async warmNativeBatches(renderer,view,target,prior,ids,{phase,compileDefault=false,options,poolKey}={}){
+  const diag=globalThis.templeIphoneDiag,stage=new THREE.Scene(),batchSize=4;
+  for(let i=0;i<ids.length;i+=batchSize){
    const batch=[];
+   diag?.mark('vfx-'+phase+'-batch-start',i,ids.length,renderer.info?.memory?.geometries,renderer.info?.memory?.textures);
    try{
-    for(let j=i;j<Math.min(ACTIVE_NATIVE_LIMIT,i+batchSize);j++){
-     const fx=this.create('ice-shatter',FROST_OPTIONS);
-     batch.push(fx);fx.update(.18);stage.add(fx.group);
-    }
-    await renderer.compileAsync(stage,view,this.scene);
+    for(const id of ids.slice(i,i+batchSize)){const fx=this.create(id,options);batch.push([id,fx]);fx.update(.18);stage.add(fx.group);}
+    if(compileDefault){renderer.setRenderTarget(prior);await renderer.compileAsync(stage,view,this.scene);}
+    renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);
     drawNativeWarmStage(renderer,stage,view);
-    for(const fx of batch){fx.reset();fx.group.visible=false;}
-    pool.push(...batch);
-   }catch(error){for(const fx of batch)fx.dispose();throw error;}
-   finally{stage.clear();}
+    diag?.mark('vfx-'+phase+'-gpu-wait',i,renderer.info?.memory?.geometries,renderer.info?.memory?.textures);
+    await awaitNativeWarmGpu(renderer);
+    // Commit only fully prepared instances; mutable state is never shared.
+    for(const [,fx] of batch){fx.reset();fx.group.visible=false;}
+    for(const [id,fx] of batch){const key=poolKey||id,pool=this.pools.get(key)||[];pool.push(fx);this.pools.set(key,pool);}
+   }catch(error){for(const [,fx] of batch)fx.dispose();diag?.mark('vfx-'+phase+'-batch-failed',i);throw error;}
+   finally{stage.clear();renderer.setRenderTarget(prior);}
   }
+  diag?.mark('vfx-'+phase+'-done',ids.length);
+ }
+ async warmFrostSegments(renderer,view,target,prior){
+  // Same native settings and reserve count as V283; complete each original
+  // four-instance batch before allocating the next native GPU upload.
+  this.pools.set(FROST_POOL,[]);
+  await this.warmNativeBatches(renderer,view,target,prior,Array(ACTIVE_NATIVE_LIMIT).fill('ice-shatter'),{phase:'frost',options:FROST_OPTIONS,poolKey:FROST_POOL});
  }
  acquire(id,options={}){
   if(this.active.length>=ACTIVE_NATIVE_LIMIT)this.release(this.active[0]);
