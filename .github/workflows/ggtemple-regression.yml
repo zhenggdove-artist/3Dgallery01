@@ -67,3 +67,36 @@ jobs:
       - run: node tests/v286-artwork-browser.mjs
       - if: failure()
         run: cat /tmp/v286-static.log || true
+
+  v286-sniper-and-weapon-stability:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:cloud
+      - name: Start isolated test Worker and static game
+        run: |
+          npx wrangler dev --local --port 8787 > /tmp/v286-worker.log 2>&1 &
+          npm run start > /tmp/v286-weapon-static.log 2>&1 &
+      - name: Verify real black-cat warm and first-draw GL counters
+        run: node tests/v286-sniper-browser.mjs
+      - name: Verify catalogue attacks, dual echoes and fixed 50% and Standard input
+        env:
+          V286_WEAPON_REGRESSION: '1'
+        run: node tests/weapon-vfx-browser.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v286-weapon-submission-timings
+          path: output/v286-weapons
+          if-no-files-found: ignore
+      - if: failure()
+        run: |
+          cat /tmp/v286-worker.log || true
+          cat /tmp/v286-weapon-static.log || true

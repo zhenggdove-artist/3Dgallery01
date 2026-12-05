@@ -93,8 +93,7 @@ export class WeaponVFX{
       renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);drawNativeWarmStage(renderer,stage,view);await awaitNativeWarmGpu(renderer);
       if(charge===1)anchor=sniper.root.material;
      }finally{
-      sniper.root.removeFromParent();renderer.setRenderTarget(prior);
-      if(sniper.root.material!==anchor)sniper.root.material.dispose();
+      try{sniper.root.removeFromParent();}finally{try{if(sniper.root.material!==anchor)sniper.root.material.dispose();}finally{renderer.setRenderTarget(prior);}}
      }
     }
     const previousAnchor=this.sniperWarmMaterial;this.sniperWarmMaterial=anchor;anchor=null;previousAnchor?.dispose();
