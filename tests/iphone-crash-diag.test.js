@@ -1,0 +1,35 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const script=html.match(/<script id="iphone-crash-diagnostics">([\s\S]*?)<\/script>/)[1];
+const key='temple-iphone-diag-v1';
+function start({preview=false,hostname='example.test',search='?iphoneDiag=1',storage=new Map(),fail=false}={}){
+ const handlers={};
+ const doc={hidden:false,addEventListener:(name,fn)=>{handlers[name]=fn;}};
+ const window={TEMPLE_CONFIG:{preview,previewSha:'a'.repeat(40)}};
+ vm.runInNewContext(script,{window,document:doc,location:{hostname,search},URLSearchParams,Date,JSON,Set,Number,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>{if(fail)throw Error('quota');storage.set(k,v);}},addEventListener:(name,fn)=>{handlers[name]=fn;}});
+ return {diag:window.templeIphoneDiag,handlers,doc,storage};
+}
+test('production and missing opt-in are inert',()=>{
+ for(const opts of [{},{preview:true,search:''},{hostname:'localhost',search:''}]){
+  const x=start(opts);assert.equal(x.diag,undefined);assert.equal(x.storage.size,0);assert.deepEqual(x.handlers,{});
+ }
+});
+test('preview and explicit loopback record before module load',()=>{
+ for(const opts of [{preview:true},{hostname:'127.0.0.1'}]){
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');
+ }
+});
+test('bounded two-run record and privacy-safe numeric payload',()=>{
+ const x=start({preview:true});for(let i=0;i<200;i++)x.diag.mark('health',i,'private-token');
+ const y=start({preview:true,storage:x.storage});for(let i=0;i<200;i++)y.diag.mark('health',i);
+ const raw=y.storage.get(key),data=JSON.parse(raw);assert.ok(raw.length<=4096);assert.ok(data.previous.events.length<=32);assert.ok(data.current.events.length<=32);assert.ok(!raw.includes('private-token'));assert.equal(data.previous.events.at(-1)[3],199);assert.equal(data.previous.started,JSON.parse(x.diag.snapshot('current')).session.started);
+});
+test('storage failure is nonfatal; main canvas only; visibility persisted flag',()=>{
+ const x=start({preview:true,fail:true});x.handlers.webglcontextlost({target:{id:'portrait'}});x.handlers.webglcontextlost({target:{id:'game'}});x.handlers.pagehide({persisted:true});const data=JSON.parse(x.diag.snapshot('current'));assert.equal(data.storageOK,false);assert.deepEqual(data.session.events.map(e=>e[1]),['html-config-ready','main-context-lost','pagehide']);assert.equal(data.session.events.at(-1)[3],1);
+});
+test('rare and once prevent repeated writes',()=>{
+ const x=start({preview:true});x.diag.rare('attack-input');x.diag.rare('attack-input');x.diag.once('first-walk');x.diag.once('first-walk');const e=JSON.parse(x.storage.get(key)).current.events;assert.equal(e.filter(v=>v[1]==='attack-input').length,1);assert.equal(e.filter(v=>v[1]==='first-walk').length,1);
+});

@@ -317,7 +317,7 @@ export class TempleArena{
       this.failedArtworkMedia.delete(record.id);
       return;
      }
-     const load=async()=>{if(!this.expectedCustomIds?.has(record.id))return null;const abort=new AbortController();this.customGifAborts.set(record.id,abort);try{
+     const load=async()=>{if(!this.expectedCustomIds?.has(record.id))return null;const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();this.customGifAborts.set(record.id,abort);try{
       try{return await loadCustomArtwork(this,record,base,abort.signal);}catch(error){
        if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
        // One bounded retry for a slow first frame; no polling or retry storm.
@@ -330,7 +330,7 @@ export class TempleArena{
       // Restore V164's shader prewarm for video artworks, without making it an entry requirement.
       if(video&&this.artworkCamera&&this.renderer.compileAsync){try{await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       if(!this.expectedCustomIds?.has(record.id)){disposeArtworkRoot(root);return;}
-      this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);
+      this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);globalThis.templeIphoneDiag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);
      };
      let pending;
      if(useStablePaintPixels()){
