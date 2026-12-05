@@ -50,3 +50,20 @@ jobs:
           name: electric-ocean-shoreline
           path: output/electric-ocean
           if-no-files-found: ignore
+
+  v286-artwork-plane-pixel-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Serve isolated artwork fixture
+        run: npm run start > /tmp/v286-static.log 2>&1 &
+      - run: node tests/v286-artwork-browser.mjs
+      - if: failure()
+        run: cat /tmp/v286-static.log || true

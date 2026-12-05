@@ -70,4 +70,31 @@ try{
  await page.waitForFunction(()=>window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&templeTest.controller()?.enabled,null,{timeout:180000});
  const first=await snapshot('first-world-frame');await wait(90000);const last=await snapshot('room-90s');
  assert.ok(last.submission>first.submission+60000,'world submissions stopped advancing');
+ await page.close();
+ // Failure is injected only into this test page's auxiliary HUD canvas.
+ const fallback=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true,deviceScaleFactor:2});
+ const fallbackErrors=[],fallbackCrashes=[];
+ fallback.on('pageerror',e=>fallbackErrors.push(e.message));fallback.on('crash',()=>fallbackCrashes.push('crash'));
+ await fallback.addInitScript(()=>{
+  localStorage.setItem('temple-backend-url','http://127.0.0.1:8787');
+  const get=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(type,...args){
+   if(this.id==='vital-models'&&['webgl2','webgl','experimental-webgl'].includes(type))return null;
+   return get.call(this,type,...args);
+  };
+ });
+ await fallback.goto(base+'/?iphoneDiag=1',{waitUntil:'domcontentloaded',timeout:120000});
+ await fallback.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,null,{timeout:180000});
+ assert.equal(await fallback.evaluate(()=>templeTest.vitals()),null);
+ assert.equal(await fallback.locator('#vital-models').count(),0);
+ const fallbackEvents=await fallback.evaluate(()=>JSON.parse(templeIphoneDiag.snapshot('current')).session.events.map(e=>e[1]));
+ assert.equal(fallbackEvents.filter(e=>e==='hud-context-failed').length,1);
+ await fallback.evaluate(()=>templeTest.ui.emit('join',{name:'IdleFallbackCI',color:'#43b59a',backendUrl:'http://127.0.0.1:8787'}));
+ await fallback.waitForFunction(()=>window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&templeTest.controller()?.enabled,null,{timeout:180000});
+ const firstFallback=await fallback.evaluate(()=>templeRenderDiagnostics.runtime().lastSuccessfulSubmissionAt);
+ await fallback.waitForFunction(first=>templeRenderDiagnostics.runtime().lastSuccessfulSubmissionAt>first+3000,firstFallback,{timeout:60000});
+ for(const id of ['hp','hp-label','mana-bar','mana-label','wallet'])assert.ok(await fallback.locator('#'+id).isVisible(),id+' remains visible');
+ assert.equal(await fallback.locator('#vital-models').count(),0);
+ assert.deepEqual(fallbackErrors,[]);assert.deepEqual(fallbackCrashes,[]);
+ console.log(engine+' HUD context allocation failure: READY, DOM vitals and continuing world submissions verified');
 }finally{await browser.close();}

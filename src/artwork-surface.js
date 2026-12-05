@@ -9,15 +9,15 @@ const artworkPlanes=new WeakMap(),planeMaterials=new WeakMap();
 const planeEye=new THREE.Vector3(),localPlaneEye=new THREE.Vector3(),planeInverse=new THREE.Matrix4(),planeMasks=[],planeMaskValues=[];
 const nativeCompile=THREE.Material.prototype.onBeforeCompile,nativeCacheKey=THREE.Material.prototype.customProgramCacheKey,nativeBeforeRender=THREE.Object3D.prototype.onBeforeRender,nativeAfterRender=THREE.Object3D.prototype.onAfterRender;
 function registerArtworkPlane(mesh){
- const entry={mesh,geometry:mesh.geometry,material:mesh.material,position:mesh.geometry.getAttribute('position'),version:mesh.geometry.getAttribute('position').version,fragment:null,cacheKey:null};
+ const entry={mesh,geometry:mesh.geometry,material:mesh.material,position:mesh.geometry.getAttribute('position'),version:mesh.geometry.getAttribute('position').version,index:mesh.geometry.index,indexVersion:mesh.geometry.index?.version,fragment:null,cacheKey:null};
  planeMaterials.set(mesh.material,entry);return entry;
 }
 function finiteMatrix(matrix){return matrix.elements.every(Number.isFinite);}
 function originalPlane(entry,root,side){
- const {mesh,geometry,material,position,version}=entry;
+ const {mesh,geometry,material,position,version,index,indexVersion}=entry;
  return mesh.parent===root&&mesh.children.length===0&&mesh.isMesh&&!mesh.isInstancedMesh&&!mesh.isSkinnedMesh&&!mesh.castShadow&&
-  mesh.geometry===geometry&&mesh.material===material&&geometry.type==='PlaneGeometry'&&geometry.getAttribute('position')===position&&position.version===version&&
-  !geometry.morphAttributes.position?.length&&mesh.matrixAutoUpdate&&mesh.position.x===0&&mesh.position.y===0&&Number.isFinite(mesh.position.z)&&
+  mesh.geometry===geometry&&mesh.material===material&&geometry.type==='PlaneGeometry'&&geometry.getAttribute('position')===position&&position.version===version&&geometry.index===index&&geometry.index?.version===indexVersion&&
+  !geometry.morphAttributes.position?.length&&mesh.matrixAutoUpdate&&mesh.matrixWorldAutoUpdate&&mesh.position.x===0&&mesh.position.y===0&&Number.isFinite(mesh.position.z)&&
   mesh.quaternion.x===0&&mesh.quaternion.y===0&&mesh.quaternion.z===0&&mesh.quaternion.w===1&&mesh.scale.x===1&&mesh.scale.y===1&&mesh.scale.z===1&&
   material.isMeshStandardMaterial&&!material.transparent&&material.alphaTest>0&&material.side===side&&!material.displacementMap&&!material.clippingPlanes?.length&&
   mesh.onBeforeRender===nativeBeforeRender&&mesh.onAfterRender===nativeAfterRender&&
@@ -28,7 +28,8 @@ function originalPlane(entry,root,side){
 // changes are scoped to that draw; picking and media ownership are untouched.
 export function withArtworkPlaneCull(renderer,world,camera,roots,draw){
  if(!renderer.getRenderTarget?.()||renderer.xr?.isPresenting||world.overrideMaterial||!camera.isPerspectiveCamera||camera.isArrayCamera||planeMasks.length)return draw();
- if(!finiteMatrix(camera.matrixWorld)||!(camera.matrixWorld.determinant()>0)||!Number.isFinite(camera.matrixWorld.determinant()))return draw();
+ const cameraDet=camera.matrixWorld.determinant(),projectionDet=camera.projectionMatrix.determinant();
+ if(!finiteMatrix(camera.matrixWorld)||!Number.isFinite(cameraDet)||cameraDet<=0||!finiteMatrix(camera.projectionMatrix)||!Number.isFinite(projectionDet)||projectionDet===0)return draw();
  planeEye.setFromMatrixPosition(camera.matrixWorld);
  const mask=mesh=>{if(mesh.layers.mask){planeMasks.push(mesh);planeMaskValues.push(mesh.layers.mask);mesh.layers.mask=0;}};
  try{
