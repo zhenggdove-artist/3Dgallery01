@@ -84,16 +84,24 @@ export function artworkDepthFar(root,p,view,rootReady=false){
 }
 export class TempleArena{
   constructor(scene,renderer){
-    this.scene=scene;this.renderer=renderer;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
+    this.scene=scene;this.renderer=renderer;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
     this.heartDrops=new Map();this.artworks=new Map();this.localArtworkFlights=new Map();this.coinMesh=null;this.dropMesh=null;this.dropIds=[];this.dropCoinFlights=[];this.coinFlights=new Map();this.pickupPreviews=new PickupPreviewLedger(entry=>this.cancelPickupPreview(entry));this.structureGroup=new THREE.Group();this.structureGroup.name='Persistent structures';scene.add(this.structureGroup);this.plantGroup=new THREE.Group();this.plantGroup.name='Permanent message plants';scene.add(this.plantGroup);
     this.mixers=[];this.lightPool=[];this.lastLightUpdate=0;this.stairs=[];this.shared={};this.monster=null;this.monsterMixer=null;this.throwClones=[];this.buildPreview=null;this.debrisBursts=[];this.collapsingShells=[];this.destroyedEffects=new Set();this.structureHitTimes=new Map();this.seenStructureHits=new Set();this.presentation=new ReletterPresentation(scene);this.grass=null;this.defaultLayout={};this.adventure=new AdventureView(scene,id=>this.pickupPreviews.has('pickup-drop',id));this.islandEnemies=new IslandEnemies(scene);
   }
   async load(progress=()=>{}){
     progress(.08,'Building arena');await loadSignPortraits();this.buildEnvironment();
-    const artTask=fetch('./state.min.json').then(r=>{if(!r.ok)throw Error('Artwork state missing');return r.json();}).then(state=>this.loadArtworks(state.artworks||[],value=>progress(.1+value*.65,'Loading 13 artworks')));
-    const [character,coin]=await Promise.all([
-      this.loader.loadAsync('./temple-assets/character.temple.glb'),this.loader.loadAsync('./temple-assets/coin_small.temple.glb'),this.islandEnemies.load(),artTask
-    ]);
+    const loadArt=()=>fetch('./state.min.json').then(r=>{if(!r.ok)throw Error('Artwork state missing');return r.json();}).then(state=>this.loadArtworks(state.artworks||[],value=>progress(.1+value*.65,'Loading 13 artworks')));
+    const loadCharacter=()=>this.loader.loadAsync('./temple-assets/character.temple.glb');
+    const loadCoin=()=>this.loader.loadAsync('./temple-assets/coin_small.temple.glb');
+    let character,coin;
+    if(useStablePaintPixels()){
+      character=await loadCharacter();
+      coin=await loadCoin();
+      await this.islandEnemies.load();
+      await loadArt();
+    }else{
+      [character,coin]=await Promise.all([loadCharacter(),loadCoin(),this.islandEnemies.load(),loadArt()]);
+    }
     character.animations=character.animations.map(inPlaceLocomotion);
     this.characterAsset=character;this.coinAsset=coin;this.createCoinInstances();this.bootModelsLoaded=true;this.releaseIdleModelDecoder();progress(.85,'All models loaded');
   }
@@ -109,6 +117,7 @@ export class TempleArena{
     old.dispose();
     this.decoderWorkersReleased+=count;
     this.dracoLoader=new DRACOLoader().setDecoderPath('./vendor/three/examples/jsm/libs/draco/');
+    if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);
     this.loader.setDRACOLoader(this.dracoLoader);
     return count;
   }
