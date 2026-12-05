@@ -54,7 +54,7 @@
     return session;
   }
   function previousSession(raw){
-    if(!raw||!Array.isArray(raw.events)||!/^V28[01345]-diag-r[0-9]+$/.test(raw.version)||!(/^[a-f0-9]{40}$/.test(raw.sha)||raw.sha==='local'||raw.sha==='production'))return null;
+    if(!raw||!Array.isArray(raw.events)||!/^V28[013456]-diag-r[0-9]+$/.test(raw.version)||!(/^[a-f0-9]{40}$/.test(raw.sha)||raw.sha==='local'||raw.sha==='production'))return null;
     return bound({version:raw.version,sha:raw.sha,started:number(raw.started),events:raw.events.slice(-maxEvents).filter(e=>Array.isArray(e)&&cleanStage(e[1])).map(e=>[number(e[0]),e[1],e[2]===1?1:0,...e.slice(3,13).map(number)])});
   }
   let previous=null,storageOK=true;
