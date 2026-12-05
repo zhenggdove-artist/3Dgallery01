@@ -59,8 +59,8 @@ try{
  console.log(engine+' boot-resource-audit '+JSON.stringify(boot));
  const stage=name=>boot.stages.indexOf(name);
  assert.ok(stage('vfx-warm-done')>=0&&stage('vfx-warm-done')<stage('item-preview-done'),'all VFX before preview completion');
- assert.ok(stage('item-preview-done')<stage('hud-context-start')&&stage('hud-context-start')<stage('hud-warm-done')&&stage('hud-warm-done')<stage('entry-ready'),'HUD created and warmed only after preview disposal and before READY');
- if(stage('preview-context-created')>=0)assert.ok(stage('preview-context-release')>stage('preview-context-created')&&stage('preview-context-release')<stage('hud-context-start'),'cold preview context released before HUD creation');
+ assert.ok(stage('item-preview-done')<stage('vhs-warm-done')&&stage('vhs-warm-done')<stage('hud-context-start')&&stage('hud-context-start')<stage('hud-warm-done')&&stage('hud-warm-done')<stage('entry-ready'),'HUD created and warmed only after preview disposal and before READY');
+ if(stage('preview-context-created')>=0)assert.ok(stage('preview-context-release')>stage('preview-context-created')&&stage('preview-context-release')<stage('vhs-warm-done'),'cold preview context released before HUD creation');
  assert.equal(boot.hud,true);
  assert.equal(boot.baseAndFrost,54,'retain 19 base + 11 layered + 24 frost');
  assert.equal(boot.numbered,42,'retain all numbered/fusion warm instances');
