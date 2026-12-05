@@ -116,7 +116,7 @@ export class WeaponVFX{
    try{
     for(const id of ids.slice(i,i+batchSize)){const fx=this.create(id,options);batch.push([id,fx]);fx.update(.18);stage.add(fx.group);}
     if(compileDefault){renderer.setRenderTarget(prior);await renderer.compileAsync(stage,view,this.scene);}
-    renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);
+    if(target!==undefined)renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);
     drawNativeWarmStage(renderer,stage,view);
     diag?.mark('vfx-'+phase+'-gpu-wait',i,renderer.info?.memory?.geometries,renderer.info?.memory?.textures);
     await awaitNativeWarmGpu(renderer);
@@ -124,7 +124,7 @@ export class WeaponVFX{
     for(const [,fx] of batch){fx.reset();fx.group.visible=false;}
     for(const [id,fx] of batch){const key=poolKey||id,pool=this.pools.get(key)||[];pool.push(fx);this.pools.set(key,pool);}
    }catch(error){for(const [,fx] of batch)fx.dispose();diag?.mark('vfx-'+phase+'-batch-failed',i);throw error;}
-   finally{stage.clear();renderer.setRenderTarget(prior);}
+   finally{stage.clear();if(target!==undefined)renderer.setRenderTarget(prior);}
   }
   diag?.mark('vfx-'+phase+'-done',ids.length);
  }
