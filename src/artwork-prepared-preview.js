@@ -21,12 +21,20 @@ export async function readArtworkPrefix(response,length){
  const reader=response.body?.getReader();
  if(!reader)return new Uint8Array(await response.arrayBuffer()).subarray(0,length);
  const out=new Uint8Array(length);let offset=0,done=false;
+ // The Worker supplies an exact Content-Length for the requested 206 range.
+ // Consume its EOF instead of cancelling an already complete HTTP response.
+ // Never drain a full 200 fallback or a larger/unknown range body.
+ const exactRange=response.status===206&&response.headers.get('Content-Length')===String(length);
  try{
   while(offset<length){
    const next=await reader.read();done=next.done;
    if(done)break;
    const chunk=next.value.subarray(0,length-offset);
    out.set(chunk,offset);offset+=chunk.length;
+  }
+  if(exactRange&&offset===length&&!done){
+   const end=await reader.read();done=end.done;
+   if(!done)throw Error('Artwork range exceeded its declared length');
   }
   return out.subarray(0,offset);
  }finally{

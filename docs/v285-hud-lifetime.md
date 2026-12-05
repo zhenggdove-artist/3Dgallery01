@@ -1,4 +1,4 @@
-# V285 r396 — isolate startup HUD context overlap
+# V285 r397 — isolate startup HUD context overlap
 Baseline V284 r395 3a6e47b1ae5a36afe625d06a43e354ed90d0364a. V284 preview and production CI passed but user reports immediate iPhone crash persists. The only supplied device trace remains V283 ending at vfx-warm-start 6074 ms. It does not prove the process was killed during VFX or identify the cause. The V284 trace is missing.
  
 ## Single runtime intervention
@@ -9,3 +9,6 @@ Existing isolated Chromium/WebKit idle browser test now asserts actual opt-in st
  
 ## Scope and acceptance
 Do not combine fence rollback, vendor geometry sharing, particle batching or production media changes with this isolated test, because those would confound attribution. No reduction of reserve or quality. Next compare same iPhone, cold/warm boot and 90s/5min/30min in-room against V284; retain previous trace and Jetsam if available. Linux Playwright is not an iPhone, and current isolated room has no production media. Actual phone stability is not established by automated pass. No production data copied.
+
+## r397 upload readback compatibility
+Two browser-smoke attempts failed with ERR_ABORTED for the artwork media URL, with a successful 206 prefix request and subsequent 200 artwork retrieval. The existing prefix reader cancels before observing EOF even for an exact-length range. r397 consumes EOF for 206 with exact Content-Length, preserves bounded cancellation for 200 or larger/unknown ranges, and rejects unexpected extra chunks. Existing end-to-end request-failure assertions are unchanged. This is a targeted suspected source of the CI error, not an established iPhone crash cause.
