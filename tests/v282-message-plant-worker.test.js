@@ -4,6 +4,7 @@ import {makePlant,preparePlantData,createPlantFromData} from '../src/reletter/pl
 import {PlantPreparation} from '../src/plant-preparation.js';
 import {AdventureView} from '../src/adventure-view.js';
 import * as THREE from 'three';
+import {wearableResourceSnapshot,renderOwnerKind} from '../src/shared-render-resources.js';
 import {disposeGardenModel} from '../src/reletter/garden-art.js';
 
 test('prepared geometry preserves seeded positions, normals, colors, index type/order and independent growth',()=>{
@@ -46,7 +47,11 @@ test('commit swaps only one model, retains old until replacement, and releases r
  const root=makePlant('old');root.userData.entry=old;scene.add(root);
  let released=0;root.children[0].geometry.addEventListener('dispose',()=>released++);
  Object.assign(view,{scene,plants:new Map([['old',root]]),plantWanted:new Map([['fresh',fresh]]),world:{serverTime:10000},plantPreparation:new PlantPreparation(()=>{throw Error('no worker')})});
+ const before=wearableResourceSnapshot()['message-plant'].active;
  view.requestNextPlant();assert.equal(view.plants.get('old'),root);assert.equal(view.commitPreparedPlant(1),true);
  assert.equal(view.plants.size,1);assert.equal(view.plants.has('fresh'),true);assert.equal(root.parent,null);assert.equal(released,1);
+ assert.equal(renderOwnerKind(view.plants.get('fresh')),'message-plant');
+ assert.equal(wearableResourceSnapshot()['message-plant'].active,before+1);
  disposeGardenModel(view.plants.get('fresh'));view.plantPreparation.dispose();
+ assert.equal(wearableResourceSnapshot()['message-plant'].active,before);
 });
