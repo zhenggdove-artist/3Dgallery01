@@ -406,21 +406,27 @@ function buildPlantGeo(allSegs,leaves,flowers,stemCol,leafCol,flowerCol,rng,caps
   geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
   geo.setAttribute('normal',new THREE.Float32BufferAttribute(nrm,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
-  geo.setIndex(idx);
-
-  // Sort triangles by Y for growth animation (bottom->top)
-  const posArr=geo.getAttribute('position').array;
-  const idxArr=Array.from(geo.getIndex().array);
-  const tc=idxArr.length/3;
-  const tris=[];
-  for(let i=0;i<tc;i++){
-    const a=idxArr[i*3],b=idxArr[i*3+1],c=idxArr[i*3+2];
-    tris.push({a,b,c,y:(posArr[a*3+1]+posArr[b*3+1]+posArr[c*3+1])/3});
+  const positions = geo.getAttribute('position').array;
+  const triangleCount = idx.length / 3;
+  const heights = new Float64Array(triangleCount);
+  const order = new Uint32Array(triangleCount);
+  let IndexArray = Uint16Array;
+  for (let triangle = 0; triangle < triangleCount; triangle++) {
+    const offset = triangle * 3;
+    const a = idx[offset], b = idx[offset + 1], c = idx[offset + 2];
+    if (a >= 65535 || b >= 65535 || c >= 65535) IndexArray = Uint32Array;
+    order[triangle] = triangle;
+    heights[triangle] = (positions[a * 3 + 1] + positions[b * 3 + 1] + positions[c * 3 + 1]) / 3;
   }
-  tris.sort((a,b)=>a.y-b.y);
-  const sorted=[];
-  for(const t of tris)sorted.push(t.a,t.b,t.c);
-  geo.setIndex(sorted);
+  order.sort((a, b) => heights[a] - heights[b] || a - b);
+  const sorted = new IndexArray(idx.length);
+  for (let triangle = 0; triangle < triangleCount; triangle++) {
+    const source = order[triangle] * 3, destination = triangle * 3;
+    sorted[destination] = idx[source];
+    sorted[destination + 1] = idx[source + 1];
+    sorted[destination + 2] = idx[source + 2];
+  }
+  geo.setIndex(new THREE.BufferAttribute(sorted, 1));
 
   return geo;
 }
