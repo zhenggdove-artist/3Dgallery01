@@ -142,15 +142,37 @@ export class TempleArena{
   createCoinInstances(){let mesh;this.coinAsset.scene.traverse(node=>{if(!mesh&&node.isMesh)mesh=node;});if(!mesh)throw Error('Original RELETTER coin mesh missing');this.coinAsset.scene.updateMatrixWorld(true);const geometry=mesh.geometry.clone().applyMatrix4(mesh.matrixWorld),material=mesh.material.clone();material.side=THREE.DoubleSide;material.metalness=.8;material.roughness=.2;material.emissive.set('#FFD700');material.emissiveIntensity=.3;this.coinMesh=new THREE.InstancedMesh(geometry,material,PLATFORMS.length);this.coinMesh.name='Original RELETTER platform coins';this.coinMesh.frustumCulled=false;this.scene.add(this.coinMesh);}
   async loadArtworks(records,onProgress){
     const selected=records.slice(0,PLATFORMS.length);if(selected.length!==13)throw Error(`Expected 13 artworks, found ${selected.length}`);let complete=0;
-    const loadOne=async(record,index)=>{const platform=PLATFORMS[index],root=new THREE.Group();registerRenderOwner(root,'artwork');root.name=`Artwork ${record.title}`;root.userData={platformId:platform.id,record,base:platform.artPosition};
-      if(record.type==='model'){const gltf=await this.loader.loadAsync('./models/model_0004.temple.glb'),model=gltf.scene;fitObject(model,Math.min(5.2,Math.max(3.2,record.size?.h*.7||4)));root.add(model);root.userData.model=true;}
-      else{const displaySource=artworkDelivery[record.src]||record.src,texture=await new THREE.TextureLoader().loadAsync(displaySource);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=Math.min(4,this.renderer.capabilities.getMaxAnisotropy());const aspect=record.naturalAspect||texture.image.width/texture.image.height,height=Math.min(4.8,Math.max(2.2,(record.size?.h||3)*.68)),width=height*aspect,geometry=new THREE.PlaneGeometry(width,height),material=new THREE.MeshStandardMaterial({map:texture,transparent:!!record.transparent,alphaTest:record.transparent?.035:0,side:THREE.DoubleSide,roughness:.72,metalness:0,emissive:'#ffffff',emissiveMap:texture,emissiveIntensity:.16});const art=new THREE.Mesh(geometry,material);art.name=record.title;root.add(art);root.userData.displaySize=[width,height];addArtworkDepth(root,texture,width,height);}
-      root.position.fromArray(platform.artPosition);root.rotation.y=platform.artYaw;this.scene.add(root);this.artworks.set(platform.id,root);complete++;onProgress(complete/selected.length);
+    const loadOne=async(record,index)=>{
+      await this.loadBuiltinArtwork(record,index);
+      onProgress(++complete/selected.length);
     };
-    // Avoid simultaneous decode of all large artwork images on mobile WebKit.
-    if(useStablePaintPixels()){for(const [index,record] of selected.entries())await loadOne(record,index);}
-    else if(touch){for(let i=0;i<selected.length;i+=2)await Promise.all(selected.slice(i,i+2).map((record,j)=>loadOne(record,i+j)));}
+    if(useStablePaintPixels()){
+      this.pendingEntryImages=[];
+      for(const [index,record] of selected.entries()){
+        if(record.type==='model')await loadOne(record,index);
+        else this.pendingEntryImages.push({index,record});
+      }
+    }else if(touch){for(let i=0;i<selected.length;i+=2)await Promise.all(selected.slice(i,i+2).map((record,j)=>loadOne(record,i+j)));}
     else await Promise.all(selected.map(loadOne));
+  }
+  async loadBuiltinArtwork(record,index){
+    const platform=PLATFORMS[index],root=new THREE.Group();root.name=`Artwork ${record.title}`;root.userData={platformId:platform.id,record,base:platform.artPosition};
+    if(record.type==='model'){const gltf=await this.loader.loadAsync('./models/model_0004.temple.glb'),model=gltf.scene;fitObject(model,Math.min(5.2,Math.max(3.2,record.size?.h*.7||4)));root.add(model);root.userData.model=true;}
+    else{const displaySource=artworkDelivery[record.src]||record.src,texture=await new THREE.TextureLoader().loadAsync(displaySource);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=Math.min(4,this.renderer.capabilities.getMaxAnisotropy());const aspect=record.naturalAspect||texture.image.width/texture.image.height,height=Math.min(4.8,Math.max(2.2,(record.size?.h||3)*.68)),width=height*aspect,geometry=new THREE.PlaneGeometry(width,height),material=new THREE.MeshStandardMaterial({map:texture,transparent:!!record.transparent,alphaTest:record.transparent?.035:0,side:THREE.DoubleSide,roughness:.72,metalness:0,emissive:'#ffffff',emissiveMap:texture,emissiveIntensity:.16});const art=new THREE.Mesh(geometry,material);art.name=record.title;root.add(art);root.userData.displaySize=[width,height];addArtworkDepth(root,texture,width,height);}
+    root.position.fromArray(platform.artPosition);root.rotation.y=platform.artYaw;if(record.type==='model')registerRenderOwner(root,'artwork');this.scene.add(root);this.artworks.set(platform.id,root);
+    return root;
+  }
+  async prepareEntryImages(onProgress){
+    const pending=this.pendingEntryImages;
+    if(!pending?.length)return;
+    const total=pending.length;
+    while(pending.length){
+      const {index,record}=pending[0];
+      const root=this.artworks.get(PLATFORMS[index].id)||await this.loadBuiltinArtwork(record,index);
+      if(await this.warmArtworkTextures([root])!==1)throw Error('Graphics context interrupted while loading gallery. Please retry.');
+      pending.shift();
+      onProgress(total-pending.length,total);
+    }
   }
   createPlayer(color='#43b59a',admin=false,name='Pilgrim'){
     const root=new THREE.Group(),model=cloneSkeleton(this.characterAsset.scene);model.scale.setScalar(100);model.updateMatrixWorld(true);const poseCache=this.avatarIdlePose?.asset===this.characterAsset?this.avatarIdlePose:null;model.position.y=poseCache?poseCache.baseY:-new THREE.Box3().setFromObject(model).min.y;const baseY=model.position.y;tintCharacter(model,color,admin);root.add(model);
@@ -688,9 +710,9 @@ export class TempleArena{
    mesh.count=count;
    if(count)markMergedUpdateRange(mesh.instanceMatrix,0,count*16);
   }
-  async warmArtworkTextures(){
+  async warmArtworkTextures(roots=this.artworks.values()){
    const uploaded=new Set();
-   for(const root of this.artworks.values()){
+   for(const root of roots){
     const texture=artworkImageResidency.get(root)?.texture;
     if(!texture||uploaded.has(texture))continue;
     // Decoding an image does not upload it to WebGL. Do this during loading
