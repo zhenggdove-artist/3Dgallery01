@@ -8,14 +8,17 @@ try{
  const errors=[],crashes=[],navigations=[];
  page.on('pageerror',e=>errors.push(e.message));page.on('crash',()=>crashes.push('crash'));
  page.on('framenavigated',f=>{if(f===page.mainFrame())navigations.push(f.url());});
- await page.addInitScript(()=>{localStorage.setItem('temple-backend-url','http://127.0.0.1:8787');window.idleContextEvents=[];for(const name of ['webglcontextlost','webglcontextrestored'])document.addEventListener(name,e=>{if(e.target?.id==='game')idleContextEvents.push(name);},true);});
+ await page.addInitScript(()=>{Object.defineProperty(navigator,'platform',{value:'MacIntel'});Object.defineProperty(navigator,'maxTouchPoints',{value:5});localStorage.setItem('temple-backend-url','http://127.0.0.1:8787');window.idleContextEvents=[];for(const name of ['webglcontextlost','webglcontextrestored'])document.addEventListener(name,e=>{if(e.target?.id==='game')idleContextEvents.push(name);},true);});
  const started=Date.now();await page.goto(base+'/?iphoneDiag=1',{waitUntil:'domcontentloaded',timeout:120000});
  const snapshot=async(label)=>{const result=await page.evaluate(()=>({events:JSON.parse(window.templeIphoneDiag.snapshot('current')).session.events,ready:document.body.classList.contains('ready'),contexts:window.idleContextEvents,submission:window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt||0}));console.log(engine+' '+label+' '+JSON.stringify(result));assert.deepEqual(crashes,[]);assert.deepEqual(errors,[]);assert.deepEqual(result.contexts,[]);assert.equal(navigations.length,1,'unexpected navigation/reload');return result;};
  await wait(Math.max(0,90000-(Date.now()-started)));await snapshot('navigation-90s');
  await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,null,{timeout:180000});
  await wait(90000);assert.equal((await snapshot('ready-90s')).ready,true);
+ const gallery=()=>page.evaluate(()=>[templeTest.arena.artworks.size,templeTest.arena.pendingEntryImages.length]);
+ assert.deepEqual(await gallery(),[1,12],'login retained built-in images');
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'IdleCI',color:'#43b59a',backendUrl:'http://127.0.0.1:8787'}));
  await page.waitForFunction(()=>window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&templeTest.controller()?.enabled,null,{timeout:180000});
+ assert.deepEqual(await gallery(),[13,0],'room missing gallery at first frame');
  const first=await snapshot('first-world-frame');await wait(90000);const last=await snapshot('room-90s');
  assert.ok(last.submission>first.submission+60000,'world submissions stopped advancing');
 }finally{await browser.close();}

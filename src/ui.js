@@ -403,6 +403,10 @@ export class TempleUI extends EventTarget{
     $('guest-enter').disabled=value;
     $('guest-enter').textContent=value&&this.pendingLoginMode==='guest'?'Connecting…':'Enter as Guest';
   }
+  joinGalleryProgress(done,total){
+    const button=$(this.pendingLoginMode==='guest'?'guest-enter':'enter-button');
+    button.textContent=done===total?'Connecting…':`Loading gallery ${done}/${total}…`;
+  }
   joinError(message){
     const details=String(message||'Sign-in failed');
     if(this.pendingLoginMode==='guest')$('guest-error').textContent=details;
