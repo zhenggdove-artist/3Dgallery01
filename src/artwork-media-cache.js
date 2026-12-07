@@ -15,27 +15,30 @@ export async function cachedArtworkVideoURL(url,signal){
   return URL.createObjectURL(blob);
  }catch(error){if(signal?.aborted)throw error;return null;}
 }
-// One streaming download at a time. Cache quota/unavailability is a soft
-// failure: entry remains usable and the existing native load path is retained.
+// One streaming download at a time; count artworks, deduplicate media bytes.
+// Report failures separately: boot must not report 100% for missing originals.
 export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage=globalThis.caches,fetcher=globalThis.fetch){
- const urls=[...new Set((records||[]).filter(a=>typeof a.mediaId==='string'&&a.mediaId).map(a=>mediaURL(base,a.mediaId)))];
- const cache=await openCache(storage);let cached=0,failed=0;
- if(!cache)return {total:urls.length,cached,failed:urls.length};
- onProgress(0,urls.length);
+ const counts=new Map();for(const a of records||[])if(typeof a.mediaId==='string'&&a.mediaId){const url=mediaURL(base,a.mediaId);counts.set(url,(counts.get(url)||0)+1);}
+ const urls=[...counts],total=urls.reduce((n,[,count])=>n+count,0);
+ let cached=0,failed=0;onProgress(0,total,0,0);
+ if(!total)return {total,cached,failed};
+ const cache=await openCache(storage);
+ if(!cache){onProgress(0,total,0,total);return {total,cached,failed:total};}
  for(let i=0;i<urls.length;i++){
-  const url=urls[i],controller=new AbortController(),timer=setTimeout(()=>controller.abort(Error('Gallery download timed out')),30000);
+  const [url,count]=urls[i],controller=new AbortController(),timer=setTimeout(()=>controller.abort(Error('Gallery download timed out')),30000);
   try{
    const hit=await cache.match(url);
    if(hit?.status!==200){
+    onProgress(cached,total,count,failed);
     const response=await fetcher(url,{signal:controller.signal});
     if(response.status!==200){await response.body?.cancel();throw Error('Gallery media HTTP '+response.status);}
     // Consume the original response directly, no clone/arrayBuffer or blob
     // accumulation in JS. A partial HTTP 206 is never inserted.
     await cache.put(url,response);
    }
-   cached++;
-  }catch(error){failed++;controller.abort();if(error?.name==='QuotaExceededError'){failed+=urls.length-i-1;break;}}
-  finally{clearTimeout(timer);onProgress(i+1,urls.length);}
+   cached+=count;
+  }catch(error){failed+=count;controller.abort();if(error?.name==='QuotaExceededError'){failed+=urls.slice(i+1).reduce((n,[,count])=>n+count,0);break;}}
+  finally{clearTimeout(timer);onProgress(cached,total,0,failed);}
  }
- return {total:urls.length,cached,failed};
+ return {total,cached,failed};
 }

@@ -23,5 +23,5 @@ test('timeout and abort release video source and handlers',async()=>{
 test('entry stages encoded gallery downloads without awaiting all native media decoding',()=>{
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8'),arena=readFileSync(new URL('../src/arena-view.js',import.meta.url),'utf8');
  const join=main.slice(main.indexOf("ui.addEventListener('join'"),main.indexOf('function acceptWorldView'));
- assert.match(join,/await prepareGalleryMedia/);assert.doesNotMatch(join,/await arena\.loadCustomArtworks/);assert.match(main,/background:true/);assert.match(arena,/if\(background\)return/);assert.match(arena,/customVideoLanes/);
+ const boot=main.slice(main.indexOf('async function prepareInitialGallery'),main.indexOf('async function completeFirebaseLogin'));assert.match(boot,/await prepareGalleryMedia/);assert.match(boot,/await prepareInitialGallery\(timings\);[\s\S]*?assetsReady=true;ui\.ready\(\)/);assert.doesNotMatch(join,/prepareGalleryMedia|prepareInitialGallery/);assert.doesNotMatch(join,/await arena\.loadCustomArtworks/);assert.match(main,/background:true/);assert.match(arena,/if\(background\)return/);assert.match(arena,/customVideoLanes/);
 });
