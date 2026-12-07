@@ -1,3 +1,4 @@
+import {finishSettledWrite} from '../src/shared/write-journey.js';
 import {normalizeZalgo,normalizeWantedLabel,validWantedLabel,normalizeWantedAlign} from '../src/shared/wanted-style.js';
 import {wantedPage,wantedProfile,wantedArtworkSummaries,setWantedArtworkOrder,wantedDestination,gmArtworkDestination,ownArtworkDestination,availableOwnArtwork,wantedSettings,normalizeWantedBackgroundCrop,normalizeWantedZoom,normalizeWantedFlash} from '../src/shared/wanted-list.js';
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store, private'}});
@@ -43,7 +44,7 @@ export async function wantedApi(room,request,session,url){
  const owns=id=>!id||sql.exec('SELECT id FROM wanted_media WHERE id=? AND owner=?',id,p.key).toArray().length>0;
  let oldMedia=null,rename=false,destination=null,workUntil=null;
  const workId=typeof body.workId==='string'&&/^[a-zA-Z0-9_-]{16,80}$/.test(body.workId)?body.workId:null;
- const workEligible=()=>session.role==='fighter'&&p.hp>0&&p.deadUntil<=now&&!p.writeJourney&&!p.channelWeapon&&!Object.values(live.artworks||{}).some(a=>a.holder===p.key);
+ const workEligible=()=>session.role==='fighter'&&p.hp>0&&p.deadUntil<=now&&finishSettledWrite(p,now)&&!p.channelWeapon&&!Object.values(live.artworks||{}).some(a=>a.holder===p.key);
  const beginWork=(mode,id=null)=>{if(!workId||!workEligible())throw Error('Finish combat or WRITE before artwork work');p.artworkWork={id:workId,mode,artworkId:id,until:now+120000};workUntil=p.artworkWork.until;};
  try{
   if(body.action==='save'){
@@ -71,7 +72,11 @@ export async function wantedApi(room,request,session,url){
   }else if(body.action==='jump'||body.action==='gm-artwork-jump'||body.action==='own-artwork-jump'){
    const gmJump=body.action==='gm-artwork-jump',ownJump=body.action==='own-artwork-jump';if(gmJump&&!isGM)throw Error('GM only');
    if(!gmJump&&!ownJump&&(!live.profiles[String(body.key||'')]?.wanted||live.profiles[String(body.key||'')].wanted.hidden))throw Error('Artist not listed');
-   if(session.role==='fighter'&&(p.hp<=0||p.deadUntil>now||p.channelWeapon||p.writeJourney||p.effects?.freeze?.until>now||p.effects?.root?.until>now||p.vortexSpin?.until>now||Object.values(live.artworks||{}).some(a=>a.holder===p.key)))throw Error('Cannot jump while dead, casting, immobilized or carrying artwork');
+   if(session.role==='fighter'){
+    if(p.hp<=0||p.deadUntil>now)throw Error('Cannot go to artwork while dead');
+    if(!finishSettledWrite(p,now))throw Error('Finish WRITE before going to artwork');
+    if(p.channelWeapon||p.effects?.freeze?.until>now||p.effects?.root?.until>now||p.vortexSpin?.until>now||Object.values(live.artworks||{}).some(a=>a.holder===p.key))throw Error('Cannot jump while casting, immobilized or carrying artwork');
+   }
    if(!gmJump&&!ownJump&&now-(p.wantedJumpAt||0)<5000)throw Error('Wait 5 seconds between jumps');
    destination=ownJump?ownArtworkDestination(live,p.key,body.id,now):gmJump?gmArtworkDestination(live,body.id,now):wantedDestination(live,String(body.key),now,Math.random,p.wantedLastArtwork,body.id);if(!destination)throw Error('No safe artwork destination');
    if(ownJump)beginWork('edit',destination.id);

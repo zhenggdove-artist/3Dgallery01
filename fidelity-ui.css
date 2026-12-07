@@ -1363,7 +1363,10 @@ body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 #hud[data-control-device=tablet] #chat-hud{bottom:calc(var(--comfort-bottom) + var(--comfort-slot-size) + 12px)!important}
 
 /* Private mail: static HUD button, existing SOCIAL window only. */
-#map-cluster #player-mail-new{position:absolute;top:108px;right:calc(100% + 5px);width:30px;min-height:30px;padding:2px 0;display:grid;place-items:center;gap:0;background:#f5ecfa;color:#573c67;border:1px solid #b6a0c6;border-radius:6px;pointer-events:auto;font:700 8px/1 Arial,sans-serif;touch-action:manipulation}
+#map-cluster #player-mail-new{position:absolute;top:108px;right:calc(100% + 5px);width:30px;min-height:30px;padding:2px 0;display:grid;place-items:center;gap:0;background:#c71935;color:#fff;border:1px solid #ff536c;border-radius:6px;pointer-events:auto;font:700 8px/1 Arial,sans-serif;touch-action:manipulation}
+#map-cluster #player-mail-new:not([hidden]){animation:player-mail-new-flash 1.2s ease-in-out infinite}
+@keyframes player-mail-new-flash{0%,100%{opacity:1}50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){#map-cluster #player-mail-new:not([hidden]){animation:none}}
 #map-cluster #player-mail-new[hidden]{display:none!important}
 .player-social-window .player-social-actions{flex-wrap:wrap}
 .player-mail-content{display:grid;gap:5px}

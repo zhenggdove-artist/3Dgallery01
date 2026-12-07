@@ -26,7 +26,7 @@ window.socialFixture={ui,network,invite(){incoming={id:'invite-1',sender:other,e
   await panel.getByRole('button',{name:'SOCIAL',exact:true}).click();assert.equal(await panel.locator('.social-readonly-equip canvas').count(),0);await panel.getByRole('button',{name:'FRIENDS'}).waitFor();assert.ok(await panel.getByText('Artist Bob · Online').isVisible());
   await panel.getByRole('button',{name:'TEAM',exact:true}).click();assert.ok(await panel.getByText('No team. Select a character to invite.').isVisible());
   await page.evaluate(()=>socialFixture.network.dispatchEvent(new CustomEvent('welcome')));
-  const envelope=page.locator('#player-mail-new');await envelope.waitFor({state:'visible'});await envelope.click();
+  const envelope=page.locator('#player-mail-new');await envelope.waitFor({state:'visible'});assert.equal(await envelope.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(199, 25, 53)');assert.equal(await envelope.evaluate(el=>getComputedStyle(el).animationName),'player-mail-new-flash');await envelope.click();
   await panel.getByRole('button',{name:'OPEN',exact:true}).click();await panel.getByText('<b>Hello</b>',{exact:true}).waitFor();assert.equal(await panel.locator('.player-mail-text b').count(),0);await envelope.waitFor({state:'hidden'});
   await panel.getByRole('button',{name:'REPLY',exact:true}).click();await panel.locator('textarea').fill('Reply from Alice');await panel.getByRole('button',{name:'SEND',exact:true}).click();
   await panel.getByRole('button',{name:'OPEN',exact:true}).first().waitFor();assert.ok(await page.evaluate(()=>actions.some(a=>a.action==='send'&&a.target==='bob'&&a.body==='Reply from Alice')));

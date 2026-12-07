@@ -336,7 +336,7 @@ export class ArtworkEditor{
       const submit=()=>this.send('set-artwork-layout',payload,{throwOnError:true});
       try{return await submit();}catch(error){
        // A lost acknowledgement is safe to replay once using the same durable receipt.
-       if(!/Cannot reach the Temple server|伺服器回覆逾時/.test(error?.message||''))throw error;
+       if(!/Cannot reach the Temple server|\u4f3a\u670d\u5668\u56de\u8986\u903e\u6642/.test(error?.message||''))throw error;
        return submit();
       }
     };
