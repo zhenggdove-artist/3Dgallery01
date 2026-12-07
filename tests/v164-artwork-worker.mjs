@@ -32,7 +32,7 @@ try{
  const blocked=await action(gm.token,{action:'publish-art-bomb',artwork:{mediaId:uploaded.id,title:'Unregistered',position:[75,2,0]}});assert.equal(blocked.status,403);assert.match((await blocked.json()).error,/Wanted List/);
  const publish={action:'add-artwork',artwork:{mediaId:uploaded.id,title:'Fixture GIF',position:[75,2,0]}};
  const [add,replayed]=await Promise.all([checked(action(gm.token,publish)),checked(action(gm.token,publish))]);assert.equal(add.artwork.mime,'image/gif');assert.equal(replayed.artwork.id,add.artwork.id);
- const manifest=await checked(call('/api/gallery-media-manifest'));assert.deepEqual(manifest,{artworks:[{mediaId:uploaded.id}]});
+ const manifest=await checked(call('/api/gallery-media-manifest'));assert.deepEqual(manifest,{artworks:[{mediaId:uploaded.id}]});const preparation=await checked(call('/api/gallery-media-manifest?prepare=1'));assert.equal(preparation.preparationV299,true);assert.equal(preparation.artworks[0].id,add.artwork.id);assert.equal(preparation.artworks[0].mediaId,uploaded.id);assert.equal('owner' in preparation.artworks[0],false);assert.ok(preparation.layouts[add.artwork.id]);
  const fresh=await checked(call('/api/world',undefined,gm.token));assert.equal(fresh.world.customArtworks.filter(a=>a.mediaId===uploaded.id).length,1);
  assert.equal((await action(guest.token,{action:'delete-own-artwork',id:add.artwork.id})).status,400);
  const addedDuplicate=await checked(action(gm.token,{action:'add-artwork',artwork:{mediaId:duplicate.id,title:'Duplicate GIF',position:[78,2,0]}}));

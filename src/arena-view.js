@@ -9,7 +9,7 @@ import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retire
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {registerRenderOwner} from './shared-render-resources.js';
-import {farMesh,updateResidency} from './render-residency.js';
+import {farMesh,updateResidency,residencyView} from './render-residency.js';
 import {GrassField} from './grass-field.js';
 import {OuterCity} from './outer-city.js';
 import {loadSignPortraits,signPortraitSeed} from './sign-art.js';
@@ -305,7 +305,7 @@ export class TempleArena{
     shell.userData.direction=hashText(event.id)%2?1:-1;
     this.scene.add(shell);this.collapsingShells.push(shell);
   }
-  async loadCustomArtworks(records,base,{background=false,onlyId=null,layouts=this.world?.artworkLayout}={}){
+  async loadCustomArtworks(records,base,{background=false,onlyId=null,layouts=this.world?.artworkLayout,preparing=false,onProgress=()=>{}}={}){
    this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedArtworkMedia??=new Map();
    const live=new Set((records||[]).map(record=>record.id));
    this.expectedCustomIds=live;
@@ -317,10 +317,12 @@ export class TempleArena{
     if(defaults.has(id)||live.has(id))continue;
     disposeArtworkRoot(root);this.artworks.delete(id);this.customLoads.delete(id);this.localArtworkFlights.delete(id);
    }
-   await Promise.all((records||[]).map(record=>{
+   let preparedCount=0;const count=records?.length||0;
+   const jobs=(records||[]).map(record=>{
     const video=record.type==='video';
     if(onlyId&&record.id!==onlyId)return;
     if(background&&this.failedArtworkMedia.get(record.id)?.mediaId===record.mediaId)return;
+    if(this.artworks.has(record.id)&&this.artworks.get(record.id).userData.record?.mediaId!==record.mediaId){disposeArtworkRoot(this.artworks.get(record.id));this.artworks.delete(record.id);}
     if(this.artworks.has(record.id)){
      const root=this.artworks.get(record.id);
      if(!root.userData.editing&&!equalHttpSceneValue(root.userData.record,record)){
@@ -363,12 +365,15 @@ export class TempleArena{
       if(!root)return;
       if(!this.expectedCustomIds?.has(record.id)){disposeArtworkRoot(root);return;}
       // Restore V164's shader prewarm for video artworks, without making it an entry requirement.
-      if(video&&this.artworkCamera&&this.renderer.compileAsync){try{await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
+      const layout=layouts?.[record.id],d=root.userData;d.titleOverride=layout?.title;d.authorOverride=layout?.author;
+      if(layout){root.position.fromArray(layout.position||record.position);root.rotation.set(...(layout.rotation||[0,0,0]));root.scale.fromArray(layout.scale||[1,1,1]);applyArtworkAppearance(root,layout.appearance);}
+      if(preparing){try{await this.warmCustomArtwork(root);}catch(error){disposeArtworkRoot(root);throw error;}}
+      else if(video&&this.artworkCamera&&this.renderer.compileAsync){try{await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       if(!this.expectedCustomIds?.has(record.id)){disposeArtworkRoot(root);return;}
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);globalThis.templeIphoneDiag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);
      };
      let pending;
-     if(useStablePaintPixels()){
+     if(preparing||useStablePaintPixels()){
       // Avoid overlapping high-resolution image, model and video native
       // allocations. The queue includes installation and shader warmup.
       const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
@@ -386,7 +391,23 @@ export class TempleArena{
     }
     if(background)return;
     return this.customLoads.get(record.id);
-   }));
+   });
+   if(preparing){let failed=0;await Promise.allSettled(jobs.map(job=>Promise.resolve(job).then(()=>onProgress(++preparedCount,count,failed),error=>{failed++;onProgress(preparedCount,count,failed);throw error;})));if(this.renderer.getContext().isContextLost())throw Error('Graphics context lost during gallery preparation; reload to recover');return {total:count,prepared:preparedCount,failed};}
+   else await Promise.all(jobs);
+  }
+  async warmCustomArtwork(root){
+   const renderer=this.renderer,camera=this.artworkCamera;if(!camera)return;
+   if(renderer.getContext().isContextLost())throw Error('Graphics context interrupted during gallery preparation');
+   // Compile real material variants against the actual scene, and upload each
+   // original texture once, including labels, GIF first frames and models.
+   await renderer.compileAsync(root,camera,this.scene);
+   // A distant offscreen image may otherwise fill the Apple GPU before entry.
+   // Reuse the existing exact bounds and residency distance, not a new cap.
+   const depth=root.userData.depthParts;
+   if(useStablePaintPixels()&&depth&&artworkDepthFar(root,depth,residencyView(camera,75)))return;
+   const textures=new Set();root.traverse(node=>{for(const mat of Array.isArray(node.material)?node.material:node.material?[node.material]:[])for(const value of Object.values(mat))if(value?.isTexture)textures.add(value);});
+   for(const texture of textures){renderer.initTexture(texture);if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);}
+   if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);
   }
   setPlayerAnimation(root,name){const data=root?.userData;if(!data?.actions||data.current===name)return;const next=data.actions[name]||data.actions.idle,current=data.actions[data.current];current?.fadeOut(.1);if(next){next.setLoop(name==='jump'?THREE.LoopOnce:THREE.LoopRepeat);next.clampWhenFinished=name==='jump';next.reset().fadeIn(.1).play();}data.current=name;}
   sync(world,players=[]){

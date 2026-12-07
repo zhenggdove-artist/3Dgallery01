@@ -17,7 +17,7 @@ try{
  const mediaId='webkit-loading-fixture',mediaBytes=Buffer.from([71,73,70,56,57,97,1,0,1,0,128,0,0,255,0,0,0,0,255,44,0,0,0,0,1,0,1,0,0,2,2,68,1,0,59]);
  const cors={'Access-Control-Allow-Origin':'http://127.0.0.1:8000','Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Methods':'GET, OPTIONS'};
  let manifestRequests=0,mediaRequests=0;
- await page.route('**/api/gallery-media-manifest',async route=>{if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});manifestRequests++;return route.fulfill({status:manifestRequests===1?503:200,headers:{...cors,'Content-Type':'application/json'},body:JSON.stringify(manifestRequests===1?{error:'Worker updating'}:{artworks:[{mediaId}]})});});
+ await page.route('**/api/gallery-media-manifest?prepare=1',async route=>{if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});manifestRequests++;return route.fulfill({status:manifestRequests===1?503:200,headers:{...cors,'Content-Type':'application/json'},body:JSON.stringify(manifestRequests===1?{error:'Worker updating'}:{preparationV299:true,artworks:[{id:'art-webkit-loading-fixture',mediaId,type:'image',mime:'image/gif',title:'Fixture',position:[0,2,0]}],layouts:{'art-webkit-loading-fixture':{position:[0,2,0],rotation:[0,0,0],scale:[1,1,1]}}})});});
  await page.route('**/api/art-media/'+mediaId,async route=>{mediaRequests++;return route.fulfill({status:200,headers:{...cors,'Content-Type':'image/gif'},body:mediaBytes});});
  page.on('pageerror',e=>messages.push('SCRIPT '+e.message));
  page.on('requestfailed',r=>messages.push('FETCH '+r.url()+' '+(r.failure()?.errorText||'')));
@@ -39,7 +39,8 @@ try{
  assert.equal(await page.locator('#loading').isVisible(),false);
  assert.equal(manifestRequests,2);assert.equal(mediaRequests,1);
  const gallery=await page.evaluate(async id=>{const c=await caches.open('ggtemple-artwork-media-v1'),hit=await c.match(window.TEMPLE_CONFIG.backendUrl+'/api/art-media/'+id);return {timings:window.templeLoadTimings.galleryMedia,bytes:hit?Array.from(new Uint8Array(await hit.arrayBuffer())):null};},mediaId);
- assert.deepEqual(gallery.timings,{total:1,cached:1,failed:0});assert.deepEqual(gallery.bytes,Array.from(mediaBytes));
+ assert.deepEqual(gallery.timings,{total:1,cached:1,failed:0});assert.deepEqual(gallery.bytes,Array.from(mediaBytes));assert.equal(await page.evaluate(()=>templeTest.arena.artworks.has('art-webkit-loading-fixture')),true);
+ assert.deepEqual(await page.evaluate(()=>window.templeLoadTimings.galleryRender),{total:1,prepared:1,failed:0});
  assert.ok(await page.locator('[data-google-login]').isVisible());
  assert.equal(await page.locator('[data-login-provider="apple"]').count(),0);
  assert.equal(await page.locator('[data-login-provider="facebook"]').count(),0);
