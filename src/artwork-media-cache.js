@@ -50,3 +50,54 @@ export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage
  }
  return {total,cached,failed};
 }
+
+// Share only immutable decoded source data, never a mutable media clock,
+// canvas, material, or per-artwork texture state. Last owner frees the entry.
+// A cancelled consumer cannot abort another consumer's shared decode.
+export class ImmutableArtworkAssets{
+ constructor(){this.entries=new Map();}
+ acquire(key,create){
+  let entry=this.entries.get(key);
+  if(!entry){
+   const controller=new AbortController();
+   entry={controller,refs:0,promise:null};
+   this.entries.set(key,entry);
+   entry.promise=Promise.resolve().then(()=>create(controller.signal)).catch(error=>{
+    if(this.entries.get(key)===entry)this.entries.delete(key);
+    throw error;
+   });
+  }
+  entry.refs++;let released=false;
+  return {promise:entry.promise,release:()=>{
+   if(released)return;released=true;
+   if(--entry.refs===0){
+    if(this.entries.get(key)===entry)this.entries.delete(key);
+    entry.controller.abort(Error('No remaining artwork owners'));
+   }
+  }};
+ }
+}
+export const immutableArtworkAssets=new ImmutableArtworkAssets();
+const artworkAssetLeases=new WeakMap();
+export async function acquireArtworkAsset(root,key,create,signal){
+ if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');
+ const lease=immutableArtworkAssets.acquire(key,create);
+ let leases=artworkAssetLeases.get(root);
+ if(!leases)artworkAssetLeases.set(root,leases=[]);
+ leases.push(lease);
+ let abort;
+ try{
+  const result=signal?await Promise.race([lease.promise,new Promise((_,reject)=>{
+   abort=()=>reject(signal.reason||Error('Artwork load cancelled'));
+   signal.addEventListener('abort',abort,{once:true});
+   if(signal.aborted)abort();
+  })]):await lease.promise;
+  if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');
+  return result;
+ }catch(error){lease.release();throw error;}
+ finally{if(abort)signal.removeEventListener('abort',abort);}
+}
+export function releaseArtworkAssets(root){
+ const leases=artworkAssetLeases.get(root);artworkAssetLeases.delete(root);
+ for(const lease of leases||[])lease.release();
+}

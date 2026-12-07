@@ -9225,6 +9225,7 @@ uniform float uStretch;varying vec2 vUv;varying float vFade;varying float vLight
 					instanced(new three.TetrahedronGeometry(.075), 28, .055, chips, 3);
 				}
 				if (variant === 3) {
+					const g = acquireIceCrystalGeometry(() => {
 					const pos = [], centers = [], seeds = [], units = [];
 					for (let i = 0; i < 18; i++) {
 						const seed = i < 9 ? i / 9 : (i - 9 + .5) / 9;
@@ -9314,12 +9315,14 @@ uniform float uStretch;varying vec2 vUv;varying float vFade;varying float vLight
 							units.push(i);
 						}
 					}
-					const g = new three.BufferGeometry();
-					g.setAttribute("position", new three.Float32BufferAttribute(pos, 3));
-					g.setAttribute("aCenter", new three.Float32BufferAttribute(centers, 3));
-					g.setAttribute("aSeed", new three.Float32BufferAttribute(seeds, 1));
-					g.setAttribute("aUnit", new three.Float32BufferAttribute(units, 1));
-					g.computeVertexNormals();
+					const geometry = new three.BufferGeometry();
+					geometry.setAttribute("position", new three.Float32BufferAttribute(pos, 3));
+					geometry.setAttribute("aCenter", new three.Float32BufferAttribute(centers, 3));
+					geometry.setAttribute("aSeed", new three.Float32BufferAttribute(seeds, 1));
+					geometry.setAttribute("aUnit", new three.Float32BufferAttribute(units, 1));
+					geometry.computeVertexNormals();
+					return geometry;
+					});
 					const crystal = shader(`uniform vec3 uColor;uniform float uTime;varying vec3 vN;varying vec3 vCrystal;varying float vFade;${noise}
         void main(){float light=0.3+max(dot(normalize(vN),normalize(vec3(-0.6,0.8,0.3))),0.0);
           float n=noise2(vCrystal.xy*8.0+vCrystal.z*5.0);float crack=1.0-smoothstep(0.03,0.12,abs(sin(vCrystal.y*17.0+vCrystal.x*23.0+n*4.0)));
@@ -10484,7 +10487,7 @@ gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
 			phase = "finished";
 			group.visible = false;
 			group.removeFromParent();
-			for (const geometry of geometries) geometry.dispose();
+			for (const geometry of geometries) releaseBaseGeometry(geometry);
 			for (const material of materials) material.dispose();
 			geometries.clear();
 			materials.clear();
@@ -12064,6 +12067,21 @@ gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
 		"weapon-smear": createWeaponSmearEffect,
 		"spatial-smear": createWeaponSmearEffect
 	});
+	// The ice-shatter crystal has deterministic immutable vertex data. Only
+	// its material uniforms animate; keep one geometry for all live/pool owners.
+	let sharedIceCrystal = null, sharedIceCrystalRefs = 0;
+	function acquireIceCrystalGeometry(create) {
+		if (!sharedIceCrystal) sharedIceCrystal = create();
+		sharedIceCrystalRefs++;
+		return sharedIceCrystal;
+	}
+	function releaseBaseGeometry(geometry) {
+		if (geometry !== sharedIceCrystal) { geometry.dispose(); return; }
+		if (--sharedIceCrystalRefs === 0) {
+			sharedIceCrystal = null;
+			geometry.dispose();
+		}
+	}
 	function createEffect(spec, options = {}) {
 		const factory = factories[spec.id];
 		return factory ? factory(three, spec, options) : createBaseEffect(spec, options);

@@ -368,7 +368,7 @@ export class TempleArena{
       const layout=layouts?.[record.id],d=root.userData;d.titleOverride=layout?.title;d.authorOverride=layout?.author;
       if(layout){root.position.fromArray(layout.position||record.position);root.rotation.set(...(layout.rotation||[0,0,0]));root.scale.fromArray(layout.scale||[1,1,1]);applyArtworkAppearance(root,layout.appearance);}
       if(preparing){try{await this.warmCustomArtwork(root);}catch(error){disposeArtworkRoot(root);throw error;}}
-      else if(video&&this.artworkCamera&&this.renderer.compileAsync){try{await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
+      else if(video&&this.artworkCamera&&this.renderer.compileAsync){try{if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       if(!this.expectedCustomIds?.has(record.id)){disposeArtworkRoot(root);return;}
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);globalThis.templeIphoneDiag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);
      };
@@ -400,7 +400,7 @@ export class TempleArena{
    if(renderer.getContext().isContextLost())throw Error('Graphics context interrupted during gallery preparation');
    // Compile real material variants against the actual scene, and upload each
    // original texture once, including labels, GIF first frames and models.
-   await renderer.compileAsync(root,camera,this.scene);
+   if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await renderer.compileAsync(root,camera,this.scene);
    // A distant offscreen image may otherwise fill the Apple GPU before entry.
    // Reuse the existing exact bounds and residency distance, not a new cap.
    const depth=root.userData.depthParts;

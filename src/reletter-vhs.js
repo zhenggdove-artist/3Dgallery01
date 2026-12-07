@@ -112,11 +112,11 @@ export function createVHS(renderer){
  // Fullscreen opaque pass never tests depth. Its camera and quad never move.
  scene.updateMatrixWorld(true);scene.matrixWorldAutoUpdate=false;camera.updateMatrixWorld(true);camera.matrixWorldAutoUpdate=false;
  let width=0,height=0;const size=new THREE.Vector2(),frame={matrixWorld:new THREE.Matrix4(),projectionMatrixInverse:new THREE.Matrix4(),time:0,dizzy:0,intensity:1};let presented=false;
- async function prepareWorld(world,view){
+ async function prepareWorld(world,view,targetScene=null){
   const previous=renderer.getRenderTarget(),known=new Set(renderer.info.programs),selected=new Set();
   let ready;
   try{
-   renderer.setRenderTarget(target);ready=renderer.compileAsync(world,view);
+   renderer.setRenderTarget(target);ready=renderer.compileAsync(world,view,targetScene);
    // The managed compiler selects each program synchronously before polling.
    world.traverse(node=>{
     for(const material of Array.isArray(node.material)?node.material:node.material?[node.material]:[]){
