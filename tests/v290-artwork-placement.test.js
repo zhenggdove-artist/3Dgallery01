@@ -12,20 +12,20 @@ test('upload follows player altitude without altering default ground placement',
   assert.deepEqual(PlayerController.prototype.buildPosition.call(c,3.2),[12,2,19.2]);
  }
 });
-test('upload and editor accept 10x and reject greater scales',()=>{
- assert.equal(validArtBombSize(10),10);
- for(const n of [10.01,0,NaN,Infinity])assert.equal(validArtBombSize(n),null);
+test('upload and editor accept 20x and reject greater scales',()=>{
+ assert.equal(validArtBombSize(20),20);
+ for(const n of [20.01,0,NaN,Infinity])assert.equal(validArtBombSize(n),null);
  const w={customArtworks:[],artworks:{},artworkLayout:{},revision:1};
  const actor={key:'owner',name:'Owner',role:'fighter'},profile={admin:false,hp:100,deadUntil:0};
- const made=publishArtBomb(w,profile,actor,{artwork:{title:'Art',position:[75,18,0]},verifiedArtMedia:{id:'media',type:'image/png'},size:10},1);
+ const made=publishArtBomb(w,profile,actor,{artwork:{title:'Art',position:[75,18,0]},verifiedArtMedia:{id:'media',type:'image/png'},size:20},1);
  assert.ok(made.artwork,made.error);
  const id=made.artwork.id,layout=w.artworkLayout[id];
- assert.deepEqual(layout.scale,[10,10,10]);
- const change={platformId:id,expectedRevision:1,layout:{...layout,scale:[10,5,2],appearance:APPEARANCE_DEFAULTS}};
+ assert.deepEqual(layout.scale,[20,20,20]);
+ const change={platformId:id,expectedRevision:1,layout:{...layout,scale:[20,5,2],appearance:APPEARANCE_DEFAULTS}};
  const saved=setArtworkLayout(w,profile,change,2,actor);
  assert.ok(saved.artworkLayout,saved.error);
- assert.deepEqual(saved.artworkLayout.scale,[10,5,2]);
- assert.ok(setArtworkLayout(w,profile,{...change,expectedRevision:saved.artworkLayout.revision,layout:{...change.layout,scale:[10.1,5,2]}},3,actor).error);
+ assert.deepEqual(saved.artworkLayout.scale,[20,5,2]);
+ assert.ok(setArtworkLayout(w,profile,{...change,expectedRevision:saved.artworkLayout.revision,layout:{...change.layout,scale:[20.1,5,2]}},3,actor).error);
 });
 test('player and GM publication no longer impose count limits including GIFs',()=>{
  const w={customArtworks:[],artworks:{},artworkLayout:{},revision:0};

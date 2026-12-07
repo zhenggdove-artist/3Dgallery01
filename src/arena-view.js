@@ -16,7 +16,7 @@ import {loadSignPortraits,signPortraitSeed} from './sign-art.js';
 import {cityGroundHeight,cityBlocked,structureSignSpecs,signWorldPosition} from './shared/city-layout.js';
 import {DisplayPlatforms} from './display-platforms.js';
 import {artworkPosition,artworkLanding,artworkRenderFlight} from './shared/artwork-flight.js';
-import {artworkDefinitions,artworkPickupReach} from './shared/artwork-library.js';
+import {artworkDefinitions,artworkPickupReach,ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
 import {addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,updateArtworkTitleVisibility,disposeArtworkRoot,artworkImageResidency} from './artwork-surface.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
@@ -211,7 +211,7 @@ export class TempleArena{
      group.userData.previewTexture=texture;
     },undefined,()=>URL.revokeObjectURL(url));
    }
-   group.name='Build placement preview';this.scene.add(group);this.buildPreview=group;}this.buildPreview.position.fromArray(position);this.buildPreview.rotation.y=rotation;this.buildPreview.scale.setScalar(kind==='art-bomb'?Math.max(1,Math.min(10,size)):1);for(const child of this.buildPreview.children){if(this.buildPreview.userData.actualArtwork)break;child.material?.color?.set(valid?'#85d9bd':'#e7776d');child.material?.emissive?.set(valid?'#2c705c':'#702b28');}this.buildPreview.userData.valid=valid;}
+   group.name='Build placement preview';this.scene.add(group);this.buildPreview=group;}this.buildPreview.position.fromArray(position);this.buildPreview.rotation.y=rotation;this.buildPreview.scale.setScalar(kind==='art-bomb'?Math.max(1,Math.min(ARTWORK_MAX_SCALE,size)):1);for(const child of this.buildPreview.children){if(this.buildPreview.userData.actualArtwork)break;child.material?.color?.set(valid?'#85d9bd':'#e7776d');child.material?.emissive?.set(valid?'#2c705c':'#702b28');}this.buildPreview.userData.valid=valid;}
   clearBuildPreview(){if(!this.buildPreview)return;this.buildPreview.userData.gifAbort?.abort();this.buildPreview.userData.previewTexture?.dispose();disposeChildren(this.buildPreview);this.buildPreview.removeFromParent();this.buildPreview=null;}
   async previewUploadedArtwork(upload,base){
    // Read the player's actual PNG/video/GLB from the Temple Worker before PLACE.

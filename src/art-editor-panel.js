@@ -1,16 +1,17 @@
 // Shared control layout: fixed labels on the left, numeric inputs on the
 // right at all screen widths. All fields remain keyboard and touch accessible.
+import {ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
 const axisLabels={position:'Position',rotation:'Rotation (deg)',scale:'Scale'};
 export const appearanceRows=[
  ['depth','Depth',0,2],['brightness','Brightness',0,3],
  ['contrast','Contrast',0,3],['saturation','Saturation',0,3],
  ['blackPoint','Black Point',0,.95]
 ];
-export function editorPanelMarkup(appearance,platformRadius,originalArtwork,title='',author='',playerMode=false){
+export function editorPanelMarkup(appearance,platformRadius,originalArtwork,title='',author='',playerMode=false,scaleMin=.05){
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const axes=['position','rotation','scale'].map(prop=>
   `<label class="art-editor-field"><span class="art-field-name">${axisLabels[prop]} XYZ</span><span class="art-editor-values art-xyz">
-   ${[0,1,2].map(i=>`<input type="number" step="${prop==='rotation'?'1':'.05'}" data-axis="${prop}-${i}" aria-label="${axisLabels[prop]} ${'XYZ'[i]}">`).join('')}
+   ${[0,1,2].map(i=>`<input type="number" step="${prop==='rotation'?'1':'.05'}" ${prop==='scale'?`min="${scaleMin}" max="${ARTWORK_MAX_SCALE}"`: ''} data-axis="${prop}-${i}" aria-label="${axisLabels[prop]} ${'XYZ'[i]}">`).join('')}
   </span></label>`
  ).join('');
  const numbers=appearanceRows.map(([key,label,min,max])=>

@@ -1,4 +1,5 @@
 import {PLATFORMS,ARENA_RADIUS} from './arena.js';
+export const ARTWORK_MAX_SCALE=20;
 export const LABEL_STYLE_DEFAULTS=Object.freeze({labelBackground:'#000000',labelColor:'#ffffff',labelFontSize:44,labelWidth:3.5,labelHeight:.492,labelOffsetX:0,labelOffsetY:0,labelRevealDistance:12,labelNearFadeDistance:3,labelNearMinOpacity:0});
 export const LABEL_STYLE_BATCH_FIELDS=Object.freeze(['labelBackground','labelColor','labelFontSize','labelWidth','labelHeight']);
 export const APPEARANCE_DEFAULTS={depth:.1,brightness:1,contrast:1,saturation:1,blackPoint:0,tint:'#ffffff',...LABEL_STYLE_DEFAULTS};

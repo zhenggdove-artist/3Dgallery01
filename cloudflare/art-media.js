@@ -1,4 +1,4 @@
-import {GIF_MAX_BYTES,GIF_ROOM_LIMIT,validateArtworkGif} from '../src/shared/artwork-gif.js';
+import {GIF_MAX_BYTES,validateArtworkGif} from '../src/shared/artwork-gif.js';
 import {validateArtworkBytes} from '../src/shared/artwork-media-format.js';
 const MAX=32*1024*1024,CHUNK=512*1024;
 export function initializeArtMedia(sql){sql.exec('CREATE TABLE IF NOT EXISTS art_media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_chunks (id TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id,part))');sql.exec('CREATE TABLE IF NOT EXISTS art_media_blobs (hash TEXT PRIMARY KEY, storage_id TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_links (id TEXT PRIMARY KEY, hash TEXT NOT NULL)');sql.exec('CREATE INDEX IF NOT EXISTS art_media_links_hash ON art_media_links(hash)');}
@@ -10,10 +10,7 @@ export async function uploadArtMedia(request,session,room){
  const world=room.world(),admin=world.profiles?.[session.profile_key]?.admin===true;
  if(!admin&&session.role!=='fighter')return Response.json({error:'Join as a fighter to upload artwork'},{status:403});
  if(!admin&&!world.profiles?.[session.profile_key]?.wanted?.name)return Response.json({error:'Register in the Wanted List before uploading artwork.'},{status:403});
- if(!admin&&((world.customArtworks||[]).filter(a=>a.bomb&&a.owner===session.profile_key).length>=4))return Response.json({error:'Personal artwork bomb limit reached (4)'},{status:429});
- if(!admin&&((world.customArtworks||[]).filter(a=>a.bomb).length>=32))return Response.json({error:'Room artwork bomb limit reached'},{status:429});
  const type=(request.headers.get('Content-Type')||'').split(';')[0];if(!['image/png','image/jpeg','image/webp','image/gif','video/mp4','video/webm','model/gltf-binary'].includes(type))return Response.json({error:'Unsupported artwork format'},{status:400});
- if(type==='image/gif'&&(world.customArtworks||[]).filter(a=>a.mime==='image/gif').length>=GIF_ROOM_LIMIT)return Response.json({error:'Room GIF artwork limit reached (8)'},{status:429});
  if(!room.consumeRate('art-upload:'+session.profile_key,admin?8:3,60000))return Response.json({error:'Upload limit reached'},{status:429});
  const reader=request.body?.getReader(),chunks=[];let size=0;if(!reader)return Response.json({error:'Empty file'},{status:400});for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>(type==='image/gif'?GIF_MAX_BYTES:admin?MAX:8*1024*1024)){await reader.cancel();return Response.json({error:type==='image/gif'?'GIF exceeds 2 MB':admin?'Artwork exceeds 32 MB':'Player artwork exceeds 8 MB'},{status:413});}chunks.push(value);}if(!size)return Response.json({error:'Empty file'},{status:400});
  // Re-read after the asynchronous upload. Reclaim only expired, unplaced GIFs;

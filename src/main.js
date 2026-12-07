@@ -49,6 +49,7 @@ import {itemById,ITEMS,EQUIPPABLE_SLOTS,attackStats} from './shared/catalog.js';
 import {warmItemPreviews,setOutfitPreviewCharacter,setRemovedPreviewAssets,previewMarkup,hydrateItemPreviews,releaseIdleItemPreviewRenderer} from './item-preview.js';
 import {GPUFrameQueue} from './gpu-frame-queue.js';
 import {ArtworkEditor} from './artwork-editor.js';
+import {ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
 import {applyArtworkAppearance} from './artwork-surface.js';
 import {PlatformDeleteEditor} from './platform-delete-editor.js';
 import {uploadMedia} from './media-ui.js';
@@ -721,7 +722,7 @@ ui.addEventListener('art-bomb-upload',async event=>{
  if(!ui.world?.profile?.wanted?.name)return ui.toast('Register in the Wanted List before uploading artwork.');
  const {files,size,title,author,labelBackground,audioEnabled}=event.detail;
  if(!title?.trim())return ui.toast('Enter an artwork title');
- if(!Number.isFinite(size)||size<1||size>10)return ui.toast('Artwork size must be 1–10×');
+ if(!Number.isFinite(size)||size<1||size>ARTWORK_MAX_SCALE)return ui.toast(`Artwork size must be 1–${ARTWORK_MAX_SCALE}×`);
  artBombUploading=true;
  const button=ui.content.querySelector('[data-form="art-bomb-upload"] button[type="submit"]');
  if(button)button.disabled=true;

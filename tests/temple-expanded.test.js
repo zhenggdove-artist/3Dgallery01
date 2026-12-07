@@ -37,10 +37,10 @@ test('players own their uploaded artworks; ownership and size are enforced witho
  assert.equal(applyAction(world,other,{action:'resize-art-bomb',id,size:4},{now:2010}).error?.includes('Only'),true);
  assert.ok(applyAction(world,owner,{action:'resize-art-bomb',id,size:3},{now:2020}).artworkLayout);
  assert.deepEqual(world.artworkLayout[id].scale,[3,3,3]);
- assert.ok(applyAction(world,owner,{action:'resize-art-bomb',id,size:10},{now:2030}).artworkLayout);
- assert.deepEqual(world.artworkLayout[id].scale,[10,10,10]);
- assert.match(applyAction(world,owner,{action:'resize-art-bomb',id,size:10.1},{now:2030}).error,/1–10/);
- assert.match(applyAction(world,owner,{action:'resize-art-bomb',id,size:.8},{now:2030}).error,/1–10/);
+ assert.ok(applyAction(world,owner,{action:'resize-art-bomb',id,size:20},{now:2030}).artworkLayout);
+ assert.deepEqual(world.artworkLayout[id].scale,[20,20,20]);
+ assert.match(applyAction(world,owner,{action:'resize-art-bomb',id,size:20.1},{now:2030}).error,/1–20/);
+ assert.match(applyAction(world,owner,{action:'resize-art-bomb',id,size:.8},{now:2030}).error,/1–20/);
  for(let i=0;i<3;i++)assert.ok(applyAction(world,owner,original,{now:2100+i}).artwork);
  assert.ok(applyAction(world,owner,original,{now:3000}).artwork);
 });
