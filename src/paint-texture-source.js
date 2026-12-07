@@ -9,6 +9,17 @@ export function rgbaTexture(T,pixels,width,height){
  texture.colorSpace=T.SRGBColorSpace;texture.flipY=false;texture.needsUpdate=true;
  return texture;
 }
+// getImageData returns an exclusively owned pixel buffer. Flip it in place
+// using one row, retaining the exact RGBA bytes and avoiding a second image.
+export function adoptFlippedRGBA(source,width,height){
+ const pixels=new Uint8Array(source.buffer,source.byteOffset,source.byteLength),stride=width*4;
+ const row=new Uint8Array(stride);
+ for(let y=0;y<Math.floor(height/2);y++){
+  const a=y*stride,b=(height-1-y)*stride;
+  row.set(pixels.subarray(a,a+stride));pixels.copyWithin(a,b,b+stride);pixels.set(row,b);
+ }
+ return pixels;
+}
 export function copyFlippedRows(source,width,height,destination,destWidth=width,x=0,y=0){
  const stride=width*4;
  for(let row=0;row<height;row++)destination.set(source.subarray(row*stride,(row+1)*stride),((y+height-1-row)*destWidth+x)*4);
@@ -20,9 +31,9 @@ export function staticPaintTexture(T,canvas,stable=useStablePaintPixels()){
  if(!stable||!T.MathUtils.isPowerOfTwo(canvas.width)||!T.MathUtils.isPowerOfTwo(canvas.height))return new T.CanvasTexture(canvas);
  try{
   const {width,height}=canvas,ctx=canvas.getContext('2d');
-  const source=ctx.getImageData(0,0,width,height).data,pixels=new Uint8Array(source.length);
+  const source=ctx.getImageData(0,0,width,height).data;
   if(!source.some((v,i)=>i%4===3&&v!==0))return new T.CanvasTexture(canvas);
-  copyFlippedRows(source,width,height,pixels);
+  const pixels=adoptFlippedRGBA(source,width,height);
   const texture=rgbaTexture(T,pixels,width,height);
   texture.generateMipmaps=true;texture.minFilter=T.LinearMipmapLinearFilter;texture.magFilter=T.LinearFilter;
   canvas.width=canvas.height=0;
@@ -122,8 +133,7 @@ export function snapshotLabelTexture(T,canvas,stable=useStablePaintPixels()){
   if(!ctx||ctx.isContextLost?.())return fallback();
   const image=ctx.getImageData(0,0,width,height);
   if(ctx.isContextLost?.()||image.data.length!==width*height*4)return fallback();
-  const pixels=new Uint8Array(image.data.length);
-  copyFlippedRows(image.data,width,height,pixels);
+  const pixels=adoptFlippedRGBA(image.data,width,height);
   const texture=rgbaTexture(T,pixels,width,height);
   // CanvasTexture inherits ordinary Texture defaults.
   texture.generateMipmaps=true;texture.minFilter=T.LinearMipmapLinearFilter;texture.magFilter=T.LinearFilter;
