@@ -21,7 +21,11 @@ test('player and GM artwork titles persist in authoritative world',()=>{
 });
 test('in-world art title plates and timed chat speech are wired',()=>{
  const art=source('src/artwork-surface.js'),ui=source('src/ui.js'),main=source('src/main.js'),css=source('fidelity-ui.css');
- assert.ok(art.includes('addArtworkTitlePlate(root,record.title,initialAppearance?.labelBackground,initialAppearance)'));
+ // The prepared public layout can override the title; the artist's original
+ // title remains the fallback. Both use the existing appearance and label path.
+ assert.ok(art.includes('addArtworkTitlePlate(root,initialLayout?.title??record.title,initialAppearance?.labelBackground,initialAppearance)'));
+ assert.ok(art.includes('root.userData.titleOverride=initialLayout?.title;root.userData.authorOverride=initialLayout?.author;'));
+ assert.ok(art.includes('applyArtworkAppearance(root,initialAppearance)'));
  assert.ok(art.includes("fillStyle=backdrop")&&art.includes('fillStyle=color')&&art.includes("background='#000000'"));
  assert.ok(ui.includes("addEventListener('compositionend'")&&ui.includes("addEventListener('keydown'"));
  assert.ok(main.includes('speechBubbles')&&main.includes('performance.now()+3000'));
