@@ -11,7 +11,7 @@ try{
  const base=await mf.ready;
  const call=(path,body,token,type='application/json')=>fetch(new URL(path,base),{method:body===undefined?'GET':'POST',headers:{'Content-Type':type,...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:type==='application/json'?JSON.stringify(body):body,signal:AbortSignal.timeout(15000)});
  const checked=async r=>{const res=await r,data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;};
- const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.gmArtworkManagerV168,true);assert.equal(cap.pipelineV166,true);assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.artworkPublishIdempotentV189,true);assert.equal(cap.artworkWorkV191,true);assert.equal(cap.wantedArtworkPickerV194,true);assert.equal(cap.wantedArtworkOrderV200,true);assert.equal(cap.gif.maxBytes,2097152);assert.equal(cap.artworkResizeSaveV292,true);
+ const cap=await checked(call('/api/artwork-capabilities'));assert.equal(cap.gmArtworkManagerV168,true);assert.equal(cap.pipelineV166,true);assert.equal(cap.deleteOwnArtwork,true);assert.equal(cap.artworkPublishIdempotentV189,true);assert.equal(cap.artworkWorkV191,true);assert.equal(cap.wantedArtworkPickerV194,true);assert.equal(cap.wantedArtworkOrderV200,true);assert.equal(cap.gif.maxBytes,2097152);assert.equal(cap.artworkResizeSaveV292,true);assert.equal(cap.artworkCompactSaveV293,true);
  const gm=await checked(call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'})),guest=await checked(call('/api/join',{mode:'guest',name:'Visitor',color:'#abcdee'}));
  const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('patch','2');url.searchParams.set('token',gm.token);
  socket=new WebSocket(url);const wire=[];socket.on('message',raw=>wire.push(JSON.parse(String(raw))));
@@ -56,9 +56,13 @@ try{
  const editId=crypto.randomUUID();assert.equal((await call('/api/wanted',{action:'own-artwork-jump',id:placed.artwork.id,workId:editId},guest.token)).status,400);
  const edit=await checked(call('/api/wanted',{action:'own-artwork-jump',id:placed.artwork.id,workId:editId},gm.token));assert.equal(edit.destination.id,placed.artwork.id);assert.ok(edit.workUntil>Date.now());
  const current=(await checked(call('/api/world',undefined,gm.token))).world.artworkLayout[placed.artwork.id];
- const scaled=await checked(action(gm.token,{action:'set-artwork-layout',platformId:placed.artwork.id,expectedRevision:current.revision,layout:{...current,position:[75,60,0],scale:[20,20,20]}}));
+ const saveId=crypto.randomUUID(),saveBody={action:'set-artwork-layout',requestId:saveId,artworkSaveV293:true,platformId:placed.artwork.id,expectedRevision:current.revision,layout:{...current,position:[75,60,0],scale:[20,20,20]}};
+ const scaled=await checked(action(gm.token,saveBody));
+ assert.equal(scaled.world,undefined);assert.ok(Number.isFinite(scaled.worldRevision));
+ assert.deepEqual(await checked(action(gm.token,saveBody)),scaled,'Lost acknowledgement replay must not write again');
+ assert.equal(socket.readyState,WebSocket.OPEN);
  assert.deepEqual(scaled.artworkLayout.scale,[20,20,20]);
- const persisted=(await checked(call('/api/world',undefined,gm.token))).world.artworkLayout[placed.artwork.id];assert.deepEqual(persisted.scale,[20,20,20]);assert.deepEqual(persisted.position,[75,60,0]);
+ const persisted=(await checked(call('/api/world',undefined,gm.token))).world.artworkLayout[placed.artwork.id];assert.deepEqual(persisted.scale,[20,20,20]);assert.deepEqual(persisted.position,[75,60,0]);assert.equal(persisted.revision,current.revision+1);
  await checked(call('/api/wanted',{action:'artwork-work',phase:'renew',workId:editId},gm.token));
  await checked(call('/api/wanted',{action:'artwork-work',phase:'end',workId:editId},gm.token));
  assert.equal((await checked(call('/api/world',undefined,gm.token))).world.profile.artworkProtectedUntil,0);

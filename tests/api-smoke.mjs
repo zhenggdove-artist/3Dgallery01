@@ -84,8 +84,8 @@ try{
   assert.equal(placed.data.artwork.bomb,true);
   assert.deepEqual(placed.data.world.artworkLayout[placed.data.artwork.id].scale,[3,3,3]);
   const id=placed.data.artwork.id,initial=placed.data.world.artworkLayout[id];
-  const resized=await action(artist,'set-artwork-layout',{platformId:id,expectedRevision:initial.revision,layout:{...initial,scale:[20,5,20],position:[77,60,0]}});
-  assert.equal(resized.status,200,JSON.stringify(resized.data));assert.deepEqual(resized.data.artworkLayout.scale,[20,5,20]);
+  const resized=await action(artist,'set-artwork-layout',{platformId:id,expectedRevision:initial.revision,artworkSaveV293:true,layout:{...initial,scale:[20,5,20],position:[77,60,0]}});
+  assert.equal(resized.status,200,JSON.stringify(resized.data));assert.deepEqual(resized.data.artworkLayout.scale,[20,5,20]);assert.equal(resized.data.world,undefined);assert.ok(Number.isFinite(resized.data.worldRevision));
   const othersWorld=await request('/api/world',{token:joined[3].token});
   assert.deepEqual(othersWorld.data.world.artworkLayout[id].scale,[20,5,20]);
   assert.ok(othersWorld.data.world.customArtworks.some(a=>a.id===placed.data.artwork.id));
