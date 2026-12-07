@@ -18,15 +18,15 @@
   <title>Temple</title>
   <link rel="icon" href="data:,">
   <link rel="preload" href="./src/reletter/FONTS/Golden%20Girdle.otf" as="font" type="font/otf" crossorigin>
-  <link rel="stylesheet" href="./styles.css?v=20261206-v288-room-entry-r404">
+  <link rel="stylesheet" href="./styles.css?v=20261207-v289-social-mail-r405">
   <link rel="stylesheet" href="./src/reletter/fonts.css">
   <link rel="stylesheet" href="./reletter-theme.css">
-  <link rel="stylesheet" href="./gun.css?v=20261206-v288-room-entry-r404">
-  <link rel="stylesheet" href="./sketch-hud.css?v=20261206-v288-room-entry-r404">
-  <link rel="stylesheet" href="./fidelity-ui.css?v=20261206-v288-room-entry-r404">
-  <link rel="stylesheet" href="./wing-atelier.css?v=20261206-v288-room-entry-r404">
-  <link rel="stylesheet" href="./wall-paint.css?v=20261206-v288-room-entry-r404">
-  <link rel="stylesheet" href="./wanted-list.css?v=20261206-v288-room-entry-r404">
+  <link rel="stylesheet" href="./gun.css?v=20261207-v289-social-mail-r405">
+  <link rel="stylesheet" href="./sketch-hud.css?v=20261207-v289-social-mail-r405">
+  <link rel="stylesheet" href="./fidelity-ui.css?v=20261207-v289-social-mail-r405">
+  <link rel="stylesheet" href="./wing-atelier.css?v=20261207-v289-social-mail-r405">
+  <link rel="stylesheet" href="./wall-paint.css?v=20261207-v289-social-mail-r405">
+  <link rel="stylesheet" href="./wanted-list.css?v=20261207-v289-social-mail-r405">
   <style>
     /* Disable native double-tap zoom, including inside nested scroll areas.
        Keep explicit pan/none rules and custom game gestures intact. */
@@ -37,7 +37,7 @@
   </style>
   <link rel="preload" href="./temple-assets/character.temple.glb" as="fetch" crossorigin>
   <link rel="preload" href="./temple-assets/coin_small.temple.glb" as="fetch" crossorigin>
-  <script src="./temple-config.js?v=20261206-v288-room-entry-r404"></script>
+  <script src="./temple-config.js?v=20261207-v289-social-mail-r405"></script>
   <script id="iphone-crash-diagnostics">
 (() => {
   // Explicit diagnostic opt-in only; normal production visits never install listeners or write.
@@ -46,7 +46,7 @@
   const production=location.hostname==='zhenggdove-artist.github.io'&&/^\/3Dgallery01\/(?:index\.html)?$/.test(location.pathname);
   if(!(config?.preview===true||local||production)||new URLSearchParams(location.search).get('iphoneDiag')!=='1')return;
   const key='temple-iphone-diag-v1',limit=1900,maxEvents=32;
-  const version='V288-diag-r404',sha=/^[a-f0-9]{40}$/.test(config?.previewSha||'')?config.previewSha:production?'production':'local';
+  const version='V289-diag-r405',sha=/^[a-f0-9]{40}$/.test(config?.previewSha||'')?config.previewSha:production?'production':'local';
   const cleanStage=s=>typeof s==='string'&&/^[a-z0-9-]{1,48}$/.test(s);
   const number=n=>Number.isFinite(n)?Math.max(-1,Math.min(1e15,Math.round(n))):-1;
   function bound(session){
@@ -83,7 +83,7 @@
     if(document.getElementById('iphone-diag-panel'))return;
     const panel=document.createElement('details');
     panel.id='iphone-diag-panel';panel.style.cssText='position:fixed;top:max(40px,env(safe-area-inset-top));right:4px;z-index:2147483647;background:#202020;color:white;font:12px sans-serif;padding:4px;max-width:92vw;touch-action:manipulation';
-    const summary=document.createElement('summary');summary.textContent='iPhone 診斷 V288';panel.append(summary);
+    const summary=document.createElement('summary');summary.textContent='iPhone 診斷 V289';panel.append(summary);
     const output=document.createElement('textarea');output.readOnly=true;output.rows=5;output.style.cssText='display:none;width:80vw;max-width:460px;font:12px monospace;user-select:text;touch-action:manipulation';
     const button=(label,action)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.cssText='display:block;margin:4px;touch-action:manipulation';b.addEventListener('click',action);panel.append(b);};
     const copy=which=>{const value=snapshot(which);output.value=value;output.style.display='block';output.focus();output.select();try{navigator.clipboard?.writeText(value).catch(()=>{});}catch{}};
@@ -103,7 +103,7 @@
     // Stable for one deployment: 15-second URL rotation previously defeated Safari cache
     // and forced every 4G reload to download the whole large module graph.
     // Bump this token when changing the boot graph or deployed JS modules.
-    const release = '20261206-v288-room-entry-r404';
+    const release = '20261207-v289-social-mail-r405';
     const imports = {
       "three": "./vendor/three/build/three.module.js",
       "three/addons/": "./vendor/three/examples/jsm/"
@@ -124,7 +124,7 @@
   // Import/link failures happen before main.js can enter its boot try/catch.
   (() => {
     let moduleFailure = "";
-    window.templeStartupDiagnostics = {release: "20261206-v288-room-entry-r404", failures: []};
+    window.templeStartupDiagnostics = {release: "20261207-v289-social-mail-r405", failures: []};
     function displayFailure(message) {
       if (!message || document.body?.classList.contains("ready")) return;
       // Do not replace the original module/import error with a later timeout.
@@ -163,7 +163,7 @@
 </head>
 <body class="booting">
   <canvas id="game" aria-label="Temple 3D game"></canvas>
-  <div id="loading" role="status"><section class="loading-window"><header class="win98-titlebar"><span>GGTemple</span><span aria-hidden="true">▁ ▣ ×</span></header><div class="loading-body"><p>Loading GGTemple…</p><div class="loading-track"><i id="loading-fill"></i></div><output id="loading-percent">0%</output><small id="loading-detail">Preparing arena</small></div></section><span id="loading-version" aria-label="Game version V288" style="position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:12px/1 monospace;color:#fff;background:none;border:0;box-shadow:none;padding:0;pointer-events:none;z-index:2">GGTEMPLE V288</span></div>
+  <div id="loading" role="status"><section class="loading-window"><header class="win98-titlebar"><span>GGTemple</span><span aria-hidden="true">▁ ▣ ×</span></header><div class="loading-body"><p>Loading GGTemple…</p><div class="loading-track"><i id="loading-fill"></i></div><output id="loading-percent">0%</output><small id="loading-detail">Preparing arena</small></div></section><span id="loading-version" aria-label="Game version V289" style="position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:12px/1 monospace;color:#fff;background:none;border:0;box-shadow:none;padding:0;pointer-events:none;z-index:2">GGTEMPLE V289</span></div>
 
   <main id="entry" aria-labelledby="entry-title" lang="en">
     <section class="temple-entry-card entry-zalgo-window" aria-label="GGTEMPLE Sign In">
@@ -209,7 +209,7 @@
       </form>
       </div>
     </section>
-    <span id="entry-version" aria-label="Game version V288" style="position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:12px/1 monospace;color:#fff;background:none;border:0;box-shadow:none;padding:0;pointer-events:none;z-index:2">GGTEMPLE V288</span>
+    <span id="entry-version" aria-label="Game version V289" style="position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:12px/1 monospace;color:#fff;background:none;border:0;box-shadow:none;padding:0;pointer-events:none;z-index:2">GGTEMPLE V289</span>
   </main>
 
   <section id="hud" hidden>
