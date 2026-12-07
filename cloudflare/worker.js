@@ -134,7 +134,7 @@ export class TempleRoom extends DurableObject{
        let account;try{
         account=await verifyFirebaseIdToken(this.token(request,url),this.env);
        }catch(error){return withCors(request,json({error:'Google 登入驗證失敗：'+error.message},401),this.env);}
-       const profile=this.world().profiles[firebaseProfileKey(account)];
+       const profile=this.readWorld().profiles[firebaseProfileKey(account)];
        return withCors(request,json({
         existing:!!profile,profile:profile?{name:profile.name,color:profile.color}:null
        }),this.env);

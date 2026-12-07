@@ -54,7 +54,7 @@ export class TempleNetwork extends EventTarget{
   async firebaseProfile(firebaseIdToken){
     this.ensureConfigured();
     return this.request('/api/firebase/profile',{
-      method:'POST',body:{},auth:false,identityToken:firebaseIdToken
+      method:'POST',body:{},auth:false,identityToken:firebaseIdToken,timeoutMs:15000
     });
   }
   async connect(){
