@@ -360,14 +360,30 @@ async function warmPlayableScene(){
  await vhs.warm(scene,camera,performance.now()/1000,(gl,world,view)=>arena.presentation.vfx.numberedEffects.render(gl,world,view));
 }
 async function prepareInitialGallery(timings){
- ui.setLoading(.80,'Fetching gallery artwork list…');
- const manifest=await network.request('/api/gallery-media-manifest',{auth:false,timeoutMs:15000});
- if(!Array.isArray(manifest.artworks))throw Error('Gallery manifest unavailable');
- const result=await prepareGalleryMedia(manifest.artworks,network.base,(done,total,active,failed)=>{
-  ui.setLoading(.80+.19*done/Math.max(1,total),`Artworks downloaded ${done}/${total} · Downloading ${active}${failed?' · Failed '+failed:''}`);
- });
- timings.galleryMedia=result;
- if(result.failed)throw Error(`Gallery download incomplete: ${result.cached}/${result.total}. Reload to retry.`);
+ const retry=document.getElementById('loading-gallery-retry');let progress=.80;
+ // Retry only this startup stage, never rebuild the already warmed game.
+ for(;;){
+  try{
+   let manifest,lastFailure;
+   for(let attempt=0;attempt<3;attempt++){
+    ui.setLoading(progress,attempt?`Connecting to gallery · Retry ${attempt}/2…`:'Fetching gallery artwork list…');
+    try{manifest=await network.request('/api/gallery-media-manifest',{auth:false,timeoutMs:15000});if(!Array.isArray(manifest.artworks))throw Error('Gallery manifest unavailable');lastFailure=null;break;}
+    catch(error){lastFailure=error;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));}
+   }
+   if(lastFailure)throw lastFailure;
+   let detail='';
+   const result=await prepareGalleryMedia(manifest.artworks,network.base,(done,total,active,failed,error)=>{
+    progress=Math.max(progress,.80+.19*done/Math.max(1,total));detail=error||detail;
+    ui.setLoading(progress,`Artworks downloaded ${done}/${total} · Downloading ${active}${failed?' · Failed '+failed:''}`);
+   });
+   timings.galleryMedia=result;
+   if(result.failed)throw Error(`Artworks downloaded ${result.cached}/${result.total} · Downloading 0 · Failed ${result.failed}${detail?' · '+detail:''}`);
+   retry.hidden=true;return;
+  }catch(error){
+   console.warn('Gallery preparation paused',error);ui.setLoading(progress,String(error?.message||error)+' · Retry downloads');retry.hidden=false;
+   await new Promise(resolve=>retry.addEventListener('click',resolve,{once:true}));retry.hidden=true;
+  }
+ }
 }
 async function boot(){
   const started=performance.now(),timings=window.templeLoadTimings={};iphoneDiag?.mark('boot-start');
