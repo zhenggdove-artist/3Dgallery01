@@ -70,5 +70,15 @@ try{
  assert.equal((await call('/api/wanted',{action:'jump',key:guest.self.key,id:placed.artwork.id},guest.token)).status,400);
  const exact=await checked(call('/api/wanted',{action:'jump',key:gm.self.key,id:placed.artwork.id},guest.token));assert.equal(exact.destination.id,placed.artwork.id);
  assert.equal((await call('/api/wanted',{action:'jump',key:gm.self.key,id:placed.artwork.id},guest.token)).status,400);
+ const own=await checked(action(guest.token,{action:'publish-art-bomb',size:1,artwork:{mediaId:registered.id,title:'Guest work',position:[...exact.destination.position]}}));assert.equal(own.artwork.owner,guest.self.key);
+ const mail='/api/player-social?mail=',batch={action:'send-artists',body:'Gallery update',requestId:crypto.randomUUID()};
+ assert.equal((await call(mail+'write',batch,guest.token)).status,403);
+ const sent=await checked(call(mail+'write',batch,gm.token));assert.equal(sent.delivered,1);
+ assert.deepEqual(await checked(call(mail+'write',batch,gm.token)),sent);
+ assert.equal((await call(mail+'write',{...batch,body:'Changed'},gm.token)).status,409);
+ const inbox=await checked(call(mail+'list',undefined,guest.token));assert.equal(inbox.messages.filter(m=>m.body===batch.body).length,1);assert.equal(inbox.messages[0].sender,gm.self.key);assert.equal(inbox.unread,true);
+ await checked(call('/api/disconnect',{},guest.token));
+ const offline=await checked(call(mail+'write',{...batch,body:'Offline gallery update',requestId:crypto.randomUUID()},gm.token));assert.equal(offline.delivered,1);
+ const outbox=await checked(call(mail+'list',undefined,gm.token));assert.equal(outbox.messages.filter(m=>m.body==='Offline gallery update'&&m.recipient===guest.self.key).length,1);
  console.log('V194 Worker verified: exact public artwork selection, artwork work authorization and exact owner navigation, concurrent artwork publish idempotency, finite navigation, GIF validation, SHA-256 dedup, range, GM permissions, reference-aware reclamation.');
 }finally{socket?.terminate();await mf.dispose();}

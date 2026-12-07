@@ -296,6 +296,7 @@ export class TempleUI extends EventTarget{
  });
      this.content.addEventListener('click',event=>{const action=event.target.closest('[data-gm-action]')?.dataset.gmAction;if(!action||!this.isGM())return;if(action==='artworks')this.openPanel('gm-artworks');else if(action==='asset-retry')this.emit('gm-artwork-retry');else if(action==='refresh')this.requestGmPresence();else if(action==='editor')this.openPanel('editor');else if(action==='wanted')this.openPanel('wanted-gm');else if(action==='entry-settings')this.openPanel('entry-settings');else if(action==='help')this.openPanel('help');else if(action==='wing-painter')this.openPanel('wing-painter');else if(action==='wing-player-preview')this.openPanel('wing-player-preview');else if(action==='wing-manage')this.openPanel('wing-manage');
       else if(action==='player-mail-from'){const target=this.gmPlayerTargets().find(p=>p.key===this.gmTargetKey);if(!target)return this.toast('請選擇寄件玩家');this.gmMailSender=target.key;this.refreshGmPlayerTargets();}
+      else if(action==='player-mail-artists'){if(this.gmMailPending)return;const sender=this.self.key,target='all-artists',body=this.content.querySelector('[data-gm-mail-body]')?.value.trim();if(!body||body.length>500)return this.toast('請輸入訊息（1–500 字元）');if(!confirm('以 GM 身分寄送給所有目前有上傳作品的藝術家（包含離線玩家）？'))return;const previous=this.gmMailRequest,requestId=previous?.sender===sender&&previous?.target===target&&previous?.body===body?previous.requestId:crypto.randomUUID();this.gmMailRequest={sender,target,body,requestId,broadcast:true};this.emit('gm-player-mail',this.gmMailRequest);}
       else if(action==='player-mail-send'){if(this.gmMailPending)return;const sender=this.gmMailSender||this.self.key,target=this.gmTargetKey,body=this.content.querySelector('[data-gm-mail-body]')?.value.trim();if(!target||target===sender||!body||body.length>500)return this.toast('請選擇不同的寄件人與收件人並輸入訊息');const previous=this.gmMailRequest,requestId=previous?.sender===sender&&previous?.target===target&&previous?.body===body?previous.requestId:crypto.randomUUID();this.gmMailRequest={sender,target,body,requestId};this.emit('gm-player-mail',this.gmMailRequest);}
       else if(action==='player-prev'||action==='player-next'){this.gmTargetPage=Math.max(0,(this.gmTargetPage||0)+(action==='player-next'?1:-1));this.gmTargetKey='';this.refreshGmPlayerTargets();}
       else if(['self-level','player-level','player-canvas','player-3d-grant','player-3d-revoke','player-3d-clear','player-gift-item','player-gift-coins'].includes(action)){
@@ -745,6 +746,7 @@ export class TempleUI extends EventTarget{
    for(const b of select.querySelectorAll('button'))b.disabled=!!pending;
    for(const button of this.content.querySelectorAll('.gm-player-controls [data-gm-action^="player-"]')){
     const action=button.dataset.gmAction;
+    if(action==='player-mail-artists'){button.disabled=!!pending||!!this.gmMailPending;continue;}
     button.disabled=!!pending||(action==='player-mail-send'&&(this.gmMailPending||selected?.key===(this.gmMailSender||this.self.key)))||(action==='player-prev'?this.gmTargetPage===0:action==='player-next'?this.gmTargetPage>=pages-1:!selected||((action==='player-canvas'||action.startsWith('player-gift-'))&&!selected.online&&selected.persistent===false));
    }
   }
@@ -804,6 +806,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
        <button type="button" data-gm-action="player-mail-from">將指定玩家設為寄件人</button>
        <textarea data-gm-mail-body maxlength="500" rows="3" placeholder="輸入訊息" aria-label="訊息內容"></textarea>
        <button type="button" data-gm-action="player-mail-send">寄送給指定玩家</button>
+       <button type="button" data-gm-action="player-mail-artists">以 GM 身分寄送給所有參與藝術家</button><small>包含目前有上傳作品的離線藝術家，每個帳號只寄一封。</small>
       </section>
       <h3>GM 功能</h3><div class="gm-tools">
         <button type="button" data-gm-action="artworks">Manage Artworks</button>

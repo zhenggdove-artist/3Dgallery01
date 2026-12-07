@@ -65,7 +65,23 @@ function mailList(r,key,url){
  const all=[...received,...sent].sort((a,b)=>b.id-a.id),page=all.slice(0,MAIL_PAGE);
  return json({unread:unreadMail(r,key),messages:page.map(m=>({id:m.id,sender:m.sender,recipient:m.recipient,senderName:m.sender_name,recipientName:m.recipient_name,body:m.body,createdAt:m.created_at,read:m.read_at!==null,gm:m.actor!==m.sender})),next:all.length>MAIL_PAGE?page[page.length-1].id:null});
 }
+function sendArtistMail(r,key,b){
+ const world=r.readWorld(),sender=world.profiles?.[key];
+ if(sender?.admin!==true)return json({error:'GM only'},403);
+ const body=typeof b.body==='string'?b.body.trim():'',id=b.requestId;
+ if(!body||body.length>500||typeof id!=='string'||!/^[a-f0-9-]{36}$/i.test(id))return json({error:'Invalid message (1–500 characters)'},400);
+ const prefix=id+':',old=rows(r,'SELECT body FROM social_mail WHERE actor=? AND request_id>=? AND request_id<?',key,prefix,id+';');
+ if(old.length){if(old.some(m=>m.body!==body))return json({error:'Message request conflict'},409);return json({ok:true,delivered:old.length});}
+ const recipients=new Set();
+ for(const art of world.customArtworks||[])if(art.owner!==key&&Object.hasOwn(world.profiles||{},art.owner))recipients.add(art.owner);
+ const name=p=>String(p.wanted?.useName?p.wanted.name:p.name||'Player').slice(0,128),now=Date.now(),senderName=name(sender);
+ r.ctx.storage.transactionSync(()=>{for(const target of recipients)r.sql.exec('INSERT INTO social_mail(sender,recipient,sender_name,recipient_name,body,created_at,actor,request_id) VALUES(?,?,?,?,?,?,?,?)',key,target,senderName,name(world.profiles[target]),body,now,key,prefix+target);});
+ // Notify active recipients once; offline recipients read their existing inbox on login.
+ if(recipients.size){const packet=JSON.stringify({type:'player-mail-changed',data:{}});recipients.add(key);for(const s of rows(r,'SELECT id,profile_key FROM sessions WHERE expires>?',now))if(recipients.has(s.profile_key))for(const ws of r.ctx.getWebSockets(s.id))if(ws.readyState===1)try{ws.send(packet);}catch{}recipients.delete(key);}
+ return json({ok:true,delivered:recipients.size});
+}
 function mailAction(r,key,b){
+ if(b.action==='send-artists')return sendArtistMail(r,key,b);
  if(b.action==='read'){
   if(!Number.isSafeInteger(b.id)||b.id<1)return json({error:'Invalid message'},400);
   const m=first(r,'SELECT read_at FROM social_mail WHERE id=? AND recipient=?',b.id,key);
