@@ -27,7 +27,7 @@ test('three authored art routes use fewer, lower and twice-as-wide discs',()=>{
  const p=ARTWORK_DISCS[0];
  assert.ok(discGroundHeight(p.position[0],p.position[2],p.top)>=p.top);
 });
-test('players own their uploaded artworks; ownership, size, and limits are enforced',()=>{
+test('players own their uploaded artworks; ownership and size are enforced without count caps',()=>{
  const world=createInitialWorld(1000),owner=actor('owner'),other=actor('other');
  const original={action:'publish-art-bomb',artwork:{title:'My Art',position:[77,3,0],appearance:{depth:.1}},verifiedArtMedia:{id:'secure-id',type:'image/png'},size:2};
  const created=applyAction(world,owner,original,{now:2000});
@@ -37,10 +37,12 @@ test('players own their uploaded artworks; ownership, size, and limits are enfor
  assert.equal(applyAction(world,other,{action:'resize-art-bomb',id,size:4},{now:2010}).error?.includes('Only'),true);
  assert.ok(applyAction(world,owner,{action:'resize-art-bomb',id,size:3},{now:2020}).artworkLayout);
  assert.deepEqual(world.artworkLayout[id].scale,[3,3,3]);
- assert.match(applyAction(world,owner,{action:'resize-art-bomb',id,size:4},{now:2030}).error,/1–3/);
- assert.match(applyAction(world,owner,{action:'resize-art-bomb',id,size:.8},{now:2030}).error,/1–3/);
+ assert.ok(applyAction(world,owner,{action:'resize-art-bomb',id,size:10},{now:2030}).artworkLayout);
+ assert.deepEqual(world.artworkLayout[id].scale,[10,10,10]);
+ assert.match(applyAction(world,owner,{action:'resize-art-bomb',id,size:10.1},{now:2030}).error,/1–10/);
+ assert.match(applyAction(world,owner,{action:'resize-art-bomb',id,size:.8},{now:2030}).error,/1–10/);
  for(let i=0;i<3;i++)assert.ok(applyAction(world,owner,original,{now:2100+i}).artwork);
- assert.match(applyAction(world,owner,original,{now:3000}).error,/four art bombs/);
+ assert.ok(applyAction(world,owner,original,{now:3000}).artwork);
 });
 test('artwork splash has a 50% instant elimination roll and Epic pan radius',()=>{
  assert.equal(artBombDamage(100,()=>0),100);

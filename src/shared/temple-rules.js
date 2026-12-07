@@ -1168,7 +1168,7 @@ export function setArtworkLayout(world,profile,body,now=Date.now(),actor=null){
   const layout=body.layout,vec=value=>Array.isArray(value)&&value.length===3&&value.every(Number.isFinite);
   if(!layout||!vec(layout.position)||!vec(layout.rotation)||!vec(layout.scale))return {error:'Invalid transform'};
   if(Math.hypot(layout.position[0],layout.position[2])>ARENA_RADIUS+5||layout.position[1]<-2||layout.position[1]>60||layout.scale.some(v=>v<.05||v>20)||layout.rotation.some(v=>Math.abs(v)>Math.PI*8))return {error:'Transform exceeds bounds'};
-  if((world.customArtworks||[]).some(a=>a.id===platform.id&&a.bomb)&&layout.scale.some(v=>v<1||v>3))return {error:'Player artwork scale must remain within 1–3×, even in GM editor'};
+  if((world.customArtworks||[]).some(a=>a.id===platform.id&&a.bomb)&&layout.scale.some(v=>v<1||v>10))return {error:'Player artwork scale must remain within 1–10×, even in GM editor'};
   const appearance=validateAppearance(layout.appearance||current?.appearance);if(!appearance)return {error:'Invalid appearance settings'};
   const original=PLATFORMS.some(p=>p.id===platform.id);
   const uploadedRecord=(world.customArtworks||[]).find(a=>a.id===platform.id);

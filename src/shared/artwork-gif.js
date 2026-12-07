@@ -1,6 +1,6 @@
 // Bounded GIF89a/87a parser + streaming LZW decoder. Never retain decoded frames.
-export const GIF_MAX_BYTES=2*1024*1024,GIF_MAX_EDGE=512,GIF_MAX_FRAMES=120,GIF_MAX_PIXELS=12*1024*1024,GIF_ROOM_LIMIT=8;
-export const GIF_LIMIT_LABEL='GIF ≤ 2 MB · 512 × 512 max · 120 frames · 8 GIFs per room';
+export const GIF_MAX_BYTES=2*1024*1024,GIF_MAX_EDGE=512,GIF_MAX_FRAMES=120,GIF_MAX_PIXELS=12*1024*1024;
+export const GIF_LIMIT_LABEL='GIF ≤ 2 MB · 512 × 512 max · 120 frames';
 const invalid=()=>{throw Error('Invalid or truncated GIF');};
 export function parseArtworkGif(input){
  const b=input instanceof Uint8Array?input:new Uint8Array(input);let p=0;
@@ -65,7 +65,7 @@ export function validateArtworkGif(bytes){
  return gif;
 }
 // Compile small GIFs to immutable palette indices once. The total cache is
-// at most 512 KiB per GIF (4 MiB across the existing eight-GIF room limit).
+// at most 512 KiB per GIF.
 // No full RGBA frame archive; larger GIFs keep the original streaming path.
 // Drop the compressed payload for compiled frames to avoid retaining both.
 export const GIF_PREPARED_INDEX_BYTES=512*1024;

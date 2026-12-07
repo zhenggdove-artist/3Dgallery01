@@ -441,6 +441,6 @@ export class PlayerController{
    }else this.camera.lookAt(this.target);
   }
   aimDirection(){const elevation=THREE.MathUtils.clamp(-this.pitch,-.7,.8),h=this.root.rotation.y;return [Math.sin(h)*Math.cos(elevation),Math.sin(elevation),Math.cos(h)*Math.cos(elevation)];}
-  buildPosition(distance=5){const h=this.root.rotation.y,x=this.root.position.x+Math.sin(h)*distance,z=this.root.position.z+Math.cos(h)*distance;return [x,this.arena.groundHeight(x,z),z];}
+  buildPosition(distance=5,followHeight=false){const h=this.root.rotation.y,x=this.root.position.x+Math.sin(h)*distance,z=this.root.position.z+Math.cos(h)*distance;const ground=this.arena.groundHeight(x,z);return [x,followHeight?Math.max(ground,this.root.position.y):ground,z];}
   state(){return {position:this.root.position.toArray(),rotation:this.root.rotation.y,animation:this.animation,visible:true,...(this.paintFlight?{paintFlight:this.paintFlightMode==='2d'?'2d':true}:{})};}
 }

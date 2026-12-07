@@ -1,4 +1,3 @@
-import {GIF_ROOM_LIMIT} from './artwork-gif.js';
 import {ARENA_RADIUS} from './arena.js';
 import {validateAppearance} from './artwork-library.js';
 import {artworkPosition} from './artwork-flight.js';
@@ -7,8 +6,6 @@ import {weaponQuality,forwardCastRadius} from './weapon-abilities.js';
 import {scaleUltimateFootprint} from './charge-area.js';
 
 const inside=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
-export const MAX_ART_BOMBS_PER_PLAYER=4;
-export const MAX_ART_BOMBS_GLOBAL=32;
 // Same authoritative radius as the Epic (purple, tier-4) frying-pan ultimate.
 const purplePan=itemById('pan-4'),purpleQuality=weaponQuality(purplePan);
 const purpleStats=attackStats(purplePan,1);
@@ -20,18 +17,15 @@ export function artworkBlastHits(position,target,radius=ARTWORK_BLAST_RADIUS,act
  return Math.hypot(position[0]-target[0],position[2]-target[2])<=radius+actorRadius&&
   Math.abs(position[1]-target[1])<=Math.max(3,radius*.7);
 }
-export function validArtBombSize(value){const n=Number(value);return Number.isFinite(n)&&n>=1&&n<=3?n:null;}
+export function validArtBombSize(value){const n=Number(value);return Number.isFinite(n)&&n>=1&&n<=10?n:null;}
 
 export function publishArtBomb(world,profile,actor,body,now=Date.now()){
  const record=body?.artwork,media=body?.verifiedArtMedia,size=validArtBombSize(body?.size);
  if(!media||!record||!['image/png','image/jpeg','image/webp','image/gif','video/mp4','video/webm','model/gltf-binary'].includes(media.type))return {error:'Upload a validated image, video, or 3D model first'};
- if(!size)return {error:'Artwork size must be 1–3.0'};
+ if(!size)return {error:'Artwork size must be 1–10'};
  const p=record.position;
  if(!inside(p)||p[1]<0||p[1]>30||Math.hypot(p[0],p[2])>ARENA_RADIUS-2)return {error:'Invalid artwork position'};
  world.customArtworks??=[];
- if(media.type==='image/gif'&&world.customArtworks.filter(a=>a.mime==='image/gif').length>=GIF_ROOM_LIMIT)return {error:'Room GIF artwork limit reached (8)'};
- if(world.customArtworks.length>=64||(world.customArtworks.filter(a=>a.bomb).length)>=MAX_ART_BOMBS_GLOBAL)return {error:'Temple artwork-bomb capacity reached'};
- if(world.customArtworks.filter(a=>a.bomb&&a.owner===actor.key).length>=MAX_ART_BOMBS_PER_PLAYER)return {error:'Each player may place up to four art bombs'};
  const appearance=validateAppearance(record.appearance||{},media);if(!appearance)return {error:'Invalid artwork appearance'};
  const id='bomb-'+crypto.randomUUID(),entry={
   id,title:String(record.title||'Untitled').slice(0,100),author:String(record.author||'').trim().slice(0,100),mediaId:media.id,
@@ -49,7 +43,7 @@ export function publishArtBomb(world,profile,actor,body,now=Date.now()){
 export function resizeArtBomb(world,actor,body,now=Date.now()){
  const record=(world.customArtworks||[]).find(a=>a.id===body.id&&a.bomb);
  if(!record||record.owner!==actor.key&&!actor.admin)return {error:'Only its creator or GM can resize this artwork'};
- const size=validArtBombSize(body.size);if(!size)return {error:'Artwork size must be 1–3.0'};
+ const size=validArtBombSize(body.size);if(!size)return {error:'Artwork size must be 1–10'};
  const state=world.artworks?.[record.id],layout=world.artworkLayout?.[record.id];
  if(!layout||state?.holder||state?.throwEvent||state?.availableAt>now)return {error:'Wait for artwork to return before resizing'};
  const oldSize=layout.scale?.[0]||1;layout.position=[layout.position[0],Math.max(0,Math.min(30,layout.position[1]+1.5*(size-oldSize))),layout.position[2]];layout.scale=[size,size,size];layout.revision=(layout.revision||0)+1;layout.updatedAt=now;
