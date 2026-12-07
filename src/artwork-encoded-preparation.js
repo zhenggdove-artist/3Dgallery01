@@ -12,8 +12,8 @@ export async function prepareEncodedArtwork(file,ext,maxBytes){
  }
  if(['png','jpg','jpeg','webp'].includes(ext)){
   const type=ext==='png'?'image/png':ext==='webp'?'image/webp':'image/jpeg';
-  const {width,height}=validateArtworkBytes(new Uint8Array(await file.arrayBuffer()),type);
-  const blob=ext==='png'?await losslessPNG(file,width,height):file;
+  const bytes=new Uint8Array(await file.arrayBuffer()),{width,height}=validateArtworkBytes(bytes,type);
+  const blob=ext==='png'?await losslessPNG(file,width,height,bytes):file;
   return blob.type===type?blob:new Blob([blob],{type});
  }
  if(ext==='mp4'||ext==='webm'){

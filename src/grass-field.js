@@ -289,6 +289,7 @@ class GrassVisibility{
  }
  prepare(frustum,length,pad,influence=null,guard=null,lodContext=null,fade=null,sameView=false){
   let needed=0,uncovered=false,pushTiles=0;
+  const firstVisibility=this.exactNeeded===undefined;
   const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad||this.basePad!==influence?.basePad||this.perPlayerPad!==influence?.perPlayerPad;
   const influenceChanged=this.influenceRevision!==influence?.revision||this.influenceRadius!==influence?.radius||boundsChanged;
   if(influenceChanged){const touched=this.nextPushTouched;touched.length=0;if(!influence){this.pushCounts.fill(6);for(let i=0;i<this.boxes.length;i++)touched.push(i);}else if(influence.perPlayerPad>0)fillTilePushCounts(this.boxes,this.tileIndex,this.pushCounts,influence.players,influence.count,influence.radius,touched);else this.pushCounts.fill(0);}
@@ -334,7 +335,9 @@ class GrassVisibility{
   this.influenceRevision=influence?.revision;this.influenceRadius=influence?.radius;this.pushTiles=pushTiles;this.exactNeeded=needed;
   // A previous superset is safe when it still contains the visible tiles.
   // Don't upload new buffers for minor movement while turning or shaking.
-  if(!uncovered&&needed>=this.covered*.74){if(this.lod&&this.updateLod(lodContext))this.repack();return;}
+  // Initial allocation covers the entire meadow. Do not retain a large
+  // initial superset just because it fits the steady-state hysteresis.
+  if(!uncovered&&needed>=this.covered*.74&&(!firstVisibility||this.covered<=needed*1.10)){if(this.lod&&this.updateLod(lodContext))this.repack();return;}
   // Only retain a bounded superset of the exact visible tiles. No delayed
   // visibility or density change; any newly visible tile is included NOW.
   // Limit speculative triangles to 10% of required instances.

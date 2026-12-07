@@ -1,3 +1,4 @@
+import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {prepareGalleryMedia} from './artwork-media-cache.js';
 import {installManagedShaderCompilation} from './managed-shader-compilation.js';
 import {applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphicsQuality} from './graphics-quality.js';
@@ -362,6 +363,7 @@ async function warmPlayableScene(){
  await vhs.warm(scene,camera,performance.now()/1000,(gl,world,view)=>arena.presentation.vfx.numberedEffects.render(gl,world,view));
  // Account for the real warmup draw in the existing GPU submission queue.
  // Entry must not silently enqueue an extra full-resolution frame outside it.
+ if(lowPeakGalleryEntry()&&await awaitNativeWarmGpu(renderer))return;
  if(gpuFrames.enabled){gpuFrames.canSubmit();gpuFrames.submitted();}
 }
 function lowPeakGalleryEntry(){return useStablePaintPixels()||matchMedia('(pointer:coarse)').matches;}

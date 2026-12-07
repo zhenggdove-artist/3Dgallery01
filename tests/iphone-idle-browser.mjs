@@ -15,7 +15,8 @@ try{
  await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,null,{timeout:180000});
  await wait(90000);assert.equal((await snapshot('ready-90s')).ready,true);
  const gallery=()=>page.evaluate(()=>[templeTest.arena.artworks.size,templeTest.arena.pendingEntryImages.length]);
- assert.deepEqual(await gallery(),[1,12],'login retained built-in images');
+ // Current boot contract: all 13 built-in artworks are prepared before READY.
+ assert.deepEqual(await gallery(),[13,0],'READY missing prepared built-in gallery');
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'IdleCI',color:'#43b59a',backendUrl:'http://127.0.0.1:8787'}));
  await page.waitForFunction(()=>window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&templeTest.controller()?.enabled,null,{timeout:180000});
  assert.deepEqual(await gallery(),[13,0],'room missing gallery at first frame');
