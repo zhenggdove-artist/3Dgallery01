@@ -294,6 +294,8 @@ export class TempleUI extends EventTarget{
   if(invincible)this.emit('gm-invincible',{enabled:invincible.checked});
  });
      this.content.addEventListener('click',event=>{const action=event.target.closest('[data-gm-action]')?.dataset.gmAction;if(!action||!this.isGM())return;if(action==='artworks')this.openPanel('gm-artworks');else if(action==='asset-retry')this.emit('gm-artwork-retry');else if(action==='refresh')this.requestGmPresence();else if(action==='editor')this.openPanel('editor');else if(action==='wanted')this.openPanel('wanted-gm');else if(action==='entry-settings')this.openPanel('entry-settings');else if(action==='help')this.openPanel('help');else if(action==='wing-painter')this.openPanel('wing-painter');else if(action==='wing-player-preview')this.openPanel('wing-player-preview');else if(action==='wing-manage')this.openPanel('wing-manage');
+      else if(action==='player-mail-from'){const target=this.gmPlayerTargets().find(p=>p.key===this.gmTargetKey);if(!target)return this.toast('請選擇寄件玩家');this.gmMailSender=target.key;this.refreshGmPlayerTargets();}
+      else if(action==='player-mail-send'){if(this.gmMailPending)return;const sender=this.gmMailSender||this.self.key,target=this.gmTargetKey,body=this.content.querySelector('[data-gm-mail-body]')?.value.trim();if(!target||target===sender||!body||body.length>500)return this.toast('請選擇不同的寄件人與收件人並輸入訊息');const previous=this.gmMailRequest,requestId=previous?.sender===sender&&previous?.target===target&&previous?.body===body?previous.requestId:crypto.randomUUID();this.gmMailRequest={sender,target,body,requestId};this.emit('gm-player-mail',this.gmMailRequest);}
       else if(action==='player-prev'||action==='player-next'){this.gmTargetPage=Math.max(0,(this.gmTargetPage||0)+(action==='player-next'?1:-1));this.gmTargetKey='';this.refreshGmPlayerTargets();}
       else if(['self-level','player-level','player-canvas','player-3d-grant','player-3d-revoke','player-3d-clear','player-gift-item','player-gift-coins'].includes(action)){
        if(this.gmPlayerActionPending)return;
@@ -737,11 +739,12 @@ export class TempleUI extends EventTarget{
    const count=this.content.querySelector('[data-gm-player-count]');if(count)count.textContent=this.gmPresenceLoading?'讀取中…':this.gmPresenceError||matches.length+'／'+targets.length+' 位 · 第 '+(this.gmTargetPage+1)+'／'+pages+' 頁';
    const detail=this.content.querySelector('[data-gm-player-detail]');
    if(detail)detail.textContent=selected?selected.name+' · #'+selected.key.slice(-8)+' · '+(selected.online?'在線':selected.persistent===false?'離線訪客（無法領取）':'離線存檔')+' · LV '+selected.level+' · 3D '+(selected.spacePaintEnabled?'ON':'OFF'):'尚未選擇玩家';
+   const mailFrom=this.content.querySelector('[data-gm-mail-sender]');if(mailFrom){const sender=targets.find(p=>p.key===(this.gmMailSender||this.self.key));const label=sender?sender.name+' · #'+sender.key.slice(-8):'尚未選擇';if(mailFrom.textContent!==label)mailFrom.textContent=label;}
    const pending=this.gmPlayerActionPending;
    for(const b of select.querySelectorAll('button'))b.disabled=!!pending;
    for(const button of this.content.querySelectorAll('.gm-player-controls [data-gm-action^="player-"]')){
     const action=button.dataset.gmAction;
-    button.disabled=!!pending||(action==='player-prev'?this.gmTargetPage===0:action==='player-next'?this.gmTargetPage>=pages-1:!selected||((action==='player-canvas'||action.startsWith('player-gift-'))&&!selected.online&&selected.persistent===false));
+    button.disabled=!!pending||(action==='player-mail-send'&&(this.gmMailPending||selected?.key===(this.gmMailSender||this.self.key)))||(action==='player-prev'?this.gmTargetPage===0:action==='player-next'?this.gmTargetPage>=pages-1:!selected||((action==='player-canvas'||action.startsWith('player-gift-'))&&!selected.online&&selected.persistent===false));
    }
   }
   gmRosterMarkup(search='',filter='all'){
@@ -796,6 +799,10 @@ export class TempleUI extends EventTarget{
 ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使用（全服）</small>':`       <div class="gm-player-row"><button type="button" data-gm-action="player-3d-grant" ${disabled}>開通 3D PAINT</button><button type="button" data-gm-action="player-3d-revoke" ${disabled}>回收 3D PAINT</button></div>
        <button type="button" data-gm-action="player-3d-clear" ${disabled}>移除指定玩家全部 3D 筆跡</button>`}
        <small data-gm-player-status role="status">${escape(this.gmPlayerActionMessage||'可贈送曾登入的玩家（包含離線）。')}</small>
+       <h3>玩家私訊</h3><small>寄件人：<span data-gm-mail-sender data-i18n-ignore></span>。先從上方名單選擇寄件人並設定，再選擇收件人。</small>
+       <button type="button" data-gm-action="player-mail-from">將指定玩家設為寄件人</button>
+       <textarea data-gm-mail-body maxlength="500" rows="3" placeholder="輸入訊息" aria-label="訊息內容"></textarea>
+       <button type="button" data-gm-action="player-mail-send">寄送給指定玩家</button>
       </section>
       <h3>GM 功能</h3><div class="gm-tools">
         <button type="button" data-gm-action="artworks">Manage Artworks</button>

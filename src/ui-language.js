@@ -224,6 +224,19 @@ Loading artists…|正在載入藝術家…
 Loading character…|正在載入角色…
 CHARACTER|角色
 FRIENDS|好友
+MESSAGE|訊息
+SEND|寄送
+OPEN|開啟
+OLDER|更早
+LATEST|最新
+New messages|新訊息
+Write a message|輸入訊息
+Message sent|訊息已寄送
+Sent by GM|由 GM 代寄
+All messages|全部訊息
+Unread messages|未讀訊息
+No messages|沒有訊息
+Loading messages…|讀取訊息中…
 TEAM|隊伍
 TEAM INVITE|組隊邀請
 TEAM UP|組隊

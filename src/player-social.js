@@ -12,6 +12,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  const invite=document.createElement('aside');invite.className='player-team-invite';invite.hidden=true;invite.setAttribute('role','dialog');invite.setAttribute('aria-label','Team invitation');
  invite.innerHTML='<header><span>TEAM INVITE</span><button type="button" data-reject aria-label="Reject invitation">×</button></header><p></p><footer><button type="button" data-accept>Accept</button><button type="button" data-reject>Decline</button></footer>';
  document.body.append(panel,invite);
+ const envelope=document.createElement('button');envelope.id='player-mail-new';envelope.type='button';envelope.hidden=true;envelope.setAttribute('aria-label','New messages');envelope.title='New messages';envelope.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="m3 6 9 7 9-7"/></svg><span>NEW</span>';document.getElementById('map-cluster').append(envelope);
  const header=panel.querySelector('header'),body=panel.querySelector('.player-social-body'),content=panel.querySelector('.player-social-content'),status=panel.querySelector('.player-social-status'),resize=panel.querySelector('.player-social-resize'),min=panel.querySelector('[data-min]');
  const equip=document.createElement('section');equip.className='social-readonly-equip';equip.hidden=true;body.insertBefore(equip,status);
  let equipSignature='',teamSignature='',observedEquip='',refreshing=false,refreshPending=false;
@@ -20,6 +21,42 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  const button=(label,handler,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;b.onclick=handler;return b;};
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  const error=e=>{status.textContent=e.message||'Social request failed';ui.toast(status.textContent);};
+ let mailView='list',mailPeer=null,mailDraft='',mailRequestId='',mailRows=[],mailNext=null,mailCursor=null,mailUnreadOnly=false,mailLoading=false,mailBusy=false,mailEpoch=0,mailSerial=0,mailDetail=null,mailDirty=false;
+ const mailActive=()=>!panel.hidden&&!collapsed&&!selected&&tab==='message';
+ const mailApi='/api/player-social?mail=';
+ const setUnread=value=>{const hidden=!value;if(envelope.hidden!==hidden)envelope.hidden=hidden;};
+ function resetMail(){mailView='list';mailPeer=null;mailDraft='';mailRequestId='';mailDetail=null;mailRows=[];mailNext=null;mailCursor=null;mailUnreadOnly=false;mailDirty=false;}
+ function mailTabs(fragment){const tabs=node('div',undefined,'player-social-tabs');for(const [key,label] of [['friends','FRIENDS'],['team','TEAM'],['message','MESSAGE']]){const b=button(label,()=>{if(key==='message'){showMail();return;}tab=key;render();void refresh();});b.setAttribute('aria-pressed',String(tab===key));tabs.append(b);}fragment.append(tabs);}
+ function showMail(unreadOnly=false){if(mailBusy)return;selected='';tab='message';resetMail();mailUnreadOnly=unreadOnly;show();status.textContent='';render();void loadMail();}
+ function composeMail(key,name){if(mailBusy)return;selected='';tab='message';resetMail();mailView='compose';mailPeer={key,name};show();status.textContent='';render();}
+ async function syncMail(){if(!network.token)return;if(mailActive()&&mailView==='list'){if(mailLoading){mailDirty=true;return;}return loadMail(mailCursor);}const epoch=mailEpoch,serial=++mailSerial;try{const result=await network.request(mailApi+'unread',{timeoutMs:8000});if(epoch===mailEpoch&&serial===mailSerial)setUnread(result.unread);}catch{}}
+ async function loadMail(cursor=null){
+  if(!network.token||!mailActive()||mailView!=='list')return;
+  if(mailLoading){mailDirty=true;mailCursor=cursor;return;}
+  mailLoading=true;mailCursor=cursor;const epoch=mailEpoch,serial=++mailSerial,unreadOnly=mailUnreadOnly;
+  try{const result=await network.request(mailApi+'list'+(unreadOnly?'&unread=1':'')+(cursor?'&before='+cursor:''),{timeoutMs:8000});if(epoch!==mailEpoch)return;if(serial===mailSerial)setUnread(result.unread);if(mailActive()&&mailView==='list'&&mailUnreadOnly===unreadOnly&&mailCursor===cursor){mailRows=result.messages;mailNext=result.next;status.textContent='';}}
+  catch(e){if(epoch===mailEpoch&&mailActive())error(e);}
+  finally{if(epoch===mailEpoch){mailLoading=false;if(mailActive()&&mailView==='list'){render();if(mailDirty){mailDirty=false;void loadMail(mailCursor);}}}}
+ }
+ async function openMail(m){if(mailBusy)return;mailView='detail';mailDetail=m;mailBusy=m.recipient===ui.self?.key&&!m.read;render();if(!mailBusy)return;const epoch=mailEpoch,serial=++mailSerial;try{const r=await network.request(mailApi+'write',{method:'POST',body:{action:'read',id:m.id},timeoutMs:8000});if(epoch!==mailEpoch)return;if(serial===mailSerial)setUnread(r.unread);m.read=true;}catch(e){if(epoch===mailEpoch)error(e);}finally{if(epoch===mailEpoch){mailBusy=false;if(mailActive()&&mailView==='detail'&&mailDetail===m)render();else if(mailActive()&&mailView==='compose')render();}}}
+ async function sendMail(){if(mailBusy||!mailPeer||!mailDraft.trim())return;mailBusy=true;const epoch=mailEpoch,peer=mailPeer,body=mailDraft.trim();mailRequestId||=crypto.randomUUID();const requestId=mailRequestId,serial=++mailSerial;render();try{const r=await network.request(mailApi+'write',{method:'POST',body:{action:'send',target:peer.key,body,requestId},timeoutMs:8000});if(epoch!==mailEpoch)return;if(serial===mailSerial)setUnread(r.unread);ui.toast('Message sent');if(mailActive()&&mailView==='compose'&&mailPeer===peer){resetMail();mailBusy=false;render();void loadMail();}}catch(e){if(epoch===mailEpoch)error(e);}finally{if(epoch===mailEpoch){mailBusy=false;if(mailActive()&&mailView==='compose')render();}}}
+ function mailContent(fragment){
+  const wrap=node('section',undefined,'player-mail-content');
+  if(mailView==='compose'){
+   const to=node('b','To: '+mailPeer.name);to.setAttribute('data-i18n-ignore','');const input=node('textarea');input.maxLength=500;input.rows=4;input.placeholder='Write a message';input.value=mailDraft;input.disabled=mailBusy;input.oninput=()=>{mailDraft=input.value;mailRequestId='';};wrap.append(to,input,button('SEND',()=>void sendMail(),mailBusy),button('BACK',()=>showMail(),mailBusy));
+  }else if(mailView==='detail'&&mailDetail){
+   const m=mailDetail,received=m.recipient===ui.self?.key,peer=received?{key:m.sender,name:m.senderName}:{key:m.recipient,name:m.recipientName},name=node('b',(received?'From: ':'To: ')+peer.name);name.setAttribute('data-i18n-ignore','');const message=node('p',m.body,'player-mail-text');message.setAttribute('data-i18n-ignore','');wrap.append(name,node('small',new Date(m.createdAt).toLocaleString()),...(m.gm?[node('small','Sent by GM')]:[]),message,button('REPLY',()=>composeMail(peer.key,peer.name),mailBusy),button('BACK',()=>{mailView='list';mailDetail=null;render();void loadMail(mailCursor);},mailBusy));
+  }else{
+   wrap.append(button(mailUnreadOnly?'All messages':'Unread messages',()=>showMail(!mailUnreadOnly)),button('LATEST',()=>void loadMail(),mailLoading));
+   if(!mailRows.length)wrap.append(node('p',mailLoading?'Loading messages…':'No messages'));
+   for(const m of mailRows){const received=m.recipient===ui.self?.key,row=node('div',undefined,'player-social-row'),label=node('span',(received&&!m.read?'NEW · ':'')+(received?'← ':'→ ')+(received?m.senderName:m.recipientName)+' · '+new Date(m.createdAt).toLocaleDateString());label.setAttribute('data-i18n-ignore','');row.append(label,button('OPEN',()=>void openMail(m),mailBusy));wrap.append(row);}
+   if(mailNext)wrap.append(button('OLDER',()=>void loadMail(mailNext),mailLoading));
+  }
+  fragment.append(wrap);
+ }
+ envelope.onclick=()=>{if(!ui.photoMode)showMail(true);};
+ ui.addEventListener('gm-player-mail',async e=>{if(!ui.isGM()||ui.gmMailPending)return;const p=e.detail,epoch=mailEpoch;ui.gmMailPending=true;const field=ui.content.querySelector('[data-gm-mail-body]'),send=ui.content.querySelector('[data-gm-action="player-mail-send"]');if(send)send.disabled=true;try{await network.request(mailApi+'write',{method:'POST',body:{action:'send',sender:p.sender,target:p.target,body:p.body,requestId:p.requestId},timeoutMs:8000});if(epoch!==mailEpoch)return;if(field?.value.trim()===p.body)field.value='';ui.gmMailRequest=null;ui.toast('訊息已寄送');}catch(err){if(epoch===mailEpoch)ui.toast(err.message);}finally{ui.gmMailPending=false;if(ui.panelName==='gm')ui.refreshGmPlayerTargets();}});
+
  function fit(){
   const w=Math.max(1,viewWidth()-16),h=Math.max(1,viewHeight()-16);
   layout??={x:8,y:72,w:Math.min(300,w),h:Math.min(310,h)};
@@ -33,7 +70,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  function close(){clearEquip();observedEquip='';panel.hidden=true;stopWantedFrame(panel);selected='';status.textContent='';content.replaceChildren();}
  function show(){panel.hidden=false;collapsed=false;body.hidden=false;resize.hidden=false;min.textContent='−';fit();style=ui.world?.wantedSettings?.zalgo;mountWantedFrame(panel,style);}
  function showProfile(key){if(!key||key===ui.self?.key)return;observedEquip='';selected=key;show();render();void refresh();}
- function showList(){selected='';show();render();void refresh();}
+ function showList(){if(tab==='message'){showMail();return;}selected='';show();render();void refresh();}
  function actionButton(text,action,target,disabled=false){return button(text,()=>void mutate({action,target}),disabled||busy);}
  function render(){
   if(panel.hidden||collapsed)return;
@@ -48,12 +85,13 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
    if(w?.quote)info.append(node('p',w.quote));if(w?.website){try{const url=new URL(w.website);if(['http:','https:'].includes(url.protocol)){const link=node('a',w.website);link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';info.append(link);}}catch{}}
    fragment.append(info);
    const actions=node('div',undefined,'player-social-actions'),friend=data?.friends?.some(v=>v.key===p.key),same=data?.team?.members?.some(v=>v.key===p.key),pending=data?.outgoing?.some(v=>v.target?.key===p.key);
-   actions.append(actionButton(friend?'FRIEND ✓':'+ FRIEND','friend-add',p.key,friend),actionButton(same?'TEAM ✓':pending?'INVITED':'TEAM UP','team-invite',p.key,same||pending||!p.online),button('SOCIAL',showList));
+   actions.append(actionButton(friend?'FRIEND ✓':'+ FRIEND','friend-add',p.key,friend),actionButton(same?'TEAM ✓':pending?'INVITED':'TEAM UP','team-invite',p.key,same||pending||!p.online),button('SOCIAL',showList),button('MESSAGE',()=>composeMail(p.key,w?.name||p.name)));
    fragment.append(actions);renderEquip(p);
   }else{
    clearEquip();
    header.querySelector('strong').textContent='SOCIAL';
-   const tabs=node('div',undefined,'player-social-tabs');for(const [key,label] of [['friends','FRIENDS'],['team','TEAM']]){const b=button(label,()=>{tab=key;render();});b.setAttribute('aria-pressed',String(tab===key));tabs.append(b);}fragment.append(tabs);
+   mailTabs(fragment);
+   if(tab==='message'){mailContent(fragment);content.replaceChildren(fragment);return;}
    const items=tab==='friends'?data?.friends||[]:data?.team?.members||[];
    if(!items.length)fragment.append(node('p',tab==='friends'?'No friends yet. Select a character to add.':'No team. Select a character to invite.'));
    for(const p of items){const row=node('div',undefined,'player-social-row'),label=node('span',(p.wanted?.name||p.name)+' · '+(p.online?'Online':'Offline'));
@@ -77,7 +115,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
   if(!network.token)return;if(refreshing||busy){refreshPending=true;return;}refreshing=true;refreshPending=false;
   const serial=++seq,key=selected;
   try{const result=await network.request('/api/player-social'+(key?'?key='+encodeURIComponent(key):''),{timeoutMs:8000});
-   if(serial!==seq||!network.token)return;if(key!==selected){refreshPending=true;return;}data=result;updateTeam();scheduleOutgoing();updateInvite(result.incoming,result.serverNow);render();
+   if(serial!==seq||!network.token)return;if(key!==selected){refreshPending=true;return;}data=result;updateTeam();scheduleOutgoing();updateInvite(result.incoming,result.serverNow);if(!mailActive())render();
   }catch(e){if(serial===seq&&!panel.hidden)error(e);}
   finally{refreshing=false;if(refreshPending&&!busy){refreshPending=false;void refresh();}}
  }
@@ -94,7 +132,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
   finally{busy=false;render();if(refreshPending||selected&&data?.character?.key!==selected){refreshPending=false;void refresh();}}
  }
  invite.querySelector('[data-accept]').onclick=()=>void answer(true);for(const b of invite.querySelectorAll('[data-reject]'))b.onclick=()=>void answer(false);
- panel.querySelector('[data-close]').onclick=close;min.onclick=()=>{collapsed=!collapsed;body.hidden=collapsed;resize.hidden=collapsed;min.textContent=collapsed?'+':'−';min.setAttribute('aria-expanded',String(!collapsed));fit();if(!collapsed){render();void refresh();}};
+ panel.querySelector('[data-close]').onclick=close;min.onclick=()=>{collapsed=!collapsed;body.hidden=collapsed;resize.hidden=collapsed;min.textContent=collapsed?'+':'−';min.setAttribute('aria-expanded',String(!collapsed));fit();if(!collapsed){render();if(tab==='message'&&!selected&&mailView==='list')void loadMail(mailCursor);else if(tab!=='message'||selected)void refresh();}};
  function begin(e,kind){if(e.button!==0||drag||kind==='move'&&e.target.closest('button'))return;e.preventDefault();e.stopPropagation();drag={kind,id:e.pointerId,x:e.clientX,y:e.clientY,layout:{...layout}};e.currentTarget.setPointerCapture(e.pointerId);}
  function move(e){if(!drag||e.pointerId!==drag.id)return;const dx=(e.clientX-drag.x)/viewScale(),dy=(e.clientY-drag.y)/viewScale(),l=drag.layout;layout=drag.kind==='move'?{...l,x:l.x+dx,y:l.y+dy}:{...l,w:l.w+dx,h:l.h+dy};fit();}
  for(const [handle,kind] of [[header,'move'],[resize,'resize']]){handle.onpointerdown=e=>begin(e,kind);handle.onpointermove=move;handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=()=>{drag=null;};}
@@ -118,8 +156,9 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  },{capture:true});
  ui.addEventListener('player-social-open',()=>{ui.hud.classList.remove('functions-open');document.getElementById('function-toggle').setAttribute('aria-expanded','false');showList();});
  network.addEventListener('player-social-changed',()=>void refresh());
- network.addEventListener('welcome',()=>void refresh());
- network.addEventListener('players',e=>{if(!data||panel.hidden||collapsed)return;const active=new Set((e.detail||[]).map(p=>p.key));const target=(e.detail||[]).find(p=>p.key===selected);const signature=JSON.stringify([selected,target?.profile?.equipment,target?.profile?.level]);if(selected&&observedEquip&&signature!==observedEquip)void refresh();observedEquip=selected?signature:'';let changed=false;for(const p of [...(data.friends||[]),...(data.team?.members||[]),...(data.character?[data.character]:[])]){const next=active.has(p.key);if(p.online!==next){p.online=next;changed=true;}}if(changed)render();});
- network.addEventListener('connection',e=>{if(!e.detail.connected){++seq;refreshPending=false;data=null;updateTeam();clearEquip();hideInvite();if(outgoingTimer!==null){clearTimeout(outgoingTimer);outgoingTimer=null;}}});
+ network.addEventListener('welcome',()=>{void refresh();void syncMail();});
+ network.addEventListener('player-mail-changed',()=>void syncMail());
+ network.addEventListener('players',e=>{if(!data||panel.hidden||collapsed||mailActive())return;const active=new Set((e.detail||[]).map(p=>p.key));const target=(e.detail||[]).find(p=>p.key===selected);const signature=JSON.stringify([selected,target?.profile?.equipment,target?.profile?.level]);if(selected&&observedEquip&&signature!==observedEquip)void refresh();observedEquip=selected?signature:'';let changed=false;for(const p of [...(data.friends||[]),...(data.team?.members||[]),...(data.character?[data.character]:[])]){const next=active.has(p.key);if(p.online!==next){p.online=next;changed=true;}}if(changed)render();});
+ network.addEventListener('connection',e=>{if(!e.detail.connected){++mailEpoch;++mailSerial;mailLoading=false;mailBusy=false;resetMail();setUnread(false);if(tab==='message'&&!selected)render();++seq;refreshPending=false;data=null;updateTeam();clearEquip();hideInvite();if(outgoingTimer!==null){clearTimeout(outgoingTimer);outgoingTimer=null;}}});
  return {portrait(){if(panel.hidden||collapsed||equip.hidden)return null;const canvas=equip.querySelector('canvas');return canvas?{canvas,key:canvas.dataset.characterKey}:null;},sync(world){if(panel.hidden)return;const next=world.wantedSettings?.zalgo;if(next!==style&&JSON.stringify(next)!==JSON.stringify(style)){style=next;mountWantedFrame(panel,style);}}};
 }

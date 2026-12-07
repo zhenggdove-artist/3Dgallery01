@@ -31,11 +31,22 @@ try{
  const a=await join('Alice'),b=await join('Bob'),c=await join('Carol');assert.equal(a.self.profile.admin,false);assert.deepEqual(a.world.controlLayout.controls,controls);assert.deepEqual(a.world.controlLayout.devices.desktop,desktop);const denied=await call('/api/action',{action:'gm-control-layout',requestId:'layout-test-2',controls:{}},a.token);assert.notEqual(denied.status,200);
  const social='/api/player-social',get=(p,key)=>checked(call(social+(key?'?key='+encodeURIComponent(key):''),undefined,p.token)),act=(p,action,fields={})=>checked(call(social,{action,...fields},p.token));
  assert.equal((await call(social)).status,401);assert.equal((await call('/api/preview-release',undefined,a.token)).status,404);
+ const mail='/api/player-social?mail=',send=(p,fields)=>checked(call(mail+'write',{action:'send',requestId:crypto.randomUUID(),...fields},p.token)),list=(p,suffix='')=>checked(call(mail+'list'+suffix,undefined,p.token)),unread=p=>checked(call(mail+'unread',undefined,p.token));
+ assert.equal((await unread(b)).unread,false);
+ const requestId=crypto.randomUUID();await send(a,{target:b.self.key,body:'Hello <Bob>',requestId});await send(a,{target:b.self.key,body:'Hello <Bob>',requestId});
+ assert.equal((await unread(b)).unread,true);const received=(await list(b)).messages;assert.equal(received.length,1);assert.equal(received[0].body,'Hello <Bob>');assert.equal(received[0].sender,a.self.key);assert.equal((await list(a)).messages.length,1);assert.equal((await list(c)).messages.length,0);
+ assert.equal((await call(mail+'write',{action:'read',id:received[0].id},c.token)).status,404);
+ assert.equal((await call(mail+'write',{action:'send',sender:b.self.key,target:c.self.key,body:'forged',requestId:crypto.randomUUID()},a.token)).status,403);
+ await checked(call(mail+'write',{action:'read',id:received[0].id},b.token));assert.equal((await unread(b)).unread,false);assert.equal((await list(b)).messages[0].read,true);assert.equal((await list(b,'&unread=1')).messages.length,0);
+ await send(b,{target:a.self.key,body:'Reply'});assert.equal((await list(a)).messages.length,2);assert.equal((await unread(a)).unread,true);
+ const gm2=await checked(call('/api/join',{...gmBody,previewGmKey:'local-fixture-only'}));await send(gm2,{sender:a.self.key,target:c.self.key,body:'GM delivery'});const gmMessage=(await list(c)).messages[0];assert.equal(gmMessage.sender,a.self.key);assert.equal(gmMessage.gm,true);assert.equal((await list(a)).messages[0].gm,true);await checked(call('/api/disconnect',{},gm2.token));
+ assert.equal((await call(mail+'write',{action:'send',target:b.self.key,body:'x'.repeat(501),requestId:crypto.randomUUID()},a.token)).status,400);
  const added=await act(a,'friend-add',{target:b.self.key});assert.equal(added.friends[0].key,b.self.key);assert.equal((await get(b)).friends.length,0);
  await act(a,'friend-add',{target:b.self.key});assert.equal((await get(a)).friends.length,1);const inspected=(await get(a,b.self.key)).character;assert.equal(inspected.name,'Bob');assert.ok(inspected.equip.equipment);assert.ok(inspected.equip.stats);assert.equal(inspected.equip.inventory,undefined);
  const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('token',b.token);url.searchParams.set('patch','2');
- const ws=new WebSocket(url);sockets.push(ws);let notified=false;ws.on('message',raw=>{if(JSON.parse(String(raw)).type==='player-social-changed')notified=true;});
+ const ws=new WebSocket(url);sockets.push(ws);let notified=false,mailNotified=false;ws.on('message',raw=>{const type=JSON.parse(String(raw)).type;if(type==='player-social-changed')notified=true;if(type==='player-mail-changed')mailNotified=true;});
  await new Promise((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject);});
+ await send(a,{target:b.self.key,body:'Online notification'});await new Promise(r=>setTimeout(r,100));assert.equal(mailNotified,true);assert.equal((await unread(b)).unread,true);
  await act(a,'team-invite',{target:b.self.key});const incoming=(await get(b)).incoming;assert.equal(incoming.sender.key,a.self.key);assert.ok(incoming.expiresAt-(await get(b)).serverNow<=15000);
  assert.equal((await call(social,{action:'team-accept',id:incoming.id},c.token)).status,409);
  await new Promise(r=>setTimeout(r,100));assert.equal(notified,true);
@@ -46,5 +57,8 @@ try{
  await act(a,'team-invite',{target:b.self.key});const exp=(await get(b)).incoming;await new Promise(r=>setTimeout(r,15100));
  assert.equal((await call(social,{action:'team-accept',id:exp.id},b.token)).status,409);assert.equal((await get(b)).team,null);
  await act(a,'friend-remove',{target:b.self.key});assert.equal((await get(a)).friends.length,0);
+ // A disconnected guest cannot recover its previous identity, but a message to
+ // a known offline profile is still persisted in the sender's history.
+ await checked(call('/api/disconnect',{},c.token));await send(a,{target:c.self.key,body:'Offline delivery'});assert.equal((await list(a)).messages[0].body,'Offline delivery');
  console.log('V174 social Worker verified: single-way friends, targeted realtime invitations, consent, 15s expiry, group join/leave and unauthorized release rejection.');
 }finally{for(const ws of sockets)ws.terminate();await mf.dispose();}

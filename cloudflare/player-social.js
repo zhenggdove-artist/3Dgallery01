@@ -13,6 +13,10 @@ export function initializePlayerSocial(sql){
  sql.exec('CREATE INDEX IF NOT EXISTS social_team_members_team ON social_team_members(team_id)');
  sql.exec('CREATE TABLE IF NOT EXISTS social_team_invites (id TEXT PRIMARY KEY, sender TEXT NOT NULL, target TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL)');
  sql.exec('CREATE INDEX IF NOT EXISTS social_team_invites_sender ON social_team_invites(sender)');
+ sql.exec('CREATE TABLE IF NOT EXISTS social_mail (id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, recipient TEXT NOT NULL, sender_name TEXT NOT NULL, recipient_name TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, read_at INTEGER, actor TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(actor,request_id))');
+ sql.exec('CREATE INDEX IF NOT EXISTS social_mail_sender ON social_mail(sender,id DESC)');
+ sql.exec('CREATE INDEX IF NOT EXISTS social_mail_recipient ON social_mail(recipient,id DESC)');
+ sql.exec('CREATE INDEX IF NOT EXISTS social_mail_unread ON social_mail(recipient,id DESC) WHERE read_at IS NULL');
 }
 const membership=(r,k)=>first(r,'SELECT team_id FROM social_team_members WHERE member=?',k)?.team_id||null;
 const members=(r,t)=>t?rows(r,'SELECT member FROM social_team_members WHERE team_id=? ORDER BY joined_at,member',t).map(v=>v.member):[];
@@ -24,8 +28,8 @@ function playerInfo(world,key,active){
  return {key,name:p.name,color:p.color,level:p.level||1,kills:p.wantedKills||0,deaths:p.wantedDeaths||0,online:active.has(key),wanted:w?{name:w.name,website:w.website,quote:w.quote,avatar:w.avatar,crop:w.crop}:null};
 }
 function equipmentInfo(world,key){const p=world.profiles?.[key];if(!p)return null;const equipment={...p.equipment},fusion={};for(const id of Object.values(equipment)){if(id&&p.fusion?.[id])fusion[id]=p.fusion[id];}return {equipment,fusion,level:p.level||1,xp:p.xp||0,maxHp:p.maxHp,stats:playerStats(world,p)};}
-function signal(r,keys){
- const packet=JSON.stringify({type:'player-social-changed',data:{}});
+function signal(r,keys,type='player-social-changed'){
+ const packet=JSON.stringify({type,data:{}});
  for(const key of new Set(keys.filter(Boolean)))for(const s of rows(r,'SELECT id FROM sessions WHERE profile_key=? AND expires>?',key,Date.now()))for(const ws of r.ctx.getWebSockets(s.id))if(ws.readyState===1)try{ws.send(packet);}catch{}
 }
 function pruneInvites(r,now){r.sql.exec('DELETE FROM social_team_invites WHERE expires_at<=?',now);}
@@ -50,10 +54,44 @@ export function disconnectPlayerSocial(r,key){
  r.sql.exec('DELETE FROM social_team_invites WHERE sender=? OR target=?',key,key);return [...list,...invites.flatMap(i=>[i.sender,i.target])];});
  if(affected?.length){invalidateTeams(r);signal(r,affected);}
 }
+const MAIL_PAGE=30;
+function unreadMail(r,key){return !!first(r,'SELECT id FROM social_mail WHERE recipient=? AND read_at IS NULL LIMIT 1',key);}
+function mailList(r,key,url){
+ const before=url.searchParams.get('before'),cursor=before===null?Number.MAX_SAFE_INTEGER:Number(before);
+ if(!Number.isSafeInteger(cursor)||cursor<1)return json({error:'Invalid mail cursor'},400);
+ const unreadOnly=url.searchParams.get('unread')==='1';
+ const received=rows(r,'SELECT * FROM social_mail WHERE recipient=? AND id<?'+(unreadOnly?' AND read_at IS NULL':'')+' ORDER BY id DESC LIMIT 31',key,cursor);
+ const sent=unreadOnly?[]:rows(r,'SELECT * FROM social_mail WHERE sender=? AND id<? ORDER BY id DESC LIMIT 31',key,cursor);
+ const all=[...received,...sent].sort((a,b)=>b.id-a.id),page=all.slice(0,MAIL_PAGE);
+ return json({unread:unreadMail(r,key),messages:page.map(m=>({id:m.id,sender:m.sender,recipient:m.recipient,senderName:m.sender_name,recipientName:m.recipient_name,body:m.body,createdAt:m.created_at,read:m.read_at!==null,gm:m.actor!==m.sender})),next:all.length>MAIL_PAGE?page[page.length-1].id:null});
+}
+function mailAction(r,key,b){
+ if(b.action==='read'){
+  if(!Number.isSafeInteger(b.id)||b.id<1)return json({error:'Invalid message'},400);
+  const m=first(r,'SELECT read_at FROM social_mail WHERE id=? AND recipient=?',b.id,key);
+  if(!m)return json({error:'Message unavailable'},404);
+  if(m.read_at===null){r.sql.exec('UPDATE social_mail SET read_at=? WHERE id=? AND recipient=? AND read_at IS NULL',Date.now(),b.id,key);signal(r,[key],'player-mail-changed');}
+  return json({unread:unreadMail(r,key)});
+ }
+ if(b.action!=='send')return json({error:'Unknown mail action'},400);
+ const world=r.readWorld(),sender=b.sender===undefined?key:b.sender,target=b.target,body=typeof b.body==='string'?b.body.trim():'',id=b.requestId;
+ if(sender!==key&&world.profiles?.[key]?.admin!==true)return json({error:'GM only'},403);
+ if(typeof sender!=='string'||typeof target!=='string'||sender===target||sender.length>128||target.length>128||!Object.hasOwn(world.profiles||{},sender)||!Object.hasOwn(world.profiles||{},target))return json({error:'Character unavailable'},404);
+ if(!body||body.length>500||typeof id!=='string'||!/^[a-f0-9-]{36}$/i.test(id))return json({error:'Invalid message (1–500 characters)'},400);
+ const old=first(r,'SELECT sender,recipient,body FROM social_mail WHERE actor=? AND request_id=?',key,id);
+ if(old){if(old.sender!==sender||old.recipient!==target||old.body!==body)return json({error:'Message request conflict'},409);return json({ok:true,unread:unreadMail(r,key)});}
+ const name=p=>String(p.wanted?.useName?p.wanted.name:p.name||'Player').slice(0,128);
+ r.sql.exec('INSERT INTO social_mail(sender,recipient,sender_name,recipient_name,body,created_at,actor,request_id) VALUES(?,?,?,?,?,?,?,?)',sender,target,name(world.profiles[sender]),name(world.profiles[target]),body,Date.now(),key,id);
+ signal(r,[sender,target],'player-mail-changed');
+ return json({ok:true,unread:unreadMail(r,key)});
+}
 export async function playerSocialApi(r,request,session,url){
- const key=session.profile_key;
- if(!r.consumeRate('player-social:'+key+':'+request.method,request.method==='POST'?24:90,60000))return json({error:'Too many social requests'},429);
+ const key=session.profile_key,mail=url.searchParams.get('mail');
+ if(!r.consumeRate((mail?'player-mail:':'player-social:')+key+':'+request.method,request.method==='POST'?24:90,60000))return json({error:'Too many social requests'},429);
  if(request.method==='GET'){
+  if(mail==='unread')return json({unread:unreadMail(r,key)});
+  if(mail==='list')return mailList(r,key,url);
+  if(mail)return json({error:'Unknown mail request'},400);
   const target=url.searchParams.get('key');if(target&&(target.length>128||!r.readWorld().profiles?.[target]))return json({error:'Character unavailable'},404);
   return json(snapshot(r,key,target));
  }
@@ -62,6 +100,7 @@ export async function playerSocialApi(r,request,session,url){
  const chunks=[];let size=0;try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>4096){await reader.cancel();return json({error:'Social request too large'},413);}chunks.push(value);}}finally{reader.releaseLock();}
  let b;try{b=JSON.parse(await new Blob(chunks).text());}catch{return json({error:'Invalid social action'},400);}
  if(!b||typeof b!=='object')return json({error:'Invalid social action'},400);
+ if(mail)return mailAction(r,key,b);
  const now=Date.now(),target=typeof b.target==='string'?b.target:'',world=r.readWorld();
  const validTarget=target&&target.length<=128&&target!==key&&!!world.profiles?.[target];
  const affected=new Set([key]);let error=null;
