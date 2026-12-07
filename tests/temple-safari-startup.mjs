@@ -43,6 +43,8 @@ try{
  const gallery=await page.evaluate(async id=>{const c=await caches.open('ggtemple-artwork-media-v1'),hit=await c.match(window.TEMPLE_CONFIG.backendUrl+'/api/art-media/'+id);return {timings:window.templeLoadTimings.galleryMedia,bytes:hit?Array.from(new Uint8Array(await hit.arrayBuffer())):null};},mediaId);
  assert.deepEqual(gallery.timings,{total:1,cached:1,failed:0});assert.deepEqual(gallery.bytes,Array.from(mediaBytes));assert.equal(await page.evaluate(()=>templeTest.arena.artworks.has('art-webkit-loading-fixture')),false);
  assert.equal(await page.evaluate(()=>window.templeLoadTimings.galleryRender),undefined);
+ assert.equal(await page.evaluate(()=>templeTest.arena.pendingEntryImages?.length||0),0,'All built-in gallery images must be ready before account choice');
+ assert.equal(await page.evaluate(()=>templeTest.arena.artworks.size),13,'Built-in gallery must be fully mounted before account choice');
  assert.ok(await page.locator('[data-google-login]').isVisible());
  assert.equal(await page.locator('[data-login-provider="apple"]').count(),0);
  assert.equal(await page.locator('[data-login-provider="facebook"]').count(),0);

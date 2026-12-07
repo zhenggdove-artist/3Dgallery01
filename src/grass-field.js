@@ -397,14 +397,30 @@ class GrassVisibility{
 export function meadowGroundTexture(size=512){
  const bytes=new Uint8Array(size*size*4);
  const hash=(x,y)=>{let h=Math.imul(x+17,374761393)^Math.imul(y+91,668265263);h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295;};
- const noise=(u,v,n)=>{const x=u*n,y=v*n,ix=Math.floor(x),iy=Math.floor(y);let a=x-ix,b=y-iy;a=a*a*(3-2*a);b=b*b*(3-2*b);const m=n-1,h0=hash(ix&m,iy&m),h1=hash((ix+1)&m,iy&m),h2=hash(ix&m,(iy+1)&m),h3=hash((ix+1)&m,(iy+1)&m);return (h0+(h1-h0)*a)*(1-b)+(h2+(h3-h2)*a)*b;};
+ // Evaluate each deterministic lattice point and axis weight once, not
+ // four integer hashes and two smoothsteps for every texel and octave.
+ // Float64 preserves the previous JS arithmetic and exact RGBA bytes.
+ const makeNoise=(n,offsetX=0,offsetY=0)=>{
+  const lattice=new Float64Array(n*n),m=n-1;
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)lattice[y*n+x]=hash(x,y);
+  const axis=offset=>{const low=new Uint16Array(size),high=new Uint16Array(size),weight=new Float64Array(size);
+   for(let i=0;i<size;i++){const p=(i/size+offset)*n,j=Math.floor(p),a=p-j;low[i]=j&m;high[i]=(j+1)&m;weight[i]=a*a*(3-2*a);}
+   return {low,high,weight};
+  };
+  const X=axis(offsetX),Y=axis(offsetY);
+  return (x,y)=>{const a=X.weight[x],b=Y.weight[y],r0=Y.low[y]*n,r1=Y.high[y]*n,x0=X.low[x],x1=X.high[x];
+   const h0=lattice[r0+x0],h1=lattice[r0+x1],h2=lattice[r1+x0],h3=lattice[r1+x1];
+   return (h0+(h1-h0)*a)*(1-b)+(h2+(h3-h2)*a)*b;
+  };
+ };
+ const broad=makeNoise(8),clods=makeNoise(32),grains=makeNoise(128),fibres=makeNoise(64),moss=makeNoise(16,.17,.31);
  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-  const u=x/size,v=y/size,n=noise(u,v,8),clod=noise(u,v,32),grain=noise(u,v,128),speck=hash(x,y);
+  const n=broad(x,y),clod=clods(x,y),grain=grains(x,y),speck=hash(x,y);
   const stone=grain>.68&&clod>.48?Math.min(1,(grain-.68)*4):0;
-  const fibre=noise(u,v,64)>.70&&speck>.78?.16:0;
+  const fibre=fibres(x,y)>.70&&speck>.78?.16:0;
   const i=(y*size+x)*4;
   bytes[i]=Math.round(255*Math.min(1,.25+.28*n+.23*clod+.15*grain+.075*speck+.15*stone));
-  bytes[i+1]=Math.round(255*Math.min(1,.18+.63*noise(u+.17,v+.31,16)+.15*grain));
+  bytes[i+1]=Math.round(255*Math.min(1,.18+.63*moss(x,y)+.15*grain));
   bytes[i+2]=Math.round(255*Math.min(1,stone+fibre));
   bytes[i+3]=255;
  }
