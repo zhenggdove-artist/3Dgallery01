@@ -20,8 +20,8 @@ test('timeout and abort release video source and handlers',async()=>{
   v=mockVideo();const controller=new AbortController();const pending=loadArtworkVideo('/video','Smoke',controller.signal);controller.abort();await assert.rejects(pending);assert.equal(v.src,undefined);assert.equal(v.resets,1);
  }finally{globalThis.document=previous;}
 });
-test('entry does not await user media for either login mode',()=>{
+test('entry stages encoded gallery downloads without awaiting all native media decoding',()=>{
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8'),arena=readFileSync(new URL('../src/arena-view.js',import.meta.url),'utf8');
  const join=main.slice(main.indexOf("ui.addEventListener('join'"),main.indexOf('function acceptWorldView'));
- assert.doesNotMatch(join,/await arena\.loadCustomArtworks/);assert.match(main,/background:true/);assert.match(arena,/if\(background\)return/);assert.match(arena,/customVideoLanes/);
+ assert.match(join,/await prepareGalleryMedia/);assert.doesNotMatch(join,/await arena\.loadCustomArtworks/);assert.match(main,/background:true/);assert.match(arena,/if\(background\)return/);assert.match(arena,/customVideoLanes/);
 });

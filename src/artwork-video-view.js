@@ -129,6 +129,7 @@ function readPixels(s,width,height,generation){
 }
 export async function createArtworkVideo(root,video,read=readPixels){
  const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,gpuDormant:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read};
+ state.allowNativeDormancy=useStablePaintPixels()&&typeof video.getAttribute==='function'&&typeof video.load==='function';
  owners++;registerRenderOwner(state,'video');artworkVideoOwners.set(root,state);
  try{
   const pixels=await read(state,state.width,state.height);
@@ -177,10 +178,27 @@ export function setArtworkVideoAudio(s,gain,audio){
  if(s.video.muted)s.video.muted=false;
  return gain>0;
 }
+// Retain exact last displayed pixels and paused time, not an unused native
+// decoder. Wake at the existing conservative far boundary before playback.
+export function retireNativeVideoSource(s){
+ const v=s?.video;if(!s||s.disposed||!s.allowNativeDormancy||s.nativeDormant||s.nativeRestore||s.wanted||s.audible||s.copyVisible||s.capture||s.playPending||!v.paused)return false;
+ const source=v.getAttribute('src');if(!source)return false;
+ s.nativeSource=source;s.nativeTime=v.currentTime;s.nativeDormant=true;
+ v.removeAttribute('src');v.load();return true;
+}
+export function wakeNativeVideoSource(s){
+ if(!s?.nativeDormant||s.disposed)return;
+ const v=s.video;s.nativeDormant=false;
+ const cleanup=()=>{v.removeEventListener('loadedmetadata',metadata);v.removeEventListener('seeked',cleanup);v.removeEventListener('error',cleanup);if(s.nativeRestore===cleanup)s.nativeRestore=null;};
+ const metadata=()=>{if(s.disposed){cleanup();return;}try{if(Number.isFinite(s.nativeTime)&&s.nativeTime>0){v.currentTime=s.nativeTime;if(v.seeking)return;}}catch{}cleanup();};
+ s.nativeRestore=cleanup;v.addEventListener('loadedmetadata',metadata,{once:true});v.addEventListener('seeked',cleanup,{once:true});v.addEventListener('error',cleanup,{once:true});
+ try{v.src=s.nativeSource;v.load();}catch{cleanup();}
+}
 export function setArtworkVideoPlaying(s,wanted,now){
  if(!s||s.disposed)return;const v=s.video;
  if(!wanted){if(s.wanted||!v.paused){s.wanted=false;cancelFrame(s);v.pause();}return;}
  if(!s.wanted){s.wanted=true;s.dirty=true;}
+ if(s.nativeDormant)wakeNativeVideoSource(s);if(s.nativeRestore)return;
  if(!v.paused||s.playPending||now<s.retryAt)return;
  let result;try{result=v.play();}catch{s.retryAt=now+1000;return;}
  const pending=Promise.resolve(result);s.playPending=pending;
@@ -189,7 +207,7 @@ export function setArtworkVideoPlaying(s,wanted,now){
 // One asynchronous extraction and one completed frame per artwork maximum.
 // No frame rate or resolution limit; obsolete frames are never queued.
 function scheduleCapture(s){
- if(s.disposed||!s.copyVisible||s.capture||s.ready||!s.dirty||s.video.readyState<2)return;
+ if(s.disposed||s.nativeDormant||s.nativeRestore||!s.copyVisible||s.capture||s.ready||!s.dirty||s.video.readyState<2)return;
  const v=s.video,decoded=s.decoded,width=v.videoWidth,height=v.videoHeight,time=v.currentTime,frame=v.getVideoPlaybackQuality?.().totalVideoFrames??null;
  s.dirty=false;s.decoded=false;
  if(!width||!height||(!decoded&&width===s.width&&height===s.height&&time===s.lastTime&&(frame===null||frame===s.lastFrame)))return;
@@ -208,7 +226,7 @@ function scheduleCapture(s){
 export function updateArtworkVideoFrame(s,visible,manager=null){
  if(!s||s.disposed)return false;const was=s.copyVisible;s.copyVisible=visible;
  if(!visible){if(was||s.request!==null)cancelFrame(s);if(was){s.generation++;s.ready=null;s.lastTime=null;s.lastFrame=null;cancelQueuedExtractions(s);}return false;}
- manager?.cancelSceneRetirement?.(s);s.scratchFarSince=null;s.textureFarSince=null;
+ wakeNativeVideoSource(s);manager?.cancelSceneRetirement?.(s);s.scratchFarSince=null;s.textureFarSince=null;
  if(!was){s.dirty=true;if(s.generation)s.decoded=true;}
  const v=s.video;if(s.wanted)observeFrame(s);else cancelFrame(s);
  if(v.readyState>=2&&(typeof v.requestVideoFrameCallback!=='function'||s.callbackFailed)){
@@ -238,9 +256,10 @@ export function retireOutgoingArtworkVideoTexture(s){
 // never the retained native pixels, decoder clock or visible GPU texture.
 export function retireArtworkVideoScratch(s,now,manager,textureFar=true){
  if(!s||s.disposed||s.copyVisible){if(s)s.scratchFarSince=s.textureFarSince=null;return false;}
+ if(!textureFar)wakeNativeVideoSource(s);
  if(s.scratchFarSince==null)s.scratchFarSince=now;
  if(textureFar){if(s.textureFarSince==null)s.textureFarSince=now;}
- else{s.textureFarSince=null;if(manager?.sceneRetirements?.get(s)?.kind==='videoTexture')manager.cancelSceneRetirement(s);}
+ else{s.textureFarSince=null;if(['videoTexture','videoDecoder'].includes(manager?.sceneRetirements?.get(s)?.kind))manager.cancelSceneRetirement(s);}
  if(s.capture||now-s.scratchFarSince<15000)return false;
  if(s.canvas){
   if(manager?.deferSceneRetirement&&manager.renewSceneRetirement?.(s,'videoScratch'))return false;
@@ -251,7 +270,12 @@ export function retireArtworkVideoScratch(s,now,manager,textureFar=true){
  }
  // Identical to image residency: release only an invisible GPU allocation.
  // Keep native pixels and playback clock; the next visible draw reuploads.
- if(!textureFar||now-s.textureFarSince<15000||!s.texture||s.gpuDormant)return false;
+ if(!textureFar||now-s.textureFarSince<15000||!s.texture)return false;
+ if(s.gpuDormant){if(!s.allowNativeDormancy||s.nativeDormant||s.nativeRestore||s.wanted||s.audible||s.capture||s.playPending||!s.video.paused)return false;
+  const retire=()=>retireNativeVideoSource(s);
+  if(manager?.deferSceneRetirement){if(!manager.renewSceneRetirement?.(s,'videoDecoder'))manager.queueSceneRetirement(s,'videoDecoder',retire,()=>!s.disposed&&!s.copyVisible&&!s.wanted&&!s.audible&&!s.capture&&!s.playPending&&s.textureFarSince!=null&&s.video.paused&&!s.nativeDormant&&!s.nativeRestore);return false;}
+  return manager?manager.retire('videoDecoder',retire):retire();
+ }
  if(manager?.deferSceneRetirement&&manager.renewSceneRetirement?.(s,'videoTexture'))return false;
  const retire=()=>{s.texture.dispose();s.gpuDormant=true;};
  if(manager?.deferSceneRetirement){manager.queueSceneRetirement(s,'videoTexture',retire,()=>!s.disposed&&!s.copyVisible&&!s.capture&&!s.gpuDormant&&s.textureFarSince!=null&&!!s.texture);return false;}
@@ -276,7 +300,7 @@ export function releaseArtworkVideo(root){
  const s=artworkVideoOwners.get(root);if(!s)return null;
  artworkVideoOwners.delete(root);
  releaseWearable(s,()=>{
-  s.disposed=true;s.wanted=false;cancelFrame(s);cancelQueuedExtractions(s);s.video.pause();s.ready=null;
+  s.disposed=true;s.wanted=false;s.nativeRestore?.();cancelFrame(s);cancelQueuedExtractions(s);s.video.pause();s.ready=null;
   s.audioSource?.disconnect();s.audioGain?.disconnect();s.audioSource=s.audioGain=null;s.video.muted=true;
   s.texture?.dispose();if(s.texture)s.texture.image={data:null,width:0,height:0};
   if(s.canvas)s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;
