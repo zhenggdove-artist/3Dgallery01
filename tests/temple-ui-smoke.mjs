@@ -391,7 +391,7 @@ try{
  const upload=page.locator('[data-form="art-bomb-upload"] input[name="artwork"]');
  assert.equal(await upload.count(),1);
  assert.equal(await page.locator('[data-form="art-bomb-upload"] input[name="size"]').getAttribute('min'),'1');
- assert.equal(await page.locator('[data-form="art-bomb-upload"] input[name="size"]').getAttribute('max'),'3');
+ assert.equal(await page.locator('[data-form="art-bomb-upload"] input[name="size"]').getAttribute('max'),'20');
  const png=await page.screenshot({clip:{x:50,y:50,width:128,height:128}});
  await upload.setInputFiles({name:'ci-art.png',mimeType:'image/png',buffer:png});
  await page.locator('[data-form="art-bomb-upload"] [name="title"]').fill('CI Artwork · 作品名稱');

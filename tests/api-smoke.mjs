@@ -77,13 +77,17 @@ try{
   assert.equal(ranged.status,206,'The persisted bytes must be readable after the upload transaction');
   assert.deepEqual(Buffer.from(await ranged.arrayBuffer()),image.subarray(0,32));
   const artBody={artwork:{title:'API verified player art',mediaId:uploaded.id,position:[77,1.5,0]},size:3};
-  const tooLarge=await action(artist,'publish-art-bomb',{...artBody,size:3.1});
+  const tooLarge=await action(artist,'publish-art-bomb',{...artBody,size:20.1});
   assert.equal(tooLarge.status,400);
   const placed=await action(artist,'publish-art-bomb',artBody);
   assert.equal(placed.status,200,JSON.stringify(placed.data));
   assert.equal(placed.data.artwork.bomb,true);
   assert.deepEqual(placed.data.world.artworkLayout[placed.data.artwork.id].scale,[3,3,3]);
+  const id=placed.data.artwork.id,initial=placed.data.world.artworkLayout[id];
+  const resized=await action(artist,'set-artwork-layout',{platformId:id,expectedRevision:initial.revision,layout:{...initial,scale:[20,5,20],position:[77,60,0]}});
+  assert.equal(resized.status,200,JSON.stringify(resized.data));assert.deepEqual(resized.data.artworkLayout.scale,[20,5,20]);
   const othersWorld=await request('/api/world',{token:joined[3].token});
+  assert.deepEqual(othersWorld.data.world.artworkLayout[id].scale,[20,5,20]);
   assert.ok(othersWorld.data.world.customArtworks.some(a=>a.id===placed.data.artwork.id));
   const nonGmReset=await request('/api/chat',{method:'POST',token:artist.token,body:{text:'/RESET'}});
   assert.equal(nonGmReset.status,403,'Public chat must not allow non-GM to wipe artworks');
