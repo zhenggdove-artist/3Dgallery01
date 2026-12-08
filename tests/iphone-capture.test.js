@@ -18,3 +18,16 @@ test('encrypted capture keeps ordered batches, idempotent retries and rejects un
   assert.equal((await (await iphoneCaptureApi(room,new Request(url),id,now+49*3600000)).json()).batches.length,0);
  }finally{db.close();}
 });
+
+test('capture retains more than 600 encrypted batches and exposes newest and older bounded pages',async()=>{
+ const db=new DatabaseSync(':memory:'),sql={exec(q,...a){const rows=db.prepare(q).all(...a);return {toArray:()=>rows};}},room={sql,consumeRate:()=>true};
+ initializeIphoneCapture(sql);const write=randomBytes(32),id=createHash('sha256').update(write).digest('hex'),run=randomBytes(16).toString('hex'),url='https://test/api/iphone-capture/'+id,now=Date.now();
+ try{
+  for(let i=0;i<600;i++)sql.exec('INSERT INTO iphone_capture_v1 VALUES(?,?,?,?,?,?,?)',id,run,i,i,'AAAAAAAAAAAAAAAA','AAAAAAAAAAAAAAAAAAAAAAAA',now-1000+i);
+  const result=await iphoneCaptureApi(room,new Request(url,{method:'POST',body:JSON.stringify({write:write.toString('hex'),run,first:600,last:600,iv:'AAAAAAAAAAAAAAAA',data:'AAAAAAAAAAAAAAAAAAAAAAAA'})}),id,now);
+  assert.equal(result.status,200);
+  const recent=await (await iphoneCaptureApi(room,new Request(url),id,now)).json();assert.equal(recent.total,601);assert.equal(recent.batches.length,600);assert.equal(recent.batches[0].first,1);assert.equal(recent.batches.at(-1).first,600);assert.equal(recent.nextOffset,600);
+  const old=await (await iphoneCaptureApi(room,new Request(url+'?offset=600'),id,now)).json();assert.equal(old.batches.length,1);assert.equal(old.batches[0].first,0);assert.equal(old.nextOffset,null);
+  assert.equal((await iphoneCaptureApi(room,new Request(url+'?offset=-1'),id,now)).status,400);
+ }finally{db.close();}
+});

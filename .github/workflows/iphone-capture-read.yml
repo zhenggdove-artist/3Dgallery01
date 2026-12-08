@@ -1,6 +1,12 @@
 name: Encrypted iPhone diagnostic reader
 on:
   workflow_dispatch:
+    inputs:
+      offset:
+        description: 'Older diagnostic page offset (0 = newest 600 batches)'
+        required: false
+        default: '0'
+        type: string
   push:
     branches: [main]
     paths:
@@ -15,13 +21,15 @@ jobs:
       - name: Read encrypted batches only
         env:
           CHANNEL: d32e3002688485551b175556fa43e454e47f4d39eda1ab39fde00c4c98d0921f
+          OFFSET: ${{ inputs.offset || '0' }}
         run: |
           node --input-type=module - <<'JS'
           const base='https://temple-arena.zhenggdove-artist.workers.dev';
           const options={headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)};
           const health=await fetch(base+'/health',options);
           console.log('CAPTURE_HEALTH_HTTP',health.status);
-          const url=base+'/api/iphone-capture/'+process.env.CHANNEL;
+          const offset=Number(process.env.OFFSET||0);if(!Number.isSafeInteger(offset)||offset<0||offset>=2400)throw Error('Invalid offset');
+          const url=base+'/api/iphone-capture/'+process.env.CHANNEL+'?offset='+offset;
           let result;
           for(let i=0;i<3;i++){
             try{
@@ -32,6 +40,7 @@ jobs:
             }catch(e){if(i===2)throw e;await new Promise(r=>setTimeout(r,2000));}
           }
           console.log('CAPTURE_COUNT',result.batches.length);
+          console.log('CAPTURE_TOTAL',result.total??result.batches.length,'NEXT_OFFSET',result.nextOffset??'none');
           for(const row of result.batches)console.log('CAPTURE_BATCH '+JSON.stringify(row));
           JS
       - name: Verify deployed encrypted round trip with synthetic data

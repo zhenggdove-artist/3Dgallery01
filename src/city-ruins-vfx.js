@@ -80,6 +80,53 @@ export function packRubble(root,material){
  const g=new THREE.BufferGeometry();for(const [key,data,size] of [['position',positions,3],['normal',normals,3],['color',colors,3],['rubbleLocal',local,3],['rubbleSurface',surface,2]])g.setAttribute(key,new THREE.Float32BufferAttribute(data,size));
  const mesh=new THREE.Mesh(g,material);root.add(mesh);return mesh;
 }
+// Indexed packing avoids the expanded triangle stream of packRubble.
+// The only caller owns fresh, private buildBrokenStructure geometry/materials.
+// Preserve the piece root: its later nonuniform collapse scale is still
+// applied by Three's normal matrix, not baked into the source vertices.
+export function packStaticRubblePiece(root,material){
+ if(!material)return null;
+ root.updateMatrixWorld(true);
+ const inv=root.matrixWorld.clone().invert(),matrix=new THREE.Matrix4(),normalMatrix=new THREE.Matrix3(),p=new THREE.Vector3(),n=new THREE.Vector3(),meshes=[];
+ let vertices=0,indices=0,oldBytes=0,compatible=true;
+ root.traverse(o=>{
+  if(!o.isMesh)return;
+  const g=o.geometry,m=o.material,a=g?.attributes;
+  if(!g||!a?.position||!a.normal||!m?.isMeshStandardMaterial||m.map||m.transparent||m.opacity!==1||m.roughness!==.92||m.side!==THREE.FrontSide||o.isSkinnedMesh||o.isInstancedMesh||o.castShadow||o.receiveShadow||!o.visible||o.children.length||g.morphAttributes.position?.length||g.drawRange.start!==0||g.drawRange.count!==Infinity){compatible=false;return;}
+  // Factory materials use only the default Standard shader or the exact
+  // object-space scar shader already supported by packedRubbleMaterial.
+  if(m.userData.cityScarSeed!==undefined&&m.customProgramCacheKey()!=='city-rubble-surface-cracks-v1'){compatible=false;return;}
+  meshes.push(o);vertices+=a.position.count;indices+=g.index?.count||a.position.count;
+  oldBytes+=(g.index?.array.byteLength||0)+Object.values(a).reduce((sum,x)=>sum+x.array.byteLength,0);
+ });
+ if(!compatible||meshes.length<2||!vertices||!indices)return null;
+ const positions=new Float32Array(vertices*3),normals=new Float32Array(vertices*3),colors=new Float32Array(vertices*3),local=new Float32Array(vertices*3),surface=new Float32Array(vertices*2),index=vertices<=65535?new Uint16Array(indices):new Uint32Array(indices);
+ let base=0,at=0;
+ for(const o of meshes){
+  const g=o.geometry,m=o.material,a=g.attributes;
+  matrix.multiplyMatrices(inv,o.matrixWorld);normalMatrix.getNormalMatrix(matrix);
+  for(let i=0;i<a.position.count;i++){
+   const v=base+i,k=v*3;
+   p.fromBufferAttribute(a.position,i);local.set([p.x,p.y,p.z],k);p.applyMatrix4(matrix);positions.set([p.x,p.y,p.z],k);
+   n.fromBufferAttribute(a.normal,i).applyNormalMatrix(normalMatrix);normals.set([n.x,n.y,n.z],k);
+   colors[k]=m.color.r;colors[k+1]=m.color.g;colors[k+2]=m.color.b;
+   surface[v*2]=m.userData.cityScarSeed??-1;surface[v*2+1]=m.metalness||0;
+  }
+  for(let i=0,count=g.index?.count||a.position.count;i<count;i++)index[at++]=base+(g.index?g.index.getX(i):i);
+  base+=a.position.count;
+ }
+ const g=new THREE.BufferGeometry();
+ for(const [name,array,size] of [['position',positions,3],['normal',normals,3],['color',colors,3],['rubbleLocal',local,3],['rubbleSurface',surface,2]])g.setAttribute(name,new THREE.BufferAttribute(array,size));
+ g.setIndex(new THREE.BufferAttribute(index,1));g.computeBoundingSphere();g.computeBoundingBox();
+ const mesh=new THREE.Mesh(g,material);mesh.name='Indexed static rubble piece';
+ // No source geometry survives packing; deduplicate disposal defensively.
+ const geometries=new Set(meshes.map(o=>o.geometry)),materials=new Set(meshes.map(o=>o.material));
+ root.clear();root.add(mesh);
+ for(const geo of geometries)geo.dispose();
+ for(const mat of materials)if(mat!==material)mat.dispose();
+ const bytes=positions.byteLength+normals.byteLength+colors.byteLength+local.byteLength+surface.byteLength+index.byteLength;
+ return {mesh,sourceMeshes:meshes.length,triangles:indices/3,oldBytes,bytes};
+}
 const FRAME='#454b4b',GLASS='#71858b',STEEL='#5d615d';
 function box(group,x,y,z,w,h,d,color,metal=0){
  const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),surface(color,metal));

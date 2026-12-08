@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {CITY_INNER_RADIUS,CITY_OUTER_RADIUS,CITY_SHOP_STYLES,CITY_LOTS,
  cityLots,citySignSpecs,cityShopSignSpec,citySignArtOptions,cityRooftopVisual,highRiseCompanySign,cityStage,cityDamageTier,cityCollapseProgress,cityCollapsePosition,cityBlocked,cityRoofHeight,CITY_MAX_HP} from './shared/city-layout.js';
 export {CITY_INNER_RADIUS,CITY_OUTER_RADIUS,CITY_SHOP_STYLES,cityLots} from './shared/city-layout.js';
-import {buildDetachableFixture,buildBrokenStructure,installFacadeCracks,installAttachedFlash,createPlumeResources,CityImpactPlumes,packRubble,packedRubbleMaterial} from './city-ruins-vfx.js';
+import {buildDetachableFixture,buildBrokenStructure,installFacadeCracks,installAttachedFlash,createPlumeResources,CityImpactPlumes,packRubble,packStaticRubblePiece,packedRubbleMaterial} from './city-ruins-vfx.js';
 import {drawSignArtwork,drawRooftopSignArtwork,rooftopSignMode,installRooftopSignLighting,updateRooftopSignClock,rooftopBillboardParts,rooftopBillboardFaces} from './sign-art.js';
 import {CityWallPaint} from './city-wall-paint.js';
 import {paintAtlasBands,useStablePaintPixels} from './paint-texture-source.js';
@@ -436,7 +436,7 @@ export class OuterCity{
   this.impactPlumes=new CityImpactPlumes(this.root,this.plumeResources,mobile);
   this.fireField=new CityFireField(this.root,this.lots,this.plumeResources,mobile);
   this.splinters=new CitySplinterField(this.root,mobile);
-  this.preparedChunks=new Map();this.preparingChunks=new Map();this.chunkBuildQueue=[];
+  this.preparedChunks=new Map();this.preparingChunks=new Map();this.chunkBuildQueue=[];this.rubblePacking={pieces:0,sourceMeshes:0,triangles:0,sourceBytes:0,packedBytes:0};
   this.pendingEjections=[];this.pendingEjectionKeys=new Set();
   this.fixturePrefabs=new Map();this.fixtureWarmQueue=[];
   this.deformationBasis=new Map();this.basisIdleQueue=[];this.basisIdleHandle=null;
@@ -767,7 +767,7 @@ export class OuterCity{
  }
  disposePreparedChunks(effect){
   const geometries=new Set(),materials=new Set();effect.root.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const mat of Array.isArray(o.material)?o.material:[o.material])materials.add(mat);});
-  for(const g of geometries)g.dispose();for(const m of materials)m.dispose();effect.root.removeFromParent();
+  for(const g of geometries)g.dispose();for(const m of materials)if(m!==this.rubbleMaterial)m.dispose();effect.root.removeFromParent();
  }
  stepChunkPreparation(){
   const job=this.chunkBuildQueue.shift();if(!job)return;
@@ -775,7 +775,11 @@ export class OuterCity{
   const {lot,random:r}=job,index=job.step;
   const [x,y,z,w,h,d,c]=job.descriptions[index];
   const mesh=buildBrokenStructure(lot,index,w,h,d,c);
-  shareIdenticalRubbleBoxes(mesh,job.boxGeometryCache??=new Map());
+  // Fold the private meshes now, in the existing one-piece construction
+  // slice. No additional work at activation, and no per-frame merge.
+  const packed=packStaticRubblePiece(mesh,this.rubbleMaterial);
+  if(packed){const s=this.rubblePacking??={pieces:0,sourceMeshes:0,triangles:0,sourceBytes:0,packedBytes:0};s.pieces++;s.sourceMeshes+=packed.sourceMeshes;s.triangles+=packed.triangles;s.sourceBytes+=packed.oldBytes;s.packedBytes+=packed.bytes;}
+  else shareIdenticalRubbleBoxes(mesh,job.boxGeometryCache??=new Map());
   const home=new THREE.Vector3(x,y,z);
   mesh.position.copy(home);job.root.add(mesh);
   job.pieces.push({mesh,index,home,velocity:new THREE.Vector3((r()-.5)*2,1+r()*2,(r()-.5)*2),
@@ -1191,7 +1195,7 @@ export class OuterCity{
    if(!effect.gpuReleased&&now-effect.lastVisibleAt>30000&&effect.worldBounds.distanceToPoint(camera.position)>75){
     const retire=()=>{const geometries=new Set(),materials=new Set();
      effect.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])materials.add(m);});
-     geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());effect.gpuReleased=true;
+     geometries.forEach(g=>g.dispose());materials.forEach(m=>{if(m!==this.rubbleMaterial)m.dispose();});effect.gpuReleased=true;
     };if(this.memoryManager?.deferSceneRetirement)this.memoryManager.queueSceneRetirement(effect,'rubble',retire,()=>!!effect.root.parent&&!effect.root.visible&&!effect.gpuReleased);else if(this.memoryManager)this.memoryManager.retire('rubble',retire);else retire();
    }
   }
@@ -1220,7 +1224,8 @@ export class OuterCity{
     }});
   this.fixturePrefabs.clear();
   this.plumeResources.flame.dispose();this.plumeResources.smoke.dispose();this.facade.texture.dispose();
-  this.root.traverse(o=>{o.geometry?.dispose();if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material]){m.map?.dispose();m.dispose();}});
+  for(const effect of this.chunks.values())this.disposePreparedChunks(effect);this.chunks.clear();
+  this.root.traverse(o=>{o.geometry?.dispose();if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material]){m.map?.dispose();if(m!==this.rubbleMaterial)m.dispose();}});
   this.rubbleMaterial?.dispose();this.cube.dispose();this.root.removeFromParent();
  }
 }
