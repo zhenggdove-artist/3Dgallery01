@@ -58,10 +58,10 @@ try{
   releaseAuxiliaryRenderer(borrow);const hudRestored=hud.domElement.width===72&&hud.domElement.height===144;releaseAuxiliaryRenderer(hud);hudOld.dispose();hudOld.forceContextLoss();
   const {prepareOriginalImageSource,registerOriginalImageMember,retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,releaseOriginalImageSource}=await import('/src/artwork-image-residency.js');
   // Use actual encoded native image elements for all supported still formats.
-  const originalCanvas=document.createElement('canvas');originalCanvas.width=128;originalCanvas.height=64;const ic=originalCanvas.getContext('2d',{alpha:false});ic.fillStyle='#4876aa';ic.fillRect(0,0,128,64);ic.fillStyle='#dd9933';ic.fillRect(12,19,61,26);
+  const imageFixtureCanvas=document.createElement('canvas');imageFixtureCanvas.width=128;imageFixtureCanvas.height=64;const ic=imageFixtureCanvas.getContext('2d',{alpha:false});ic.fillStyle='#4876aa';ic.fillRect(0,0,128,64);ic.fillStyle='#dd9933';ic.fillRect(12,19,61,26);
   const imageChecks=[];
   for(const mime of ['image/png','image/jpeg','image/webp']){
-   const blob=await new Promise(resolve=>originalCanvas.toBlob(resolve,mime,.96));if(!blob||blob.type!==mime){imageChecks.push({mime,unsupported:true});continue;}
+   const blob=await new Promise(resolve=>imageFixtureCanvas.toBlob(resolve,mime,.96));if(!blob||blob.type!==mime){imageChecks.push({mime,unsupported:true});continue;}
    const url=URL.createObjectURL(blob),texture=await new T.TextureLoader().loadAsync(url);URL.revokeObjectURL(url);const source=texture.source;texture.colorSpace=T.SRGBColorSpace;
    await prepareOriginalImageSource(source,blob,mime);const member={texture,dormant:false},other={texture:texture.clone(),dormant:false};registerOriginalImageMember(member);registerOriginalImageMember(other);
    const originalScene=new T.Scene(),imageMaterial=new T.MeshBasicMaterial({map:texture,toneMapped:false});originalScene.add(new T.Mesh(new T.PlaneGeometry(2,2),imageMaterial));

@@ -99,10 +99,10 @@ try{
    for(const action of ['self-level','player-level','player-canvas']){
     const button=controls.locator('[data-gm-action="'+action+'"]');
     assert.ok(await button.isVisible(),action+' must be visible inside the GM title menu');
-    assert.equal(await page.locator('[data-gm-action="copy-runtime"]').isVisible(),true,'GM-only diagnostic copy button is mounted');
     const rect=await button.boundingBox();
     assert.ok(rect&&rect.y>=0&&rect.y+rect.height<=844,action+' must fit the mobile viewport');
    }
+    assert.equal(await page.locator('[data-gm-action="copy-runtime"]').isVisible(),true,'GM-only diagnostic copy button is mounted');
    await page.screenshot({path:'output-gm-player-controls.png'});
    await page.evaluate(()=>templeTest.ui.closePanel());
   }else{
