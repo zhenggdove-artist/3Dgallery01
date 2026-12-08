@@ -19,13 +19,13 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V310-diag-r440');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V311-diag-r441');
  }
 });
-test('bounded two-run record and privacy-safe numeric payload',()=>{
+test('bounded current and prior record and privacy-safe numeric payload',()=>{
  const x=start({preview:true});for(let i=0;i<200;i++)x.diag.mark('health',i,'private-token');
  const y=start({preview:true,storage:x.storage});for(let i=0;i<200;i++)y.diag.mark('health',i);
- const raw=y.storage.get(key),data=JSON.parse(raw);assert.ok(raw.length<=4096);assert.ok(data.previous.events.length<=32);assert.ok(data.current.events.length<=32);assert.ok(!raw.includes('private-token'));assert.equal(data.previous.events.at(-1)[3],199);assert.equal(data.previous.started,JSON.parse(x.diag.snapshot('current')).session.started);
+ const raw=y.storage.get(key),data=JSON.parse(raw);assert.ok(raw.length<=10000);assert.ok(data.previous.events.length<=64);assert.ok(data.current.events.length<=64);assert.ok(!raw.includes('private-token'));assert.equal(data.previous.events.at(-1)[3],199);assert.equal(data.previous.started,JSON.parse(x.diag.snapshot('current')).session.started);
 });
 test('storage failure is nonfatal; main canvas only; visibility persisted flag',()=>{
  const x=start({preview:true,fail:true});x.handlers.webglcontextlost({target:{id:'portrait'}});x.handlers.webglcontextlost({target:{id:'game'}});x.handlers.pagehide({persisted:true});const data=JSON.parse(x.diag.snapshot('current'));assert.equal(data.storageOK,false);assert.deepEqual(data.session.events.map(e=>e[1]),['html-config-ready','main-context-lost','pagehide']);assert.equal(data.session.events.at(-1)[3],1);
@@ -37,6 +37,22 @@ test('previous V280/V281/V283/V284 diagnostic survives upgrade and is bounded',(
  for(const version of ['V280-diag-r390','V281-diag-r392','V283-diag-r393','V284-diag-r395','V288-diag-r404','V289-diag-r405','V290-diag-r406','V291-diag-r407','V292-diag-r408','V293-diag-r409','V294-diag-r410','V295-diag-r411','V296-diag-r412','V297-diag-r413','V298-diag-r414','V299-diag-r415','V300-diag-r416','V301-diag-r417','V302-diag-r418','V303-diag-r419','V304-diag-r420','V305-diag-r421','V305-diag-r422','V305-diag-r423','V305-diag-r424','V305-diag-r425','V305-diag-r426']){
   const storage=new Map([[key,JSON.stringify({current:{version,sha:'production',started:1796467564000,events:[[20000,'art-video-timeout',0,1]]}})]]);
   const x=start({preview:true,storage});const previous=JSON.parse(x.diag.snapshot('previous')).session;
-  assert.equal(previous.version,version);assert.equal(previous.events[0][1],'art-video-timeout');assert.equal(previous.started,1796467564000);assert.ok(storage.get(key).length<=4096);
+  assert.equal(previous.version,version);assert.equal(previous.events[0][1],'art-video-timeout');assert.equal(previous.started,1796467564000);assert.ok(storage.get(key).length<=10000);
  }
+});
+
+test('short Safari reloads do not erase either useful A/B run; archive is bounded',()=>{
+ const storage=new Map(),origin={hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/',storage};
+ const a=start(origin);a.diag.mark('room-entered');a.diag.mark('art-installed-size',4096,4096,0);
+ // Distinct real session times even when VM runs within one millisecond.
+ let record=JSON.parse(storage.get(key));record.current.started=100;storage.set(key,JSON.stringify(record));
+ const b=start({...origin,search:'?iphoneDiag=1&artworkKtx=1'});b.diag.mark('room-entered');b.diag.mark('ktx-transcode-start',4096,4096);
+ record=JSON.parse(storage.get(key));record.current.started=200;storage.set(key,JSON.stringify(record));
+ for(let i=0;i<15;i++)start(origin);
+ const x=start(origin),history=JSON.parse(x.diag.snapshot('history')).sessions;
+ assert.deepEqual(history.map(s=>s.mode),['ktx','original']);assert.equal(history[0].events.at(-1)[1],'ktx-transcode-start');assert.equal(history[1].events.at(-1)[1],'art-installed-size');
+ assert.ok(history.length<=10);assert.equal(JSON.parse(x.diag.snapshot('previous')).session.mode,'ktx');
+});
+test('standalone reader does not initialize game or write localStorage',()=>{
+ const source=readFileSync(new URL('../iphone-diagnostics.html',import.meta.url),'utf8');assert.doesNotMatch(source,/localStorage\.setItem|src\/main\.js|three\.module|temple-config\.js/);
 });
