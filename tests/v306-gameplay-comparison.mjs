@@ -77,8 +77,12 @@ try{
    },{name,x,z});
    const centre=await route('centre',0,12),periphery=await route('periphery',20,28);
    // Restore the production camera controller; exercise actual movement and BAG.
-   const before=await page.evaluate(()=>{const c=templeTest.controller();c.cameraLocked=false;c.updateCamera(1,true);c.keys.add('w');return c.root.position.toArray();});
-   try{await page.waitForFunction(p=>Math.hypot(templeTest.controller().root.position.x-p[0],templeTest.controller().root.position.z-p[2])>.3,before,{timeout:30000});}finally{await page.evaluate(()=>templeTest.controller().keys.delete('w'));}
+   const before=await page.evaluate(()=>{const c=templeTest.controller();c.cameraLocked=false;c.updateCamera(1,true);document.activeElement?.blur?.();return c.root.position.toArray();});
+   // The controller consumes KeyboardEvent.code ('KeyW'), not the character
+   // 'w'. Exercise the same real input path as the existing browser smoke test.
+   await page.keyboard.down('w');
+   try{await page.waitForFunction(p=>Math.hypot(templeTest.controller().root.position.x-p[0],templeTest.controller().root.position.z-p[2])>.3,before,{timeout:30000,polling:150});}catch(error){console.log('V306_MOVEMENT_FAILURE '+JSON.stringify(await page.evaluate(()=>{const c=templeTest.controller();return {position:c.root.position.toArray(),keys:[...c.keys],enabled:c.enabled,role:c.role,awaitingSpawn:c.awaitingSpawn,grounded:c.grounded,status:c.status,focused:document.activeElement?.tagName,panel:templeTest.ui.panelName};})));throw error;}finally{await page.keyboard.up('w');}
+   console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' movement-passed');
    await page.evaluate(()=>templeTest.ui.openPanel('bag'));await page.locator('#bag-items').waitFor({state:'visible',timeout:30000});await page.evaluate(()=>templeTest.ui.closePanel());
    const combat=await page.evaluate(async()=>{
     const t=templeTest,v=t.arena.presentation.vfx,origin=t.controller().root.position.toArray(),event={origin,direction:[0,0,1],range:17,qualityScale:1,qualityTier:1,ultimate:true,area:{mode:'area',center:[origin[0],origin[1]+.12,origin[2]+4],visualCenter:[origin[0],origin[1]+.16,origin[2]+4],radius:4,travel:14}};
