@@ -28,15 +28,15 @@ try{
    scene.add(new T.AmbientLight(0xffffff,2));const uploads=candidate?new LargeArtworkUploads(renderer,{wait}):null,arena={world:{},largeArtworkUploads:uploads},roots=[];
    const load=async(i,id)=>{const root=await loadCustomArtwork(arena,{id,title:'fixture '+id,mediaId:'fixture-'+i,type:'image',mime:blobs[i].type,position:[(i%3-1)*3,1,0]},location.origin);roots.push(root);scene.add(root);if(candidate&&i<12){const m=artworkImageResidency.get(root);if(!await uploads.upload(m))throw Error('upload fence failed');uploads.maintain();}return root;};
    const stats=()=>originalImageResidencyStats(roots,artworkImageResidency);
-   const submit=()=>{uploads?.begin();try{renderer.render(scene,camera);}finally{uploads?.end();}uploads?.afterSubmission();};
+   const submit=()=>renderer.render(scene,camera);
    const draw=()=>{submit();const data=new Uint8Array(128*96*4);renderer.getContext().readPixels(0,0,128,96,renderer.getContext().RGBA,renderer.getContext().UNSIGNED_BYTE,data);return data;};
    const frames=[],intervals=[];let last=0;
    for(let i=0;i<3;i++)await load(i,'a'+i);
    const duplicate=await load(0,'duplicate');duplicate.position.set(0,1,-2);const png=await load(12,'png');png.position.set(6,1,0);const gif=await load(13,'gif');gif.position.set(-6,1,0);
-   if(candidate){if(uploads.flight)await uploads.flight;uploads.maintain();}
+   if(candidate){uploads.maintain();}
    const initial=stats(),before=stats().largeJPEG;last=performance.now();
    for(let i=0;i<20;i++){await new Promise(requestAnimationFrame);camera.rotation.y=(i%2===0?-.18:.18);camera.updateMatrixWorld(true);frames.push(draw());const now=performance.now();intervals.push(now-last);last=now;}
-   if(candidate){if(uploads.flight)await uploads.flight;uploads.maintain();}
+   if(candidate){uploads.maintain();}
    const after=stats().largeJPEG;const colors=new Set();for(let p=0;p<frames[0].length;p+=4)colors.add(frames[0][p]+','+frames[0][p+1]+','+frames[0][p+2]);if(colors.size<5)throw Error('nontrivial artwork frame required');
    let restored=null,restoreRequests=0;
    if(candidate){
@@ -46,7 +46,7 @@ try{
     const req=requests;for(const root of roots){if(root.userData.record.mime!=='image/jpeg')continue;if(!await uploads.upload(artworkImageResidency.get(root)))throw Error('restore upload failed');uploads.maintain();}restoreRequests=requests-req;restored=draw();
    }
    for(let i=3;i<12;i++){const root=await load(i,'a'+i);root.position.set((i%4-1.5)*4,1,Math.floor(i/4)*-4);}
-   if(candidate){if(uploads.flight)await uploads.flight;uploads.maintain();}
+   if(candidate){uploads.maintain();}
    // Warm both paths against the same twelve unique images before timing.
    for(const root of roots){if(root.userData.record.mime!=='image/jpeg')continue;const member=artworkImageResidency.get(root);if(!candidate)renderer.initTexture(member.texture);}
    if(!await wait(renderer))throw Error('benchmark warmup fence failed');

@@ -780,6 +780,10 @@ export class TempleArena{
      tickGif(gif,now,visible||!!d.editing);continue;
     }
     const image=artworkImageResidency.get(root);if(!image)continue;
+    // A complete immutable GPU-only source requires neither a distance
+    // check nor per-part world transform for retirement on every frame.
+    // Context/version invalidation still takes the recovery branch below.
+    if(largeArtworkMember(image)&&!image.texture.source.data&&!this.largeArtworkUploads.needsVisibility(image))continue;
     const p=d.depthParts;
     let far=false;
     if(!d.editing&&p){
