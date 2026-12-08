@@ -32,7 +32,7 @@ export async function uploadArtMedia(request,session,room){
   room.sql.exec('INSERT INTO art_media_links VALUES(?,?)',id,hash);
  });
  if(full)return Response.json({error:'Gallery upload storage limit reached (256 MB)'},{status:413});
- return Response.json({id,type,size,sha256});
+ return Response.json({id,type,size,sha256,...(artworkRenderExists(room.sql,id)?{renderV1:true}:{})});
 }
 export function getArtMedia(sql,id,request){
  const meta=sql.exec('SELECT m.type,m.size,COALESCE(b.storage_id,m.id) AS storage_id FROM art_media m LEFT JOIN art_media_links l ON m.id=l.id LEFT JOIN art_media_blobs b ON l.hash=b.hash WHERE m.id=?',id).toArray()[0];

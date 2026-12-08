@@ -61,6 +61,29 @@ export async function staticLargeJPEG(blob){
   p+=2+n;
  }return false;
 }
+export async function isStaticArtworkImage(blob,mime){
+ if(mime==='image/jpeg')return staticLargeJPEG(blob);
+ if(mime==='image/webp'){
+  const bytes=new Uint8Array(await blob.slice(0,30).arrayBuffer());
+  if(bytes.length<20)return false;
+  const str=(p,n)=>String.fromCharCode(...bytes.subarray(p,p+n));
+  if(str(0,4)!=='RIFF'||str(8,4)!=='WEBP')return false;
+  const kind=str(12,4);return kind==='VP8 '||kind==='VP8L'||kind==='VP8X'&&bytes.length>=30&&!(bytes[20]&2);
+ }
+ if(mime==='image/png'){
+  // APNG advertises acTL before the first IDAT. Read headers only;
+  // never clone the full encoded Blob just to determine eligibility.
+  const sig=new Uint8Array(await blob.slice(0,8).arrayBuffer());
+  if(sig.length!==8||sig[0]!==137||sig[1]!==80||sig[2]!==78||sig[3]!==71)return false;
+  for(let p=8,i=0;p+12<=blob.size&&i<512;i++){
+   const b=new Uint8Array(await blob.slice(p,p+8).arrayBuffer()),n=new DataView(b.buffer).getUint32(0),tag=String.fromCharCode(...b.subarray(4));
+   if(p+12+n>blob.size)return false;
+   if(tag==='acTL'||tag==='fcTL'||tag==='fdAT')return false;
+   if(tag==='IDAT')return true;p+=n+12;
+  }
+ }
+ return false;
+}
 export async function prepareOriginalImageSource(source,blob,mime,owner=null){
  const image=source.data,w=image.width,h=image.height;
  let eligible=false;
@@ -68,7 +91,7 @@ export async function prepareOriginalImageSource(source,blob,mime,owner=null){
  if(!THREE.Cache.enabled&&w*h<=MAX_PIXELS&&inspect&&blob.size<=2*1024*1024){
   try{eligible=inspect(new Uint8Array(await blob.arrayBuffer()));}catch{}
  }
- let large=false;if(owner&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=mime==='image/jpeg'?await staticLargeJPEG(blob):false;}catch{}}
+ let large=false;if(owner&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=await isStaticArtworkImage(blob,mime);}catch{}}
  sources.set(source,{width:w,height:h,eligible,members:new Set(),archive:null,packedBytes:0,blob:large?blob:null,owner:large?owner:null,pins:0,decode:null,released:false,revision:0,counters:{uploads:0,decodes:0,cancels:0,failures:0}});
 }
 export function registerOriginalImageMember(member,owner=undefined){
@@ -164,13 +187,12 @@ export class LargeArtworkUploads{
    this.confirmed.delete(source);this.pending.delete(source);retired++;
   }
  }
- needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(member.dormant)return true;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
+ needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(member.dormant)return true;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return true;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
  // Existing visibility traversal supplies only actual visible owners.
  observe(member,visible,queue){
   if(!largeArtworkMember(member)||!visible)return true;
   const source=member.texture.source,state=sources.get(source);
   if(this.ready(member)){if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
-  if(source.data&&this.generation===0)return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)){
    const generation=this.generation;
    const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost)return;if(!await this.upload(member))throw Error('JPEG recovery upload unconfirmed');},true);

@@ -153,7 +153,7 @@ export class TempleRoom extends DurableObject{
        if(url.searchParams.get('prepare')==='1'){
         const visible=(world.customArtworks||[]).filter(a=>!removed.has(a.id)&&typeof a.mediaId==='string'&&a.mediaId);
         // Public exhibit properties only. Never expose account IDs or owners.
-        return withCors(request,json({preparationV299:true,artworks:visible.map(({id,mediaId,type,mime,title,author,position,audioEnabled})=>({id,mediaId,type,mime,title,author,position,audioEnabled:audioEnabled===true})),layouts:Object.fromEntries(visible.map(a=>{const l=world.artworkLayout?.[a.id]||{};return [a.id,{position:l.position||a.position,rotation:l.rotation||[0,0,0],scale:l.scale||[1,1,1],appearance:l.appearance,title:l.title,author:l.author}];}))}),this.env);
+        return withCors(request,json({preparationV299:true,artworks:visible.map(({id,mediaId,type,mime,title,author,position,audioEnabled})=>({id,mediaId,type,mime,title,author,position,audioEnabled:audioEnabled===true,...(artworkRenderExists(this.sql,mediaId)?{renderV1:true}:{})})),layouts:Object.fromEntries(visible.map(a=>{const l=world.artworkLayout?.[a.id]||{};return [a.id,{position:l.position||a.position,rotation:l.rotation||[0,0,0],scale:l.scale||[1,1,1],appearance:l.appearance,title:l.title,author:l.author}];}))}),this.env);
        }
        return withCors(request,Response.json({artworks},{headers:{'Cache-Control':'no-store'}}),this.env);
       }

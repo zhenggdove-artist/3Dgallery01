@@ -4,6 +4,9 @@ self.onmessage=async({data:{blob,formatURL,encoderURL}})=>{
  let bitmap,encoder,file,canvas,maskCanvas;
  try{
   const {renderDimensions,packRenderAsset}=await import(formatURL);
+  // The upload formats include PNG/WebP; animated variants must stay native.
+  if(blob.type==='image/webp'){const b=new Uint8Array(await blob.slice(0,30).arrayBuffer());if(String.fromCharCode(...b.subarray(12,16))==='VP8X'&&(b[20]&2))throw Error('Animated WebP keeps original');}
+  if(blob.type==='image/png'){for(let p=8,i=0;p+12<=blob.size&&i<512;i++){const b=new Uint8Array(await blob.slice(p,p+8).arrayBuffer()),n=new DataView(b.buffer).getUint32(0),tag=String.fromCharCode(...b.subarray(4));if(tag==='acTL'||tag==='fcTL')throw Error('APNG keeps original');if(tag==='IDAT')break;if(p+12+n>blob.size)throw Error('Invalid PNG');p+=n+12;}}
   importScripts(encoderURL);
   modulePromise??=BASIS({locateFile:name=>new URL(name,encoderURL).href}).then(m=>{m.initializeBasis();return m;});
   const m=await modulePromise;
@@ -27,7 +30,7 @@ self.onmessage=async({data:{blob,formatURL,encoderURL}})=>{
   encoder=new m.BasisEncoder();
   encoder.setCreateKTX2File(true);encoder.setUASTC(true);encoder.setPerceptual(true);encoder.setMipSRGB(true);
   encoder.setKTX2SRGBTransferFunc(true);encoder.setKTX2UASTCSupercompression(true);
-  encoder.setMipGen(true);encoder.setMipWrapping(false);encoder.setPackUASTCFlags(m.cPackUASTCLevelSlower??3);
+  encoder.setMipGen(true);encoder.setMipSmallestDimension(1);encoder.setMipWrapping(false);encoder.setPackUASTCFlags(m.cPackUASTCLevelSlower??3);
   encoder.setRDOUASTC(false);encoder.setCheckForAlpha(true);
   if(!encoder.setSliceSourceImage(0,new Uint8Array(rgba.buffer,rgba.byteOffset,rgba.byteLength),w,h,false))throw Error('Basis source rejected');
   const out=new Uint8Array(Math.ceil(w*h*4/3)+65536),n=encoder.encode(out);
