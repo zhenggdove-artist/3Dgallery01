@@ -87,7 +87,7 @@ export function artworkDepthFar(root,p,view,rootReady=false){
 }
 export class TempleArena{
   constructor(scene,renderer){
-    this.scene=scene;this.renderer=renderer;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
+    this.scene=scene;this.renderer=renderer;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
     this.heartDrops=new Map();this.artworks=new Map();this.localArtworkFlights=new Map();this.coinMesh=null;this.dropMesh=null;this.dropIds=[];this.dropCoinFlights=[];this.coinFlights=new Map();this.pickupPreviews=new PickupPreviewLedger(entry=>this.cancelPickupPreview(entry));this.structureGroup=new THREE.Group();this.structureGroup.name='Persistent structures';scene.add(this.structureGroup);this.plantGroup=new THREE.Group();this.plantGroup.name='Permanent message plants';scene.add(this.plantGroup);
     this.mixers=[];this.lightPool=[];this.lastLightUpdate=0;this.stairs=[];this.shared={};this.monster=null;this.monsterMixer=null;this.throwClones=[];this.buildPreview=null;this.debrisBursts=[];this.collapsingShells=[];this.destroyedEffects=new Set();this.structureHitTimes=new Map();this.seenStructureHits=new Set();this.presentation=new ReletterPresentation(scene);this.grass=null;this.defaultLayout={};this.adventure=new AdventureView(scene,id=>this.pickupPreviews.has('pickup-drop',id));this.islandEnemies=new IslandEnemies(scene);
   }
@@ -358,7 +358,7 @@ export class TempleArena{
       return;
      }
      const current=()=>this.expectedCustomMedia?.get(record.id)===record.mediaId;
-     const load=async()=>{if(!current())return null;const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
+     const load=async()=>{if(!current())return null;this.largeArtworkUploads?.beforeDecode();const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
       try{return await loadCustomArtwork(this,record,base,abort.signal);}catch(error){
        if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
        // One bounded retry for a slow first frame; no polling or retry storm.
@@ -376,6 +376,7 @@ export class TempleArena{
       if(preparing){try{await this.warmCustomArtwork(root);}catch(error){disposeArtworkRoot(root);throw error;}}
       else if(video&&this.artworkCamera&&this.renderer.compileAsync){try{if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       const image=artworkImageResidency.get(root),depth=root.userData.depthParts;
+      this.bindArtworkBudget(root,image,depth);
       if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)){try{const generation=this.largeArtworkUploads.generation;const dimensions=originalArtworkDimensions(image.texture);globalThis.templeIphoneDiag?.mark('image-gpu-upload-start',dimensions?.width||0,dimensions?.height||0,this.renderer.info.memory.textures);const uploaded=await this.largeArtworkUploads.upload(image);globalThis.templeIphoneDiag?.mark('image-gpu-upload-ready',Number(uploaded),this.renderer.info.memory.textures);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('Artwork installation upload unconfirmed');if(uploaded)this.largeArtworkUploads.releaseConfirmed(image);}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
       if(!current()){disposeArtworkRoot(root);return;}
       // Keep nearby guarded images ready for a turn, but do not retain the
@@ -411,6 +412,10 @@ export class TempleArena{
    if(preparing){let failed=0;await Promise.allSettled(jobs.map(job=>Promise.resolve(job).then(()=>onProgress(++preparedCount,count,failed),error=>{failed++;onProgress(preparedCount,count,failed);throw error;})));if(this.renderer.getContext().isContextLost())throw Error('Graphics context lost during gallery preparation; reload to recover');return {total:count,prepared:preparedCount,failed};}
    else await Promise.all(jobs);
   }
+  bindArtworkBudget(root,image=artworkImageResidency.get(root),depth=root.userData.depthParts){
+   if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
+   image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
+  }
   async warmCustomArtwork(root){
    const renderer=this.renderer,camera=this.artworkCamera;if(!camera)return;
    if(renderer.getContext().isContextLost())throw Error('Graphics context interrupted during gallery preparation');
@@ -420,6 +425,7 @@ export class TempleArena{
    // A distant offscreen image may otherwise fill the Apple GPU before entry.
    // Reuse the existing exact bounds and residency distance, not a new cap.
    const depth=root.userData.depthParts;
+   this.bindArtworkBudget(root,artworkImageResidency.get(root),depth);
    if(useStablePaintPixels()&&depth&&artworkDepthFar(root,depth,residencyView(camera,75)))return;
    const textures=new Set();root.traverse(node=>{for(const mat of Array.isArray(node.material)?node.material:node.material?[node.material]:[])for(const value of Object.values(mat))if(value?.isTexture)textures.add(value);});
    for(const texture of textures){const image=artworkImageResidency.get(root);if(largeArtworkMember(image)&&image.texture===texture){if(await this.largeArtworkUploads.upload(image))this.largeArtworkUploads.releaseConfirmed(image);}else{renderer.initTexture(texture);if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);}}
@@ -792,6 +798,7 @@ export class TempleArena{
      far=artworkDepthFar(root,p,view);
     }
     if(largeArtworkMember(image)){
+     this.bindArtworkBudget(root,image,p);
      const uploads=this.largeArtworkUploads,queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
      uploads.observeCold(image,far,now,manager,queue,()=>artworkImageResidency.get(root)===image&&!root.userData.editing&&artworkDepthFar(root,p,residencyView(this.artworkCamera,75)));
      if(uploads.needsVisibility(image)&&root.visible&&p){

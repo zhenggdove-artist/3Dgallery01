@@ -420,6 +420,12 @@ function installDeformation(mesh,pose){
  };
 }
 
+// Reuse only byte-identical, unmodified BoxGeometry from the same collapse
+// owner. Mesh transforms/materials, scars, shadow and draw order stay intact.
+// The cache is released with the preparation job; no cross-owner GPU lifetime.
+export function shareIdenticalRubbleBoxes(root,cache){
+ root.traverse(o=>{const g=o.geometry;if(g?.type!=='BoxGeometry'||!g.parameters)return;const p=g.parameters,key=JSON.stringify([p.width,p.height,p.depth,p.widthSegments,p.heightSegments,p.depthSegments]);const old=cache.get(key);if(old&&old!==g){o.geometry=old;g.dispose();}else if(!old)cache.set(key,g);});
+}
 export class OuterCity{
  constructor(scene,{mobile=false,renderer=null}={}){
   this.scene=scene;this.mobile=mobile;this.root=new THREE.Group();
@@ -458,7 +464,8 @@ export class OuterCity{
    installAttachedFlash(this.signs,this.facade.texture);installRooftopSignLighting(this.signs.material,{batched:true});installAttachedFlash(this.graffiti,this.facade.texture);
   this.gpuPose=cityDeformationTexture(this.lots);
   for(const mesh of [this.walls,this.signs,this.graffiti]){
-    mesh.userData.originalPositions=mesh.geometry.attributes.position.array.slice();
+    if(this.gpuPose)mesh.userData.hiddenPositionY=[];
+    else mesh.userData.originalPositions=mesh.geometry.attributes.position.array.slice();
     mesh.geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled=false; // The vertex positions change during staged structural collapse.
     installDeformation(mesh,this.gpuPose);
@@ -565,6 +572,8 @@ export class OuterCity{
  }
  hideRange(mesh,start,end){
   const attr=mesh.geometry.attributes.position;
+  const edits=mesh.userData.hiddenPositionY;
+  if(edits){const values=new Float32Array(end-start);for(let i=start;i<end;i++)values[i-start]=attr.array[i*3+1];edits.push({start,values});}
   for(let i=start;i<end;i++)attr.array[i*3+1]=-120;
   markPositionRangeDirty(attr,start,end);
  }
@@ -731,7 +740,7 @@ export class OuterCity{
   const root=new THREE.Group();root.position.set(lot.x,0,lot.z);root.rotation.y=-lot.yaw;
   root.name='Solid volumetric collapse '+lot.id;
   const job={lot,root,pieces:[],descriptions:chunkDescriptions(lot),
-   random:random(900+index*73),step:0,activate:false};
+   random:random(900+index*73),step:0,activate:false,boxGeometryCache:new Map()};
   this.preparingChunks.set(index,job);this.chunkBuildQueue.push(job);
  }
  activatePreparedChunks(lot,effect){
@@ -757,9 +766,8 @@ export class OuterCity{
   this.chunks.set(lot.index,effect);
  }
  disposePreparedChunks(effect){
-  effect.root.traverse(o=>{o.geometry?.dispose();if(o.material)
-   for(const mat of Array.isArray(o.material)?o.material:[o.material])mat.dispose();});
-  effect.root.removeFromParent();
+  const geometries=new Set(),materials=new Set();effect.root.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const mat of Array.isArray(o.material)?o.material:[o.material])materials.add(mat);});
+  for(const g of geometries)g.dispose();for(const m of materials)m.dispose();effect.root.removeFromParent();
  }
  stepChunkPreparation(){
   const job=this.chunkBuildQueue.shift();if(!job)return;
@@ -767,6 +775,7 @@ export class OuterCity{
   const {lot,random:r}=job,index=job.step;
   const [x,y,z,w,h,d,c]=job.descriptions[index];
   const mesh=buildBrokenStructure(lot,index,w,h,d,c);
+  shareIdenticalRubbleBoxes(mesh,job.boxGeometryCache??=new Map());
   const home=new THREE.Vector3(x,y,z);
   mesh.position.copy(home);job.root.add(mesh);
   job.pieces.push({mesh,index,home,velocity:new THREE.Vector3((r()-.5)*2,1+r()*2,(r()-.5)*2),
@@ -1010,12 +1019,10 @@ export class OuterCity{
   for(const mesh of [this.walls,this.signs,this.graffiti]){
    const attr=mesh.geometry.attributes.position,original=mesh.userData.originalPositions;
    if(original){attr.array.set(original);attr.clearUpdateRanges?.();markMergedUpdateRange(attr,0,attr.array.length);}
+   const edits=mesh.userData.hiddenPositionY;
+   if(edits){for(let j=edits.length-1;j>=0;j--){const {start,values}=edits[j];for(let i=0;i<values.length;i++)attr.array[(start+i)*3+1]=values[i];markPositionRangeDirty(attr,start,start+values.length);}edits.length=0;}
   }
-  for(const effect of this.chunks.values()){
-   effect.root.traverse(obj=>{obj.geometry?.dispose();if(obj.material)
-    for(const mat of Array.isArray(obj.material)?obj.material:[obj.material])mat.dispose();});
-   effect.root.removeFromParent();
-  }
+  for(const effect of this.chunks.values())this.disposePreparedChunks(effect);
   this.chunks.clear();
   for(const job of this.preparingChunks.values())this.disposePreparedChunks(job);
   for(const effect of this.preparedChunks.values())this.disposePreparedChunks(effect);
