@@ -9350,26 +9350,23 @@ uniform float uStretch;varying vec2 vUv;varying float vFade;varying float vLight
       `, {}, false);
 					instanced(new three.OctahedronGeometry(.12), Math.ceil(cap * .08), .08, shards, 2);
 				}
-				// Only variant 0 renders these jets. Other ice variants used to
-				// allocate and discard their geometry and retain an unused material.
-				if (variant === 0) {
-					const positions = [], uvs = [], indices = [];
-					for (let ray = 0; ray < 10; ray++) {
-						const start = positions.length / 3;
-						for (let j = 0; j <= 16; j++) for (let side = 0; side < 2; side++) {
-							positions.push(side * 2 - 1, j / 16, ray / 10 * 2 * Math.PI);
-							uvs.push(side, j / 16);
-						}
-						for (let j = 0; j < 16; j++) {
-							const i = start + j * 2;
-							indices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
-						}
+				const positions = [], uvs = [], indices = [];
+				for (let ray = 0; ray < 10; ray++) {
+					const start = positions.length / 3;
+					for (let j = 0; j <= 16; j++) for (let side = 0; side < 2; side++) {
+						positions.push(side * 2 - 1, j / 16, ray / 10 * 2 * Math.PI);
+						uvs.push(side, j / 16);
 					}
-					const jets = new three.BufferGeometry();
-					jets.setAttribute("position", new three.Float32BufferAttribute(positions, 3));
-					jets.setAttribute("uv", new three.Float32BufferAttribute(uvs, 2));
-					jets.setIndex(indices);
-					const jetMaterial = shader(`
+					for (let j = 0; j < 16; j++) {
+						const i = start + j * 2;
+						indices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+					}
+				}
+				const jets = new three.BufferGeometry();
+				jets.setAttribute("position", new three.Float32BufferAttribute(positions, 3));
+				jets.setAttribute("uv", new three.Float32BufferAttribute(uvs, 2));
+				jets.setIndex(indices);
+				const jetMaterial = shader(`
       uniform vec3 uColor;uniform float uTime;varying vec2 vUv;${noise}
       void main(){float t=uTime;float side=1.0-smoothstep(0.1,1.0,abs(vUv.x*2.0-1.0));float n=fbm(vec2(vUv.x*4.0,vUv.y*8.0-t*4.0));float mask=smoothstep(0.2,0.75,n+side*0.3);float life=smoothstep(0.0,0.1,t)*(1.0-smoothstep(0.15,0.75,t));vec3 c=uColor*1.5;
       #if TOON == 1
@@ -9382,8 +9379,8 @@ uniform float uStretch;varying vec2 vUv;varying float vFade;varying float vLight
         vec3 p=vec3(cos(a)*rad,-1.35+h*height*growth,sin(a)*rad);float width=(1.0-h)*0.35*growth;
         p.xz+=vec2(-sin(a),cos(a))*position.x*width;p.y-=max(0.0,t-0.5)*h*0.6;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}
     `, {}, variant !== 2);
-					corePart(mesh(jets, jetMaterial, 2), "xyz", -1.35);
-				}
+				if (variant === 0) corePart(mesh(jets, jetMaterial, 2), "xyz", -1.35);
+				else jets.dispose();
 				const wave = shader(`
       uniform vec3 uColor;uniform float uTime;varying vec2 vUv;${noise}
       void main(){vec2 p=vUv*2.0-1.0;float r=length(p),t=uTime;float radius=(1.0-exp(-t*3.5))*0.82;float wave=exp(-pow((r-radius)*45.0,2.0));float dust=exp(-pow((r-radius+0.07)*14.0,2.0))*fbm(p*8.0)*0.45;float fade=pow(max(0.0,1.0-t/2.4),2.0);float alpha=(wave*0.7+dust)*fade;
@@ -9406,7 +9403,7 @@ uniform float uStretch;varying vec2 vUv;varying float vFade;varying float vLight
         #endif
         gl_FragColor=vec4(c,alpha);${output}}
     `);
-				const disc = mesh(spec.id === "ice-shatter" ? acquireIceWaveGeometry() : new three.PlaneGeometry(7, 7), wave, 2);
+				const disc = mesh(new three.PlaneGeometry(7, 7), wave, 2);
 				disc.rotation.x = -Math.PI / 2;
 				disc.position.y = -1.36;
 				if (variant === 1) {
@@ -12072,22 +12069,13 @@ gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
 	});
 	// The ice-shatter crystal has deterministic immutable vertex data. Only
 	// its material uniforms animate; keep one geometry for all live/pool owners.
-	let sharedIceCrystal = null, sharedIceCrystalRefs = 0, sharedIceWave = null, sharedIceWaveRefs = 0;
-	function acquireIceWaveGeometry() {
-		if (!sharedIceWave) sharedIceWave = new three.PlaneGeometry(7, 7);
-		sharedIceWaveRefs++;
-		return sharedIceWave;
-	}
+	let sharedIceCrystal = null, sharedIceCrystalRefs = 0;
 	function acquireIceCrystalGeometry(create) {
 		if (!sharedIceCrystal) sharedIceCrystal = create();
 		sharedIceCrystalRefs++;
 		return sharedIceCrystal;
 	}
 	function releaseBaseGeometry(geometry) {
-		if (geometry === sharedIceWave) {
-			if (--sharedIceWaveRefs === 0) { sharedIceWave = null; geometry.dispose(); }
-			return;
-		}
 		if (geometry !== sharedIceCrystal) { geometry.dispose(); return; }
 		if (--sharedIceCrystalRefs === 0) {
 			sharedIceCrystal = null;

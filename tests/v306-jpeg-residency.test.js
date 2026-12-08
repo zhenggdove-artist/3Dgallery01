@@ -43,16 +43,10 @@ test('deleting the last owner during re-decode invalidates the completion; new o
  let resolve;const old=T.TextureLoader.prototype.loadAsync;
  try{T.TextureLoader.prototype.loadAsync=()=>new Promise(r=>resolve=r);const pending=ensureOriginalImageSource(f.source);await new Promise(r=>setImmediate(r));removeOriginalImageMember(a);releaseOriginalImageSource(f.source);resolve(new T.Texture({width:2048,height:2048,removeAttribute(){}}));await assert.rejects(pending,/invalidated/);assert.equal(f.source.data,null);}finally{T.TextureLoader.prototype.loadAsync=old;}
 });
-test('cold detached JPEG never re-decodes or retires a valid GPU texture',async()=>{
- const f=await fixture(),a=f.add();await f.uploads.upload(a);f.uploads.maintain();assert.equal(f.source.data,null);
- let queued=0,decodes=0;const manager={cancelSceneRetirement(){},renewSceneRetirement(){return false;},queueSceneRetirement(){queued++;}},q=new NativeArtworkLoadQueue(),old=T.TextureLoader.prototype.loadAsync;
- try{T.TextureLoader.prototype.loadAsync=()=>{decodes++;throw Error('unexpected decode');};f.uploads.observeCold(a,true,1,manager,q,()=>true);f.uploads.observeCold(a,true,15002,manager,q,()=>true);f.uploads.observeCold(a,false,15003,manager,q,()=>false);assert.equal(queued,0);assert.equal(decodes,0);assert.equal(f.uploads.ready(a),true);assert.equal(f.source.data,null);}finally{T.TextureLoader.prototype.loadAsync=old;releaseOriginalImageSource(f.source);}
-});
-test('already prepared detached JPEG skips repeat GPU completion wait',async()=>{
- let waits=0;const f=await fixture(async()=>{waits++;return true;}),a=f.add();await f.uploads.upload(a);f.uploads.maintain();assert.equal(f.source.data,null);await f.uploads.upload(a);assert.equal(waits,1);assert.equal(f.uploads.needsVisibility(a),false);releaseOriginalImageSource(f.source);
-});
-test('valid decoded pixels never block ordinary rendering after a context generation changes',async()=>{
- const f=await fixture(),a=f.add();f.uploads.invalidate(false);assert.equal(f.uploads.needsVisibility(a),false);assert.equal(f.uploads.observe(a,true,new NativeArtworkLoadQueue()),true);releaseOriginalImageSource(f.source);
+test('cold retirement revalidates current camera before GPU disposal',async()=>{
+ const f=await fixture(),a=f.add();await f.uploads.upload(a);f.uploads.maintain();assert.equal(f.source.data,null);let far=true,job;const q=new NativeArtworkLoadQueue(),manager={cancelSceneRetirement(){job=null;},renewSceneRetirement(){return false;},queueSceneRetirement(k,kind,dispose,valid){job={dispose,valid};return true;},recordWake(){}};
+ let resolve;const old=T.TextureLoader.prototype.loadAsync;
+ try{T.TextureLoader.prototype.loadAsync=()=>new Promise(r=>resolve=r);f.uploads.observeCold(a,true,1,manager,q,()=>far);f.uploads.observeCold(a,true,15002,manager,q,()=>far);assert.equal(job.valid(),true);job.dispose();await new Promise(r=>setImmediate(r));far=false;f.uploads.observeCold(a,false,15003,manager,q,()=>far);resolve(new T.Texture({width:2048,height:2048,removeAttribute(){}}));await a.coldJob;await new Promise(r=>setImmediate(r));assert.equal(a.dormant,undefined);assert.equal(f.uploads.ready(a),true);assert.ok(f.source.data);releaseOriginalImageSource(f.source);}finally{T.TextureLoader.prototype.loadAsync=old;}
 });
 
 test('an upload completion cannot certify a source after a new member is registered',async()=>{

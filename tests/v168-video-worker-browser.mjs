@@ -22,16 +22,9 @@ try{
   const actual=texture.image.data,w=canvas.width,h=canvas.height;let maxDelta=0,sumDelta=0;
   for(let y=0;y<h;y++)for(let x=0;x<w*4;x++){const delta=Math.abs(expected[y*w*4+x]-actual[(h-1-y)*w*4+x]);maxDelta=Math.max(maxDelta,delta);sumDelta+=delta;}
   const renderer=new T.WebGLRenderer({antialias:false});renderer.setSize(64,64);const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,10);camera.position.z=2;const mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:texture}));scene.add(mesh);
-  const gl=renderer.getContext(),stableFrame=new Uint8Array(64*64*4),nativeFrame=new Uint8Array(stableFrame.length);
-  const direct=new T.VideoTexture(video);direct.colorSpace=T.SRGBColorSpace;direct.minFilter=direct.magFilter=T.LinearFilter;direct.generateMipmaps=false;
-  let nativeProbe;
-  try{renderer.render(scene,camera);gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,stableFrame);
-   mesh.material.map=direct;mesh.material.needsUpdate=true;direct.needsUpdate=true;renderer.render(scene,camera);gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,nativeFrame);
-   let changed=0,max=0;for(let i=0;i<stableFrame.length;i++){const d=Math.abs(stableFrame[i]-nativeFrame[i]);if(d)changed++;max=Math.max(max,d);}nativeProbe={changed,max,glError:gl.getError(),contextLost:gl.isContextLost()};
-  }finally{mesh.material.map=texture;mesh.material.needsUpdate=true;direct.dispose();}
   setArtworkVideoPlaying(s,true,performance.now());const begin=performance.now();let updates=0;
   while(performance.now()-begin<1600){await new Promise(requestAnimationFrame);if(updateArtworkVideoFrame(s,true))updates++;renderer.render(scene,camera);}
-  const out={nativeProbe,route:s.route,sourceKind:s.sourceKind,updates,copies:s.copies,failures:s.copyFailures,width:texture.image.width,height:texture.image.height,sourceWidth:video.videoWidth,sourceHeight:video.videoHeight,dataTexture:texture.isDataTexture===true,maxDelta,meanDelta:sumDelta/actual.length,contextLost:renderer.getContext().isContextLost()};
+  const out={route:s.route,sourceKind:s.sourceKind,updates,copies:s.copies,failures:s.copyFailures,width:texture.image.width,height:texture.image.height,sourceWidth:video.videoWidth,sourceHeight:video.videoHeight,dataTexture:texture.isDataTexture===true,maxDelta,meanDelta:sumDelta/actual.length,contextLost:renderer.getContext().isContextLost()};
   releaseArtworkVideo(root);video.removeAttribute('src');video.load();mesh.geometry.dispose();mesh.material.dispose();renderer.dispose();return out;
  });
  assert.equal(result.route,'worker',JSON.stringify(result));assert.equal(result.dataTexture,true);assert.equal(result.width,result.sourceWidth);assert.equal(result.height,result.sourceHeight);assert.ok(result.updates>0,JSON.stringify(result));assert.equal(result.failures,0);assert.equal(result.contextLost,false);assert.ok(result.meanDelta<4,JSON.stringify(result));console.log(JSON.stringify(result));

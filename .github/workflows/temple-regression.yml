@@ -296,7 +296,7 @@ jobs:
         run: node tests/v218-vhs-browser.mjs
 
   v306-gameplay-comparison:
-    name: V307 actual gallery entry and matched game route (${{ matrix.engine }})
+    name: V306 matched game route (${{ matrix.engine }})
     strategy:
       fail-fast: false
       matrix:
@@ -315,9 +315,9 @@ jobs:
       - if: matrix.engine == 'webkit'
         run: npx playwright install --with-deps webkit
       - run: npm run build:cloud
-      - name: Start isolated V305/V307 comparison services
+      - name: Start isolated V305/V306 comparison services
         run: |
-          npx wrangler dev --local --port 8787 --var TEMPLE_ADMIN_KEY:local-fixture-only > /tmp/temple-v306-worker.log 2>&1 &
+          npx wrangler dev --local --port 8787 > /tmp/temple-v306-worker.log 2>&1 &
           npm run start > /tmp/temple-v306-static.log 2>&1 &
       - name: Actual game submission intervals, movement, BAG and ice/fire
         run: node tests/v306-gameplay-comparison.mjs ${{ matrix.engine }}

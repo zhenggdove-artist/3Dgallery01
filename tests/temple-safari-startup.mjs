@@ -13,13 +13,13 @@ try{
  });
  const messages=[];
  // Simulate the actual front/Worker rollout gap, then verify a complete
- // media body is cached and the actual GIF is uploaded before READY. No login or production data is used.
+ // media body is cached before READY. No login or production data is used.
  const mediaId='webkit-loading-fixture',mediaBytes=Buffer.from([71,73,70,56,57,97,1,0,1,0,128,0,0,255,0,0,0,0,255,44,0,0,0,0,1,0,1,0,0,2,2,68,1,0,59]);
  const cors={'Access-Control-Allow-Origin':'http://127.0.0.1:8000','Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Methods':'GET, OPTIONS'};
  let manifestRequests=0,mediaRequests=0;
  // Explicitly exercise the mobile low-peak branch even on desktop WebKit hosts.
  await page.addInitScript(()=>{Object.defineProperty(navigator,'maxTouchPoints',{get:()=>5});const original=window.matchMedia.bind(window);window.matchMedia=query=>query==='(pointer:coarse)'?{matches:true,media:query,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}}:original(query);});
- await page.route(/\/api\/gallery-media-manifest\?prepare=1$/,async route=>{if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});manifestRequests++;return route.fulfill({status:manifestRequests===1?503:200,headers:{...cors,'Content-Type':'application/json'},body:JSON.stringify(manifestRequests===1?{error:'Worker updating'}:{preparationV299:true,artworks:[{id:'art-webkit-loading-fixture',mediaId,type:'image',mime:'image/gif',title:'Fixture',position:[0,2,0]}],layouts:{'art-webkit-loading-fixture':{position:[0,2,0],rotation:[0,0,0],scale:[1,1,1]}}})});});
+ await page.route('**/api/gallery-media-manifest',async route=>{if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});manifestRequests++;return route.fulfill({status:manifestRequests===1?503:200,headers:{...cors,'Content-Type':'application/json'},body:JSON.stringify(manifestRequests===1?{error:'Worker updating'}:{preparationV299:true,artworks:[{id:'art-webkit-loading-fixture',mediaId,type:'image',mime:'image/gif',title:'Fixture',position:[0,2,0]}],layouts:{'art-webkit-loading-fixture':{position:[0,2,0],rotation:[0,0,0],scale:[1,1,1]}}})});});
  await page.route('**/api/art-media/'+mediaId,async route=>{mediaRequests++;return route.fulfill({status:200,headers:{...cors,'Content-Type':'image/gif'},body:mediaBytes});});
  page.on('pageerror',e=>messages.push('SCRIPT '+e.message));
  page.on('requestfailed',r=>messages.push('FETCH '+r.url()+' '+(r.failure()?.errorText||'')));
@@ -41,12 +41,10 @@ try{
  assert.equal(await page.locator('#loading').isVisible(),false);
  assert.equal(manifestRequests,2);assert.equal(mediaRequests,1);
  const gallery=await page.evaluate(async id=>{const c=await caches.open('ggtemple-artwork-media-v1'),hit=await c.match(window.TEMPLE_CONFIG.backendUrl+'/api/art-media/'+id);return {timings:window.templeLoadTimings.galleryMedia,bytes:hit?Array.from(new Uint8Array(await hit.arrayBuffer())):null};},mediaId);
- assert.deepEqual(gallery.timings,{total:1,cached:1,failed:0});assert.deepEqual(gallery.bytes,Array.from(mediaBytes));assert.equal(await page.evaluate(()=>templeTest.arena.artworks.has('art-webkit-loading-fixture')),true);
- assert.deepEqual(await page.evaluate(()=>window.templeLoadTimings.galleryRender),{total:1,prepared:1,failed:0});
- const prepared=await page.evaluate(async()=>{const {artworkGifOwners}=await import('/src/artwork-gif-view.js');const {arena,renderer}=templeTest,owner=artworkGifOwners.get(arena.artworks.get('art-webkit-loading-fixture')),texture=owner?.texture;return {ready:!!texture&&renderer.properties.get(texture).__version===texture.version&&!!renderer.properties.get(texture).__webglTexture,width:texture?.image.width,height:texture?.image.height};});
- assert.deepEqual(prepared,{ready:true,width:1,height:1},'GIF first frame must actually be resident on the main renderer before account selection');
+ assert.deepEqual(gallery.timings,{total:1,cached:1,failed:0});assert.deepEqual(gallery.bytes,Array.from(mediaBytes));assert.equal(await page.evaluate(()=>templeTest.arena.artworks.has('art-webkit-loading-fixture')),false);
+ assert.equal(await page.evaluate(()=>window.templeLoadTimings.galleryRender),undefined);
  assert.equal(await page.evaluate(()=>templeTest.arena.pendingEntryImages?.length||0),0,'All built-in gallery images must be ready before account choice');
- assert.equal(await page.evaluate(()=>templeTest.arena.artworks.size),14,'Built-in gallery and fixture must be fully mounted before account choice');
+ assert.equal(await page.evaluate(()=>templeTest.arena.artworks.size),13,'Built-in gallery must be fully mounted before account choice');
  assert.ok(await page.locator('[data-google-login]').isVisible());
  assert.equal(await page.locator('[data-login-provider="apple"]').count(),0);
  assert.equal(await page.locator('[data-login-provider="facebook"]').count(),0);
