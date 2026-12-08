@@ -91,7 +91,7 @@ export async function prepareOriginalImageSource(source,blob,mime,owner=null){
  if(!THREE.Cache.enabled&&w*h<=MAX_PIXELS&&inspect&&blob.size<=2*1024*1024){
   try{eligible=inspect(new Uint8Array(await blob.arrayBuffer()));}catch{}
  }
- let large=false;if(owner&&useStablePaintPixels()&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=await isStaticArtworkImage(blob,mime);}catch{}}
+ let large=false;if(owner&&useStablePaintPixels()&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=mime==='image/jpeg'&&await staticLargeJPEG(blob);}catch{}}
  sources.set(source,{width:w,height:h,eligible,members:new Set(),archive:null,packedBytes:0,blob:large?blob:null,owner:large?owner:null,pins:0,decode:null,released:false,revision:0,counters:{uploads:0,decodes:0,cancels:0,failures:0}});
 }
 export function registerOriginalImageMember(member,owner=undefined){

@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {artworkCompressionRequested,loadArtworkRender} from '../src/artwork-render-texture.js';
+import {prepareGalleryMedia} from '../src/artwork-media-cache.js';
+const base='https://fixture.invalid',original=base+'/api/art-media/a',variant=base+'/api/art-render/a',old=base+'/api/art-media/removed';
+test('KTX2 is opt-in and cannot allocate or fetch on the ordinary route',async()=>{
+ assert.equal(artworkCompressionRequested(''),false);assert.equal(artworkCompressionRequested('?iphoneDiag=1'),false);assert.equal(artworkCompressionRequested('?artworkKtx=1'),true);
+ const renderer={get extensions(){throw Error('Default route must not even probe extensions');}};
+ assert.equal(await loadArtworkRender({}, {renderer,artworkRenderEnabled:false}, {mime:'image/png',mediaId:'a'},base),null);
+});
+test('mode switches do not erase published original or derivative cache entries',async()=>{
+ const entries=new Map([[original,new Response('original')],[variant,new Response('compressed')],[old,new Response('removed')]]);
+ const cache={keys:async()=>[...entries.keys()].map(url=>({url})),delete:async url=>entries.delete(url),match:async url=>entries.get(url),put:async(url,response)=>entries.set(url,response)};
+ const storage={open:async()=>cache},fetcher=async()=>{throw Error('Unexpected duplicate download');},records=[{mediaId:'a',renderV1:true}];
+ for(const compressed of [false,true,false])assert.deepEqual(await prepareGalleryMedia(records,base,()=>{},storage,fetcher,{compressed}),{total:1,cached:1,failed:0});
+ assert.equal(entries.has(original),true);assert.equal(entries.has(variant),true);assert.equal(entries.has(old),false);
+});
+test('native video decoder and image allocations use the same established mobile lane',()=>{
+ const arena=readFileSync(new URL('../src/arena-view.js',import.meta.url),'utf8'),upload=readFileSync(new URL('../src/artwork-upload.js',import.meta.url),'utf8');
+ assert.match(arena,/if\(preparing\|\|touch\|\|useStablePaintPixels\(\)\)\{[\s\S]*?queue\.enqueue\(record\.id,async\(\)=>install\(await load\(\)\),!background\)/);
+ assert.doesNotMatch(arena,/backgroundVideoLane|videoAllocationQueue/);assert.doesNotMatch(upload,/compileArtworkRender\(/);
+});

@@ -358,14 +358,13 @@ export class TempleArena{
       return;
      }
      const current=()=>this.expectedCustomMedia?.get(record.id)===record.mediaId;
-     const videoAllocationQueue=video&&background&&!preparing&&(touch||useStablePaintPixels())?(this.nativeArtworkQueue??=new NativeArtworkLoadQueue()):null;
      const load=async()=>{if(!current())return null;const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
-      try{return await loadCustomArtwork(this,record,base,abort.signal,{videoAllocationQueue});}catch(error){
+      try{return await loadCustomArtwork(this,record,base,abort.signal);}catch(error){
        if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
        // One bounded retry for a slow first frame; no polling or retry storm.
         diag?.rare('art-video-timeout',this.customLoads.size,this.artworks.size);
         diag?.rare('art-video-retry-start',this.customLoads.size,this.artworks.size);
-       try{const result=await loadCustomArtwork(this,record,base,abort.signal,{videoAllocationQueue});diag?.rare('art-video-retry-result',1);return result;}catch(retryError){diag?.rare('art-video-retry-result',abort.signal.aborted?2:retryError.code==='ART_VIDEO_TIMEOUT'?3:0);throw retryError;}
+       try{const result=await loadCustomArtwork(this,record,base,abort.signal);diag?.rare('art-video-retry-result',1);return result;}catch(retryError){diag?.rare('art-video-retry-result',abort.signal.aborted?2:retryError.code==='ART_VIDEO_TIMEOUT'?3:0);throw retryError;}
       }
      }catch(error){if(abort?.signal.aborted||!this.expectedCustomIds?.has(record.id))return null;throw error;}finally{if(this.customGifAborts.get(record.id)===abort)this.customGifAborts.delete(record.id);}};
      const install=async root=>{
@@ -382,14 +381,10 @@ export class TempleArena{
       // Only park a never-uploaded image if its real bounds are safely far
       // from the current camera. Near/visible artwork keeps its existing path.
       if(largeArtworkMember(image)&&this.artworkCamera&&depth&&artworkDepthFar(root,depth,residencyView(this.artworkCamera,75)))this.largeArtworkUploads.parkUnseen(image);
-      this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);globalThis.templeIphoneDiag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);
+      this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);if(diag)diag.mark('art-installed-size',image?.width||root.userData.video?.videoWidth||0,image?.height||root.userData.video?.videoHeight||0,Number(!!root.userData.gpuCompressed),this.artworks.size,this.renderer.info.memory.textures);
      };
      let pending;
-      if(video&&background&&!preparing){
-      // A pending video metadata/first-frame wait must not head-of-line block
-      // the static artwork queue. One video lane, no additional video concurrency.
-      const lane=this.backgroundVideoLane??Promise.resolve();pending=lane.then(load).then(install);this.backgroundVideoLane=pending.then(()=>{},()=>{});
-     }else if(preparing||touch||useStablePaintPixels()){
+     if(preparing||touch||useStablePaintPixels()){
       // Avoid overlapping high-resolution image, model and video native
       // allocations. The queue includes installation and shader warmup.
       const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();

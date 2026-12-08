@@ -20,8 +20,8 @@ export async function cachedArtworkVideoURL(url,signal){
 // Report failures separately: boot must not report 100% for missing originals.
 export function artworkRenderAliases(records){const byHash=new Map(),aliases=new Map();for(const a of records||[])if(a.renderV1===true&&/^[a-f0-9]{64}$/.test(a.renderHash||'')){if(!byHash.has(a.renderHash))byHash.set(a.renderHash,a.mediaId);aliases.set(a.mediaId,byHash.get(a.renderHash));}return aliases;}
 export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage=globalThis.caches,fetcher=globalThis.fetch,{attempts=2,timeoutMs=120000,compressed=false}={}){
- const aliases=compressed?artworkRenderAliases(records):new Map();
- const counts=new Map();for(const a of records||[])if(typeof a.mediaId==='string'&&a.mediaId){const url=compressed&&a.renderV1===true?renderAssetURL(base,aliases.get(a.mediaId)||a.mediaId):mediaURL(base,a.mediaId);counts.set(url,(counts.get(url)||0)+1);}
+ const aliases=compressed?artworkRenderAliases(records):new Map(),retained=new Set();
+ const counts=new Map();for(const a of records||[])if(typeof a.mediaId==='string'&&a.mediaId){const original=mediaURL(base,a.mediaId),derivative=renderAssetURL(base,a.mediaId);retained.add(original);if(a.renderV1===true)retained.add(derivative);const url=compressed&&a.renderV1===true?renderAssetURL(base,aliases.get(a.mediaId)||a.mediaId):original;counts.set(url,(counts.get(url)||0)+1);}
  const urls=[...counts],total=urls.reduce((n,[,count])=>n+count,0);
  let cached=0,failed=0;onProgress(0,total,0,0);
  if(!total)return {total,cached,failed};
@@ -29,7 +29,7 @@ export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage
  if(!cache){onProgress(0,total,0,total,'Browser artwork storage unavailable');return {total,cached,failed:total};}
  // A previous exhibition must not permanently consume storage. Remove only
  // obsolete media for this backend, never other rooms or unrelated caches.
- if(typeof cache.keys==='function'&&typeof cache.delete==='function')try{const prefix=base.replace(/\/$/,'')+'/api/art-media/',renderPrefix=base.replace(/\/$/,'')+'/api/art-render/';for(const key of await cache.keys())if((key.url.startsWith(prefix)||key.url.startsWith(renderPrefix))&&!counts.has(key.url))await cache.delete(key);}catch{}
+ if(typeof cache.keys==='function'&&typeof cache.delete==='function')try{const prefix=base.replace(/\/$/,'')+'/api/art-media/',renderPrefix=base.replace(/\/$/,'')+'/api/art-render/';for(const key of await cache.keys())if((key.url.startsWith(prefix)||key.url.startsWith(renderPrefix))&&!retained.has(key.url))await cache.delete(key);}catch{}
  let lastError=null;
  for(let i=0;i<urls.length;i++){
   const [url,count]=urls[i];let complete=false,quota=false;
