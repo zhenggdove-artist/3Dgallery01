@@ -1,0 +1,48 @@
+name: Encrypted iPhone diagnostic reader
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/iphone-capture-read.yml'
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read encrypted batches only
+        env:
+          CHANNEL: d32e3002688485551b175556fa43e454e47f4d39eda1ab39fde00c4c98d0921f
+        run: |
+          python - <<'PY'
+          import json,os,urllib.request
+          url='https://temple-arena.zhenggdove-artist.workers.dev/api/iphone-capture/'+os.environ['CHANNEL']
+          import time
+          for attempt in range(8):
+              try:
+                  with urllib.request.urlopen(url,timeout=15) as response:
+                      result=json.load(response)
+                  break
+              except Exception:
+                  if attempt==7: raise
+                  time.sleep(8)
+          assert result.get('format')==1
+          print('CAPTURE_COUNT',len(result['batches']))
+          for row in result['batches']:
+              print('CAPTURE_BATCH '+json.dumps(row,separators=(',',':')))
+          PY
+      - name: Verify deployed encrypted round trip with synthetic data
+        run: |
+          node --input-type=module - <<'JS'
+          import {randomBytes,createHash,createCipheriv,createDecipheriv} from 'node:crypto';
+          const write=randomBytes(32),id=createHash('sha256').update(write).digest('hex'),key=randomBytes(32),run=randomBytes(16).toString('hex'),iv=randomBytes(12),first=0,last=0;
+          const aad=Buffer.from(id+':'+run+':0:0'),enc=createCipheriv('aes-256-gcm',key,iv);enc.setAAD(aad);const message='synthetic-capture-round-trip';
+          const data=Buffer.concat([enc.update(message),enc.final(),enc.getAuthTag()]).toString('base64');
+          const url='https://temple-arena.zhenggdove-artist.workers.dev/api/iphone-capture/'+id;
+          const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({write:write.toString('hex'),run,first,last,iv:iv.toString('base64'),data})});if(!r.ok)throw Error('POST status '+r.status);const ack=await r.json();if(!ack.ok||ack.last!==0)throw Error('receipt missing');
+          const read=await fetch(url),result=await read.json();if(!read.ok||result.batches.length!==1)throw Error('GET verification failed');
+          const batch=result.batches[0],cipher=Buffer.from(batch.data,'base64'),dec=createDecipheriv('aes-256-gcm',key,Buffer.from(batch.iv,'base64'));dec.setAAD(aad);dec.setAuthTag(cipher.subarray(-16));if(Buffer.concat([dec.update(cipher.subarray(0,-16)),dec.final()]).toString()!==message)throw Error('decryption mismatch');
+          console.log('CAPTURE_ROUND_TRIP_OK');
+          JS

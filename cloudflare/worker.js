@@ -24,6 +24,7 @@ import {SpacePaintArchiveStore,externalPaintCheckpoint} from './space-paint-arch
 import {SPACE_PAINT_ACTIONS,suspendSpacePaint,canSpacePaint} from '../src/shared/space-paint.js';
 import {initializeLargeReceipts,readActionReceipt,writeActionReceipt} from './large-action-receipts.js';
 import {initializeIphoneDiagnostic,iphoneDiagnosticApi} from './iphone-diagnostic.js';
+import {initializeIphoneCapture,iphoneCaptureApi} from './iphone-capture.js';
 
 const MUSIC_CHUNK_BYTES=512*1024,MAX_GM_MUSIC_BYTES=7_500_000;
 const ROOM_ID='temple-main-v1',SESSION_MS=24*60*60*1000,SAVE_ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -63,7 +64,7 @@ export class TempleRoom extends DurableObject{
      // receive a nullable fighter-seat reservation for GM spectator testing.
      if(!this.sql.exec('PRAGMA table_info(sessions)').toArray().some(c=>c.name==='preview_seat'))
        this.sql.exec('ALTER TABLE sessions ADD COLUMN preview_seat INTEGER');
-     initializeIphoneDiagnostic(this.sql);initializeArtMedia(this.sql);initializeWanted(this.sql);initializeEntryMedia(this.sql);initializeArtworkComments(this.sql);initializePlayerSocial(this.sql);
+     initializeIphoneCapture(this.sql);initializeIphoneDiagnostic(this.sql);initializeArtMedia(this.sql);initializeWanted(this.sql);initializeEntryMedia(this.sql);initializeArtworkComments(this.sql);initializePlayerSocial(this.sql);
      initializeWingOrders(this.sql);initializeSpacePaintCheckpoints(this.sql);this.paintArchiveStore=new SpacePaintArchiveStore(this.sql);initializeLargeReceipts(this.sql);
     if(!this.sql.exec('SELECT id FROM world_state WHERE id=1').toArray().length)this.sql.exec('INSERT INTO world_state VALUES(1,?)',JSON.stringify(createInitialWorld()));
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping','pong'));
@@ -158,6 +159,7 @@ export class TempleRoom extends DurableObject{
        }
        return withCors(request,Response.json({artworks},{headers:{'Cache-Control':'no-store'}}),this.env);
       }
+      if(path.startsWith('/api/iphone-capture/'))return withCors(request,await iphoneCaptureApi(this,request,path.slice('/api/iphone-capture/'.length)),this.env);
       if(path.startsWith('/api/iphone-diagnostic/'))return withCors(request,await iphoneDiagnosticApi(this,request,path.slice('/api/iphone-diagnostic/'.length)),this.env);
       if(path==='/api/entry-settings'&&request.method==='GET')return withCors(request,json(publicEntrySettings(this.readWorld())),this.env);
       if(path.startsWith('/api/entry-background/')&&request.method==='GET')return withCors(request,entryBackgroundResponse(this.sql,path.slice('/api/entry-background/'.length)),this.env);
