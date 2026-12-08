@@ -163,3 +163,36 @@ test('speculative backoff never delays a mandatory visible restore',async()=>{
  const f=await fixture(),a=f.add();assert.equal(f.uploads.parkUnseen(a),true);a.dormant=false;a.liveVisibility=()=>2;a.speculativeRetryAt=performance.now()+60000;
  const old=T.TextureLoader.prototype.loadAsync;try{T.TextureLoader.prototype.loadAsync=async()=>new T.Texture({width:2048,height:2048,removeAttribute(){}});assert.equal(f.uploads.observe(a,true,new NativeArtworkLoadQueue(),{priority:2}),false);assert.ok(a.restoreJob);await a.restoreJob;assert.equal(f.uploads.ready(a),true);}finally{T.TextureLoader.prototype.loadAsync=old;releaseOriginalImageSource(f.source);}
 });
+async function extraSource(owner,visibility){
+ const desc=Object.getOwnPropertyDescriptor(globalThis,'navigator');Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'iPhone'}});
+ const source=new T.Source({width:2048,height:2048,removeAttribute(){}});try{await prepareOriginalImageSource(source,jpeg(),'image/jpeg',owner);}finally{if(desc)Object.defineProperty(globalThis,'navigator',desc);else delete globalThis.navigator;}
+ const texture=new T.Texture();texture.needsUpdate=true;texture.source=source;const member={texture,liveVisibility:visibility};registerOriginalImageMember(member);return {source,member};
+}
+test('V317 guard admission never evicts a resident map, even when it is offscreen',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;await f.uploads.upload(a);f.uploads.releaseConfirmed(a);f.uploads.budgetBytes=24*1024*1024;
+ const b=await extraSource(f.uploads,()=>1);assert.equal(await f.uploads.upload(b.member,{speculative:true}),false);assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.pressureEvictions,0);releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);
+});
+test('V317 mandatory demand selects cold older maps before a recently drawn map and reservation preserves recent use',async()=>{
+ const f=await fixture(),a=f.add();let now=0;f.uploads.clock=()=>now;a.liveVisibility=()=>0;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ now=9000;const b=await extraSource(f.uploads,()=>0);await f.uploads.upload(b.member);f.uploads.releaseConfirmed(b.member);
+ f.uploads.budgetBytes=48*1024*1024;const c=await extraSource(f.uploads,()=>2);
+ assert.equal(await f.uploads.upload(c.member),true);assert.equal(f.uploads.ready(a),false);assert.equal(f.uploads.ready(b.member),true);assert.equal(f.uploads.recentEvictions,0);
+ f.uploads.releaseConfirmed(c.member);await f.uploads.beforeDecode();assert.equal(f.uploads.ready(b.member),true);assert.equal(f.uploads.ready(c.member),true);
+ for(const s of [f.source,b.source,c.source])releaseOriginalImageSource(s);
+});
+test('V317 retirement fence resolves before a subsequent native decode and GPU upload',async()=>{
+ const order=[];let releaseFence,waits=0;const f=await fixture(async()=>{waits++;if(waits===2){order.push('retirement-fence');return new Promise(r=>releaseFence=r);}order.push('upload-fence');return true;}),a=f.add();a.liveVisibility=()=>0;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);f.uploads.budgetBytes=24*1024*1024;
+ const b=await extraSource(f.uploads,()=>2);assert.equal(f.uploads.parkUnseen(b.member),true);b.member.dormant=false;
+ const old=T.TextureLoader.prototype.loadAsync;try{T.TextureLoader.prototype.loadAsync=async()=>{order.push('decode');return new T.Texture({width:2048,height:2048,removeAttribute(){}});};
+ const pending=f.uploads.upload(b.member);await new Promise(r=>setImmediate(r));assert.deepEqual(order,['upload-fence','retirement-fence']);assert.equal(f.uploads.ready(b.member),false);
+ releaseFence(true);assert.equal(await pending,true);assert.deepEqual(order,['upload-fence','retirement-fence','decode','upload-fence']);assert.equal(f.uploads.retirementFences,1);
+ }finally{T.TextureLoader.prototype.loadAsync=old;releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);}
+});
+test('V317 turning between two fitting resident originals does not re-decode or evict',async()=>{
+ const f=await fixture(),a=f.add();let facing=0;a.liveVisibility=()=>facing===0?2:0;const b=await extraSource(f.uploads,()=>facing===1?2:0);f.uploads.budgetBytes=48*1024*1024;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);await f.uploads.upload(b.member);f.uploads.releaseConfirmed(b.member);const q=new NativeArtworkLoadQueue();
+ for(let i=0;i<20;i++){facing=i%2;const m=facing?b.member:a;f.uploads.used(m);assert.equal(f.uploads.observe(m,true,q),true);assert.equal(f.uploads.needsVisibility(m),false);}
+ assert.equal(f.uploads.pressureEvictions,0);assert.equal(f.uploads.restoreMisses,2);assert.equal(q.pending.length,0);releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);
+});

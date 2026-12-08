@@ -353,12 +353,12 @@ export class TempleArena{
       prepared.rotation.set(...(layout?.rotation||[0,0,0]));
       prepared.scale.fromArray(layout?.scale||[1,1,1]);
       applyArtworkAppearance(prepared,layout?.appearance);
-      this.scene.add(prepared);this.artworks.set(record.id,prepared);
+      this.bindArtworkBudget(prepared);this.scene.add(prepared);this.artworks.set(record.id,prepared);
       this.failedArtworkMedia.delete(record.id);
       return;
      }
      const current=()=>this.expectedCustomMedia?.get(record.id)===record.mediaId;
-     const load=async()=>{if(!current())return null;this.largeArtworkUploads?.beforeDecode();const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
+     const load=async()=>{if(!current())return null;if(this.largeArtworkUploads&&!await this.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');if(!current())return null;const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
       try{return await loadCustomArtwork(this,record,base,abort.signal);}catch(error){
        if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
        // One bounded retry for a slow first frame; no polling or retry storm.
@@ -415,6 +415,9 @@ export class TempleArena{
   bindArtworkBudget(root,image=artworkImageResidency.get(root),depth=root.userData.depthParts){
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
    image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
+   // Actual camera draw, not every visibility test. Retain any authored
+   // hook, and do not count offscreen shader warmups as camera use.
+   for(const part of [depth.front,depth.back,depth.side]){const previous=part.onBeforeRender;part.onBeforeRender=(renderer,scene,camera,...args)=>{previous?.call(part,renderer,scene,camera,...args);if(camera===this.artworkCamera&&!image.removed)image.largeOwner.used(image);};}
   }
   async warmCustomArtwork(root){
    const renderer=this.renderer,camera=this.artworkCamera;if(!camera)return;
