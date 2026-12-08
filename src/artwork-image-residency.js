@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {packColdLabelPixels,unpackColdLabelPixels} from './paint-texture-source.js';
+import {packColdLabelPixels,unpackColdLabelPixels,useStablePaintPixels} from './paint-texture-source.js';
 // Native decoding remains authoritative. Plain 8-bit PNG and unprofiled
 // JPEG/WebP may archive only when every decoded alpha byte is opaque.
 // Colour-managed, translucent, animated and oversized images retain their
@@ -37,17 +37,163 @@ export function isPlainOpaqueWebP(bytes){
   p=q+n+(n&1);if(p===bytes.length)return image;
  }return false;
 }
-export async function prepareOriginalImageSource(source,blob,mime){
+// Bounded marker inspection of the original file; reject unknown/multi-picture
+// formats rather than interpreting MIME alone. EXIF/ICC remain native.
+export async function staticLargeJPEG(blob){
+ if(blob.type!=='image/jpeg'||blob.size<4)return false;
+ const read=async(p,n)=>new Uint8Array(await blob.slice(p,p+n).arrayBuffer());
+ const head=await read(0,2),tail=await read(blob.size-2,2);
+ if(head[0]!==255||head[1]!==216||tail[0]!==255||tail[1]!==217)return false;
+ let frame=false,p=2;
+ // Skip metadata payloads, including EXIF and ICC, rather than copying
+ // a complete compressed image into a second allocation.
+ for(let segments=0;segments<512&&p+4<=blob.size;segments++){
+  const h=await read(p,4);if(h[0]!==255)return false;
+  if(h[1]===255){p++;continue;}const marker=h[1],n=h[2]*256+h[3];
+  if(marker===0xd9||marker===0||n<2||p+2+n>blob.size)return false;
+  if(marker===0xda)return frame;
+  if(marker===0xe2&&n>=6){const v=await read(p+4,4);if(v[0]===77&&v[1]===80&&v[2]===70&&v[3]===0)return false;}
+  if([0xc0,0xc1,0xc2].includes(marker)){
+   if(frame||n<8)return false;const sof=await read(p+4,6);
+   if(sof[0]!==8||![1,3].includes(sof[5])||!(sof[1]*256+sof[2])||!(sof[3]*256+sof[4]))return false;
+   frame=true;
+  }else if(marker>=0xc0&&marker<=0xcf&&![0xc4,0xcc].includes(marker))return false;
+  p+=2+n;
+ }return false;
+}
+export async function prepareOriginalImageSource(source,blob,mime,owner=null){
  const image=source.data,w=image.width,h=image.height;
  let eligible=false;
  const inspect=mime==='image/png'?isPlainOpaquePNG:mime==='image/jpeg'?isPlainOpaqueJPEG:mime==='image/webp'?isPlainOpaqueWebP:null;
  if(!THREE.Cache.enabled&&w*h<=MAX_PIXELS&&inspect&&blob.size<=2*1024*1024){
   try{eligible=inspect(new Uint8Array(await blob.arrayBuffer()));}catch{}
  }
- sources.set(source,{width:w,height:h,eligible,members:new Set(),archive:null,packedBytes:0});
+ let large=false;if(owner&&useStablePaintPixels()&&!THREE.Cache.enabled&&mime==='image/jpeg'&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=await staticLargeJPEG(blob);}catch{}}
+ sources.set(source,{width:w,height:h,eligible,members:new Set(),archive:null,packedBytes:0,blob:large?blob:null,owner:large?owner:null,pins:0,decode:null,released:false,counters:{uploads:0,decodes:0,cancels:0,failures:0}});
 }
-export function registerOriginalImageMember(member){sources.get(member.texture.source)?.members.add(member);}
-export function removeOriginalImageMember(member){if(member)sources.get(member.texture.source)?.members.delete(member);}
+export function registerOriginalImageMember(member,owner=undefined){
+ const state=sources.get(member.texture.source);if(!state)return;state.members.add(member);
+ if(!state.owner)return;
+ if(owner!==undefined&&owner!==state.owner){state.unsafe=true;return;}member.largeOwner=state.owner;
+ const texture=member.texture,previous=texture.onUpdate;
+ member.originalUpdate=previous;
+ member.uploadHook=function(...args){try{previous?.apply(this,args);}finally{if(!state.released){if(state.owner.observing){state.counters.uploads++;member.observedGeneration=state.owner.generation;member.observedVersion=texture.version;state.owner.pending.add(texture.source);}else{state.unsafe=true;}}}};
+ texture.onUpdate=member.uploadHook;
+}
+export function removeOriginalImageMember(member){
+ if(!member)return;const state=sources.get(member.texture.source);if(!state)return;
+ state.members.delete(member);member.removed=true;
+ if(member.texture.onUpdate===member.uploadHook)member.texture.onUpdate=member.originalUpdate;
+ if(state.owner&&state.members.size&&state.members.values().next().value.texture.source.data)state.owner.pending.add(member.texture.source);
+}
+export function largeArtworkMember(member){return !!member?.largeOwner&&sources.get(member.texture.source)?.owner===member.largeOwner;}
+function disposeNativeImage(data){if(!data||THREE.Cache.enabled)return;if(typeof HTMLCanvasElement!=='undefined'&&data instanceof HTMLCanvasElement)data.width=data.height=0;else if(typeof ImageBitmap!=='undefined'&&data instanceof ImageBitmap)data.close();else data.removeAttribute?.('src');}
+export function pinOriginalImageSource(source){const state=sources.get(source);if(!state?.owner)return ()=>{};state.pins++;let done=false;return ()=>{if(done)return;done=true;state.pins--;};}
+export async function ensureOriginalImageSource(source){
+ const state=sources.get(source);if(!state?.owner){restoreOriginalImageSource(source);return source.data;}
+ if(state.released)throw Error('Artwork source released');
+ if(source.data)return source.data;
+ if(state.decode)return state.decode;
+ const generation=state.owner.generation,blob=state.blob;
+ const job=(async()=>{
+  let url=null,image=null;state.counters.decodes++;
+  try{
+   url=URL.createObjectURL(blob);const texture=await new THREE.TextureLoader().loadAsync(url);image=texture.image;
+   if(state.released||generation!==state.owner.generation){state.counters.cancels++;disposeNativeImage(image);throw Error('Artwork decode invalidated');}
+   if(image.width!==state.width||image.height!==state.height){disposeNativeImage(image);throw Error('Artwork native dimensions changed');}
+   source.data=image;return image;
+  }catch(error){state.counters.failures++;throw error;}
+  finally{if(url)URL.revokeObjectURL(url);}
+ })();
+ state.decode=job;try{return await job;}finally{if(state.decode===job)state.decode=null;}
+}
+// Renderer-scoped coordination of existing Source ownership. No extra loop;
+// only the installation lane, actual render submission and idle maintenance
+// call these methods. The r160 renderer's texture and source versions must
+// both be current before a fence can certify the pixels.
+export class LargeArtworkUploads{
+ constructor(renderer,{wait}={}){this.renderer=renderer;this.wait=wait;this.generation=0;this.pending=new Set();this.confirmed=new Set();this.flight=null;this.observing=false;this.lost=false;}
+ ready(member){
+  const t=member.texture,p=this.renderer.properties.get(t),sp=this.renderer.properties.get(t.source);
+  return !this.lost&&!this.renderer.getContext().isContextLost()&&!!p.__webglTexture&&p.__version===t.version&&sp.__version===t.source.version;
+ }
+ begin(){this.observing=true;}
+ end(){this.observing=false;}
+ invalidate(lost){this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;}
+ async upload(member){
+  if(!largeArtworkMember(member)||member.removed)return false;
+  const source=member.texture.source,state=sources.get(source),generation=this.generation;
+  const unpin=pinOriginalImageSource(source);
+  try{
+   if(!this.ready(member)){await ensureOriginalImageSource(source);if(member.removed||generation!==this.generation||this.lost)return false;
+    this.begin();try{this.renderer.initTexture(member.texture);}finally{this.end();}
+    if(!this.ready(member)||!this.uploadHealthy()){state.unsafe=true;throw Error('JPEG texture upload unconfirmed');}
+   }
+   if(!await this.wait(this.renderer)||generation!==this.generation||!this.ready(member))return false;
+   member.observedGeneration=this.generation;member.observedVersion=member.texture.version;if(!state.unsafe){this.pending.delete(source);this.confirmed.add(source);}return true;
+  }catch(error){state.counters.failures++;throw error;}finally{unpin();}
+ }
+ uploadHealthy(){const gl=this.renderer.getContext();return !gl.isContextLost()&&(!gl.getError||gl.getError()===gl.NO_ERROR);}
+ // Only sources observed in this submission get a completion fence.
+ afterSubmission(){
+  if(this.lost||this.flight||!this.pending.size)return;
+  const batch=[...this.pending];this.pending.clear();if(!this.uploadHealthy()){for(const source of batch){const state=sources.get(source);if(state){state.counters.failures++;state.unsafe=true;}}return;}
+  const generation=this.generation;
+  const job=Promise.resolve().then(()=>this.wait(this.renderer)).then(ok=>{
+   if(ok&&generation===this.generation&&!this.lost)for(const source of batch)this.confirmed.add(source);
+  }).catch(()=>{if(generation===this.generation)for(const source of batch){const state=sources.get(source);if(state)state.counters.failures++;}}).finally(()=>{if(this.flight===job)this.flight=null;});
+  this.flight=job;
+ }
+ hasMaintenance(){return this.confirmed.size>0;}
+ maintain(manager){
+  for(const source of this.confirmed){
+   const state=sources.get(source);
+   if(!state||state.released||state.unsafe||!source.data||!state.members.size){this.confirmed.delete(source);continue;}
+   if(state.pins||state.decode||[...state.members].some(m=>m.removed||m.dormant||m.coldPending||!this.ready(m))){this.confirmed.delete(source);continue;}
+   if(this.lost||THREE.Cache.enabled)return;
+   const release=()=>{const image=source.data;source.data=null;disposeNativeImage(image);};
+   if(manager&&!manager.retire('jpegDecoded',release))break;
+   if(!manager)release();
+   this.confirmed.delete(source);this.pending.delete(source);
+  }
+ }
+ needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
+ // Existing visibility traversal supplies only actual visible owners.
+ observe(member,visible,queue){
+  if(!largeArtworkMember(member)||!visible)return true;
+  const source=member.texture.source,state=sources.get(source);
+  if(this.ready(member)){if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
+  if(source.data&&this.generation===0)return true;
+  if(!member.restoreJob&&performance.now()>=(member.retryAt||0)){
+   const generation=this.generation;
+   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost)return;await this.upload(member);},true);
+   member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
+  }else if(member.restoreJob)queue.prioritize(member);
+  return false;
+ }
+ // Cold GPU disposal is deferred until native pixels are available again.
+ // A camera turn cancels the decision, never the still-valid GPU texture.
+ observeCold(member,far,now,manager,queue,valid){
+  const state=sources.get(member.texture.source),source=member.texture.source;
+  if(!far){manager?.cancelSceneRetirement(member);member.farSince=null;const cancelled=member.coldPending;member.coldPending=false;if(cancelled)state.counters.cancels++;if(member.dormant){wakeOriginalArtworkImage(member);member.dormant=false;manager?.recordWake('artwork');}if(cancelled&&source.data&&this.ready(member))this.pending.add(source);return;}
+  if(member.farSince==null)member.farSince=now;
+  if(member.dormant||now-member.farSince<15000||!manager||now<(member.coldRetryAt||0))return;
+  const since=member.farSince,generation=this.generation;
+  const live=()=>!member.removed&&generation===this.generation&&member.farSince===since&&valid();
+  const retire=()=>{
+   if(!source.data){
+    if(member.coldJob)return;
+    member.coldPending=true;
+    const job=queue.enqueue(member,async()=>{if(!live())return;await ensureOriginalImageSource(source);},false);
+    member.coldJob=job;job.catch(()=>{member.coldRetryAt=performance.now()+1000;}).finally(()=>{if(member.coldJob===job)member.coldJob=null;if(!live()){member.coldPending=false;if(!member.removed&&source.data)this.pending.add(source);}});
+    return;
+   }
+   if(!live())return;
+   retireOriginalArtworkImage(member);member.dormant=true;member.coldPending=false;
+  };
+  if(!member.coldJob&&!manager.renewSceneRetirement(member,'artwork'))manager.queueSceneRetirement(member,'artwork',retire,live);
+ }
+}
 function encodeBands(image,w,h){
  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=Math.min(BAND,h);
  const archive=[];let bytes=0;
@@ -91,12 +237,12 @@ export function restoreOriginalImageSource(source){
 }
 export function wakeOriginalArtworkImage(member){restoreOriginalImageSource(member.texture.source);member.texture.needsUpdate=true;}
 export function releaseOriginalImageSource(source){
- const state=sources.get(source);if(!state)return;sources.delete(source);
+ const state=sources.get(source);if(!state)return;sources.delete(source);state.released=true;state.owner?.pending.delete(source);state.owner?.confirmed.delete(source);state.blob=null;
  const data=source.data;source.data=null;state.archive=null;state.members.clear();
  if(data&&!THREE.Cache.enabled){if(typeof HTMLCanvasElement!=='undefined'&&data instanceof HTMLCanvasElement)data.width=data.height=0;else if(typeof ImageBitmap!=='undefined'&&data instanceof ImageBitmap)data.close();else data.removeAttribute?.('src');}
 }
 export function originalImageResidencyStats(roots,owners){
- const seen=new Set(),stats={uniqueSources:0,owners:0,eligible:0,cold:0,estimatedDecodedBytes:0,packedBytes:0};
- for(const root of roots){const member=owners.get(root);if(!member)continue;const source=member.texture.source,state=sources.get(source);if(!state)continue;stats.owners++;if(seen.has(source))continue;seen.add(source);stats.uniqueSources++;if(state.eligible)stats.eligible++;if(state.archive){stats.cold++;stats.packedBytes+=state.packedBytes;}else stats.estimatedDecodedBytes+=state.width*state.height*4;}
+ const seen=new Set(),stats={uniqueSources:0,owners:0,eligible:0,cold:0,estimatedDecodedBytes:0,packedBytes:0,largeJPEG:{sources:0,estimatedNativeBytes:0,gpuAndBlobOnly:0,blobBytes:0,uploads:0,decodes:0,cancels:0,failures:0}};
+ for(const root of roots){const member=owners.get(root);if(!member)continue;const source=member.texture.source,state=sources.get(source);if(!state)continue;stats.owners++;if(seen.has(source))continue;seen.add(source);stats.uniqueSources++;if(state.eligible)stats.eligible++;if(state.archive){stats.cold++;stats.packedBytes+=state.packedBytes;}else if(source.data)stats.estimatedDecodedBytes+=state.width*state.height*4;if(state.owner){const j=stats.largeJPEG;j.sources++;j.blobBytes+=state.blob?.size||0;if(source.data)j.estimatedNativeBytes+=state.width*state.height*4;else if([...state.members].every(m=>state.owner.ready(m)))j.gpuAndBlobOnly++;for(const k of ['uploads','decodes','cancels','failures'])j[k]+=state.counters[k];}}
  return stats;
 }

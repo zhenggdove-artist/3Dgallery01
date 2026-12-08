@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import {chromium,webkit} from 'playwright';
+const engine=process.argv[2]||'chromium',site='http://127.0.0.1:8000';
+for(let i=0;i<80;i++){try{if((await fetch(site)).ok)break;}catch{}await new Promise(r=>setTimeout(r,250));}
+const browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']});
+try{
+ const page=await browser.newPage({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'});
+ await page.route('**/v306-probe.html',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script><body></body>'}));
+ await page.goto(site+'/v306-probe.html');
+ const result=await page.evaluate(async()=>{
+  const T=await import('three'),{loadCustomArtwork,artworkImageResidency,disposeArtworkRoot}=await import('/src/artwork-surface.js'),{LargeArtworkUploads,originalImageResidencyStats}=await import('/src/artwork-image-residency.js');
+  const wait=async renderer=>{const gl=renderer.getContext(),f=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!f)return false;try{gl.flush();const deadline=performance.now()+30000;while(performance.now()<deadline){if(gl.isContextLost())return false;const status=gl.clientWaitSync(f,0,0);if(status===gl.ALREADY_SIGNALED||status===gl.CONDITION_SATISFIED)return true;if(status!==gl.TIMEOUT_EXPIRED)return false;await new Promise(r=>setTimeout(r,10));}return false;}finally{gl.deleteSync(f);}};
+  const dims=[[3530,2527],[3695,2688],[2631,2616],...Array.from({length:9},()=>[1025,1025])],blobs=[];
+  // EXIF orientation 6 and a valid generated sRGB ICC profile, inserted as
+  // JPEG APP markers; the entropy-coded pixels are unchanged.
+  const exif=Uint8Array.from([255,225,0,34,69,120,105,102,0,0,73,73,42,0,8,0,0,0,1,0,18,1,3,0,1,0,0,0,6,0,0,0,0,0,0,0]);
+  const profile=Uint8Array.from(atob('AAACTGxjbXMEQAAAbW50clJHQiBYWVogB+oADAAIABAAHwA2YWNzcEFQUEwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y1sY21zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALZGVzYwAAAQgAAAA2Y3BydAAAAUAAAABMd3RwdAAAAYwAAAAUY2hhZAAAAaAAAAAsclhZWgAAAcwAAAAUYlhZWgAAAeAAAAAUZ1hZWgAAAfQAAAAUclRSQwAAAggAAAAgZ1RSQwAAAggAAAAgYlRSQwAAAggAAAAgY2hybQAAAigAAAAkbWx1YwAAAAAAAAABAAAADGVuVVMAAAAaAAAAHABzAFIARwBCACAAYgB1AGkAbAB0AC0AaQBuAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAADAAAAAcAE4AbwAgAGMAbwBwAHkAcgBpAGcAaAB0ACwAIAB1AHMAZQAgAGYAcgBlAGUAbAB5WFlaIAAAAAAAAPbWAAEAAAAA0y1zZjMyAAAAAAABDEIAAAXe///zJQAAB5MAAP2Q///7of///aIAAAPcAADAblhZWiAAAAAAAABvoAAAOPUAAAOQWFlaIAAAAAAAACSfAAAPhAAAtsNYWVogAAAAAAAAYpcAALeHAAAY2XBhcmEAAAAAAAMAAAACZmYAAPKnAAANWQAAE9AAAApbY2hybQAAAAAAAwAAAACj1wAAVHsAAEzNAACZmgAAJmYAAA9c'),c=>c.charCodeAt(0));
+  const icc=new Uint8Array(18+profile.length);icc.set([255,226,(profile.length+16)>>8,(profile.length+16)&255,...Array.from('ICC_PROFILE',c=>c.charCodeAt(0)),0,1,1]);icc.set(profile,18);
+  for(let i=0;i<dims.length;i++){const canvas=document.createElement('canvas');[canvas.width,canvas.height]=dims[i];const c=canvas.getContext('2d',{alpha:false});c.fillStyle='#274aa3';c.fillRect(0,0,canvas.width,canvas.height);c.fillStyle='#d65b32';c.fillRect(0,0,canvas.width*.57,canvas.height*.36);c.fillStyle='#77ad44';c.fillRect(canvas.width*.35,canvas.height*.5,canvas.width*.64,canvas.height*.45);c.fillStyle='white';c.fillText('JPEG '+i,10,20);const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.9));if(!blob||blob.type!=='image/jpeg')throw Error('JPEG encoder unavailable');blobs.push(i===1?new Blob([blob.slice(0,2),exif,blob.slice(2)],{type:blob.type}):i===2?new Blob([blob.slice(0,2),icc,blob.slice(2)],{type:blob.type}):blob);canvas.width=canvas.height=0;}
+  const small=document.createElement('canvas');small.width=small.height=64;const sc=small.getContext('2d');sc.fillStyle='#9933cc';sc.fillRect(0,0,32,32);blobs.push(await new Promise(r=>small.toBlob(r,'image/png')));small.width=small.height=0;
+  blobs.push(new Blob([Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'),c=>c.charCodeAt(0))],{type:'image/gif'}));
+  const nativeFetch=window.fetch;let requests=0;
+  window.fetch=async(url,options)=>{const match=String(url).match(/\/api\/art-media\/fixture-(\d+)$/);if(!match)return nativeFetch(url,options);requests++;const blob=blobs[Number(match[1])];return new Response(blob,{headers:{'Content-Type':blob.type}});};
+  const run=async(candidate)=>{
+   const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(128,96,false);document.body.append(renderer.domElement);
+   const scene=new T.Scene(),camera=new T.PerspectiveCamera(55,128/96,.1,100);camera.position.set(0,1,9);camera.lookAt(0,1,0);
+   scene.add(new T.AmbientLight(0xffffff,2));const uploads=candidate?new LargeArtworkUploads(renderer,{wait}):null,arena={world:{},largeArtworkUploads:uploads},roots=[];
+   const load=async(i,id)=>{const root=await loadCustomArtwork(arena,{id,title:'fixture '+id,mediaId:'fixture-'+i,type:'image',mime:blobs[i].type,position:[(i%3-1)*3,1,0]},location.origin);roots.push(root);scene.add(root);if(candidate&&i<12){const m=artworkImageResidency.get(root);if(!await uploads.upload(m))throw Error('upload fence failed');uploads.maintain();}return root;};
+   const stats=()=>originalImageResidencyStats(roots,artworkImageResidency);
+   const draw=()=>{uploads?.begin();try{renderer.render(scene,camera);}finally{uploads?.end();}uploads?.afterSubmission();const data=new Uint8Array(128*96*4);renderer.getContext().readPixels(0,0,128,96,renderer.getContext().RGBA,renderer.getContext().UNSIGNED_BYTE,data);return data;};
+   const frames=[],intervals=[];let last=0;
+   for(let i=0;i<3;i++)await load(i,'a'+i);
+   const duplicate=await load(0,'duplicate');duplicate.position.set(0,1,-2);const png=await load(12,'png');png.position.set(6,1,0);const gif=await load(13,'gif');gif.position.set(-6,1,0);
+   if(candidate){if(uploads.flight)await uploads.flight;uploads.maintain();}
+   const initial=stats(),before=stats().largeJPEG;last=performance.now();
+   for(let i=0;i<20;i++){await new Promise(requestAnimationFrame);camera.rotation.y=(i%2===0?-.18:.18);camera.updateMatrixWorld(true);frames.push(draw());const now=performance.now();intervals.push(now-last);last=now;}
+   if(candidate){if(uploads.flight)await uploads.flight;uploads.maintain();}
+   const after=stats().largeJPEG;const colors=new Set();for(let p=0;p<frames[0].length;p+=4)colors.add(frames[0][p]+','+frames[0][p+1]+','+frames[0][p+2]);if(colors.size<5)throw Error('nontrivial artwork frame required');
+   let restored=null,restoreRequests=0;
+   if(candidate){
+    const gl=renderer.getContext(),ext=gl.getExtension('WEBGL_lose_context');if(!ext)throw Error('WEBGL_lose_context unavailable');
+    const lost=new Promise(r=>renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();uploads.invalidate(true);r();},{once:true}));
+    ext.loseContext();await lost;const ready=new Promise(r=>renderer.domElement.addEventListener('webglcontextrestored',()=>{uploads.invalidate(false);r();},{once:true}));await new Promise(r=>setTimeout(r,100));ext.restoreContext();await ready;
+    const req=requests;for(const root of roots){if(root.userData.record.mime!=='image/jpeg')continue;if(!await uploads.upload(artworkImageResidency.get(root)))throw Error('restore upload failed');uploads.maintain();}restoreRequests=requests-req;restored=draw();
+    for(let i=3;i<12;i++)await load(i,'a'+i);if(uploads.flight)await uploads.flight;uploads.maintain();
+   }
+   const final=stats(),errors=renderer.getContext().getError();for(const root of roots)disposeArtworkRoot(root);renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();
+   intervals.sort((a,b)=>a-b);return {frames,initial,before,after,restored,restoreRequests,final,errors,p95:intervals[Math.ceil(intervals.length*.95)-1],over50:intervals.filter(v=>v>50).length,colors:colors.size};
+  };
+  const baseline=await run(false),candidate=await run(true);
+  let changed=0,restoreChanged=0;for(let f=0;f<baseline.frames.length;f++)for(let i=0;i<baseline.frames[f].length;i++)if(baseline.frames[f][i]!==candidate.frames[f][i])changed++;
+  const last=candidate.frames.at(-1);for(let i=0;i<last.length;i++)if(last[i]!==candidate.restored[i])restoreChanged++;
+  const summary=x=>({initial:x.initial,before:x.before,after:x.after,final:x.final,errors:x.errors,p95:x.p95,over50:x.over50,colors:x.colors});
+  return {changed,restoreChanged,restoreRequests:candidate.restoreRequests,baseline:summary(baseline),candidate:summary(candidate),requests};
+ });
+ console.log('V306_JPEG='+JSON.stringify({engine,...result}));
+ assert.equal(result.changed,0);assert.equal(result.restoreChanged,0);assert.equal(result.restoreRequests,0);assert.equal(result.candidate.initial.largeJPEG.gpuAndBlobOnly,3);assert.equal(result.candidate.final.largeJPEG.gpuAndBlobOnly,12);assert.equal(result.candidate.final.largeJPEG.estimatedNativeBytes,0);assert.equal(result.candidate.before.uploads,result.candidate.after.uploads);assert.equal(result.candidate.before.decodes,result.candidate.after.decodes);assert.equal(result.baseline.errors,0);assert.equal(result.candidate.errors,0);
+}finally{await browser.close();}

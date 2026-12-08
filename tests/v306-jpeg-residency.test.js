@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import {LargeArtworkUploads,prepareOriginalImageSource,registerOriginalImageMember,removeOriginalImageMember,releaseOriginalImageSource,ensureOriginalImageSource,staticLargeJPEG,largeArtworkMember,originalImageResidencyStats} from '../src/artwork-image-residency.js';
+import {NativeArtworkLoadQueue} from '../src/native-artwork-load-queue.js';
+const jpeg=(mpf=false)=>new Blob([Uint8Array.from([255,216,...(mpf?[255,226,0,6,77,80,70,0]:[]),255,192,0,8,8,8,0,8,0,3,255,218,0,2,255,217])],{type:'image/jpeg'});
+function mockRenderer(){
+ let lost=false,fail=false,props=new WeakMap();const gl={NO_ERROR:0,getError:()=>fail?1285:0,isContextLost:()=>lost};
+ return {properties:{get(o){if(!props.has(o))props.set(o,{});return props.get(o);}},getContext:()=>gl,initTexture(t){if(fail)return;const p=this.properties.get(t);p.__version=t.version;p.__webglTexture={};this.properties.get(t.source).__version=t.source.version;t.onUpdate?.(t);},lose(){lost=true;props=new WeakMap();},restore(){lost=false;},fail(v){fail=v;}};
+}
+async function fixture(wait=async()=>true){
+ const descriptor=Object.getOwnPropertyDescriptor(globalThis,'navigator');Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'iPhone'}});
+ const r=mockRenderer(),uploads=new LargeArtworkUploads(r,{wait}),source=new T.Source({width:2048,height:2048,removeAttribute(){}});try{await prepareOriginalImageSource(source,jpeg(),'image/jpeg',uploads);}finally{if(descriptor)Object.defineProperty(globalThis,'navigator',descriptor);else delete globalThis.navigator;}
+ const add=()=>{const texture=new T.Texture();texture.needsUpdate=true;texture.source=source;const m={texture};registerOriginalImageMember(m);return m;};
+ return {r,uploads,source,add};
+}
+test('JPEG marker inspection retains EXIF/ICC metadata and rejects MPO/non-JPEG',async()=>{
+ assert.equal(await staticLargeJPEG(jpeg()),true);assert.equal(await staticLargeJPEG(jpeg(true)),false);assert.equal(await staticLargeJPEG(new Blob(['x'],{type:'image/jpeg'})),false);
+});
+test('all shared members must be initialized and fenced; source and texture versions are unchanged when released',async()=>{
+ const {uploads,source,add}=await fixture(),a=add(),b=add();assert.equal(largeArtworkMember(a),true);const v=a.texture.version,sv=source.version;
+ await uploads.upload(a);uploads.maintain();assert.ok(source.data);
+ await uploads.upload(b);uploads.maintain();assert.equal(source.data,null);assert.equal(a.texture.version,v);assert.equal(source.version,sv);assert.equal(uploads.ready(a),true);assert.equal(uploads.ready(b),true);
+ removeOriginalImageMember(a);assert.equal(uploads.ready(b),true);releaseOriginalImageSource(source);assert.equal(source.data,null);
+});
+test('failed upload and failed fence never detach decoded pixels',async()=>{
+ const f=await fixture(async()=>false),a=f.add();assert.equal(await f.uploads.upload(a),false);f.uploads.maintain();assert.ok(f.source.data);
+ f.r.fail(true);const b=f.add();await assert.rejects(()=>f.uploads.upload(b),/unconfirmed|initialized/);f.uploads.maintain();assert.ok(f.source.data);releaseOriginalImageSource(f.source);
+});
+test('context loss before fence, including two consecutive losses, invalidates old completion',async()=>{
+ let resolve;const f=await fixture(()=>new Promise(r=>resolve=r)),a=f.add();
+ const job=f.uploads.upload(a);await new Promise(r=>setImmediate(r));f.r.lose();f.uploads.invalidate(true);f.r.restore();f.uploads.invalidate(false);f.r.lose();f.uploads.invalidate(true);resolve(true);assert.equal(await job,false);f.uploads.maintain();assert.ok(f.source.data);releaseOriginalImageSource(f.source);
+});
+test('desktop and non-JPEG preserve the existing source',async()=>{
+ const source=new T.Source({width:2048,height:2048});const owner=new LargeArtworkUploads(mockRenderer(),{wait:async()=>true});await prepareOriginalImageSource(source,jpeg(),'image/jpeg',owner);const texture=new T.Texture();texture.source=source;const member={texture};registerOriginalImageMember(member);assert.equal(largeArtworkMember(member),false);owner.maintain();assert.ok(source.data);releaseOriginalImageSource(source);
+});
+test('the existing queue puts explicit work before queued cold work',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let done;const active=q.enqueue('active',()=>new Promise(r=>done=r));const cold=q.enqueue('cold',()=>order.push('cold'));const user=q.enqueue('user',()=>order.push('user'),true);await new Promise(r=>setImmediate(r));done();await Promise.all([active,cold,user]);assert.deepEqual(order,['user','cold']);
+});
+
+test('deleting the last owner during re-decode invalidates the completion; new owner pins prevent release',async()=>{
+ const f=await fixture(),a=f.add();await f.uploads.upload(a);f.uploads.maintain();assert.equal(f.source.data,null);
+ let resolve;const old=T.TextureLoader.prototype.loadAsync;
+ try{T.TextureLoader.prototype.loadAsync=()=>new Promise(r=>resolve=r);const pending=ensureOriginalImageSource(f.source);await new Promise(r=>setImmediate(r));removeOriginalImageMember(a);releaseOriginalImageSource(f.source);resolve(new T.Texture({width:2048,height:2048,removeAttribute(){}}));await assert.rejects(pending,/invalidated/);assert.equal(f.source.data,null);}finally{T.TextureLoader.prototype.loadAsync=old;}
+});
+test('cold retirement revalidates current camera before GPU disposal',async()=>{
+ const f=await fixture(),a=f.add();await f.uploads.upload(a);f.uploads.maintain();assert.equal(f.source.data,null);let far=true,job;const q=new NativeArtworkLoadQueue(),manager={cancelSceneRetirement(){job=null;},renewSceneRetirement(){return false;},queueSceneRetirement(k,kind,dispose,valid){job={dispose,valid};return true;},recordWake(){}};
+ let resolve;const old=T.TextureLoader.prototype.loadAsync;
+ try{T.TextureLoader.prototype.loadAsync=()=>new Promise(r=>resolve=r);f.uploads.observeCold(a,true,1,manager,q,()=>far);f.uploads.observeCold(a,true,15002,manager,q,()=>far);assert.equal(job.valid(),true);job.dispose();await new Promise(r=>setImmediate(r));far=false;f.uploads.observeCold(a,false,15003,manager,q,()=>far);resolve(new T.Texture({width:2048,height:2048,removeAttribute(){}}));await a.coldJob;await new Promise(r=>setImmediate(r));assert.equal(a.dormant,undefined);assert.equal(f.uploads.ready(a),true);assert.ok(f.source.data);releaseOriginalImageSource(f.source);}finally{T.TextureLoader.prototype.loadAsync=old;}
+});
