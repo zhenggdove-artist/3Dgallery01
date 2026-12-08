@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createServer,request} from 'node:http';
 import {chromium,webkit} from 'playwright';
+import WebSocket from 'ws';
+import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 const engine=process.argv[2]||'chromium',upstream='http://127.0.0.1:8000',worker='http://127.0.0.1:8787',baselineSHA='6146c5687d19c507c3023981b1cea8cac55e0c00';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 for(let i=0;i<120;i++){try{if((await fetch(upstream)).ok&&(await fetch(worker+'/health')).ok)break;}catch{}await delay(500);}
@@ -38,7 +40,17 @@ try{
  // production account or copy real exhibition data.
  const post=async(path,body,token,mime='application/json')=>{const res=await fetch(worker+path,{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:mime==='application/json'?JSON.stringify(body):body,signal:AbortSignal.timeout(30000)});const out=await res.json();assert.equal(res.status,200,JSON.stringify(out));return out;};
  const admin=await post('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'}),rows=[];
- for(let i=0;i<blobs.length;i++){const media=await post('/api/art-media',blobs[i],admin.token,'image/jpeg');const published=await post('/api/action',{action:'add-artwork',requestId:crypto.randomUUID(),artwork:{mediaId:media.id,title:'CI JPEG '+i,position:[(i%4-1.5)*4,2,-5-Math.floor(i/4)*4]}},admin.token);rows.push(published.artwork);}
+ // Same authenticated spawn handshake as the existing artwork Worker smoke.
+ const socketURL=new URL('/api/socket',worker);socketURL.protocol='ws:';socketURL.searchParams.set('patch','2');socketURL.searchParams.set('token',admin.token);
+ const socket=new WebSocket(socketURL),wire=[];socket.on('message',raw=>wire.push(JSON.parse(String(raw))));
+ const until=async fn=>{const deadline=Date.now()+15000;while(!fn()){if(Date.now()>deadline)throw Error('Fixture spawn handshake timed out');await delay(10);}};
+ try{
+  await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
+  await until(()=>wire.some(m=>m.type==='welcome'));
+  socket.send(JSON.stringify({type:'state',data:{position:PLAYER_SPAWNS[admin.seat],rotation:0,animation:'idle',visible:true,seq:1}}));
+  await until(()=>wire.some(m=>m.type==='state-ack'&&m.data.seq===1));
+  for(let i=0;i<blobs.length;i++){const media=await post('/api/art-media',blobs[i],admin.token,'image/jpeg');const published=await post('/api/action',{action:'add-artwork',requestId:crypto.randomUUID(),artwork:{mediaId:media.id,title:'CI JPEG '+i,position:[(i%4-1.5)*4,2,-5-Math.floor(i/4)*4]}},admin.token);rows.push(published.artwork);}
+ }finally{socket.close();}
  assert.equal(rows.length,12);const mediaIds=new Set(rows.map(r=>r.mediaId));
  let sequence=0;
  const run=async candidate=>{
