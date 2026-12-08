@@ -130,7 +130,7 @@ export class LargeArtworkUploads{
     if(!this.ready(member)||!this.uploadHealthy()){state.unsafe=true;throw Error('JPEG texture upload unconfirmed');}
    }
    const revision=state.revision;
-   if(!await this.wait(this.renderer)||generation!==this.generation||!this.ready(member))return false;
+   if(!await this.wait(this.renderer)||generation!==this.generation||member.removed||state.released||!this.ready(member))return false;
    member.observedGeneration=this.generation;member.observedVersion=member.texture.version;if(!state.unsafe&&state.revision===revision){this.pending.delete(source);this.confirmed.set(source,revision);}return true;
   }catch(error){state.counters.failures++;throw error;}finally{unpin();}
  }
@@ -146,16 +146,19 @@ export class LargeArtworkUploads{
   this.flight=job;
  }
  hasMaintenance(){return this.confirmed.size>0;}
- maintain(manager){
+ maintain(manager,limit=Infinity){
+  let retired=0;
   for(const [source,revision] of this.confirmed){
+   if(retired>=limit)break;
    const state=sources.get(source);
    if(!state||state.released||state.unsafe||state.revision!==revision||!source.data||!state.members.size){this.confirmed.delete(source);continue;}
-   if(state.pins||state.decode||[...state.members].some(m=>m.removed||m.dormant||m.coldPending||!this.ready(m))){this.confirmed.delete(source);continue;}
+   if(state.pins||state.decode)continue;
+   if([...state.members].some(m=>m.removed||m.dormant||m.coldPending||!this.ready(m))){this.confirmed.delete(source);continue;}
    if(this.lost||THREE.Cache.enabled)return;
    const release=()=>{for(const m of state.members){m.gpuGeneration=this.generation;m.gpuVersion=m.texture.version;m.gpuSourceVersion=source.version;}const image=source.data;source.data=null;disposeNativeImage(image);};
    if(manager&&!manager.retire('jpegDecoded',release))break;
    if(!manager)release();
-   this.confirmed.delete(source);this.pending.delete(source);
+   this.confirmed.delete(source);this.pending.delete(source);retired++;
   }
  }
  needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
@@ -167,7 +170,7 @@ export class LargeArtworkUploads{
   if(source.data&&this.generation===0)return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)){
    const generation=this.generation;
-   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost)return;await this.upload(member);},true);
+   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost)return;if(!await this.upload(member))throw Error('JPEG recovery upload unconfirmed');},true);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member);
   return false;

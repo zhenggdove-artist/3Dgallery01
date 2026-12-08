@@ -1625,7 +1625,7 @@ function runRenderMaintenanceWork(deadline){
  }
  nextMaintenanceProbeAt=0;
  lastMaintenanceAt=now;renderMemory.beginMaintenance();
- if(ample)arena.largeArtworkUploads?.maintain(renderMemory);
+ arena.largeArtworkUploads?.maintain(renderMemory,ample?Infinity:1);
  if(ample&&gpuFrames.pending.length)gpuFrames.reapCompleted();
  // Idle decoder scratch is independent of scene traversal. A busy GPU
  // must not indefinitely pin full-resolution readback canvases.

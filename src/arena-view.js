@@ -376,7 +376,7 @@ export class TempleArena{
       if(preparing){try{await this.warmCustomArtwork(root);}catch(error){disposeArtworkRoot(root);throw error;}}
       else if(video&&this.artworkCamera&&this.renderer.compileAsync){try{if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       const image=artworkImageResidency.get(root),depth=root.userData.depthParts;
-      if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)){try{await this.largeArtworkUploads.upload(image);}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
+      if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)){try{const generation=this.largeArtworkUploads.generation;const uploaded=await this.largeArtworkUploads.upload(image);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('JPEG installation upload unconfirmed');}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
       if(!current()){disposeArtworkRoot(root);return;}
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);globalThis.templeIphoneDiag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);
      };

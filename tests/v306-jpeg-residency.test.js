@@ -52,3 +52,17 @@ test('cold retirement revalidates current camera before GPU disposal',async()=>{
 test('an upload completion cannot certify a source after a new member is registered',async()=>{
  let resolve;const f=await fixture(()=>new Promise(r=>resolve=r)),a=f.add();const job=f.uploads.upload(a);await new Promise(r=>setImmediate(r));const b=f.add();resolve(true);await job;f.uploads.maintain();assert.ok(f.source.data);removeOriginalImageMember(a);removeOriginalImageMember(b);releaseOriginalImageSource(f.source);
 });
+
+test('confirmed release is bounded on a forced maintenance deadline and waits for CPU pins',async()=>{
+ const f=await fixture(),a=f.add(),g=await fixture(),b=g.add();
+ // Reuse the same renderer/source coordinator for a separate source.
+ const second=new T.Source({width:2048,height:2048,removeAttribute(){}});
+ const desc=Object.getOwnPropertyDescriptor(globalThis,'navigator');Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'iPhone'}});
+ try{await prepareOriginalImageSource(second,jpeg(),'image/jpeg',f.uploads);}finally{if(desc)Object.defineProperty(globalThis,'navigator',desc);else delete globalThis.navigator;}
+ const t=new T.Texture();t.needsUpdate=true;t.source=second;const c={texture:t};registerOriginalImageMember(c);
+ const {pinOriginalImageSource}=await import('../src/artwork-image-residency.js');
+ const unpin=pinOriginalImageSource(f.source);await f.uploads.upload(a);await f.uploads.upload(c);
+ f.uploads.maintain(null,1);assert.ok(f.source.data);assert.equal(second.data,null);
+ unpin();f.uploads.maintain(null,1);assert.equal(f.source.data,null);
+ releaseOriginalImageSource(f.source);releaseOriginalImageSource(second);removeOriginalImageMember(b);releaseOriginalImageSource(g.source);
+});
