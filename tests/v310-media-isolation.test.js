@@ -11,7 +11,7 @@ test('KTX2 is opt-in and cannot allocate or fetch on the ordinary route',async()
 });
 test('mode switches do not erase published original or derivative cache entries',async()=>{
  const entries=new Map([[original,new Response('original')],[variant,new Response('compressed')],[old,new Response('removed')]]);
- const cache={keys:async()=>[...entries.keys()].map(url=>({url})),delete:async url=>entries.delete(url),match:async url=>entries.get(url),put:async(url,response)=>entries.set(url,response)};
+ const cache={keys:async()=>[...entries.keys()].map(url=>({url})),delete:async key=>entries.delete(typeof key==='string'?key:key.url),match:async url=>entries.get(url),put:async(url,response)=>entries.set(url,response)};
  const storage={open:async()=>cache},fetcher=async()=>{throw Error('Unexpected duplicate download');},records=[{mediaId:'a',renderV1:true}];
  for(const compressed of [false,true,false])assert.deepEqual(await prepareGalleryMedia(records,base,()=>{},storage,fetcher,{compressed}),{total:1,cached:1,failed:0});
  assert.equal(entries.has(original),true);assert.equal(entries.has(variant),true);assert.equal(entries.has(old),false);
