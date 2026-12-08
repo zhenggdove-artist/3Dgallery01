@@ -17,7 +17,8 @@ import {cityGroundHeight,cityBlocked,structureSignSpecs,signWorldPosition} from 
 import {DisplayPlatforms} from './display-platforms.js';
 import {artworkPosition,artworkLanding,artworkRenderFlight} from './shared/artwork-flight.js';
 import {artworkDefinitions,artworkPickupReach,ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
-import {addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,updateArtworkTitleVisibility,disposeArtworkRoot,artworkImageResidency} from './artwork-surface.js';
+import {addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency} from './artwork-surface.js';
+import {retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats} from './artwork-image-residency.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
@@ -64,7 +65,8 @@ export function artworkDepthVisible(root,p,frustum){
  // The original OR predicate short-circuits. Do not update transforms for
  // invisible parts or parts after a visible hit; the renderer updates them
  // normally if needed for drawing. Exact same sphere/frustum tests and order.
- for(const part of [p.front,p.back,p.side]){
+ for(let i=0;i<3;i++){
+  const part=i===0?p.front:i===1?p.back:p.side;
   if(!part.visible)continue;
   part.updateWorldMatrix(part.parent!==root,false);
   if(frustum.intersectsObject(part))return true;
@@ -76,7 +78,8 @@ export function artworkDepthVisible(root,p,frustum){
 // rootReady avoids repeating the root transform after the visibility test.
 export function artworkDepthFar(root,p,view,rootReady=false){
  if(!rootReady)root.updateWorldMatrix(true,false);
- for(const part of [p.front,p.back,p.side]){
+ for(let i=0;i<3;i++){
+  const part=i===0?p.front:i===1?p.back:p.side;
   part.updateWorldMatrix(part.parent!==root,false);
   if(!farMesh(part,view,12,true))return false;
  }
@@ -734,13 +737,13 @@ export class TempleArena{
   async warmArtworkTextures(roots=this.artworks.values()){
    const uploaded=new Set();
    for(const root of roots){
-    const texture=artworkImageResidency.get(root)?.texture;
+    const image=artworkImageResidency.get(root),texture=image?.texture;
     if(!texture||uploaded.has(texture))continue;
     // Decoding an image does not upload it to WebGL. Do this during loading
     // so a first turn does not synchronously upload several full-size maps.
     await new Promise(resolve=>setTimeout(resolve,0));
     if(this.renderer.getContext().isContextLost())break;
-    this.renderer.initTexture(texture);
+    if(image.dormant){wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}this.renderer.initTexture(texture);
     // Complete the native upload before staging the next full-size image on WebKit.
     if(useStablePaintPixels())await awaitNativeWarmGpu(this.renderer);
     uploaded.add(texture);
@@ -757,6 +760,7 @@ export class TempleArena{
   }
   updateImageResidency(view,now,manager=null){
    for(const root of this.artworks.values()){
+    updateArtworkTitleResidency(root,now,manager);
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
     if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;const visible=eligible&&artworkDepthVisible(root,p,view.frustum);updateArtworkVideoFrame(video,!!visible,manager);retireArtworkVideoScratch(video,now,manager,!visible&&(!eligible||artworkDepthFar(root,p,view,true)));continue;}
     if(gif){
@@ -775,7 +779,7 @@ export class TempleArena{
      far=artworkDepthFar(root,p,view);
     }
     if(needsArtworkResidencyPass(image,far)){
-     const actions=image.residencyActions??={retire:()=>image.texture.dispose(),wake:()=>{image.texture.needsUpdate=true;},live:()=>artworkImageResidency.get(root)===image&&!root.userData.editing};
+     const actions=image.residencyActions??={retire:()=>retireOriginalArtworkImage(image),wake:()=>wakeOriginalArtworkImage(image),live:()=>artworkImageResidency.get(root)===image&&!root.userData.editing};
      updateResidency(image,far,now,actions.retire,actions.wake,true,manager,'artwork',actions.live);
     }
    }
@@ -783,6 +787,7 @@ export class TempleArena{
   }
   retireIdleMediaScratch(now,manager){return retireVideoWorkerScratch(now,manager);}
   videoScratchDiagnostics(){return videoScratchDiagnostics();}
+  originalImageDiagnostics(){return originalImageResidencyStats(this.artworks.values(),artworkImageResidency);}
   prepareArtworkNavigationMedia(camera,viewerRoot,view){
    const now=performance.now(),radius=this.world?.audioSettings?.artworkVideo?.distance??20;
    for(const root of this.artworks.values()){

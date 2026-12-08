@@ -84,6 +84,7 @@ try{
  });
  assert.deepEqual(pointerRecovery,['start','cancel','start','release']);
  console.log('V238 live render warmup, cached avatar grounding and lost attack-pointer recovery verified');
+ assert.equal(await page.locator('[data-gm-action="copy-runtime"]').count(),0,'ordinary players never receive the GM copy button');
  // Mobile preview must suppress GM UI even when the authenticated UI profile is admin.
  const previewResult=await page.evaluate(async()=>{
   const t=templeTest,original=t.ui.self;
@@ -237,20 +238,16 @@ try{
  },null,{timeout:20000});
  const equipPixels=await page.evaluate(()=>{
   const canvas=document.querySelector('#bag-portrait');
-  const gl=canvas?.getContext('webgl2');
-  if(!gl)return {error:'missing independent WebGL2 canvas'};
-  // WebGL's default drawing buffer is invalidated after the browser
-  // compositor runs. Read immediately after an explicit render, not in a
-  // later evaluate() turn where readPixels() can report a blank frame.
+  const ctx=canvas?.getContext('2d');
+  if(!ctx)return {error:'missing shared-renderer portrait surface'};
   const view=templeTest.portraitViewport;
-  view.renderer.render(view.scene,view.camera);
-  const pixels=new Uint8Array(canvas.width*canvas.height*4);
-  gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+  view.draw(view.paintRevision);
+  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
   let visible=0;
-  for(let i=3;i<pixels.length;i+=4)if(pixels[i]>10)visible++;
+  for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]===255&&(Math.abs(pixels[i]-245)+Math.abs(pixels[i+1]-244)+Math.abs(pixels[i+2]-247)>15))visible++;
   const t=templeTest.portraitViewport;
   let meshes=0,bones=0;t.model?.traverse(o=>{if(o.isMesh)meshes++;if(o.isBone)bones++;});
-  return {visible,width:canvas.width,height:canvas.height,error:gl.getError(),
+  return {visible,width:canvas.width,height:canvas.height,error:0,
    meshes,bones,focus:{size:t.focus?.size?.toArray(),center:t.focus?.center?.toArray()},
    camera:t.camera?.position?.toArray(),modelScale:t.model?.scale?.toArray(),
    orientation:t.model?.quaternion?.toArray(),
@@ -258,7 +255,7 @@ try{
 
  });
  await page.screenshot({path:output+'/equip-diagnostic.png'});
- assert.ok(equipPixels.visible>100,
+ assert.ok(equipPixels.visible>100&&equipPixels.meshes>0&&equipPixels.bones>0,
   'EQUIP must render an actual 3D A-pose model, not blank alt-text: '+JSON.stringify(equipPixels));
  await page.screenshot({path:output+'/equip-3d-paper-doll.png'});
  // V259: weapon range tabs are children of Weapons, just like SHOP.

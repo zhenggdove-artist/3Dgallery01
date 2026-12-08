@@ -139,9 +139,9 @@ export function createMoonlitSky(scene,renderer=null,{mobile=typeof matchMedia==
     // Sky stars are behind ALL world geometry, including distant sea.
     gl_Position.z=gl_Position.w*.999995;
     float twinkle=.72+.28*sin(t*(.8+aSeed*1.8)+aSeed*91.);
-    float sparkle=pow(max(0.,sin(t*.8+aSeed*128.)),12.);
-    float lane=band(d);
-    vec3 gas=nebulaColor(d);
+    // Static layer ID selects the only population that consumes each term.
+    // Preserve original arithmetic inside that branch, without evaluating
+    // unused nebula harmonics for diffuse or luminous stars.
     float bright=pow(aSize,5.);
     vSpark=aLayer>1.5?bright:0.;
     if(aLayer<.5){
@@ -149,10 +149,12 @@ export function createMoonlitSky(scene,renderer=null,{mobile=typeof matchMedia==
       vAlpha=(.30+.65*aSize)*twinkle;
       gl_PointSize=(.85+1.05*bright)*uPixelRatio;
     }else if(aLayer<1.5){
+      float lane=band(d);vec3 gas=nebulaColor(d);
       vColor=mix(gas,vec3(.63,.77,1.),.18+.30*bright);
       vAlpha=(.20+.48*lane+.24*bright)*twinkle;
       gl_PointSize=(.85+1.65*aSize+1.4*bright)*uPixelRatio*(700./max(500.,radius+swell));
     }else{
+      float sparkle=pow(max(0.,sin(t*.8+aSeed*128.)),12.);
       vColor=mix(vec3(.63,.81,1.),vec3(1.,.65,.80),aSeed*.8);
       vAlpha=(.48+.52*bright)*(.82+.18*twinkle);
       gl_PointSize=(1.15+3.5*bright+sparkle*.8)*uPixelRatio;

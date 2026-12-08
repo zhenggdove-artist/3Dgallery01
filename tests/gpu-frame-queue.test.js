@@ -95,3 +95,12 @@ test('r397 observed failure shape: old fence and recent successful submission do
  now=1050;assert.equal(q.canSubmit(),false);assert.equal(q.diagnostics().oldestPendingMs,1050);assert.equal(q.diagnostics().observedStallMs,0);assert.equal(requests,0);assert.equal(q.pending.length,2);assert.equal(gl.deleted,0);
  now=1110;gl.status=gl.ALREADY_SIGNALED;assert.equal(q.canSubmit(),true);assert.equal(requests,0);assert.equal(gl.deleted,2);
 });
+
+
+test('idle completion reaps signaled fences without changing submission or stall counters',()=>{
+ let now=0;const gl=mockGL(),q=new GPUFrameQueue(gl,true,2,()=>now);
+ q.submitted();q.submitted();now=20;assert.equal(q.canSubmit(),false);
+ gl.status=gl.WAIT_FAILED;assert.equal(q.reapCompleted(),0);assert.equal(q.enabled,true);assert.equal(q.pending.length,2);
+ gl.status=gl.ALREADY_SIGNALED;assert.equal(q.reapCompleted(),2);assert.equal(q.pending.length,0);
+ assert.equal(q.skipped,1);assert.equal(q.failures,0);assert.equal(gl.deleted,2);assert.equal(q.canSubmit(),true);
+});

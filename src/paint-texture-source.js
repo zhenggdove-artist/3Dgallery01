@@ -131,3 +131,21 @@ export function snapshotLabelTexture(T,canvas,stable=useStablePaintPixels()){
   return texture;
  }catch{return fallback();}
 }
+
+// Exact native RGBA run encoding for cold immutable labels. If runs cannot
+// reduce storage by at least half, retain the original pixels instead.
+export function packColdLabelPixels(pixels){
+ if(!(pixels instanceof Uint8Array||pixels instanceof Uint8ClampedArray)||pixels.byteOffset%4||pixels.byteLength%4||!pixels.byteLength)return null;
+ const words=new Uint32Array(pixels.buffer,pixels.byteOffset,pixels.byteLength/4);
+ let runs=1;const maxRuns=Math.floor(words.length/4);
+ for(let i=1;i<words.length;i++)if(words[i]!==words[i-1]&&++runs>maxRuns)return null;
+ if(runs>maxRuns)return null;
+ const packed=new Uint32Array(runs*2);let start=0,k=0;
+ for(let i=1;i<=words.length;i++)if(i===words.length||words[i]!==words[start]){packed[k++]=i-start;packed[k++]=words[start];start=i;}
+ return packed;
+}
+export function unpackColdLabelPixels(packed,byteLength){
+ const result=new Uint8Array(byteLength),words=new Uint32Array(result.buffer);let offset=0;
+ for(let i=0;i<packed.length;i+=2){const end=offset+packed[i];words.fill(packed[i+1],offset,end);offset=end;}
+ if(offset!==words.length)throw Error('Invalid cold label pixels');return result;
+}

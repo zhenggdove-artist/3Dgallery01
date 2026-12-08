@@ -184,6 +184,14 @@ const GRASS_TILE=24,GRASS_BOUND_PAD=13;
 // Mobile middle-distance representation: one wider clump stands for four.
 // The near field and every player-influenced tile retain original geometry.
 export const MEADOW_PATCH_RATIO=4,MEADOW_PATCH_WIDTH=2.4;
+// Retain the previous far-stream address whenever it still fits. Slack is
+// existing unused capacity, not an additional CPU/GPU allocation.
+export function meadowFarOffset(capacity,near,far,previous){
+ if(!far)return capacity;
+ if(previous>=near&&previous+far<=capacity)return previous;
+ const slack=capacity-near-far,headroom=Math.floor(Math.min(far,slack/2)/6)*6;
+ return capacity-far-headroom;
+}
 export function meadowPatchSpan(span){return span.subarray(0,Math.ceil(span.length/6/MEADOW_PATCH_RATIO)*6);}
 export function useMeadowPatch(depth,projectedHeight,pushes,previous=false){return !pushes&&Number.isFinite(depth)&&Number.isFinite(projectedHeight)&&depth>(previous?30:35)&&projectedHeight<=(previous?45:38);}
 export const MEADOW_COUNTS=Object.freeze({mobile:37500,desktop:97500,outerMobile:110000,outerDesktop:250000});
@@ -342,7 +350,7 @@ class GrassVisibility{
   // visibility or density change; any newly visible tile is included NOW.
   // Limit speculative triangles to 10% of required instances.
   let covered=needed;
-  if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length;i++){
+  if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length&&covered<limit;i++){
    const tile=this.boxes[i];if(!this.next[i]&&covered+tile.count<=limit&&guard.intersectsBox(tile.box)&&(!fade||tileWithinMeadowRange(tile,fade.x,fade.z,fade.radius))){this.next[i]=1;covered+=tile.count;}
   }}
   let changed=false;for(let i=0;i<this.active.length;i++)if(this.active[i]!==this.next[i]){changed=true;break;}
@@ -372,8 +380,12 @@ class GrassVisibility{
   const {camera,pixelHeight,uniforms}=context,e=camera.matrixWorldInverse.elements,scale=Math.abs(camera.projectionMatrix.elements[5])*pixelHeight*.5;
   const error=this.geometry.userData.lodErrorFactor*(.42*uniforms.uPlantWidth.value+.34*uniforms.uWindStrength.value*this.maxT**2)+.025*uniforms.uPlantWidth.value;
   let changed=false;
+  // Pushed tiles always use the near mesh. No projected-size calculation
+  // is needed; both LOD branches already reject every influenced tile.
+  const positiveX=e[2]>=0,positiveY=e[6]>=0,positiveZ=e[10]>=0;
   for(let i=0;i<this.boxes.length;i++){const tile=this.boxes[i];if(!this.active[i]||!tile.selected.length)continue;
-   const b=tile.box,depth=-(e[2]*(e[2]>=0?b.max.x:b.min.x)+e[6]*(e[6]>=0?b.max.y:b.min.y)+e[10]*(e[10]>=0?b.max.z:b.min.z)+e[14]);
+   if(tile.pushes){if(tile.lod!==0){tile.lod=0;changed=true;}continue;}
+   const b=tile.box,depth=-(e[2]*(positiveX?b.max.x:b.min.x)+e[6]*(positiveY?b.max.y:b.min.y)+e[10]*(positiveZ?b.max.z:b.min.z)+e[14]);
    // Retain the original near mesh and every player-influenced tile. A
    // subpixel projected error with hysteresis selects only distant geometry.
    const use=this.grouped?scale>0&&useMeadowPatch(depth,tile.maxHeight*this.maxT*uniforms.uGrassLength.value*scale/Math.max(1,depth),tile.pushes,!!tile.lod):Number.isFinite(scale)&&scale>0&&depth>45&&!tile.pushes&&error*scale*1.35/depth<=(tile.lod ? .9 : .65);
@@ -390,7 +402,7 @@ class GrassVisibility{
   if(this.stable){
    const far=this.farSpans;far.length=0;let farSize=0;
    if(this.lod)for(let i=0;i<boxes.length;i++)if(active[i]&&boxes[i].selected.length&&boxes[i].lod){const span=this.grouped?boxes[i].patch:boxes[i].selected;far.push(span);farSize+=span.length;}
-   farOffset=buffer.array.length-farSize;
+   farOffset=meadowFarOffset(buffer.array.length,near,farSize,this.farStream.start);
    this.nearStream.pack(buffer,next,0,this.dirtyRanges,this.stats);
    this.farStream.pack(buffer,far,farOffset,this.dirtyRanges,this.stats);
    flushStableRanges(buffer,this.dirtyRanges,this.stats);total=near+farSize;

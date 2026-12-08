@@ -5,6 +5,14 @@ export class GPUFrameQueue {
   this.gl=gl;this.limit=limit;this.pending=[];this.skipped=0;this.peak=0;this.failures=0;
   this.clock=clock;this.stallTimeoutMs=stallTimeoutMs;this.onStall=onStall;this.stallActive=false;this.stallEpisodes=0;this.stallCallbackFailures=0;this.requested=enabled;this.pendingTimes=[];this.recoveries=0;this.skipStreak=0;this.maxSkipStreak=0;this.maxPendingMs=0;this.restore(gl);
  }
+ // Idle maintenance can reap already-completed commands without recording
+ // a skipped frame, advancing stall evidence or disabling backpressure.
+ reapCompleted(){
+  if(!this.enabled||this.gl.isContextLost())return 0;
+  const gl=this.gl;let n=0;
+  try{while(this.pending.length){const status=gl.clientWaitSync(this.pending[0],0,0);if(status!==gl.ALREADY_SIGNALED&&status!==gl.CONDITION_SATISFIED)break;this.maxPendingMs=Math.max(this.maxPendingMs,this.clock()-this.pendingTimes[0]);gl.deleteSync(this.pending.shift());this.pendingTimes.shift();this.failureStreak=0;n++;}}catch{}
+  if(this.pending.length<this.limit){this.stallActive=false;this.interruptObservation();}return n;
+ }
  canSubmit(){
   const gl=this.gl;
   if(this.supported&&gl.isContextLost())return false;

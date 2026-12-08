@@ -56,13 +56,16 @@ export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage
 // A cancelled consumer cannot abort another consumer's shared decode.
 export class ImmutableArtworkAssets{
  constructor(){this.entries=new Map();}
- acquire(key,create){
+ acquire(key,create,destroy=null){
   let entry=this.entries.get(key);
   if(!entry){
    const controller=new AbortController();
-   entry={controller,refs:0,promise:null};
+   entry={controller,refs:0,promise:null,ready:false,value:null};
    this.entries.set(key,entry);
-   entry.promise=Promise.resolve().then(()=>create(controller.signal)).catch(error=>{
+   entry.promise=Promise.resolve().then(()=>create(controller.signal)).then(value=>{
+    if(entry.refs===0){destroy?.(value);return value;}
+    entry.ready=true;entry.value=value;return value;
+   }).catch(error=>{
     if(this.entries.get(key)===entry)this.entries.delete(key);
     throw error;
    });
@@ -73,15 +76,16 @@ export class ImmutableArtworkAssets{
    if(--entry.refs===0){
     if(this.entries.get(key)===entry)this.entries.delete(key);
     entry.controller.abort(Error('No remaining artwork owners'));
+    if(entry.ready){const value=entry.value;entry.ready=false;entry.value=null;destroy?.(value);}
    }
   }};
  }
 }
 export const immutableArtworkAssets=new ImmutableArtworkAssets();
 const artworkAssetLeases=new WeakMap();
-export async function acquireArtworkAsset(root,key,create,signal){
+export async function acquireArtworkAsset(root,key,create,signal,destroy=null){
  if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');
- const lease=immutableArtworkAssets.acquire(key,create);
+ const lease=immutableArtworkAssets.acquire(key,create,destroy);
  let leases=artworkAssetLeases.get(root);
  if(!leases)artworkAssetLeases.set(root,leases=[]);
  leases.push(lease);
@@ -94,10 +98,16 @@ export async function acquireArtworkAsset(root,key,create,signal){
   })]):await lease.promise;
   if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');
   return result;
- }catch(error){lease.release();throw error;}
+ }catch(error){lease.release();const index=leases.indexOf(lease);if(index>=0)leases.splice(index,1);if(!leases.length&&artworkAssetLeases.get(root)===leases)artworkAssetLeases.delete(root);throw error;}
  finally{if(abort)signal.removeEventListener('abort',abort);}
 }
 export function releaseArtworkAssets(root){
  const leases=artworkAssetLeases.get(root);artworkAssetLeases.delete(root);
  for(const lease of leases||[])lease.release();
+}
+
+// One encoded Blob URL per immutable media ID; every exhibit still owns an
+// independent HTMLVideoElement, decoder, clock, audio and RGBA texture.
+export function acquireCachedArtworkVideoURL(root,url,signal){
+ return acquireArtworkAsset(root,'video-url:'+url,sharedSignal=>cachedArtworkVideoURL(url,sharedSignal),signal,value=>{if(value)URL.revokeObjectURL(value);});
 }

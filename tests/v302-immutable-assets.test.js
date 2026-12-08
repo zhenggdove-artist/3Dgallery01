@@ -36,3 +36,15 @@ test('a failed shared preparation does not poison subsequent attempts',async()=>
  await assert.rejects(a.promise,/decode failed/);assert.equal(assets.entries.size,0);
  const b=assets.acquire('retry',async()=>42);assert.equal(await b.promise,42);a.release();assert.equal(assets.entries.size,1);b.release();assert.equal(assets.entries.size,0);
 });
+
+
+test('shared encoded media cleanup runs once after the last lease and on late resolution',async()=>{
+ const assets=new ImmutableArtworkAssets(),destroyed=[];
+ const dispose=value=>destroyed.push(value);
+ const a=assets.acquire('video',async()=> 'blob:one',dispose),b=assets.acquire('video',async()=>{throw Error('duplicate creation');},dispose);
+ assert.equal(await a.promise,'blob:one');assert.equal(await b.promise,'blob:one');
+ a.release();assert.deepEqual(destroyed,[]);b.release();b.release();assert.deepEqual(destroyed,['blob:one']);
+ let resolve;const c=assets.acquire('late',()=>new Promise(r=>resolve=r),dispose);
+ await Promise.resolve();c.release();resolve('blob:late');await c.promise;assert.deepEqual(destroyed,['blob:one','blob:late']);
+ assert.equal(assets.entries.size,0);
+});

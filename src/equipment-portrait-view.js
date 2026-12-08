@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
+import {renderAuxiliaryPortrait} from './auxiliary-renderer.js';
 
 
 // Gameplay player root is Y-up, +Z forward (controller yaw = atan2(x,z)).
@@ -54,8 +55,8 @@ export function placeWingPortraitPart(node,source,player,portrait,spine,bodyBoun
  portrait.add(node);node.updateMatrixWorld(true);return node;
 }
 
-// A separate persistent WebGL viewport avoids reading the live arena's
-// render-target mid-frame and cannot leave a broken <img> with missing src.
+// Paper doll is rendered only on change through the existing auxiliary
+// preview context, never through the live arena's render target.
 export class EquipmentPortraitViewport{
  constructor(){
   this.canvas=null;this.renderer=null;this.scene=null;this.camera=null;
@@ -68,8 +69,9 @@ export class EquipmentPortraitViewport{
    disposePortraitClone(this.model);
   }
   this.model=null;this.source=null;this.player=null;this.anchors?.clear();this.attachments?.clear();this.bodyBounds=null;this.focus=null;this.paintRevision++;
-  this.renderer?.dispose();
-  if(this.renderer){this.renderer.forceContextLoss();if(this.canvas){this.canvas.dataset.portraitRetired='1';this.canvas.width=1;this.canvas.height=1;}}
+  this.renderer?.dispose?.();
+  if(this.renderer){this.renderer.forceContextLoss?.();if(this.canvas){if(this.canvas.dataset)this.canvas.dataset.portraitRetired='1';this.canvas.width=1;this.canvas.height=1;}}
+  if(this.canvas&&!this.renderer){this.canvas.width=1;this.canvas.height=1;}
   this.renderer=null;this.scene=null;this.camera=null;this.canvas=null;
   this.signature='';this.error=null;
  }
@@ -151,14 +153,11 @@ export class EquipmentPortraitViewport{
   this.attachments.set(slot,{key,parts:nodes});
  }
  draw(revision){
-  if(!this.renderer||!this.model||!this.canvas?.isConnected)return;
+  if(!this.scene||!this.model||!this.canvas?.isConnected)return;
   const width=Math.max(128,Math.round(this.canvas.clientWidth||180));
   const height=Math.max(160,Math.round(this.canvas.clientHeight||320));
   const ratio=Math.min(1.5,window.devicePixelRatio||1);
-  if(this.renderWidth!==width||this.renderHeight!==height||this.renderer.getPixelRatio()!==ratio){
-   if(this.renderer.getPixelRatio()!==ratio)this.renderer.setPixelRatio(ratio);
-   this.renderer.setSize(width,height,false);this.renderWidth=width;this.renderHeight=height;
-  }
+  this.renderWidth=width;this.renderHeight=height;
   const {center,size}=this.focus;
   this.camera.aspect=width/height;
   const fov=THREE.MathUtils.degToRad(this.camera.fov);
@@ -173,12 +172,11 @@ export class EquipmentPortraitViewport{
   this.camera.up.set(0,1,0);
   this.camera.position.set(center.x,center.y,center.z+depth);
   this.camera.lookAt(center);
-  const {renderer,scene,camera}=this;
+  const {scene,camera}=this;
   // render() compiles the required shaders once. Do not launch a separate
   // compileAsync polling job that can outlive a retired/lost WebGL context.
   if(revision!==this.paintRevision||!this.canvas?.isConnected)return;
-  if(renderer.getContext().isContextLost())throw new Error('EQUIP WebGL context lost');
-  renderer.render(scene,camera);
+  renderAuxiliaryPortrait(scene,camera,this.canvas,width,height,ratio);
   this.canvas.removeAttribute('data-render-error');this.failure=null;
   this.drawCount++;
  }
@@ -191,16 +189,10 @@ export class EquipmentPortraitViewport{
   // A failed context/model must not trigger allocations at 60 FPS. Reopen
   // the panel or change the actual equipment signature to retry.
   if(this.failure?.canvas===canvas&&this.failure.signature===signature)return;
-  if(canvas!==this.canvas||!this.renderer){
+  if(canvas!==this.canvas||!this.scene){
    this.close();this.canvas=canvas;
-   this.renderer=new THREE.WebGLRenderer({
-    canvas,alpha:false,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power'
-   });
-   // Opaque neutral backing prevents translucent layered squares/old arena pixels
-    // from leaking into a freshly opened EQUIP WebGL canvas.
-   this.renderer.setClearColor(0xf5f4f7,1);
-   this.renderer.outputColorSpace=THREE.SRGBColorSpace;
-   this.renderer.toneMapping=THREE.NoToneMapping;
+   // SHOP thumbnails and the on-demand paper doll use the same offscreen
+   // WebGL context. The visible canvas receives only a synchronous opaque copy.
    this.scene=new THREE.Scene();
    const light=new THREE.DirectionalLight(0xffffff,3);
    light.position.set(2,4,6);

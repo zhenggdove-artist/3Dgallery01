@@ -70,3 +70,22 @@ test('shared fallback avoids concurrent native bitmap allocations and reuses fit
   for(const [key,value] of Object.entries(originals)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
  }
 });
+
+test('native canvas reflection replaces row swapping without changing fallback pixels',async()=>{
+ const originals={document:globalThis.document,createImageBitmap:globalThis.createImageBitmap};
+ const transforms=[];let drawn,reflected=false;
+ globalThis.document={createElement(){return {width:0,height:0,getContext(){return {
+  setTransform(a,b,c,d,e,f){transforms.push([a,b,c,d,e,f]);reflected=d===-1;},
+  drawImage(source){drawn=source;},
+  getImageData(x,y,w,h){const data=new Uint8ClampedArray(w*h*4);for(let row=0;row<h;row++)data.fill(drawn.fill+(reflected?h-1-row:row),row*w*4,(row+1)*w*4);return {data};}
+ };}};}};
+ globalThis.createImageBitmap=async v=>({fill:v.fill,close(){}});
+ const roots=[{},{}];
+ try{
+  const first=await createArtworkVideo(roots[0],fakeVideo(5,3,10)),second=await createArtworkVideo(roots[1],fakeVideo(3,2,20));
+  assert.deepEqual(transforms,[[1,0,0,-1,0,3],[1,0,0,-1,0,2]]);
+  assert.deepEqual([first.image.data[0],first.image.data[20],first.image.data[40]],[12,11,10]);
+  assert.deepEqual([second.image.data[0],second.image.data[12]],[21,20]);
+  assert.equal(first.flipY,false);assert.equal(second.flipY,false);
+ }finally{for(const root of roots)releaseArtworkVideo(root);for(const [key,value] of Object.entries(originals)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
+});
