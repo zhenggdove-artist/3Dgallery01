@@ -153,15 +153,16 @@ export class LargeArtworkUploads{
    const state=sources.get(source);
    if(!state||state.released||state.unsafe||state.revision!==revision||!source.data||!state.members.size){this.confirmed.delete(source);continue;}
    if(state.pins||state.decode)continue;
-   if([...state.members].some(m=>m.removed||m.dormant||m.coldPending||!this.ready(m))){this.confirmed.delete(source);continue;}
+   const active=[...state.members].filter(m=>!m.removed&&!m.dormant);
+   if(!active.length||active.some(m=>m.coldPending||!this.ready(m))){this.confirmed.delete(source);continue;}
    if(this.lost||THREE.Cache.enabled)return;
-   const release=()=>{for(const m of state.members){m.gpuGeneration=this.generation;m.gpuVersion=m.texture.version;m.gpuSourceVersion=source.version;}const image=source.data;source.data=null;disposeNativeImage(image);};
+   const release=()=>{for(const m of active){m.gpuGeneration=this.generation;m.gpuVersion=m.texture.version;m.gpuSourceVersion=source.version;}const image=source.data;source.data=null;disposeNativeImage(image);};
    if(manager&&!manager.retire('jpegDecoded',release))break;
    if(!manager)release();
    this.confirmed.delete(source);this.pending.delete(source);retired++;
   }
  }
- needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
+ needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(member.dormant)return true;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
  // Existing visibility traversal supplies only actual visible owners.
  observe(member,visible,queue){
   if(!largeArtworkMember(member)||!visible)return true;
@@ -175,27 +176,35 @@ export class LargeArtworkUploads{
   }else if(member.restoreJob)queue.prioritize(member);
   return false;
  }
- // Cold GPU disposal is deferred until native pixels are available again.
- // A camera turn cancels the decision, never the still-valid GPU texture.
+ // Retire only safely cold owners. The original encoded Blob survives.
+ // Never decode a large image merely to evict it, and never bump the shared
+ // Source version when waking an evicted texture (other owners may be live).
  observeCold(member,far,now,manager,queue,valid){
   const state=sources.get(member.texture.source),source=member.texture.source;
-  if(!far){if(member.farSince==null&&!member.coldPending&&!member.dormant)return;manager?.cancelSceneRetirement(member);member.farSince=null;const cancelled=member.coldPending;member.coldPending=false;if(cancelled)state.counters.cancels++;if(member.dormant){wakeOriginalArtworkImage(member);member.dormant=false;manager?.recordWake('artwork');}if(cancelled&&source.data&&this.ready(member))this.pending.add(source);return;}
+  if(!state||state.released)return;
+  if(!far){
+   if(member.farSince==null&&!member.dormant)return;
+   manager?.cancelSceneRetirement(member);member.farSince=null;
+   if(member.dormant){member.dormant=false;manager?.recordWake('artwork');}
+   return;
+  }
   if(member.farSince==null)member.farSince=now;
-  if(member.dormant||now-member.farSince<15000||!manager||now<(member.coldRetryAt||0))return;
+  if(member.dormant||now-member.farSince<15000||!manager||this.lost)return;
   const since=member.farSince,generation=this.generation;
-  const live=()=>!member.removed&&generation===this.generation&&member.farSince===since&&valid();
+  const live=()=>!member.removed&&!member.dormant&&!state.released&&!this.lost&&generation===this.generation&&member.farSince===since&&valid();
   const retire=()=>{
-   if(!source.data){
-    if(member.coldJob)return;
-    member.coldPending=true;
-    const job=queue.enqueue(member,async()=>{if(!live())return;await ensureOriginalImageSource(source);},false);
-    member.coldJob=job;job.catch(()=>{member.coldRetryAt=performance.now()+1000;}).finally(()=>{if(member.coldJob===job)member.coldJob=null;if(!live()){member.coldPending=false;if(!member.removed&&source.data)this.pending.add(source);}});
-    return;
-   }
-   if(!live())return;
-   retireOriginalArtworkImage(member);member.dormant=true;member.coldPending=false;
+   if(!live()||state.pins||state.decode||member.restoreJob||state.unsafe)return;
+   // dispose() invalidates only this texture's renderer properties; Three
+   // owns shared GL handle ref-counts. The source stays reconstructible.
+   member.texture.dispose();member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;
+   state.revision++;this.confirmed.delete(source);
+   // Do not detach pixels while any remaining owner or upload needs them.
+   // If all owners are cold, an unused native source can also be released.
+   if(source.data&&[...state.members].every(m=>m.removed||m.dormant)){
+    const image=source.data;source.data=null;disposeNativeImage(image);this.pending.delete(source);
+   }else if(source.data)this.pending.add(source);
   };
-  if(!member.coldJob&&!manager.renewSceneRetirement(member,'artwork'))manager.queueSceneRetirement(member,'artwork',retire,live);
+  if(!manager.renewSceneRetirement(member,'artwork'))manager.queueSceneRetirement(member,'artwork',retire,live);
  }
 }
 function encodeBands(image,w,h){

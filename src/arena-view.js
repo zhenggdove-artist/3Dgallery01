@@ -415,7 +415,6 @@ export class TempleArena{
    if(useStablePaintPixels()&&depth&&artworkDepthFar(root,depth,residencyView(camera,75)))return;
    const textures=new Set();root.traverse(node=>{for(const mat of Array.isArray(node.material)?node.material:node.material?[node.material]:[])for(const value of Object.values(mat))if(value?.isTexture)textures.add(value);});
    for(const texture of textures){const image=artworkImageResidency.get(root);if(largeArtworkMember(image)&&image.texture===texture){await this.largeArtworkUploads.upload(image);}else{renderer.initTexture(texture);if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);}}
-   if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);
   }
   setPlayerAnimation(root,name){const data=root?.userData;if(!data?.actions||data.current===name)return;const next=data.actions[name]||data.actions.idle,current=data.actions[data.current];current?.fadeOut(.1);if(next){next.setLoop(name==='jump'?THREE.LoopOnce:THREE.LoopRepeat);next.clampWhenFinished=name==='jump';next.reset().fadeIn(.1).play();}data.current=name;}
   sync(world,players=[]){
@@ -748,9 +747,9 @@ export class TempleArena{
     // so a first turn does not synchronously upload several full-size maps.
     await new Promise(resolve=>setTimeout(resolve,0));
     if(this.renderer.getContext().isContextLost())break;
-    if(image.dormant){if(largeArtworkMember(image))await ensureOriginalImageSource(texture.source);wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}if(largeArtworkMember(image)){await this.largeArtworkUploads.upload(image);}else this.renderer.initTexture(texture);
+    if(image.dormant){if(!largeArtworkMember(image))wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}if(largeArtworkMember(image)){await this.largeArtworkUploads.upload(image);}else this.renderer.initTexture(texture);
     // Complete the native upload before staging the next full-size image on WebKit.
-    if(useStablePaintPixels())await awaitNativeWarmGpu(this.renderer);
+    if(useStablePaintPixels()&&!largeArtworkMember(image))await awaitNativeWarmGpu(this.renderer);
     uploaded.add(texture);
    }
    return uploaded.size;

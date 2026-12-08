@@ -512,12 +512,28 @@ ui.addEventListener('join',async event=>{
     if(self?.role==='fighter'&&!network.spawnConfirmed)network.sendState(controller.state());
     if(event.detail.firebaseIdToken)ui.setFirebaseLoginStatus(false,'Account verified. Preparing room…');
     iphoneDiag?.mark('room-vhs-start');try{await arena.adventure.prepareEntryPlants(camera);arena.prepareRoomArtworks();await warmPlayableScene();}catch(error){iphoneDiag?.mark('room-vhs-failed');console.warn('Room shader preparation incomplete',error);}
-    iphoneDiag?.mark('room-render-ready',renderer.info.memory.textures,renderer.info.memory.geometries);roomSceneReady=true;ui.enter({...data,self,world,players});iphoneDiag?.mark('room-entered');stopWantedFrame(document.querySelector('#entry .temple-entry-card'));audio.startMusic();
+    if(renderer.getContext().isContextLost())throw Error('Graphics context lost during room preparation; reload to recover');
+    // Apply the newest queued authoritative world before exposing the entry.
+    if(queuedWorld){const pending=queuedWorld;queuedWorld=null;acceptWorldView(pending);}
+    iphoneDiag?.mark('room-render-ready',renderer.info.memory.textures,renderer.info.memory.geometries);ui.enter({...data,self,world,players});roomSceneReady=true;iphoneDiag?.mark('room-entered');stopWantedFrame(document.querySelector('#entry .temple-entry-card'));audio.startMusic();
     void arena.loadCustomArtworks(world.customArtworks,network.base,{background:true,layouts:world.artworkLayout}).catch(error=>ui.toast(error.message));
     void resumeWingCheckout(network,ui);
     // Chat starts empty on every login; only post-login realtime messages appear.
     }
-  catch(error){if(!joined&&network.token){network.close();network.token='';self=null;world=null;players=[];queuedWorld=null;}ui.joinError(error.message);}
+  catch(error){
+   if(!roomSceneReady){
+    // joined is provisional until UI entry succeeds: socket callbacks need it
+    // during room setup, but failure must not lock out the next attempt.
+    joined=false;roomSceneReady=false;
+    if(network.token||network.socket){network.close();network.token='';network.joinData=null;}
+    controller?.dispose();controller=null;
+    for(const root of new Set([...roots.values(),...(localRoot?[localRoot]:[])])){statusVisuals.clear(root);arena.removePlayer(root);}
+    roots.clear();remoteTargets.clear();localRoot=null;self=null;world=null;players=[];queuedWorld=null;lastSyncedWorld=null;
+    arena.world=null;arena.syncedWorld=null;arena.players=[];ui.self=null;ui.world=null;ui.players=[];ui.entry.hidden=false;ui.hud.hidden=true;
+    if(event.detail.firebaseIdToken)ui.confirmGoogleIdentity(event.detail.firebaseIdToken);
+   }
+   ui.joinError(error.message);
+  }
   finally{if(!roomSceneReady)iphoneDiag?.mark('join-failed');}
 });
 
