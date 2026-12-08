@@ -117,6 +117,7 @@ export async function ensureOriginalImageSource(source){
  const job=(async()=>{
   let url=null,image=null;state.counters.decodes++;
   try{
+   if(!await state.owner.waitForRetirements()||state.released||generation!==state.owner.generation)throw Error('Artwork decode invalidated before GPU retirement completion');
    url=URL.createObjectURL(blob);globalThis.templeIphoneDiag?.mark('image-native-restore-start',state.width,state.height);const texture=await new THREE.TextureLoader().loadAsync(url);image=texture.image;
    if(state.released||generation!==state.owner.generation){state.counters.cancels++;disposeNativeImage(image);throw Error('Artwork decode invalidated');}
    if(image.width!==state.width||image.height!==state.height){disposeNativeImage(image);throw Error('Artwork native dimensions changed');}
@@ -131,7 +132,31 @@ export async function ensureOriginalImageSource(source){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,budgetBytes=Infinity}={}){this.renderer=renderer;this.wait=wait;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;}
+ constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000}={}){this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;}
+ // Called only on a real artwork draw or a successful native upload.
+ // A view change alone is not a reason to discard an existing GL handle.
+ used(member){member.lastUsedAt=this.clock();}
+ recent(member,now=this.clock()){return member.lastUsedAt!==undefined&&now-member.lastUsedAt<this.recentMs;}
+ noteRetirement(){this.retirementSerial++;}
+ // GPU completion orders old commands before the next decode/upload. This
+ // is not a claim that physical driver memory has already been reclaimed.
+ async waitForRetirements(){
+  while(this.retirementConfirmed!==this.retirementSerial){
+   if(this.lost)return false;
+   if(!this.retirementFlight){
+    const serial=this.retirementSerial,generation=this.generation,start=this.clock();
+    globalThis.templeIphoneDiag?.mark('image-gpu-retire-fence-start',serial);
+    let job;job=Promise.resolve().then(()=>this.wait(this.renderer)).then(ok=>{
+     if(!ok||generation!==this.generation||this.lost)return false;
+     this.retirementConfirmed=serial;this.retirementFences++;const ms=this.clock()-start;this.retirementWaitMs+=ms;
+     globalThis.templeIphoneDiag?.mark('image-gpu-retire-fence-ready',serial,ms);return true;
+    }).finally(()=>{if(this.retirementFlight===job)this.retirementFlight=null;});
+    this.retirementFlight=job;
+   }
+   if(!await this.retirementFlight)return false;
+  }
+  return !this.lost;
+ }
  ready(member){
   const t=member.texture,p=this.renderer.properties.get(t),sp=this.renderer.properties.get(t.source);
   return !this.lost&&!this.renderer.getContext().isContextLost()&&!!p.__webglTexture&&p.__version===t.version&&sp.__version===t.source.version;
@@ -153,7 +178,7 @@ export class LargeArtworkUploads{
   const affected=new Set(),textures=new Set();
   for(const m of entry.members){const s=sources.get(m.texture.source);if(!textures.has(m.texture)){textures.add(m.texture);m.texture.dispose();}m.dormant=true;m.gpuGeneration=-1;m.observedGeneration=-1;s.revision++;affected.add(m.texture.source);}
   for(const source of affected){const s=sources.get(source);this.confirmed.delete(source);this.pending.delete(source);if(source.data&&[...s.members].every(m=>m.removed||m.dormant)){const image=source.data;source.data=null;disposeNativeImage(image);}else if(source.data)this.pending.add(source);}
-  this.pressureEvictions++;this.pressureBytes+=entry.bytes;
+  this.noteRetirement();this.pressureEvictions++;this.pressureBytes+=entry.bytes;if(entry.members.some(m=>this.recent(m)))this.recentEvictions++;
   globalThis.templeIphoneDiag?.mark('image-gpu-pressure-retired',entry.bytes,entry.members.length,this.pressureEvictions);
   return true;
  }
@@ -161,35 +186,45 @@ export class LargeArtworkUploads{
   if(!Number.isFinite(this.budgetBytes)||this.lost)return true;
   const snapshot=this.budgetSnapshot();let projected=snapshot.bytes+reserve;
   if(projected<=this.budgetBytes)return true;
-  const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.visibility(m)))})).filter(x=>x.rank<2).sort((a,b)=>a.rank-b.rank||b.e.bytes-a.e.bytes);
-  if(speculative&&projected-candidates.filter(x=>x.rank===0).reduce((n,x)=>n+x.e.bytes,0)>this.budgetBytes){this.pressureDeferrals++;return false;}
-  for(const {e,rank} of candidates){if(projected<=this.budgetBytes)break;if(rank===1&&(speculative||!target))continue;if(this.evictHandle(e,target,rank===1))projected-=e.bytes;}
-  if(projected<=this.budgetBytes)return true;
+  // Guard uploads may consume unused space only. They cannot evict a
+  // resident texture, even one which is currently behind the camera.
   if(speculative){this.pressureDeferrals++;return false;}
+  const now=this.clock();
+  const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.visibility(m))),recent:e.members.some(m=>this.recent(m,now)),last:Math.max(...e.members.map(m=>m.lastUsedAt??-Infinity))})).filter(x=>x.rank<2)
+   .sort((a,b)=>Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
+  for(const {e,rank,recent} of candidates){
+   if(projected<=this.budgetBytes)break;
+   // Generic pre-decode reservations must never evict the recent working
+   // set or predictive guard. Actual visible demand may use the oldest
+   // remaining off-camera resource only if no safer candidate fits.
+   if(!target&&(rank!==0||recent))continue;
+   if(this.evictHandle(e,target,rank===1))projected-=e.bytes;
+  }
+  if(projected<=this.budgetBytes)return true;
   // A mandatory visible texture must never be refused, even if the complete
   // visible working set alone exceeds the estimated budget.
   if(target){this.pressureOverages++;globalThis.templeIphoneDiag?.rare('image-gpu-budget-overage',projected,this.budgetBytes);}
   return true;
  }
- beforeDecode(){this.makeRoom(null,48*1024*1024,false);}
- pressureSnapshot(){return [this.budgetSnapshot().bytes,this.budgetBytes,this.pressureEvictions,this.pressureBytes,this.pressureDeferrals,this.pressureOverages];}
+ async beforeDecode(){this.makeRoom(null,48*1024*1024,false);return this.waitForRetirements();}
+ pressureSnapshot(){return [this.budgetSnapshot().bytes,this.budgetBytes,this.pressureEvictions,this.pressureBytes,this.pressureDeferrals,this.pressureOverages,this.recentEvictions,this.retirementFences,Math.round(this.retirementWaitMs),this.restoreHits,this.restoreMisses];}
  end(){this.observing=false;}
- invalidate(lost){this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;}
+ invalidate(lost){this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
  async upload(member,{speculative=false}={}){
   if(!largeArtworkMember(member)||member.removed)return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
   // A certified resident texture is already valid; another fence does no work.
-  if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision))return true;
+  if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision)){this.restoreHits++;return true;}
   if(!this.ready(member)&&!this.makeRoom(member,rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),speculative))return false;
   const unpin=pinOriginalImageSource(source);
   try{
-   if(!this.ready(member)){await ensureOriginalImageSource(source);if(member.removed||generation!==this.generation||this.lost)return false;
+   if(!this.ready(member)){this.restoreMisses++;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;await ensureOriginalImageSource(source);if(member.removed||generation!==this.generation||this.lost)return false;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;
     this.begin();try{this.renderer.initTexture(member.texture);}finally{this.end();}
     if(!this.ready(member)||!this.uploadHealthy()){state.unsafe=true;throw Error('JPEG texture upload unconfirmed');}
    }
    const revision=state.revision;
    if(!await this.wait(this.renderer)||generation!==this.generation||member.removed||state.released||!this.ready(member))return false;
-   member.observedGeneration=this.generation;member.observedVersion=member.texture.version;if(!state.unsafe&&state.revision===revision){this.pending.delete(source);this.confirmed.set(source,revision);}return true;
+   member.dormant=false;this.used(member);member.observedGeneration=this.generation;member.observedVersion=member.texture.version;if(!state.unsafe&&state.revision===revision){this.pending.delete(source);this.confirmed.set(source,revision);}return true;
   }catch(error){state.counters.failures++;throw error;}finally{unpin();}
  }
  // Called within the existing serial installation/wake lane, after the
@@ -242,7 +277,7 @@ export class LargeArtworkUploads{
  observe(member,visible,queue,{needed=()=>true,priority=2}={}){
   if(!largeArtworkMember(member)||!visible)return true;
   const source=member.texture.source,state=sources.get(source);
-  if(this.ready(member)){if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
+  if(this.ready(member)){member.dormant=false;if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
   if(source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation;
@@ -285,7 +320,7 @@ export class LargeArtworkUploads{
    if(!live()||state.pins||state.decode||member.restoreJob||state.unsafe)return;
    // dispose() invalidates only this texture's renderer properties; Three
    // owns shared GL handle ref-counts. The source stays reconstructible.
-   member.texture.dispose();member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;
+   const hadHandle=!!this.renderer.properties.get(member.texture).__webglTexture;member.texture.dispose();if(hadHandle)this.noteRetirement();member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;
    state.revision++;this.confirmed.delete(source);
    // Do not detach pixels while any remaining owner or upload needs them.
    // If all owners are cold, an unused native source can also be released.
