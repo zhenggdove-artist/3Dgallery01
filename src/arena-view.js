@@ -1,4 +1,5 @@
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
+import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue} from './native-artwork-load-queue.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
@@ -17,7 +18,7 @@ import {cityGroundHeight,cityBlocked,structureSignSpecs,signWorldPosition} from 
 import {DisplayPlatforms} from './display-platforms.js';
 import {artworkPosition,artworkLanding,artworkRenderFlight} from './shared/artwork-flight.js';
 import {artworkDefinitions,artworkPickupReach,ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
-import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency} from './artwork-surface.js';
+import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,loadBuiltinNativeTexture,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency} from './artwork-surface.js';
 import {retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,originalArtworkDimensions,LargeArtworkUploads,largeArtworkMember,ensureOriginalImageSource} from './artwork-image-residency.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
@@ -87,7 +88,7 @@ export function artworkDepthFar(root,p,view,rootReady=false){
 }
 export class TempleArena{
   constructor(scene,renderer){
-    this.scene=scene;this.renderer=renderer;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
+    this.scene=scene;this.renderer=renderer;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members)}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
     this.heartDrops=new Map();this.artworks=new Map();this.localArtworkFlights=new Map();this.coinMesh=null;this.dropMesh=null;this.dropIds=[];this.dropCoinFlights=[];this.coinFlights=new Map();this.pickupPreviews=new PickupPreviewLedger(entry=>this.cancelPickupPreview(entry));this.structureGroup=new THREE.Group();this.structureGroup.name='Persistent structures';scene.add(this.structureGroup);this.plantGroup=new THREE.Group();this.plantGroup.name='Permanent message plants';scene.add(this.plantGroup);
     this.mixers=[];this.lightPool=[];this.lastLightUpdate=0;this.stairs=[];this.shared={};this.monster=null;this.monsterMixer=null;this.throwClones=[];this.buildPreview=null;this.debrisBursts=[];this.collapsingShells=[];this.destroyedEffects=new Set();this.structureHitTimes=new Map();this.seenStructureHits=new Set();this.presentation=new ReletterPresentation(scene);this.grass=null;this.defaultLayout={};this.adventure=new AdventureView(scene,id=>this.pickupPreviews.has('pickup-drop',id));this.islandEnemies=new IslandEnemies(scene);
   }
@@ -161,8 +162,8 @@ export class TempleArena{
   async loadBuiltinArtwork(record,index){
     const platform=PLATFORMS[index],root=new THREE.Group();root.name=`Artwork ${record.title}`;root.userData={platformId:platform.id,record,base:platform.artPosition};
     if(record.type==='model'){const gltf=await this.loader.loadAsync('./models/model_0004.temple.glb'),model=gltf.scene;fitObject(model,Math.min(5.2,Math.max(3.2,record.size?.h*.7||4)));root.add(model);root.userData.model=true;}
-    else{const displaySource=artworkDelivery[record.src]||record.src,texture=await new THREE.TextureLoader().loadAsync(displaySource);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=Math.min(4,this.renderer.capabilities.getMaxAnisotropy());const aspect=record.naturalAspect||texture.image.width/texture.image.height,height=Math.min(4.8,Math.max(2.2,(record.size?.h||3)*.68)),width=height*aspect,geometry=new THREE.PlaneGeometry(width,height),material=createFlatArtworkMaterial(texture,{transparent:!!record.transparent,alphaTest:record.transparent?.035:0,side:THREE.DoubleSide});const art=new THREE.Mesh(geometry,material);art.name=record.title;root.add(art);root.userData.displaySize=[width,height];addArtworkDepth(root,texture,width,height);}
-    root.position.fromArray(platform.artPosition);root.rotation.y=platform.artYaw;if(record.type==='model')registerRenderOwner(root,'artwork');this.scene.add(root);this.artworks.set(platform.id,root);
+    else{const displaySource=artworkDelivery[record.src]||record.src,texture=await loadBuiltinNativeTexture(root,this,displaySource);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=Math.min(4,this.renderer.capabilities.getMaxAnisotropy());const aspect=record.naturalAspect||texture.image.width/texture.image.height,height=Math.min(4.8,Math.max(2.2,(record.size?.h||3)*.68)),width=height*aspect,geometry=new THREE.PlaneGeometry(width,height),material=createFlatArtworkMaterial(texture,{transparent:!!record.transparent,alphaTest:record.transparent?.035:0,side:THREE.DoubleSide});const art=new THREE.Mesh(geometry,material);art.name=record.title;root.add(art);root.userData.displaySize=[width,height];addArtworkDepth(root,texture,width,height,texture.image,this.largeArtworkUploads??null);}
+    root.position.fromArray(platform.artPosition);root.rotation.y=platform.artYaw;if(record.type==='model')registerRenderOwner(root,'artwork');this.scene.add(root);this.artworks.set(platform.id,root);this.bindArtworkBudget(root);
     return root;
   }
   async prepareEntryImages(onProgress){
@@ -172,7 +173,12 @@ export class TempleArena{
     while(pending.length){
       const {index,record}=pending[0];
       const root=this.artworks.get(PLATFORMS[index].id)||await this.loadBuiltinArtwork(record,index);
-      if(await this.warmArtworkTextures([root])!==1)throw Error('Graphics context interrupted while loading gallery. Please retry.');
+      const image=artworkImageResidency.get(root),uploads=this.largeArtworkUploads;
+      if(largeArtworkMember(image)){
+        const speculative=uploads.visibility(image)<2;
+        if(await uploads.upload(image,{speculative}))uploads.releaseConfirmed(image);
+        else if(!speculative||!uploads.parkUnseen(image))throw Error('Graphics context interrupted while loading gallery. Please retry.');
+      }else if(await this.warmArtworkTextures([root])!==1)throw Error('Graphics context interrupted while loading gallery. Please retry.');
       pending.shift();
       onProgress(total-pending.length,total);
     }
@@ -358,7 +364,7 @@ export class TempleArena{
       return;
      }
      const current=()=>this.expectedCustomMedia?.get(record.id)===record.mediaId;
-     const load=async()=>{if(!current())return null;if(this.largeArtworkUploads&&!await this.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');if(!current())return null;const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
+     const load=async()=>{if(!current())return null;if(this.largeArtworkUploads&&(record.type!=='image'||record.mime==='image/gif')&&!await this.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');if(!current())return null;const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
       try{return await loadCustomArtwork(this,record,base,abort.signal);}catch(error){
        if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
        // One bounded retry for a slow first frame; no polling or retry storm.
