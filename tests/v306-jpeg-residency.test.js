@@ -158,3 +158,8 @@ test('speculative GPU admission is rejected without evicting an actual visible o
  visibility=1;assert.equal(await f.uploads.upload(b,{speculative:true}),false);assert.equal(f.uploads.ready(a),true);
  releaseOriginalImageSource(f.source);
 });
+
+test('speculative backoff never delays a mandatory visible restore',async()=>{
+ const f=await fixture(),a=f.add();assert.equal(f.uploads.parkUnseen(a),true);a.dormant=false;a.liveVisibility=()=>2;a.speculativeRetryAt=performance.now()+60000;
+ const old=T.TextureLoader.prototype.loadAsync;try{T.TextureLoader.prototype.loadAsync=async()=>new T.Texture({width:2048,height:2048,removeAttribute(){}});assert.equal(f.uploads.observe(a,true,new NativeArtworkLoadQueue(),{priority:2}),false);assert.ok(a.restoreJob);await a.restoreJob;assert.equal(f.uploads.ready(a),true);}finally{T.TextureLoader.prototype.loadAsync=old;releaseOriginalImageSource(f.source);}
+});

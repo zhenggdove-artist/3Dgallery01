@@ -142,7 +142,7 @@ export class LargeArtworkUploads{
  visibility(member){try{return member.liveVisibility?.()??2;}catch{return 2;}}
  budgetSnapshot(){
   const handles=new Map();let bytes=0;
-  for(const m of this.members){if(m.removed||!this.ready(m))continue;const s=sources.get(m.texture.source);if(!s)continue;const handle=this.renderer.properties.get(m.texture).__webglTexture;let e=handles.get(handle);if(!e){e={members:[],bytes:rgba8TextureBytes(s.width,s.height,m.texture.generateMipmaps)};handles.set(handle,e);bytes+=e.bytes;}e.members.push(m);}
+  for(const m of this.members){if(m.removed||this.lost)continue;const s=sources.get(m.texture.source);if(!s)continue;const handle=this.renderer.properties.get(m.texture).__webglTexture;if(!handle)continue;let e=handles.get(handle);if(!e){e={members:[],bytes:rgba8TextureBytes(s.width,s.height,m.texture.generateMipmaps)};handles.set(handle,e);bytes+=e.bytes;}e.members.push(m);}
   return {bytes,handles};
  }
  // Dispose a complete unneeded GPU handle only if every sharing member is
@@ -150,8 +150,8 @@ export class LargeArtworkUploads{
  // WebGL; existing upload fences remain authoritative for new pixels.
  evictHandle(entry,target,allowGuard=false){
   if(this.lost||THREE.Cache.enabled||entry.members.some(m=>{const s=sources.get(m.texture.source);return m===target||m.removed||!m.liveVisibility||this.visibility(m)>(allowGuard?1:0)||!s||s.released||s.unsafe||s.pins||s.decode||m.restoreJob||!this.ready(m);}))return false;
-  const affected=new Set();
-  for(const m of entry.members){const s=sources.get(m.texture.source);m.texture.dispose();m.dormant=true;m.gpuGeneration=-1;m.observedGeneration=-1;s.revision++;affected.add(m.texture.source);}
+  const affected=new Set(),textures=new Set();
+  for(const m of entry.members){const s=sources.get(m.texture.source);if(!textures.has(m.texture)){textures.add(m.texture);m.texture.dispose();}m.dormant=true;m.gpuGeneration=-1;m.observedGeneration=-1;s.revision++;affected.add(m.texture.source);}
   for(const source of affected){const s=sources.get(source);this.confirmed.delete(source);this.pending.delete(source);if(source.data&&[...s.members].every(m=>m.removed||m.dormant)){const image=source.data;source.data=null;disposeNativeImage(image);}else if(source.data)this.pending.add(source);}
   this.pressureEvictions++;this.pressureBytes+=entry.bytes;
   globalThis.templeIphoneDiag?.mark('image-gpu-pressure-retired',entry.bytes,entry.members.length,this.pressureEvictions);
@@ -162,6 +162,7 @@ export class LargeArtworkUploads{
   const snapshot=this.budgetSnapshot();let projected=snapshot.bytes+reserve;
   if(projected<=this.budgetBytes)return true;
   const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.visibility(m)))})).filter(x=>x.rank<2).sort((a,b)=>a.rank-b.rank||b.e.bytes-a.e.bytes);
+  if(speculative&&projected-candidates.filter(x=>x.rank===0).reduce((n,x)=>n+x.e.bytes,0)>this.budgetBytes){this.pressureDeferrals++;return false;}
   for(const {e,rank} of candidates){if(projected<=this.budgetBytes)break;if(rank===1&&(speculative||!target))continue;if(this.evictHandle(e,target,rank===1))projected-=e.bytes;}
   if(projected<=this.budgetBytes)return true;
   if(speculative){this.pressureDeferrals++;return false;}
@@ -243,9 +244,9 @@ export class LargeArtworkUploads{
   const source=member.texture.source,state=sources.get(source);
   if(this.ready(member)){if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
   if(source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
-  if(!member.restoreJob&&performance.now()>=(member.retryAt||0)){
+  if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation;
-   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return;const speculative=!!member.liveVisibility&&this.visibility(member)<2;if(!await this.upload(member,{speculative})){if(speculative){member.retryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority);
+   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return;const speculative=!!member.liveVisibility&&this.visibility(member)<2;if(!await this.upload(member,{speculative})){if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member,priority);
   return false;
