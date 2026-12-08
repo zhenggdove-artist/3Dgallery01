@@ -1,6 +1,6 @@
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {prepareGalleryMedia,artworkRenderAliases} from './artwork-media-cache.js';
-import {supportsArtworkRender,retireIdleArtworkRenderLoader} from './artwork-render-texture.js';
+import {artworkCompressionRequested,supportsArtworkRender,retireIdleArtworkRenderLoader} from './artwork-render-texture.js';
 import {migrateArtworkRenders} from './artwork-render-compiler.js';
 import {installManagedShaderCompilation} from './managed-shader-compilation.js';
 import {applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphicsQuality} from './graphics-quality.js';
@@ -384,13 +384,15 @@ async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.9
    }
    if(lastFailure)throw lastFailure;
    let detail='';
+   arena.artworkRenderEnabled=artworkCompressionRequested(location.search)&&supportsArtworkRender(renderer);
    arena.renderAssetAvailability=new Map(manifest.artworks.map(a=>[a.mediaId,a.renderV1===true]));
+   iphoneDiag?.mark('gallery-render-mode',Number(arena.artworkRenderEnabled),manifest.artworks.length,manifest.artworks.filter(a=>a.renderV1===true).length);
    arena.renderAssetHashes=new Map(manifest.artworks.filter(a=>/^[a-f0-9]{64}$/.test(a.renderHash||'')).map(a=>[a.mediaId,a.renderHash]));
    arena.renderAssetAliases=artworkRenderAliases(manifest.artworks);
    const result=await prepareGalleryMedia(manifest.artworks,network.base,(done,total,active,failed,error)=>{
     progress=Math.max(progress,start+(end-start)*done/Math.max(1,total));detail=error||detail;
     ui.setLoading(progress,`Artworks downloaded ${done}/${total} · Downloading ${active}${failed?' · Failed '+failed:''}`);
-   },undefined,undefined,{compressed:supportsArtworkRender(renderer)});
+   },undefined,undefined,{compressed:arena.artworkRenderEnabled});
    timings.galleryMedia=result;
    if(result.failed)throw Error(`Artworks downloaded ${result.cached}/${result.total} · Downloading 0 · Failed ${result.failed}${detail?' · '+detail:''}`);
    // Apple/mobile must not keep the entire decoded gallery resident while
@@ -1684,7 +1686,7 @@ function runRenderMaintenanceWork(deadline){
  }
  if(renderMemory.poolScan)renderMemory.advancePoolScan(ample&&deadline.timeRemaining()>=2?64:16);
  if(ample&&deadline.timeRemaining()>=4&&gpuFrames.pending.length<gpuFrames.limit&&(detailRequested||now-lastNativeSweepAt>=5000)){
-  lastNativeSweepAt=now;arena.releaseIdleModelDecoder();retireIdleArtworkRenderLoader(renderer,now);arena.retireUnusedBuildTextures(renderMemory);
+  lastNativeSweepAt=now;arena.releaseIdleModelDecoder();if(arena.artworkRenderEnabled)retireIdleArtworkRenderLoader(renderer,now);arena.retireUnusedBuildTextures(renderMemory);
   if(detailRequested){renderMemory.sweepPools(vfx.idlePoolGroups().concat(statusVisuals.idlePoolGroups()),now,scene,true,Infinity);detailRequested=false;}
  }
  if(ample&&deadline.timeRemaining()>=2&&gpuFrames.pending.length<gpuFrames.limit){renderMemory.advanceAccounting();if(profileRender&&deadline.timeRemaining()>=2)recordRenderHealth(now);}
@@ -1710,7 +1712,7 @@ ui.addEventListener('gm-copy-runtime',async()=>{
  const health=renderDiagnostics.latest,prior=renderDiagnostics.previousRuntimeHealth;
  const brief=h=>h?{version:h.version,time:h.time,state:h.state,frameTiming:h.frameTiming,gpuPending:h.gpuPending,gpuSkipped:h.gpuSkipped,textures:h.textures,geometries:h.geometries,programs:h.programs,contextLosses:h.contextLosses,renderFaults:h.renderFaults}:null;
  const videos=arena.iphoneVideoCounts(),info=renderer.info;
- const report={schema:'ggtemple-gm-runtime-v1',version:gameReleaseVersion,time:new Date().toISOString(),preview:!!window.TEMPLE_CONFIG?.preview,device:{userAgent:navigator.userAgent,cores:navigator.hardwareConcurrency??null,memoryGiB:navigator.deviceMemory??null,screen:[screen.width,screen.height],dpr:devicePixelRatio,heapBytes:performance.memory?.usedJSHeapSize??null},frame:{fps,timing,stages:takeCameraStages(false),runtime:renderDiagnostics.runtime()},render:{quality:graphicsQuality,pixelRatio:renderer.getPixelRatio(),buffer:[renderer.domElement.width,renderer.domElement.height],calls:info.render.calls,triangles:info.render.triangles,points:info.render.points,textures:info.memory.textures,geometries:info.memory.geometries,programs:info.programs?.length||0,contextLosses:renderDiagnostics.contextLosses,contextRestores:renderDiagnostics.contextRestores,renderFaults:renderDiagnostics.renderFaults},gallery:{artworks:arena.artworks.size,loading:arena.customLoads?.size||0,failed:arena.failedArtworkMedia?.size||0,originalImages:arena.originalImageDiagnostics(),videos:{loaded:videos[0],playing:videos[1],visible:videos[2],audible:videos[3]},videoScratch:arena.videoScratchDiagnostics(),grass:arena.grass?.visibilityDiagnostics(),city:arena.outerCity?.visibilityBatches?.map(b=>({indices:b.geometry.drawRange.count,...b.stats}))},auxiliary:auxiliaryRendererDiagnostics(),hud:vitalModels?.diagnostics()??null,maintenance:{...renderMemory.snapshot(),lastRetirementError:undefined},latest:brief(health),previous:brief(prior),trend:(renderDiagnostics.longSession||[]).slice(-12)};
+ const report={schema:'ggtemple-gm-runtime-v1',version:gameReleaseVersion,time:new Date().toISOString(),preview:!!window.TEMPLE_CONFIG?.preview,device:{userAgent:navigator.userAgent,cores:navigator.hardwareConcurrency??null,memoryGiB:navigator.deviceMemory??null,screen:[screen.width,screen.height],dpr:devicePixelRatio,heapBytes:performance.memory?.usedJSHeapSize??null},frame:{fps,timing,stages:takeCameraStages(false),runtime:renderDiagnostics.runtime()},render:{quality:graphicsQuality,pixelRatio:renderer.getPixelRatio(),buffer:[renderer.domElement.width,renderer.domElement.height],calls:info.render.calls,triangles:info.render.triangles,points:info.render.points,textures:info.memory.textures,geometries:info.memory.geometries,programs:info.programs?.length||0,contextLosses:renderDiagnostics.contextLosses,contextRestores:renderDiagnostics.contextRestores,renderFaults:renderDiagnostics.renderFaults},gallery:{artworkRenderEnabled:arena.artworkRenderEnabled===true,renderAssetsAvailable:[...(arena.renderAssetAvailability?.values()||[])].filter(Boolean).length,artworks:arena.artworks.size,loading:arena.customLoads?.size||0,failed:arena.failedArtworkMedia?.size||0,originalImages:arena.originalImageDiagnostics(),videos:{loaded:videos[0],playing:videos[1],visible:videos[2],audible:videos[3]},videoScratch:arena.videoScratchDiagnostics(),grass:arena.grass?.visibilityDiagnostics(),city:arena.outerCity?.visibilityBatches?.map(b=>({indices:b.geometry.drawRange.count,...b.stats}))},auxiliary:auxiliaryRendererDiagnostics(),hud:vitalModels?.diagnostics()??null,maintenance:{...renderMemory.snapshot(),lastRetirementError:undefined},latest:brief(health),previous:brief(prior),trend:(renderDiagnostics.longSession||[]).slice(-12)};
  // The detailed memory snapshot has only aggregate ownership statistics;
  // omit raw error messages, which could include a media URL or file name.
  if(report.hud)delete report.hud.lastRenderError;

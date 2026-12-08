@@ -25,7 +25,7 @@ try{
      const originalFetch=window.fetch;
      try{
       window.fetch=async(input,init)=>String(input).startsWith('https://render-fixture.invalid/')?new Response(asset):originalFetch(input,init);
-      const arena={renderer,renderAssetHashes:new Map([['a','fixture'],['b','fixture']])};
+      const arena={renderer,artworkRenderEnabled:true,renderAssetAvailability:new Map([['a',true],['b',true]]),renderAssetHashes:new Map([['a','fixture'],['b','fixture']])};
       rootA=new T.Group();rootB=new T.Group();
       const a=await loadArtworkRender(rootA,arena,{mime:'image/png',mediaId:'a'},'https://render-fixture.invalid'),b=await loadArtworkRender(rootB,arena,{mime:'image/png',mediaId:'b'},'https://render-fixture.invalid');
       if(!a||!b||a.texture!==b.texture)throw Error('GPU artwork did not share its immutable texture');texture=a.texture;
