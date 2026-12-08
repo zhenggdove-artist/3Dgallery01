@@ -384,7 +384,11 @@ export class TempleArena{
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);globalThis.templeIphoneDiag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);
      };
      let pending;
-     if(preparing||touch||useStablePaintPixels()){
+      if(video&&background&&!preparing){
+      // A pending video metadata/first-frame wait must not head-of-line block
+      // the static artwork queue. One video lane, no additional video concurrency.
+      const lane=this.backgroundVideoLane??Promise.resolve();pending=lane.then(load).then(install);this.backgroundVideoLane=pending.then(()=>{},()=>{});
+     }else if(preparing||touch||useStablePaintPixels()){
       // Avoid overlapping high-resolution image, model and video native
       // allocations. The queue includes installation and shader warmup.
       const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();

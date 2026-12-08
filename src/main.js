@@ -1,5 +1,7 @@
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {prepareGalleryMedia} from './artwork-media-cache.js';
+import {supportsArtworkRender} from './artwork-render-texture.js';
+import {migrateArtworkRenders} from './artwork-render-compiler.js';
 import {installManagedShaderCompilation} from './managed-shader-compilation.js';
 import {applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphicsQuality} from './graphics-quality.js';
 import {bindPlayerSocial} from './player-social.js';
@@ -382,10 +384,11 @@ async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.9
    }
    if(lastFailure)throw lastFailure;
    let detail='';
+   arena.renderAssetAvailability=new Map(manifest.artworks.map(a=>[a.mediaId,a.renderV1===true]));
    const result=await prepareGalleryMedia(manifest.artworks,network.base,(done,total,active,failed,error)=>{
     progress=Math.max(progress,start+(end-start)*done/Math.max(1,total));detail=error||detail;
     ui.setLoading(progress,`Artworks downloaded ${done}/${total} · Downloading ${active}${failed?' · Failed '+failed:''}`);
-   });
+   },undefined,undefined,{compressed:supportsArtworkRender(renderer)});
    timings.galleryMedia=result;
    if(result.failed)throw Error(`Artworks downloaded ${result.cached}/${result.total} · Downloading 0 · Failed ${result.failed}${detail?' · '+detail:''}`);
    // Apple/mobile must not keep the entire decoded gallery resident while
@@ -1575,7 +1578,15 @@ function requestGpuRecovery(){
  }catch(error){gpuRecoveryExtension=null;gpuRecoveryState='request-failed';renderDiagnostics.lastError=String(error?.message||error);}
 }
 let iphoneFirstFrame=true,iphoneRecoveryFrame=false,iphoneFirstWalk=true,iphoneIdleStart=0,iphoneIdleIndex=0;
-const iphoneIdleMilestones=[10000,20000,40000];
+const iphoneIdleMilestones=[5000,10000,20000,40000,60000];
+// One explicit migration operation for an authenticated desktop GM; never encode
+// an existing gallery on a normal viewer or mobile game session.
+let renderMigration=null;
+window.templeCompileExistingArtworks=()=>{
+ if(!joined||!roomSceneReady||!gmEditingEnabled(self?.profile)||coarse)throw Error('Desktop GM session required');
+ if(renderMigration)return renderMigration;
+ renderMigration=migrateArtworkRenders(network,world.customArtworks,progress=>console.info('Artwork render migration',progress)).finally(()=>{renderMigration=null;});return renderMigration;
+};
 const gpuFrames=new GPUFrameQueue(renderer.getContext(),coarse,2,()=>performance.now(),{onStall:requestGpuRecovery});
 let previousRuntimeHealth=null;try{previousRuntimeHealth=JSON.parse(localStorage.getItem(runtimeHealthKey)||localStorage.getItem('temple-render-health-v029')||localStorage.getItem('temple-render-health-v024')||localStorage.getItem('temple-render-health-v023')||'null');}catch{}
 const renderMemory=new RenderMemoryManager({mobile:coarse,deferSceneRetirement:true});
