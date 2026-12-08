@@ -123,6 +123,8 @@ export class LargeArtworkUploads{
  async upload(member){
   if(!largeArtworkMember(member)||member.removed)return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
+  // A certified resident texture is already valid; another fence does no work.
+  if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision))return true;
   const unpin=pinOriginalImageSource(source);
   try{
    if(!this.ready(member)){await ensureOriginalImageSource(source);if(member.removed||generation!==this.generation||this.lost)return false;
@@ -175,6 +177,19 @@ export class LargeArtworkUploads{
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member);
   return false;
+ }
+ // Newly installed, provably distant JPEGs need no GPU allocation or
+ // retained decoded source. Do not touch a live shared source or a pin.
+ parkUnseen(member){
+  if(!largeArtworkMember(member)||member.removed||this.lost||THREE.Cache.enabled)return false;
+  const source=member.texture.source,state=sources.get(source);
+  if(state.released||state.pins||state.decode||state.unsafe||this.ready(member)||member.restoreJob)return false;
+  member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;state.revision++;
+  this.confirmed.delete(source);
+  if(source.data&&[...state.members].every(m=>m.removed||m.dormant)){
+   const image=source.data;source.data=null;disposeNativeImage(image);this.pending.delete(source);
+  }else if(source.data)this.pending.add(source);
+  return true;
  }
  // Retire only safely cold owners. The original encoded Blob survives.
  // Never decode a large image merely to evict it, and never bump the shared

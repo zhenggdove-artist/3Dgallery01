@@ -378,6 +378,9 @@ export class TempleArena{
       const image=artworkImageResidency.get(root),depth=root.userData.depthParts;
       if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)){try{const generation=this.largeArtworkUploads.generation;const uploaded=await this.largeArtworkUploads.upload(image);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('JPEG installation upload unconfirmed');}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
       if(!current()){disposeArtworkRoot(root);return;}
+      // Only park a never-uploaded image if its real bounds are safely far
+      // from the current camera. Near/visible artwork keeps its existing path.
+      if(largeArtworkMember(image)&&this.artworkCamera&&depth&&artworkDepthFar(root,depth,residencyView(this.artworkCamera,75)))this.largeArtworkUploads.parkUnseen(image);
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);globalThis.templeIphoneDiag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);
      };
      let pending;
@@ -786,7 +789,10 @@ export class TempleArena{
     if(largeArtworkMember(image)){
      const uploads=this.largeArtworkUploads,queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
      uploads.observeCold(image,far,now,manager,queue,()=>artworkImageResidency.get(root)===image&&!root.userData.editing&&artworkDepthFar(root,p,residencyView(this.artworkCamera,75)));
-     if(uploads.needsVisibility(image)&&root.visible&&p&&artworkDepthVisible(root,p,view.frustum)&&!uploads.observe(image,true,queue))ready=false;
+     if(uploads.needsVisibility(image)&&root.visible&&p){
+      if(artworkDepthVisible(root,p,view.frustum)){if(!uploads.observe(image,true,queue))ready=false;}
+      else if(!far&&view.guardFrustum&&artworkDepthVisible(root,p,view.guardFrustum))uploads.observe(image,true,queue);
+     }
      continue;
     }
     if(needsArtworkResidencyPass(image,far)){

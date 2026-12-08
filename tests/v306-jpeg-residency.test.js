@@ -82,3 +82,15 @@ test('confirmed release is bounded on a forced maintenance deadline and waits fo
   const j=originalImageResidencyStats([root],new Map([[root,a]])).largeJPEG;
   assert.equal(j.estimatedNativeBytes,0);assert.equal(j.residentGPUHandles,1);assert.equal(j.estimatedResidentRGBA8Bytes,rgba8TextureBytes(2048,2048,true));releaseOriginalImageSource(f.source);
  });
+
+ test('initially distant source is parked without allocating a GPU texture; same-source live owner stays valid',async()=>{
+  const f=await fixture(),a=f.add();assert.equal(f.uploads.parkUnseen(a),true);assert.equal(a.dormant,true);assert.equal(f.source.data,null);assert.equal(f.uploads.ready(a),false);
+  const old=T.TextureLoader.prototype.loadAsync;let decodes=0;
+  try{T.TextureLoader.prototype.loadAsync=async()=>{decodes++;return new T.Texture({width:2048,height:2048,removeAttribute(){}});};
+   const b=f.add();await f.uploads.upload(b);f.uploads.maintain();assert.equal(f.source.data,null);assert.equal(f.uploads.ready(b),true);assert.equal(decodes,1);assert.equal(f.uploads.ready(a),false);
+   assert.equal(await f.uploads.upload(b),true);assert.equal(decodes,1);assert.equal(f.uploads.ready(b),true);
+  }finally{T.TextureLoader.prototype.loadAsync=old;releaseOriginalImageSource(f.source);}
+ });
+ test('certified texture reuse does not submit an extra GPU fence',async()=>{
+  let waits=0;const f=await fixture(async()=>{waits++;return true;}),a=f.add();await f.uploads.upload(a);f.uploads.maintain();assert.equal(waits,1);assert.equal(await f.uploads.upload(a),true);assert.equal(waits,1);releaseOriginalImageSource(f.source);
+ });
