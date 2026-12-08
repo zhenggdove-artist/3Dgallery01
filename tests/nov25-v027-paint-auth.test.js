@@ -19,7 +19,7 @@ test('fine dust uses 1440 GPU animated points at one tenth diameter',()=>{
 test('login retries reuse verified account; old music never plays',()=>{
  assert.match(read('src/main.js'),/ui\.firebaseIdToken\|\|await signInWithGoogle\(\)/);
  assert.doesNotMatch(read('src/game-audio.js'),/backgroundmusic\.MP3/);
- assert.match(read('src/main.js'),/syncWorld\(\);[\s\S]*?roomSceneReady=true;ui\.enter\([^;]*\);[^\n]*audio\.startMusic\(\)/);
+ assert.match(read('src/main.js'),/syncWorld\(\);[\s\S]*?ui\.enter\([^;]*\);roomSceneReady=true;[^\n]*audio\.startMusic\(\)/);
  assert.doesNotMatch(read('src/gm-wing-painter.js'),/data-wing-material/);
  assert.match(read('src/gm-wing-painter.js'),/移動翅膀輪廓圖/);
 });

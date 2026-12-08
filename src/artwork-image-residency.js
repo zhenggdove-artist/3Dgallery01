@@ -123,6 +123,8 @@ export class LargeArtworkUploads{
  async upload(member){
   if(!largeArtworkMember(member)||member.removed)return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
+  // A certified resident texture is already valid; another fence does no work.
+  if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision))return true;
   const unpin=pinOriginalImageSource(source);
   try{
    if(!this.ready(member)){await ensureOriginalImageSource(source);if(member.removed||generation!==this.generation||this.lost)return false;
@@ -153,15 +155,16 @@ export class LargeArtworkUploads{
    const state=sources.get(source);
    if(!state||state.released||state.unsafe||state.revision!==revision||!source.data||!state.members.size){this.confirmed.delete(source);continue;}
    if(state.pins||state.decode)continue;
-   if([...state.members].some(m=>m.removed||m.dormant||m.coldPending||!this.ready(m))){this.confirmed.delete(source);continue;}
+   const active=[...state.members].filter(m=>!m.removed&&!m.dormant);
+   if(!active.length||active.some(m=>m.coldPending||!this.ready(m))){this.confirmed.delete(source);continue;}
    if(this.lost||THREE.Cache.enabled)return;
-   const release=()=>{for(const m of state.members){m.gpuGeneration=this.generation;m.gpuVersion=m.texture.version;m.gpuSourceVersion=source.version;}const image=source.data;source.data=null;disposeNativeImage(image);};
+   const release=()=>{for(const m of active){m.gpuGeneration=this.generation;m.gpuVersion=m.texture.version;m.gpuSourceVersion=source.version;}const image=source.data;source.data=null;disposeNativeImage(image);};
    if(manager&&!manager.retire('jpegDecoded',release))break;
    if(!manager)release();
    this.confirmed.delete(source);this.pending.delete(source);retired++;
   }
  }
- needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
+ needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(member.dormant)return true;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
  // Existing visibility traversal supplies only actual visible owners.
  observe(member,visible,queue){
   if(!largeArtworkMember(member)||!visible)return true;
@@ -175,27 +178,48 @@ export class LargeArtworkUploads{
   }else if(member.restoreJob)queue.prioritize(member);
   return false;
  }
- // Cold GPU disposal is deferred until native pixels are available again.
- // A camera turn cancels the decision, never the still-valid GPU texture.
+ // Newly installed, provably distant JPEGs need no GPU allocation or
+ // retained decoded source. Do not touch a live shared source or a pin.
+ parkUnseen(member){
+  if(!largeArtworkMember(member)||member.removed||this.lost||THREE.Cache.enabled)return false;
+  const source=member.texture.source,state=sources.get(source);
+  if(state.released||state.pins||state.decode||state.unsafe||this.ready(member)||member.restoreJob)return false;
+  member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;state.revision++;
+  this.confirmed.delete(source);
+  if(source.data&&[...state.members].every(m=>m.removed||m.dormant)){
+   const image=source.data;source.data=null;disposeNativeImage(image);this.pending.delete(source);
+  }else if(source.data)this.pending.add(source);
+  return true;
+ }
+ // Retire only safely cold owners. The original encoded Blob survives.
+ // Never decode a large image merely to evict it, and never bump the shared
+ // Source version when waking an evicted texture (other owners may be live).
  observeCold(member,far,now,manager,queue,valid){
   const state=sources.get(member.texture.source),source=member.texture.source;
-  if(!far){if(member.farSince==null&&!member.coldPending&&!member.dormant)return;manager?.cancelSceneRetirement(member);member.farSince=null;const cancelled=member.coldPending;member.coldPending=false;if(cancelled)state.counters.cancels++;if(member.dormant){wakeOriginalArtworkImage(member);member.dormant=false;manager?.recordWake('artwork');}if(cancelled&&source.data&&this.ready(member))this.pending.add(source);return;}
+  if(!state||state.released)return;
+  if(!far){
+   if(member.farSince==null&&!member.dormant)return;
+   manager?.cancelSceneRetirement(member);member.farSince=null;
+   if(member.dormant){member.dormant=false;manager?.recordWake('artwork');}
+   return;
+  }
   if(member.farSince==null)member.farSince=now;
-  if(member.dormant||now-member.farSince<15000||!manager||now<(member.coldRetryAt||0))return;
+  if(member.dormant||now-member.farSince<15000||!manager||this.lost)return;
   const since=member.farSince,generation=this.generation;
-  const live=()=>!member.removed&&generation===this.generation&&member.farSince===since&&valid();
+  const live=()=>!member.removed&&!member.dormant&&!state.released&&!this.lost&&generation===this.generation&&member.farSince===since&&valid();
   const retire=()=>{
-   if(!source.data){
-    if(member.coldJob)return;
-    member.coldPending=true;
-    const job=queue.enqueue(member,async()=>{if(!live())return;await ensureOriginalImageSource(source);},false);
-    member.coldJob=job;job.catch(()=>{member.coldRetryAt=performance.now()+1000;}).finally(()=>{if(member.coldJob===job)member.coldJob=null;if(!live()){member.coldPending=false;if(!member.removed&&source.data)this.pending.add(source);}});
-    return;
-   }
-   if(!live())return;
-   retireOriginalArtworkImage(member);member.dormant=true;member.coldPending=false;
+   if(!live()||state.pins||state.decode||member.restoreJob||state.unsafe)return;
+   // dispose() invalidates only this texture's renderer properties; Three
+   // owns shared GL handle ref-counts. The source stays reconstructible.
+   member.texture.dispose();member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;
+   state.revision++;this.confirmed.delete(source);
+   // Do not detach pixels while any remaining owner or upload needs them.
+   // If all owners are cold, an unused native source can also be released.
+   if(source.data&&[...state.members].every(m=>m.removed||m.dormant)){
+    const image=source.data;source.data=null;disposeNativeImage(image);this.pending.delete(source);
+   }else if(source.data)this.pending.add(source);
   };
-  if(!member.coldJob&&!manager.renewSceneRetirement(member,'artwork'))manager.queueSceneRetirement(member,'artwork',retire,live);
+  if(!manager.renewSceneRetirement(member,'artwork'))manager.queueSceneRetirement(member,'artwork',retire,live);
  }
 }
 function encodeBands(image,w,h){
@@ -246,8 +270,10 @@ export function releaseOriginalImageSource(source){
  if(data&&!THREE.Cache.enabled){if(typeof HTMLCanvasElement!=='undefined'&&data instanceof HTMLCanvasElement)data.width=data.height=0;else if(typeof ImageBitmap!=='undefined'&&data instanceof ImageBitmap)data.close();else data.removeAttribute?.('src');}
 }
 export function originalArtworkDimensions(texture){const state=sources.get(texture.source);return state?.owner?state:null;}
+// RGBA8 storage estimate, not a device-reported VRAM measurement. Count actual ready GPU handles, not JS owners.
+export function rgba8TextureBytes(width,height,mips){let w=width,h=height,bytes=0;while(w>0&&h>0){bytes+=w*h*4;if(!mips||(w===1&&h===1))break;w=Math.max(1,Math.floor(w/2));h=Math.max(1,Math.floor(h/2));}return bytes;}
 export function originalImageResidencyStats(roots,owners){
- const seen=new Set(),stats={uniqueSources:0,owners:0,eligible:0,cold:0,estimatedDecodedBytes:0,packedBytes:0,largeJPEG:{sources:0,estimatedNativeBytes:0,gpuAndBlobOnly:0,blobBytes:0,uploads:0,decodes:0,cancels:0,failures:0}};
- for(const root of roots){const member=owners.get(root);if(!member)continue;const source=member.texture.source,state=sources.get(source);if(!state)continue;stats.owners++;if(seen.has(source))continue;seen.add(source);stats.uniqueSources++;if(state.eligible)stats.eligible++;if(state.archive){stats.cold++;stats.packedBytes+=state.packedBytes;}else if(source.data)stats.estimatedDecodedBytes+=state.width*state.height*4;if(state.owner){const j=stats.largeJPEG;j.sources++;j.blobBytes+=state.blob?.size||0;if(source.data)j.estimatedNativeBytes+=state.width*state.height*4;else if([...state.members].every(m=>state.owner.ready(m)))j.gpuAndBlobOnly++;for(const k of ['uploads','decodes','cancels','failures'])j[k]+=state.counters[k];}}
+ const seen=new Set(),gpuHandles=new Set(),stats={uniqueSources:0,owners:0,eligible:0,cold:0,estimatedDecodedBytes:0,packedBytes:0,largeJPEG:{sources:0,estimatedNativeBytes:0,gpuAndBlobOnly:0,blobBytes:0,estimatedResidentRGBA8Bytes:0,residentGPUHandles:0,decodeInFlight:0,uploads:0,decodes:0,cancels:0,failures:0}};
+ for(const root of roots){const member=owners.get(root);if(!member)continue;const source=member.texture.source,state=sources.get(source);if(!state)continue;stats.owners++;if(seen.has(source))continue;seen.add(source);stats.uniqueSources++;if(state.eligible)stats.eligible++;if(state.archive){stats.cold++;stats.packedBytes+=state.packedBytes;}else if(source.data)stats.estimatedDecodedBytes+=state.width*state.height*4;if(state.owner){const j=stats.largeJPEG;j.sources++;j.blobBytes+=state.blob?.size||0;if(state.decode)j.decodeInFlight++;for(const m of state.members){if(!state.owner.ready(m))continue;const handle=state.owner.renderer.properties.get(m.texture).__webglTexture;if(gpuHandles.has(handle))continue;gpuHandles.add(handle);j.residentGPUHandles++;j.estimatedResidentRGBA8Bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);}if(source.data)j.estimatedNativeBytes+=state.width*state.height*4;else if([...state.members].every(m=>state.owner.ready(m)))j.gpuAndBlobOnly++;for(const k of ['uploads','decodes','cancels','failures'])j[k]+=state.counters[k];}}
  return stats;
 }
