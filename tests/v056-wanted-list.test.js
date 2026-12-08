@@ -26,9 +26,9 @@ test('artwork jump accepts only author-owned, available art and uses server layo
  assert.equal(wantedDestination(w,'other'),null);assert.equal(wantedDestination(w,'author'),null);
  delete w.artworks.a.holder;const result=wantedDestination(w,'author');assert.ok(result);assert.equal(result.id,'a');assert.equal(result.position[1],0);assert.equal(Math.hypot(result.position[0]-65,result.position[2]),4);
 });
-test('entry isolates uploaded media from login while preserving authentication and shader loading',()=>{
+test('entry prepares existing gallery before authentication and reconciles only changed media before play',()=>{
  const main=read('src/main.js');const start=main.indexOf("ui.addEventListener('join'"),end=main.indexOf('ui.enter(',start);
- assert.ok(start>=0&&end>start);const gate=main.slice(start,end);assert.ok(gate.includes('await network.join(event.detail)'));assert.doesNotMatch(gate,/await arena\.loadCustomArtworks|renderer\.initTexture\(texture\)/);assert.match(main,/background:true/);
+ assert.ok(start>=0&&end>start);const gate=main.slice(start,end);assert.ok(gate.includes('await network.join(event.detail)'));assert.match(gate,/await arena\.loadCustomArtworks\(world\.customArtworks,network\.base,\{preparing:true/);assert.doesNotMatch(gate,/renderer\.initTexture\(texture\)|prepareGalleryMedia|prepareInitialGallery/);assert.match(main,/background:true/);
  const worker=read('cloudflare/wanted-api.js');assert.ok(worker.includes("if(!isGM)throw Error('GM only')"));assert.ok(worker.includes('SELECT id FROM wanted_media WHERE id=? AND owner=?'));
 });
 

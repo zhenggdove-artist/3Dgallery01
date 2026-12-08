@@ -1,9 +1,13 @@
-// Full-game matched comparison. Only synthetic media and an ephemeral Worker.
-// Baseline serves exact V305 runtime modules, not an approximate feature toggle.
+// Full-game matched comparison with actual published fixtures in an ephemeral
+// Worker. The existing gallery is present before navigation/Ready; no test-only
+// warmup may hide the first turn of the candidate release.
+// Baseline serves exact V305 runtime modules.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createServer,request} from 'node:http';
 import {chromium,webkit} from 'playwright';
+import WebSocket from 'ws';
+import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 const engine=process.argv[2]||'chromium',upstream='http://127.0.0.1:8000',worker='http://127.0.0.1:8787',baselineSHA='6146c5687d19c507c3023981b1cea8cac55e0c00';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 for(let i=0;i<120;i++){try{if((await fetch(upstream)).ok&&(await fetch(worker+'/health')).ok)break;}catch{}await delay(500);}
@@ -22,7 +26,7 @@ const server=createServer((req,res)=>{
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(4173,'127.0.0.1',resolve);});
 const site='http://127.0.0.1:'+server.address().port;
 const browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({channel:'chrome',headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--disable-dev-shm-usage','--enable-webgl','--enable-unsafe-swiftshader']});
-const dims=[[3530,2527],[3695,2688],[2631,2616],...Array.from({length:9},()=>[1025,1025])];
+const dims=[[3530,2527],[3695,2688],[2631,2616],...Array.from({length:9},()=>[2048,2048])];
 const makeAssets=async()=>{
  const page=await browser.newPage();try{
   await page.route('**/v306-assets',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}));await page.goto(site+'/v306-assets');
@@ -32,6 +36,23 @@ const makeAssets=async()=>{
 };
 try{
  const blobs=await makeAssets();
+ // Fixture credentials are local to this disposable CI Worker; never use a
+ // production account or copy real exhibition data.
+ const post=async(path,body,token,mime='application/json')=>{const res=await fetch(worker+path,{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:mime==='application/json'?JSON.stringify(body):body,signal:AbortSignal.timeout(30000)});const out=await res.json();assert.equal(res.status,200,JSON.stringify(out));return out;};
+ const admin=await post('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'}),rows=[];
+ // Same authenticated spawn handshake as the existing artwork Worker smoke.
+ const socketURL=new URL('/api/socket',worker);socketURL.protocol='ws:';socketURL.searchParams.set('patch','2');socketURL.searchParams.set('token',admin.token);
+ const socket=new WebSocket(socketURL),wire=[];socket.on('message',raw=>wire.push(JSON.parse(String(raw))));
+ const until=async fn=>{const deadline=Date.now()+15000;while(!fn()){if(Date.now()>deadline)throw Error('Fixture spawn handshake timed out');await delay(10);}};
+ try{
+  await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
+  await until(()=>wire.some(m=>m.type==='welcome'));
+  socket.send(JSON.stringify({type:'state',data:{position:PLAYER_SPAWNS[admin.seat],rotation:0,animation:'idle',visible:true,seq:1}}));
+  await until(()=>wire.some(m=>m.type==='state-ack'&&m.data.seq===1));
+  const uploadWindow=Date.now();
+  for(let i=0;i<blobs.length;i++){if(i===8){console.log('V307 fixture: respecting existing 8 uploads/minute rate limit');await delay(Math.max(0,uploadWindow+61000-Date.now()));}const media=await post('/api/art-media',blobs[i],admin.token,'image/jpeg');const published=await post('/api/action',{action:'add-artwork',requestId:crypto.randomUUID(),artwork:{mediaId:media.id,title:'CI JPEG '+i,position:[(i%4-1.5)*4,2,-5-Math.floor(i/4)*4]}},admin.token);rows.push(published.artwork);}
+ }finally{socket.close();}
+ assert.equal(rows.length,12);const mediaIds=new Set(rows.map(r=>r.mediaId));
  let sequence=0;
  const run=async candidate=>{
   serveBaseline=!candidate;
@@ -41,31 +62,36 @@ try{
    const page=await context.newPage(),faults=[],crashes=[];
    page.on('pageerror',e=>faults.push(e.message));page.on('crash',()=>crashes.push('crash'));
    await context.addInitScript(()=>{Object.defineProperty(navigator,'platform',{value:'MacIntel'});Object.defineProperty(navigator,'maxTouchPoints',{value:5});localStorage.setItem('temple-backend-url','http://127.0.0.1:8787');});
-   let http=0;await context.route('**/api/art-media/v306-ci-*',route=>{const i=Number(new URL(route.request().url()).pathname.split('-').at(-1));http++;return route.fulfill({body:blobs[i],contentType:'image/jpeg',headers:{'Access-Control-Allow-Origin':'*'}});});
-   await page.goto(site+'/?renderDiag=1',{waitUntil:'domcontentloaded',timeout:120000});
+   let http=0;page.on('request',req=>{const path=new URL(req.url()).pathname;if(path.startsWith('/api/art-media/')&&mediaIds.has(decodeURIComponent(path.slice(15))))http++;});
+   const bootStarted=performance.now();await page.goto(site+'/?renderDiag=1',{waitUntil:'domcontentloaded',timeout:120000});
    try{await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,null,{timeout:240000});}catch(error){console.log('V306_STARTUP_FAILURE '+JSON.stringify(await page.evaluate(()=>({release:document.getElementById('entry-version')?.textContent,startup:window.templeStartupDiagnostics,loading:document.querySelector('#loading')?.textContent?.slice(0,1000),timings:window.templeLoadTimings,config:window.TEMPLE_CONFIG?.backendUrl,resources:performance.getEntriesByType('resource').slice(-15).map(r=>({name:r.name,duration:r.duration,responseStatus:r.responseStatus}))}))),JSON.stringify(faults));throw error;}
-   assert.match(await page.locator('#entry-version').textContent(),candidate?/V306/:/V305/,'test must boot the intended real release');
+   assert.match(await page.locator('#entry-version').textContent(),candidate?/V307/:/V305/,'test must boot the intended real release');
+   const bootMs=performance.now()-bootStarted,atReady=await page.evaluate(ids=>({mounted:ids.filter(id=>templeTest.arena.artworks.has(id)).length,stats:templeTest.arena.originalImageDiagnostics(),timings:window.templeLoadTimings}),rows.map(r=>r.id));
+   console.log('V307_ENTRY_READY '+JSON.stringify({candidate,bootMs,atReady,http}));
+   if(candidate){assert.equal(atReady.mounted,12,'all original fixtures must be mounted BEFORE guest/Google choice');assert.equal(atReady.stats.largeJPEG.gpuAndBlobOnly,12);assert.equal(atReady.stats.largeJPEG.estimatedNativeBytes,0);assert.equal(atReady.timings.galleryRender.failed,0);}
+   assert.equal(http,12,'one encoded download per fixture in initial Loading');
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' ready');
-   const name='JPEGCI'+(++sequence);await page.locator('#guest-form').waitFor({state:'visible',timeout:30000});await page.locator('#guest-name').fill(name);await page.locator('#guest-enter').click();
+   const joinStarted=performance.now(),name='JPEGCI'+(++sequence);await page.locator('#guest-form').waitFor({state:'visible',timeout:30000});await page.locator('#guest-name').fill(name);await page.locator('#guest-enter').click();
    await page.waitForFunction(()=>templeTest.controller()?.enabled&&window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&JSON.parse(window.render_game_to_text()).connected,null,{timeout:180000});
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' entered');
-   await page.evaluate(async()=>{
-    const t=templeTest,c=t.controller(),a=t.arena;
-    // Keep authoritative Worker traffic and the live frame loop. Inject only
-    // synthetic gallery rows into the actual client installation method.
-    const rows=Array.from({length:12},(_,i)=>({id:'v306-ci-root-'+i,title:'CI JPEG '+i,mediaId:'v306-ci-'+i,type:'image',mime:'image/jpeg',position:[(i%4-1.5)*4,2,-5-Math.floor(i/4)*4]}));
-    const load=a.loadCustomArtworks.bind(a);a.loadCustomArtworks=(records,base,options)=>load([...(records||[]).filter(r=>!r.id.startsWith('v306-ci-root-')),...rows],base,options);
-    c.cameraLocked=true;t.camera.position.set(0,3,12);t.camera.lookAt(0,2,-7);t.camera.updateMatrixWorld(true);
-    await a.loadCustomArtworks([],t.network.base);
-    const {artworkImageResidency}=await import('/src/artwork-surface.js');
-    window.v306Test={rows,stats:()=>a.originalImageDiagnostics(),textures:rows.map(r=>artworkImageResidency.get(a.artworks.get(r.id)))};
-    // Use the normal warm path to certify every fixture source, including
-    // offscreen ones, before the two matched timed routes.
-    await a.warmArtworkTextures(rows.map(r=>a.artworks.get(r.id)));
-    if(a.largeArtworkUploads)a.largeArtworkUploads.maintain();
+   const joinMs=performance.now()-joinStarted;
+   await page.evaluate(()=>{const t=templeTest,c=t.controller();c.cameraLocked=true;t.camera.position.set(0,3,12);t.camera.lookAt(0,2,-7);t.camera.updateMatrixWorld(true);});
+   // First camera turn occurs before manual warmup or waiting for legacy
+   // background installation; capture submission gaps and live owner counts.
+   const firstTurn=await page.evaluate(async()=>{
+    const t=templeTest,d=templeRenderDiagnostics,cam=t.camera,samples=[];for(let i=0;i<8;i++){cam.lookAt((i%2?1:-1)*7,2,-7);cam.updateMatrixWorld(true);const start=d.runtime().lastSuccessfulSubmissionAt,deadline=performance.now()+20000;while(d.runtime().lastSuccessfulSubmissionAt===start){if(performance.now()>deadline)throw Error('First camera turn stalled');await new Promise(requestAnimationFrame);}samples.push(d.runtime().lastSuccessfulSubmissionAt-start);}
+    samples.sort((a,b)=>a-b);return {p95:samples.at(-1),over50:samples.filter(v=>v>50).length,stats:t.arena.originalImageDiagnostics()};
    });
-   await page.waitForFunction(candidate=>!candidate||v306Test.stats().largeJPEG.gpuAndBlobOnly===12,candidate,{timeout:90000});
-   console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' gallery-warm');
+   if(candidate){assert.equal(firstTurn.stats.largeJPEG.uploads,atReady.stats.largeJPEG.uploads,'no first-view GPU upload');assert.equal(firstTurn.stats.largeJPEG.decodes,atReady.stats.largeJPEG.decodes,'no first-view JPEG decode');}
+   await page.waitForFunction(ids=>ids.every(id=>templeTest.arena.artworks.has(id)),rows.map(r=>r.id),{timeout:180000});
+   await page.evaluate(async({rows,candidate})=>{
+    const a=templeTest.arena;const {artworkImageResidency}=await import('/src/artwork-surface.js');
+    window.v306Test={rows,stats:()=>a.originalImageDiagnostics(),textures:rows.map(r=>artworkImageResidency.get(a.artworks.get(r.id)))};
+    // Legacy baseline is warmed ONLY AFTER the unmodified first-turn probe
+    // so the later steady-route comparison has equal mounted content.
+    if(!candidate)await a.warmArtworkTextures(rows.map(r=>a.artworks.get(r.id)));
+   },{rows,candidate});
+   console.log('V307_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' gallery-present');
    const initial=await page.evaluate(()=>({stats:v306Test.stats(),buffer:[templeTest.renderer.domElement.width,templeTest.renderer.domElement.height],quality:JSON.parse(render_game_to_text()).render.graphicsQuality}));
    const route=async(name,x,z)=>page.evaluate(async({x,z})=>{
     const t=templeTest,d=templeRenderDiagnostics,cam=t.camera,s=t.performanceSamples;
@@ -92,14 +118,14 @@ try{
     return {iceActive,fireActive};
    });
    const final=await page.evaluate(()=>({stats:v306Test.stats(),runtime:templeRenderDiagnostics.runtime(),renderFaults:templeRenderDiagnostics.renderFaults,contextLosses:templeRenderDiagnostics.contextLosses,glError:templeTest.renderer.getContext().getError()}));
-   console.log('V306_GAME_RESULT '+JSON.stringify({candidate,initial,final,centre,periphery,combat,http,faults,crashes}));
+   console.log('V306_GAME_RESULT '+JSON.stringify({candidate,bootMs,joinMs,atReady,firstTurn,initial,final,centre,periphery,combat,http,faults,crashes}));
    assert.deepEqual(faults,[]);assert.deepEqual(crashes,[]);assert.equal(final.renderFaults,0);assert.equal(final.contextLosses,0);assert.equal(final.glError,0);assert.ok(combat.iceActive&&combat.fireActive,JSON.stringify(combat));assert.equal(http,12,'one HTTP request per unique fixture media');
    if(candidate){assert.equal(initial.stats.largeJPEG.gpuAndBlobOnly,12);assert.equal(initial.stats.largeJPEG.estimatedNativeBytes,0);assert.equal(final.stats.largeJPEG.uploads,initial.stats.largeJPEG.uploads);assert.equal(final.stats.largeJPEG.decodes,initial.stats.largeJPEG.decodes);}
-   await page.evaluate(()=>templeTest.network.close());return {initial,final,centre,periphery,combat,http};
+   await page.evaluate(()=>templeTest.network.close());return {bootMs,joinMs,atReady,firstTurn,initial,final,centre,periphery,combat,http};
   }finally{await context.close();}
  };
  const base=await run(false),next=await run(true);assert.deepEqual(next.initial.buffer,base.initial.buffer);assert.equal(next.initial.quality,base.initial.quality);
  const worse=(a,b)=>['centre','periphery'].some(k=>b[k].p95>a[k].p95*1.25&&b[k].p95-a[k].p95>10);
  let reversed=null;if(worse(base,next)){const c=await run(true),b=await run(false);reversed={base:b,next:c};assert.equal(worse(b,c),false,'repeatable game submission p95 regression');}
- console.log('V306_GAMEPLAY='+JSON.stringify({engine,base,next,reversed}));
+ console.log('V307_GAMEPLAY='+JSON.stringify({engine,base,next,reversed}));
 }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

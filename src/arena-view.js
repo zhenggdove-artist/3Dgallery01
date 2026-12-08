@@ -373,10 +373,11 @@ export class TempleArena{
       // Restore V164's shader prewarm for video artworks, without making it an entry requirement.
       const layout=layouts?.[record.id],d=root.userData;d.titleOverride=layout?.title;d.authorOverride=layout?.author;
       if(layout){root.position.fromArray(layout.position||record.position);root.rotation.set(...(layout.rotation||[0,0,0]));root.scale.fromArray(layout.scale||[1,1,1]);applyArtworkAppearance(root,layout.appearance);}
-      if(preparing){try{await this.warmCustomArtwork(root);}catch(error){disposeArtworkRoot(root);throw error;}}
+      // Complete texture preparation before publishing the root, even when
+      // offscreen. Never defer first native upload to a camera reversal.
+      const image=artworkImageResidency.get(root);
+      if(preparing||(this.artworkCamera&&(useStablePaintPixels()||touch)&&image)){try{await this.warmCustomArtwork(root,{entry:preparing});}catch(error){disposeArtworkRoot(root);throw error;}}
       else if(video&&this.artworkCamera&&this.renderer.compileAsync){try{if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
-      const image=artworkImageResidency.get(root),depth=root.userData.depthParts;
-      if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)){try{const generation=this.largeArtworkUploads.generation;const uploaded=await this.largeArtworkUploads.upload(image);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('JPEG installation upload unconfirmed');}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
       if(!current()){disposeArtworkRoot(root);return;}
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);globalThis.templeIphoneDiag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);
      };
@@ -403,19 +404,19 @@ export class TempleArena{
    if(preparing){let failed=0;await Promise.allSettled(jobs.map(job=>Promise.resolve(job).then(()=>onProgress(++preparedCount,count,failed),error=>{failed++;onProgress(preparedCount,count,failed);throw error;})));if(this.renderer.getContext().isContextLost())throw Error('Graphics context lost during gallery preparation; reload to recover');return {total:count,prepared:preparedCount,failed};}
    else await Promise.all(jobs);
   }
-  async warmCustomArtwork(root){
+  async warmCustomArtwork(root,{entry=false}={}){
    const renderer=this.renderer,camera=this.artworkCamera;if(!camera)return;
    if(renderer.getContext().isContextLost())throw Error('Graphics context interrupted during gallery preparation');
    // Compile real material variants against the actual scene, and upload each
    // original texture once, including labels, GIF first frames and models.
    if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await renderer.compileAsync(root,camera,this.scene);
-   // A distant offscreen image may otherwise fill the Apple GPU before entry.
-   // Reuse the existing exact bounds and residency distance, not a new cap.
-   const depth=root.userData.depthParts;
-   if(useStablePaintPixels()&&depth&&artworkDepthFar(root,depth,residencyView(camera,75)))return;
    const textures=new Set();root.traverse(node=>{for(const mat of Array.isArray(node.material)?node.material:node.material?[node.material]:[])for(const value of Object.values(mat))if(value?.isTexture)textures.add(value);});
-   for(const texture of textures){const image=artworkImageResidency.get(root);if(largeArtworkMember(image)&&image.texture===texture){await this.largeArtworkUploads.upload(image);}else{renderer.initTexture(texture);if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);}}
-   if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);
+   const image=artworkImageResidency.get(root),large=largeArtworkMember(image);
+   // One completion fence for this owner, not one for every label/map plus
+   // a second fence for the same JPEG. Other textures are submitted first.
+   for(const texture of textures)if(!large||image.texture!==texture)renderer.initTexture(texture);
+   if(large){if(!await this.largeArtworkUploads.upload(image,{forceFence:textures.size>1}))throw Error('JPEG installation upload unconfirmed');if(entry)this.largeArtworkUploads.maintain(null,1);}
+   else if(useStablePaintPixels()&&textures.size)await awaitNativeWarmGpu(renderer);
   }
   setPlayerAnimation(root,name){const data=root?.userData;if(!data?.actions||data.current===name)return;const next=data.actions[name]||data.actions.idle,current=data.actions[data.current];current?.fadeOut(.1);if(next){next.setLoop(name==='jump'?THREE.LoopOnce:THREE.LoopRepeat);next.clampWhenFinished=name==='jump';next.reset().fadeIn(.1).play();}data.current=name;}
   sync(world,players=[]){
@@ -748,9 +749,9 @@ export class TempleArena{
     // so a first turn does not synchronously upload several full-size maps.
     await new Promise(resolve=>setTimeout(resolve,0));
     if(this.renderer.getContext().isContextLost())break;
-    if(image.dormant){if(largeArtworkMember(image))await ensureOriginalImageSource(texture.source);wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}if(largeArtworkMember(image)){await this.largeArtworkUploads.upload(image);}else this.renderer.initTexture(texture);
-    // Complete the native upload before staging the next full-size image on WebKit.
-    if(useStablePaintPixels())await awaitNativeWarmGpu(this.renderer);
+    if(image.dormant){if(largeArtworkMember(image))await ensureOriginalImageSource(texture.source);wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}if(largeArtworkMember(image)){if(!await this.largeArtworkUploads.upload(image))break;}else{this.renderer.initTexture(texture);
+     // Complete the native upload before staging the next image on WebKit.
+     if(useStablePaintPixels())await awaitNativeWarmGpu(this.renderer);}
     uploaded.add(texture);
    }
    return uploaded.size;
@@ -779,6 +780,10 @@ export class TempleArena{
      tickGif(gif,now,visible||!!d.editing);continue;
     }
     const image=artworkImageResidency.get(root);if(!image)continue;
+    // A complete immutable GPU-only source requires neither a distance
+    // check nor per-part world transform for retirement on every frame.
+    // Context/version invalidation still takes the recovery branch below.
+    if(largeArtworkMember(image)&&!image.texture.source.data&&!this.largeArtworkUploads.needsVisibility(image))continue;
     const p=d.depthParts;
     let far=false;
     if(!d.editing&&p){
