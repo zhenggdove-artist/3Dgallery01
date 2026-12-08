@@ -76,6 +76,7 @@ try{
   await page.waitForFunction(()=>!document.querySelector('[data-google-login]')?.disabled,null,{timeout:20000});
   assert.equal(await page.locator('#entry').isVisible(),true,'no automatic entry before choosing Google account');
   assert.equal(joins.length,0,'cached Firebase state must not silently send /api/join');
+  assert.equal(await page.evaluate(()=>window.templeLoadTimings.galleryRender),undefined,'No custom artwork GPU preparation before Google account choice');
   await page.locator('[data-google-login]').click();
   await page.waitForFunction(()=>window.__ciPopupCalls===1,{},{timeout:10000});
   assert.equal(await page.evaluate(()=>window.__ciGooglePrompt),'select_account');

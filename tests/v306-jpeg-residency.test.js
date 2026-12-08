@@ -66,3 +66,11 @@ test('confirmed release is bounded on a forced maintenance deadline and waits fo
  unpin();f.uploads.maintain(null,1);assert.equal(f.source.data,null);
  releaseOriginalImageSource(f.source);releaseOriginalImageSource(second);removeOriginalImageMember(b);releaseOriginalImageSource(g.source);
 });
+
+ test('RGBA8 estimate counts full mip levels and handles, not just detached CPU pixels',async()=>{
+  const {rgba8TextureBytes}=await import('../src/artwork-image-residency.js');
+  assert.equal(rgba8TextureBytes(4,2,true),44);assert.equal(rgba8TextureBytes(4,2,false),32);
+  const f=await fixture(),a=f.add();await f.uploads.upload(a);f.uploads.maintain();const root={};
+  const j=originalImageResidencyStats([root],new Map([[root,a]])).largeJPEG;
+  assert.equal(j.estimatedNativeBytes,0);assert.equal(j.residentGPUHandles,1);assert.equal(j.estimatedResidentRGBA8Bytes,rgba8TextureBytes(2048,2048,true));releaseOriginalImageSource(f.source);
+ });

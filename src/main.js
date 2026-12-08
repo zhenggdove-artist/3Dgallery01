@@ -416,7 +416,9 @@ async function completeFirebaseLogin(firebaseIdToken){
   // Preserve the previously proven profile->join flow for existing GM/players.
   // Never auto-join from an old stored Firebase session on page load.
   ui.setFirebaseLoginStatus(false,'Verifying Google account…');
+  iphoneDiag?.mark('auth-profile-start',renderer.info.memory.textures,renderer.info.memory.geometries);
   const account=await network.firebaseProfile(firebaseIdToken);
+  iphoneDiag?.mark('auth-profile-done',Number(!!account.existing),renderer.info.memory.textures);
   if(joined)return;
   if(account.existing&&account.profile){
     // Re-enable account selection in case joining fails, so the GM or any
@@ -452,8 +454,9 @@ ui.addEventListener('firebase-login',async()=>{
     // Firebase SDK is preloaded before clicking the button, keeping the popup
     // tied to the original user gesture on iOS Safari.
     // A failed game connection must not open another Google account chooser.
-    iphoneDiag?.mark('auth-click');
+    iphoneDiag?.mark('auth-click',renderer.info.memory.textures,renderer.info.memory.geometries,arena.artworks.size);
     const token=ui.firebaseIdToken||await signInWithGoogle();
+    iphoneDiag?.mark('auth-token-ready',renderer.info.memory.textures,renderer.info.memory.geometries);
      ui.confirmGoogleIdentity(token);
      await completeFirebaseLogin(token);
   }catch(error){
@@ -505,11 +508,11 @@ ui.addEventListener('join',async event=>{
    if(!assetsReady)return ui.joinError('Temple assets are still loading');iphoneDiag?.mark('join-start');audio.unlock(false);ui.joinBusy(true);try{network.setBackend(event.detail.backendUrl);
     if(event.detail.firebaseIdToken)ui.setFirebaseLoginStatus(false,'Account verified. Connecting to room…');
     const data=await network.join(event.detail);iphoneDiag?.mark('room-data',data.world?.customArtworks?.length||0,data.world?.plants?.length||0);registerCustomWings(data.world?.customWings);arena.world=data.world;self=data.self;world=data.world;players=data.players||[];
-    iphoneDiag?.mark('room-install-start');joined=true;lastHealVisualAt=0;ui.self=data.self;createLocalPlayer(data);syncPlayers();syncWorld();
+    iphoneDiag?.mark('room-install-start');joined=true;lastHealVisualAt=0;ui.self=data.self;createLocalPlayer(data);iphoneDiag?.mark('room-local-player',renderer.info.memory.textures,renderer.info.memory.geometries);syncPlayers();iphoneDiag?.mark('room-players-ready',players.length,renderer.info.memory.textures);syncWorld();iphoneDiag?.mark('room-world-ready',renderer.info.memory.textures,renderer.info.memory.geometries);
     if(self?.role==='fighter'&&!network.spawnConfirmed)network.sendState(controller.state());
     if(event.detail.firebaseIdToken)ui.setFirebaseLoginStatus(false,'Account verified. Preparing room…');
     iphoneDiag?.mark('room-vhs-start');try{await arena.adventure.prepareEntryPlants(camera);arena.prepareRoomArtworks();await warmPlayableScene();}catch(error){iphoneDiag?.mark('room-vhs-failed');console.warn('Room shader preparation incomplete',error);}
-    roomSceneReady=true;ui.enter({...data,self,world,players});iphoneDiag?.mark('room-entered');stopWantedFrame(document.querySelector('#entry .temple-entry-card'));audio.startMusic();
+    iphoneDiag?.mark('room-render-ready',renderer.info.memory.textures,renderer.info.memory.geometries);roomSceneReady=true;ui.enter({...data,self,world,players});iphoneDiag?.mark('room-entered');stopWantedFrame(document.querySelector('#entry .temple-entry-card'));audio.startMusic();
     void arena.loadCustomArtworks(world.customArtworks,network.base,{background:true,layouts:world.artworkLayout}).catch(error=>ui.toast(error.message));
     void resumeWingCheckout(network,ui);
     // Chat starts empty on every login; only post-login realtime messages appear.
