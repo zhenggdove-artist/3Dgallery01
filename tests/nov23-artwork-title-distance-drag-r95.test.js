@@ -7,7 +7,7 @@ import {createInitialWorld,setArtworkLayout} from '../src/shared/temple-rules.js
 import {PLATFORMS} from '../src/shared/arena.js';
 import {ArtworkEditor,LABEL_LONG_PRESS_MS,labelLocalDeltaFromScreen} from '../src/artwork-editor.js';
 import {editorPanelMarkup} from '../src/art-editor-panel.js';
-import {addArtworkTitlePlate,titleOpacityByDistance,updateArtworkTitleVisibility} from '../src/artwork-surface.js';
+import {addArtworkTitlePlate,titleOpacityByDistance,updateArtworkTitleVisibility,titleDistanceToAvatar} from '../src/artwork-surface.js';
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 
 const fakeDocument=()=>({
@@ -166,3 +166,16 @@ test('in-world label drag surface remains below 8 interactive corner/mid-edge ha
  assert.match(css,/#art-label-handles \.label-handle/);
  assert.match(read('src/arena-view.js'),/updateArtworkTitleVisibility\(root,viewerRoot\?\.position\)/);
 });
+
+
+test('title distance uses the exact original absolute decomposed scales under nested transforms',()=>withRoot(root=>{
+ const plate=root.userData.titlePlate,text=plate.userData.textSprite,host=new THREE.Group();host.add(root);
+ const viewer=new THREE.Vector3(4,-2,5),pos=new THREE.Vector3(),scale=new THREE.Vector3(),textScale=new THREE.Vector3(),q=new THREE.Quaternion();
+ for(const [x,y,z] of [[1,2,3],[-2,3,1],[.1,-.3,2],[3,1,-2]]){
+  host.scale.set(x,y,z);host.rotation.set(.31,.6,.24);root.rotation.set(.6,.3,.2);root.position.set(2,3,4);
+  plate.updateWorldMatrix(true,false);plate.matrixWorld.decompose(pos,q,scale);text.updateWorldMatrix(false,false);text.matrixWorld.decompose(new THREE.Vector3(),q,textScale);
+  const w=Math.max(Math.abs(scale.x),Math.abs(textScale.x))*.5,h=Math.max(Math.abs(scale.y),Math.abs(textScale.y))*.5;
+  const expected=Math.hypot(Math.max(0,Math.hypot(pos.x-viewer.x,pos.z-viewer.z)-w),Math.max(0,pos.y-h-(viewer.y+1.6),viewer.y-(pos.y+h)));
+  assert.equal(titleDistanceToAvatar(plate,viewer),expected);
+ }
+}));

@@ -64,7 +64,8 @@ export function artworkDepthVisible(root,p,frustum){
  // The original OR predicate short-circuits. Do not update transforms for
  // invisible parts or parts after a visible hit; the renderer updates them
  // normally if needed for drawing. Exact same sphere/frustum tests and order.
- for(const part of [p.front,p.back,p.side]){
+ for(let i=0;i<3;i++){
+  const part=i===0?p.front:i===1?p.back:p.side;
   if(!part.visible)continue;
   part.updateWorldMatrix(part.parent!==root,false);
   if(frustum.intersectsObject(part))return true;
@@ -76,7 +77,8 @@ export function artworkDepthVisible(root,p,frustum){
 // rootReady avoids repeating the root transform after the visibility test.
 export function artworkDepthFar(root,p,view,rootReady=false){
  if(!rootReady)root.updateWorldMatrix(true,false);
- for(const part of [p.front,p.back,p.side]){
+ for(let i=0;i<3;i++){
+  const part=i===0?p.front:i===1?p.back:p.side;
   part.updateWorldMatrix(part.parent!==root,false);
   if(!farMesh(part,view,12,true))return false;
  }

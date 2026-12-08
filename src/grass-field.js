@@ -342,7 +342,7 @@ class GrassVisibility{
   // visibility or density change; any newly visible tile is included NOW.
   // Limit speculative triangles to 10% of required instances.
   let covered=needed;
-  if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length;i++){
+  if(guard&&needed>0){const limit=needed*1.10;for(let i=0;i<this.boxes.length&&covered<limit;i++){
    const tile=this.boxes[i];if(!this.next[i]&&covered+tile.count<=limit&&guard.intersectsBox(tile.box)&&(!fade||tileWithinMeadowRange(tile,fade.x,fade.z,fade.radius))){this.next[i]=1;covered+=tile.count;}
   }}
   let changed=false;for(let i=0;i<this.active.length;i++)if(this.active[i]!==this.next[i]){changed=true;break;}
@@ -372,8 +372,12 @@ class GrassVisibility{
   const {camera,pixelHeight,uniforms}=context,e=camera.matrixWorldInverse.elements,scale=Math.abs(camera.projectionMatrix.elements[5])*pixelHeight*.5;
   const error=this.geometry.userData.lodErrorFactor*(.42*uniforms.uPlantWidth.value+.34*uniforms.uWindStrength.value*this.maxT**2)+.025*uniforms.uPlantWidth.value;
   let changed=false;
+  // Pushed tiles always use the near mesh. No projected-size calculation
+  // is needed; both LOD branches already reject every influenced tile.
+  const positiveX=e[2]>=0,positiveY=e[6]>=0,positiveZ=e[10]>=0;
   for(let i=0;i<this.boxes.length;i++){const tile=this.boxes[i];if(!this.active[i]||!tile.selected.length)continue;
-   const b=tile.box,depth=-(e[2]*(e[2]>=0?b.max.x:b.min.x)+e[6]*(e[6]>=0?b.max.y:b.min.y)+e[10]*(e[10]>=0?b.max.z:b.min.z)+e[14]);
+   if(tile.pushes){if(tile.lod!==0){tile.lod=0;changed=true;}continue;}
+   const b=tile.box,depth=-(e[2]*(positiveX?b.max.x:b.min.x)+e[6]*(positiveY?b.max.y:b.min.y)+e[10]*(positiveZ?b.max.z:b.min.z)+e[14]);
    // Retain the original near mesh and every player-influenced tile. A
    // subpixel projected error with hysteresis selects only distant geometry.
    const use=this.grouped?scale>0&&useMeadowPatch(depth,tile.maxHeight*this.maxT*uniforms.uGrassLength.value*scale/Math.max(1,depth),tile.pushes,!!tile.lod):Number.isFinite(scale)&&scale>0&&depth>45&&!tile.pushes&&error*scale*1.35/depth<=(tile.lod ? .9 : .65);
