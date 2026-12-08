@@ -184,6 +184,14 @@ const GRASS_TILE=24,GRASS_BOUND_PAD=13;
 // Mobile middle-distance representation: one wider clump stands for four.
 // The near field and every player-influenced tile retain original geometry.
 export const MEADOW_PATCH_RATIO=4,MEADOW_PATCH_WIDTH=2.4;
+// Retain the previous far-stream address whenever it still fits. Slack is
+// existing unused capacity, not an additional CPU/GPU allocation.
+export function meadowFarOffset(capacity,near,far,previous){
+ if(!far)return capacity;
+ if(previous>=near&&previous+far<=capacity)return previous;
+ const slack=capacity-near-far,headroom=Math.floor(Math.min(far,slack/2)/6)*6;
+ return capacity-far-headroom;
+}
 export function meadowPatchSpan(span){return span.subarray(0,Math.ceil(span.length/6/MEADOW_PATCH_RATIO)*6);}
 export function useMeadowPatch(depth,projectedHeight,pushes,previous=false){return !pushes&&Number.isFinite(depth)&&Number.isFinite(projectedHeight)&&depth>(previous?30:35)&&projectedHeight<=(previous?45:38);}
 export const MEADOW_COUNTS=Object.freeze({mobile:37500,desktop:97500,outerMobile:110000,outerDesktop:250000});
@@ -394,7 +402,7 @@ class GrassVisibility{
   if(this.stable){
    const far=this.farSpans;far.length=0;let farSize=0;
    if(this.lod)for(let i=0;i<boxes.length;i++)if(active[i]&&boxes[i].selected.length&&boxes[i].lod){const span=this.grouped?boxes[i].patch:boxes[i].selected;far.push(span);farSize+=span.length;}
-   farOffset=buffer.array.length-farSize;
+   farOffset=meadowFarOffset(buffer.array.length,near,farSize,this.farStream.start);
    this.nearStream.pack(buffer,next,0,this.dirtyRanges,this.stats);
    this.farStream.pack(buffer,far,farOffset,this.dirtyRanges,this.stats);
    flushStableRanges(buffer,this.dirtyRanges,this.stats);total=near+farSize;

@@ -17,7 +17,7 @@ import {cityGroundHeight,cityBlocked,structureSignSpecs,signWorldPosition} from 
 import {DisplayPlatforms} from './display-platforms.js';
 import {artworkPosition,artworkLanding,artworkRenderFlight} from './shared/artwork-flight.js';
 import {artworkDefinitions,artworkPickupReach,ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
-import {addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,updateArtworkTitleVisibility,disposeArtworkRoot,artworkImageResidency} from './artwork-surface.js';
+import {addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency} from './artwork-surface.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
@@ -759,6 +759,7 @@ export class TempleArena{
   }
   updateImageResidency(view,now,manager=null){
    for(const root of this.artworks.values()){
+    updateArtworkTitleResidency(root,now,manager);
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
     if(video){const p=d.depthParts,eligible=root.visible&&!document.hidden&&p;const visible=eligible&&artworkDepthVisible(root,p,view.frustum);updateArtworkVideoFrame(video,!!visible,manager);retireArtworkVideoScratch(video,now,manager,!visible&&(!eligible||artworkDepthFar(root,p,view,true)));continue;}
     if(gif){

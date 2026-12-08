@@ -1,4 +1,4 @@
-import {installManagedShaderCompilation} from './managed-shader-compilation.js';
+import {acquireAuxiliaryRenderer,releaseAuxiliaryRenderer} from './auxiliary-renderer.js';
 import {disposeOwnedVisual,renderOwnerKind} from './shared-render-resources.js';
 import * as THREE from 'three';
 import {makeHeldWeapon} from './reletter/held-weapons.js';
@@ -329,15 +329,13 @@ export function cropCreatureOutfitPortrait(source){
 export function releaseIdleItemPreviewRenderer(){if(!pending.size&&!warmingPreviews){clearTimeout(previewIdleTimer);releasePreviewRenderer();}}
 function releasePreviewRenderer(){
  if(!renderer)return;
- const surface=renderer.domElement;
- renderer.dispose();renderer.forceContextLoss();surface.width=surface.height=0;globalThis.templeIphoneDiag?.rare('preview-context-release');
+ releaseAuxiliaryRenderer(renderer);globalThis.templeIphoneDiag?.rare('preview-context-release');
  renderer=null;scene=null;camera=null;
 }
 async function renderPreview(item){
  if(renderer?.getContext().isContextLost())releasePreviewRenderer();
  if(!renderer){
-  globalThis.templeIphoneDiag?.rare('preview-context-start');renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});globalThis.templeIphoneDiag?.rare('preview-context-created');
-  installManagedShaderCompilation(renderer);
+  globalThis.templeIphoneDiag?.rare('preview-context-start');renderer=acquireAuxiliaryRenderer();globalThis.templeIphoneDiag?.rare('preview-context-created');
   renderer.setSize(192,192);renderer.setPixelRatio(1);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   scene=new THREE.Scene();scene.add(new THREE.HemisphereLight(0xffffff,0x786c86,2));

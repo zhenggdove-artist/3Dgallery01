@@ -35,7 +35,17 @@ try{
    renderer.render(after,skyCamera);gl.readPixels(0,0,390,220,gl.RGBA,gl.UNSIGNED_BYTE,q);
    for(let i=0;i<pixels.length;i++){const d=Math.abs(pixels[i]-q[i]);if(d)skyChanged++;skyMax=Math.max(skyMax,d);}
   }
-  aSky.dispose();bSky.dispose();renderer.dispose();renderer.forceContextLoss();return {worst,max,skyMax,skyChanged};
+  aSky.dispose();bSky.dispose();
+  const {acquireAuxiliaryRenderer,releaseAuxiliaryRenderer,renderAuxiliaryPortrait}=await import('/src/auxiliary-renderer.js');
+  const portraitScene=new T.Scene(),portraitCamera=new T.Camera();portraitScene.add(new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:0x5634af})));
+  const original=new T.WebGLRenderer({alpha:false,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power'});original.setSize(128,160,false);original.setClearColor(0xf5f4f7,1);original.render(portraitScene,portraitCamera);
+  const originalCanvas=document.createElement('canvas'),copy=document.createElement('canvas');originalCanvas.width=128;originalCanvas.height=160;const ctx=originalCanvas.getContext('2d',{alpha:false});ctx.drawImage(original.domElement,0,0);
+  const shared=acquireAuxiliaryRenderer();shared.setSize(192,192,false);renderAuxiliaryPortrait(portraitScene,portraitCamera,copy,128,160,1);
+  const same=acquireAuxiliaryRenderer()===shared;releaseAuxiliaryRenderer(shared);
+  const expected=ctx.getImageData(0,0,128,160).data,actual=copy.getContext('2d').getImageData(0,0,128,160).data;let portraitMax=0;
+  for(let i=0;i<expected.length;i++)portraitMax=Math.max(portraitMax,Math.abs(expected[i]-actual[i]));
+  const restored=shared.domElement.width===192&&shared.domElement.height===192;releaseAuxiliaryRenderer(shared);original.dispose();original.forceContextLoss();
+  renderer.dispose();renderer.forceContextLoss();return {worst,max,skyMax,skyChanged,portraitMax,same,restored};
  });
- console.log('V218_VHS_PARITY='+JSON.stringify(result));assert.ok(result.worst<.01&&result.max<=2);assert.equal(result.skyChanged,0,'sky branch optimization must preserve every pixel');
+ console.log('V218_VHS_PARITY='+JSON.stringify(result));assert.ok(result.worst<.01&&result.max<=2);assert.equal(result.skyChanged,0,'sky branch optimization must preserve every pixel');assert.equal(result.portraitMax,0,'shared auxiliary context must preserve opaque portrait pixels');assert.equal(result.same,true);assert.equal(result.restored,true);
 }finally{await browser.close();}

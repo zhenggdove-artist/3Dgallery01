@@ -1,11 +1,12 @@
 import {cachedArtworkResponse,acquireCachedArtworkVideoURL,acquireArtworkAsset,releaseArtworkAssets} from './artwork-media-cache.js';
-import {snapshotLabelTexture} from './paint-texture-source.js';
+import {snapshotLabelTexture,packColdLabelPixels,unpackColdLabelPixels} from './paint-texture-source.js';
+import {updateResidency} from './render-residency.js';
 import {loadGifArtwork,artworkGifOwners,releaseGifArtwork} from './artwork-gif-view.js';
 import {createArtworkVideo,releaseArtworkVideo} from './artwork-video-view.js';
 import * as THREE from 'three';
 import {registerRenderOwner,renderOwnerKind,releaseWearable} from './shared-render-resources.js';
 import {artworkAppearanceDefaults,LABEL_STYLE_DEFAULTS} from './shared/artwork-library.js';
-const artworkAnimations=new WeakMap();
+const artworkAnimations=new WeakMap(),coldTitleStates=new WeakMap();
 export const artworkImageResidency=new WeakMap();
 export function releaseArtworkAnimation(root){const record=artworkAnimations.get(root);if(!record)return;const {arena,mixer,model}=record;mixer.stopAllAction();mixer.uncacheRoot(model);const i=arena.mixers.indexOf(mixer);if(i>=0)arena.mixers.splice(i,1);artworkAnimations.delete(root);}
 // Merge only contiguous collinear boundaries, retaining exact shape and UV.
@@ -86,6 +87,8 @@ export function updateArtworkTitleVisibility(root,viewerPosition,force=false){
   titleOpacityByDistance(distance,appearance?.labelRevealDistance,appearance?.labelNearFadeDistance,appearance?.labelNearMinOpacity,titleDistanceToAvatar(plate,viewerPosition));
  // Zero opacity sprites still enter Three's render lists and issue draws.
  // The full plate and lettering remain resident and immediately reappear.
+ // Restore exactly the original native pixels before the first visible draw.
+ if(alpha>0)wakeArtworkTitlePixels(plate);
  plate.visible=alpha>0;
  if(plate.material.opacity!==alpha)plate.material.opacity=alpha;
  const text=plate.userData.textSprite;
@@ -161,7 +164,7 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
   root.userData.titlePlateSignature=signature;return prior;
  }
  if(prior){
-  prior.removeFromParent();
+  coldTitleStates.delete(prior);prior.removeFromParent();
   prior.traverse(node=>{const tex=node.material?.map;const image=tex?.image;tex?.dispose();if(tex?.isCanvasTexture&&image){image.width=image.height=0;}else if(tex?.isDataTexture&&image){image.data=null;}node.material?.dispose();});
   delete root.userData.titlePlate;
  }
@@ -232,8 +235,25 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
  return sprite;
 }
 
+function wakeArtworkTitlePixels(plate){
+ const state=coldTitleStates.get(plate);if(!state?.packed)return;
+ state.texture.image.data=unpackColdLabelPixels(state.packed,state.bytes);state.texture.needsUpdate=true;state.packed=null;state.dormant=false;state.farSince=null;
+}
+export function updateArtworkTitleResidency(root,now,manager){
+ const plate=root?.userData?.titlePlate,texture=plate?.userData.textSprite?.material?.map;
+ if(!texture?.isDataTexture)return;
+ let state=coldTitleStates.get(plate);
+ if(!state){if(plate.visible||!texture.image?.data)return;state={texture,bytes:texture.image.data.byteLength,packed:null,dormant:false,farSince:null,unpackable:false};coldTitleStates.set(plate,state);}
+ if(state.unpackedNever)return;
+ const far=!plate.visible&&!root.userData.editing;
+ if(!far){manager?.cancelSceneRetirement?.(state);wakeArtworkTitlePixels(plate);state.farSince=null;return;}
+ if(state.unpackedNever)return;
+ const actions=state.actions??={retire:()=>{const packed=packColdLabelPixels(texture.image.data);if(!packed){state.unpackedNever=true;return;}texture.dispose();state.packed=packed;texture.image.data=null;},wake:()=>wakeArtworkTitlePixels(plate),live:()=>root.userData.titlePlate===plate&&!plate.visible&&!root.userData.editing};
+ updateResidency(state,true,now,actions.retire,actions.wake,true,manager,'artworkLabel',actions.live);
+}
 export function releaseArtworkTitlePixels(root){
  const plate=root?.userData?.titlePlate;if(!plate)return;
+ coldTitleStates.delete(plate);
  plate.traverse(o=>{const t=o.material?.map;if(t?.isCanvasTexture&&t.image){t.image.width=t.image.height=0;}else if(t?.isDataTexture&&t.image){t.image.data=null;}});
 }
 
