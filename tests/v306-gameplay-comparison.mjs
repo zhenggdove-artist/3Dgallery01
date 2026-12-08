@@ -19,7 +19,7 @@ const server=createServer((req,res)=>{
  if(serveBaseline&&old.has(path)){const body=Buffer.from(old.get(path));res.writeHead(200,{'Content-Type':path.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Content-Length':body.length,'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'cross-origin'});res.end(body);return;}
  const proxy=request(upstream+req.url,{method:req.method,headers:{...req.headers,host:'127.0.0.1:8000'}},response=>{res.writeHead(response.statusCode,response.headers);response.pipe(res);});proxy.on('error',error=>{if(!res.headersSent)res.writeHead(502);res.end(String(error));});req.pipe(proxy);
 });
-await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(4173,'127.0.0.1',resolve);});
 const site='http://127.0.0.1:'+server.address().port;
 const browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({channel:'chrome',headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--disable-dev-shm-usage','--enable-webgl','--enable-unsafe-swiftshader']});
 const dims=[[3530,2527],[3695,2688],[2631,2616],...Array.from({length:9},()=>[1025,1025])];
