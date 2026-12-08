@@ -1,5 +1,7 @@
 import {readArtworkPrefix} from './artwork-prepared-preview.js';
 import {prepareEncodedArtworkOnce} from './artwork-upload-task.js';
+import {compileArtworkRender,publishArtworkRender} from './artwork-render-compiler.js';
+import {RENDER_TYPES} from './shared/artwork-render-format.js';
 import {deduplicateGLB} from './shared/artwork-media-format.js';
 import {loadArtworkVideo} from './artwork-surface.js';
 import * as THREE from 'three';
@@ -62,5 +64,6 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024}={}){
  const expected=new Uint8Array(await blob.slice(0,32).arrayBuffer()),sample=await readArtworkPrefix(verify,expected.length);
  if(sample.length<expected.length||!expected.every((v,i)=>sample[i]===v))throw Error('Backend artwork bytes failed readback verification');
  if((verify.headers.get('Content-Type')||'').split(';')[0]!==media.type)throw Error('Backend returned the wrong media format');
+ if(health.features?.artworkRenderV309===true&&media.renderV1!==true&&RENDER_TYPES.has(media.type)){try{const compiled=await compileArtworkRender(blob);if(compiled)await publishArtworkRender(network,media.id,compiled);}catch(error){console.warn('Original preserved; render asset upload failed',error);}}
  return {title,mediaId:media.id,mediaType:media.type,mediaSize:media.size};
 }

@@ -61,6 +61,29 @@ export async function staticLargeJPEG(blob){
   p+=2+n;
  }return false;
 }
+export async function isStaticArtworkImage(blob,mime){
+ if(mime==='image/jpeg')return staticLargeJPEG(blob);
+ if(mime==='image/webp'){
+  const bytes=new Uint8Array(await blob.slice(0,30).arrayBuffer());
+  if(bytes.length<20)return false;
+  const str=(p,n)=>String.fromCharCode(...bytes.subarray(p,p+n));
+  if(str(0,4)!=='RIFF'||str(8,4)!=='WEBP')return false;
+  const kind=str(12,4);return kind==='VP8 '||kind==='VP8L'||kind==='VP8X'&&bytes.length>=30&&!(bytes[20]&2);
+ }
+ if(mime==='image/png'){
+  // APNG advertises acTL before the first IDAT. Read headers only;
+  // never clone the full encoded Blob just to determine eligibility.
+  const sig=new Uint8Array(await blob.slice(0,8).arrayBuffer());
+  if(sig.length!==8||sig[0]!==137||sig[1]!==80||sig[2]!==78||sig[3]!==71)return false;
+  for(let p=8,i=0;p+12<=blob.size&&i<512;i++){
+   const b=new Uint8Array(await blob.slice(p,p+8).arrayBuffer()),n=new DataView(b.buffer).getUint32(0),tag=String.fromCharCode(...b.subarray(4));
+   if(p+12+n>blob.size)return false;
+   if(tag==='acTL'||tag==='fcTL'||tag==='fdAT')return false;
+   if(tag==='IDAT')return true;p+=n+12;
+  }
+ }
+ return false;
+}
 export async function prepareOriginalImageSource(source,blob,mime,owner=null){
  const image=source.data,w=image.width,h=image.height;
  let eligible=false;
@@ -68,7 +91,7 @@ export async function prepareOriginalImageSource(source,blob,mime,owner=null){
  if(!THREE.Cache.enabled&&w*h<=MAX_PIXELS&&inspect&&blob.size<=2*1024*1024){
   try{eligible=inspect(new Uint8Array(await blob.arrayBuffer()));}catch{}
  }
- let large=false;if(owner&&useStablePaintPixels()&&!THREE.Cache.enabled&&mime==='image/jpeg'&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=await staticLargeJPEG(blob);}catch{}}
+ let large=false;if(owner&&useStablePaintPixels()&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=await isStaticArtworkImage(blob,mime);}catch{}}
  sources.set(source,{width:w,height:h,eligible,members:new Set(),archive:null,packedBytes:0,blob:large?blob:null,owner:large?owner:null,pins:0,decode:null,released:false,revision:0,counters:{uploads:0,decodes:0,cancels:0,failures:0}});
 }
 export function registerOriginalImageMember(member,owner=undefined){
@@ -273,7 +296,7 @@ export function originalArtworkDimensions(texture){const state=sources.get(textu
 // RGBA8 storage estimate, not a device-reported VRAM measurement. Count actual ready GPU handles, not JS owners.
 export function rgba8TextureBytes(width,height,mips){let w=width,h=height,bytes=0;while(w>0&&h>0){bytes+=w*h*4;if(!mips||(w===1&&h===1))break;w=Math.max(1,Math.floor(w/2));h=Math.max(1,Math.floor(h/2));}return bytes;}
 export function originalImageResidencyStats(roots,owners){
- const seen=new Set(),gpuHandles=new Set(),stats={uniqueSources:0,owners:0,eligible:0,cold:0,estimatedDecodedBytes:0,packedBytes:0,largeJPEG:{sources:0,estimatedNativeBytes:0,gpuAndBlobOnly:0,blobBytes:0,estimatedResidentRGBA8Bytes:0,residentGPUHandles:0,decodeInFlight:0,uploads:0,decodes:0,cancels:0,failures:0}};
- for(const root of roots){const member=owners.get(root);if(!member)continue;const source=member.texture.source,state=sources.get(source);if(!state)continue;stats.owners++;if(seen.has(source))continue;seen.add(source);stats.uniqueSources++;if(state.eligible)stats.eligible++;if(state.archive){stats.cold++;stats.packedBytes+=state.packedBytes;}else if(source.data)stats.estimatedDecodedBytes+=state.width*state.height*4;if(state.owner){const j=stats.largeJPEG;j.sources++;j.blobBytes+=state.blob?.size||0;if(state.decode)j.decodeInFlight++;for(const m of state.members){if(!state.owner.ready(m))continue;const handle=state.owner.renderer.properties.get(m.texture).__webglTexture;if(gpuHandles.has(handle))continue;gpuHandles.add(handle);j.residentGPUHandles++;j.estimatedResidentRGBA8Bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);}if(source.data)j.estimatedNativeBytes+=state.width*state.height*4;else if([...state.members].every(m=>state.owner.ready(m)))j.gpuAndBlobOnly++;for(const k of ['uploads','decodes','cancels','failures'])j[k]+=state.counters[k];}}
+ const seen=new Set(),compressedSeen=new Set(),gpuHandles=new Set(),stats={compressed:{sources:0,owners:0,mipBytes:0},uniqueSources:0,owners:0,eligible:0,cold:0,estimatedDecodedBytes:0,packedBytes:0,largeJPEG:{sources:0,estimatedNativeBytes:0,gpuAndBlobOnly:0,blobBytes:0,estimatedResidentRGBA8Bytes:0,residentGPUHandles:0,decodeInFlight:0,uploads:0,decodes:0,cancels:0,failures:0}};
+ for(const root of roots){const member=owners.get(root);if(!member)continue;if(member.texture.isCompressedTexture){stats.compressed.owners++;if(!compressedSeen.has(member.texture.source)){compressedSeen.add(member.texture.source);stats.compressed.sources++;for(const mip of member.texture.mipmaps)stats.compressed.mipBytes+=mip.data?.byteLength||0;}continue;}const source=member.texture.source,state=sources.get(source);if(!state)continue;stats.owners++;if(seen.has(source))continue;seen.add(source);stats.uniqueSources++;if(state.eligible)stats.eligible++;if(state.archive){stats.cold++;stats.packedBytes+=state.packedBytes;}else if(source.data)stats.estimatedDecodedBytes+=state.width*state.height*4;if(state.owner){const j=stats.largeJPEG;j.sources++;j.blobBytes+=state.blob?.size||0;if(state.decode)j.decodeInFlight++;for(const m of state.members){if(!state.owner.ready(m))continue;const handle=state.owner.renderer.properties.get(m.texture).__webglTexture;if(gpuHandles.has(handle))continue;gpuHandles.add(handle);j.residentGPUHandles++;j.estimatedResidentRGBA8Bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);}if(source.data)j.estimatedNativeBytes+=state.width*state.height*4;else if([...state.members].every(m=>state.owner.ready(m)))j.gpuAndBlobOnly++;for(const k of ['uploads','decodes','cancels','failures'])j[k]+=state.counters[k];}}
  return stats;
 }
