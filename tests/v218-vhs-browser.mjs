@@ -57,16 +57,26 @@ try{
   const hudShared=hud===borrow&&auxiliaryRendererDiagnostics().contexts===1&&borrow.domElement.width===192;
   releaseAuxiliaryRenderer(borrow);const hudRestored=hud.domElement.width===72&&hud.domElement.height===144;releaseAuxiliaryRenderer(hud);hudOld.dispose();hudOld.forceContextLoss();
   const {prepareOriginalImageSource,registerOriginalImageMember,retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,releaseOriginalImageSource}=await import('/src/artwork-image-residency.js');
-  // Canvas PNG is opaque, with a plain RGB PNG header. Exercise the archive
-  // explicitly using the same native pixels and the original Texture type.
-  const originalImage=document.createElement('canvas');originalImage.width=128;originalImage.height=64;const ic=originalImage.getContext('2d',{alpha:false});ic.fillStyle='#4876aa';ic.fillRect(0,0,128,64);ic.fillStyle='#dd9933';ic.fillRect(12,19,61,26);
-  const source=new T.Source(originalImage),texture=new T.Texture();texture.source=source;texture.colorSpace=T.SRGBColorSpace;texture.needsUpdate=true;
-  await prepareOriginalImageSource(source,new Blob([]),'image/png',true);const member={texture,dormant:false};registerOriginalImageMember(member);
-  const originalScene=new T.Scene(),imageMaterial=new T.MeshBasicMaterial({map:texture,toneMapped:false});originalScene.add(new T.Mesh(new T.PlaneGeometry(2,2),imageMaterial));
-  renderer.render(originalScene,camera);gl.readPixels(0,0,390,220,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-  retireOriginalArtworkImage(member);member.dormant=true;const packed=source.data===null;
-  wakeOriginalArtworkImage(member);renderer.render(originalScene,camera);gl.readPixels(0,0,390,220,gl.RGBA,gl.UNSIGNED_BYTE,q);let imageMax=0;for(let i=0;i<q.length;i++)imageMax=Math.max(imageMax,Math.abs(q[i]-pixels[i]));
-  texture.dispose();releaseOriginalImageSource(source);imageMaterial.dispose();renderer.dispose();renderer.forceContextLoss();return {worst,max,skyMax,skyChanged,portraitMax,same,restored,hudMax,hudShared,hudRestored,packed,imageMax};
+  // Use actual encoded native image elements for all supported still formats.
+  const originalCanvas=document.createElement('canvas');originalCanvas.width=128;originalCanvas.height=64;const ic=originalCanvas.getContext('2d',{alpha:false});ic.fillStyle='#4876aa';ic.fillRect(0,0,128,64);ic.fillStyle='#dd9933';ic.fillRect(12,19,61,26);
+  const imageChecks=[];
+  for(const mime of ['image/png','image/jpeg','image/webp']){
+   const blob=await new Promise(resolve=>originalCanvas.toBlob(resolve,mime,.96));if(!blob||blob.type!==mime){imageChecks.push({mime,unsupported:true});continue;}
+   const url=URL.createObjectURL(blob),texture=await new T.TextureLoader().loadAsync(url);URL.revokeObjectURL(url);const source=texture.source;texture.colorSpace=T.SRGBColorSpace;
+   await prepareOriginalImageSource(source,blob,mime);const member={texture,dormant:false},other={texture:texture.clone(),dormant:false};registerOriginalImageMember(member);registerOriginalImageMember(other);
+   const originalScene=new T.Scene(),imageMaterial=new T.MeshBasicMaterial({map:texture,toneMapped:false});originalScene.add(new T.Mesh(new T.PlaneGeometry(2,2),imageMaterial));
+   renderer.render(originalScene,camera);gl.readPixels(0,0,390,220,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+   retireOriginalArtworkImage(member);member.dormant=true;const activePreserved=source.data!==null;
+   retireOriginalArtworkImage(other);other.dormant=true;const packed=source.data===null;
+   wakeOriginalArtworkImage(member);renderer.render(originalScene,camera);gl.readPixels(0,0,390,220,gl.RGBA,gl.UNSIGNED_BYTE,q);
+   let imageMax=0;for(let i=0;i<q.length;i++)imageMax=Math.max(imageMax,Math.abs(q[i]-pixels[i]));
+   imageChecks.push({mime,activePreserved,packed,imageMax});texture.dispose();other.texture.dispose();releaseOriginalImageSource(source);imageMaterial.dispose();
+  }
+  // Translucent pixels must never enter the opaque archive.
+  const alphaCanvas=document.createElement('canvas');alphaCanvas.width=32;alphaCanvas.height=32;const ac=alphaCanvas.getContext('2d');ac.fillStyle='rgba(40,90,130,.5)';ac.fillRect(0,0,16,32);
+  const alphaBlob=await new Promise(resolve=>alphaCanvas.toBlob(resolve,'image/png')),alphaURL=URL.createObjectURL(alphaBlob),alphaTexture=await new T.TextureLoader().loadAsync(alphaURL);URL.revokeObjectURL(alphaURL);
+  await prepareOriginalImageSource(alphaTexture.source,alphaBlob,'image/png');const alphaMember={texture:alphaTexture,dormant:false};registerOriginalImageMember(alphaMember);retireOriginalArtworkImage(alphaMember);const alphaPreserved=alphaTexture.source.data!==null;releaseOriginalImageSource(alphaTexture.source);
+  renderer.dispose();renderer.forceContextLoss();return {worst,max,skyMax,skyChanged,portraitMax,same,restored,hudMax,hudShared,hudRestored,imageChecks,alphaPreserved};
  });
- console.log('V218_VHS_PARITY='+JSON.stringify(result));assert.ok(result.worst<.01&&result.max<=2);assert.equal(result.skyChanged,0,'sky branch optimization must preserve every pixel');assert.equal(result.portraitMax,0,'shared auxiliary context must preserve opaque portrait pixels');assert.equal(result.same,true);assert.equal(result.restored,true);assert.equal(result.hudMax,0,'transparent HUD output must remain identical');assert.equal(result.hudShared,true);assert.equal(result.hudRestored,true);assert.equal(result.packed,true);assert.equal(result.imageMax,0,'original opaque image must survive a cold round trip byte-exactly');
+ console.log('V218_VHS_PARITY='+JSON.stringify(result));assert.ok(result.worst<.01&&result.max<=2);assert.equal(result.skyChanged,0,'sky branch optimization must preserve every pixel');assert.equal(result.portraitMax,0,'shared auxiliary context must preserve opaque portrait pixels');assert.equal(result.same,true);assert.equal(result.restored,true);assert.equal(result.hudMax,0,'transparent HUD output must remain identical');assert.equal(result.hudShared,true);assert.equal(result.hudRestored,true);assert.equal(result.alphaPreserved,true);assert.ok(result.imageChecks.some(x=>x.packed),'at least one actual encoded image must qualify for cold storage');for(const x of result.imageChecks.filter(x=>!x.unsupported)){assert.equal(x.activePreserved,true);assert.equal(x.imageMax,0,JSON.stringify(x));}
 }finally{await browser.close();}

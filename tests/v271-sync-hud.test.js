@@ -21,6 +21,6 @@ test('depth visibility checks only needed transforms and matches full ancestor/f
 });
 test('HUD render failure does not escape into gameplay; original cadence and pose still advance',()=>{
  const before=globalThis.document;globalThis.document={getElementById:()=>({hidden:false}),body:{classList:{contains:()=>false}}};
- const hud=Object.create(VitalModels.prototype);let draws=0;Object.assign(hud,{next:0,last:0,level:1,fill:{value:1},heart:{rotation:{}},coin:{rotation:{}},contextLost:false,renderFaults:0,renderer:{render(){draws++;if(draws===1)throw Error('HUD driver fault');}}});
+ const hud=Object.create(VitalModels.prototype);let draws=0;Object.assign(hud,{next:0,last:0,level:1,fill:{value:1},heart:{rotation:{}},coin:{rotation:{}},contextLost:false,renderFaults:0,draw(){draws++;if(draws===1)throw Error('HUD driver fault');}});
  try{assert.doesNotThrow(()=>hud.update(1,75,100));assert.equal(hud.renderFaults,1);assert.equal(hud.heart.rotation.y,.8);hud.update(1.01,75,100);assert.equal(draws,1);hud.update(1.04,75,100);assert.equal(draws,2);hud.contextLost=true;hud.update(1.08,75,100);assert.equal(draws,2);assert.equal(hud.coin.rotation.y,2.16);hud.contextLost=false;hud.update(1.12,75,100);assert.equal(draws,3);}finally{if(before===undefined)delete globalThis.document;else globalThis.document=before;}
 });

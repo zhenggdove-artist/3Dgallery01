@@ -84,6 +84,7 @@ try{
  });
  assert.deepEqual(pointerRecovery,['start','cancel','start','release']);
  console.log('V238 live render warmup, cached avatar grounding and lost attack-pointer recovery verified');
+ assert.equal(await page.locator('[data-gm-action="copy-runtime"]').count(),0,'ordinary players never receive the GM copy button');
  // Mobile preview must suppress GM UI even when the authenticated UI profile is admin.
  const previewResult=await page.evaluate(async()=>{
   const t=templeTest,original=t.ui.self;

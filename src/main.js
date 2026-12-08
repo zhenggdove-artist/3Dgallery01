@@ -1675,7 +1675,7 @@ ui.addEventListener('gm-copy-runtime',async()=>{
  if(report.hud)delete report.hud.lastRenderError;
  const value=JSON.stringify(report,null,2);
  try{if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');await navigator.clipboard.writeText(value);ui.toast('已複製效能診斷');}
- catch{if(!gmEditingEnabled(self?.profile)||ui.panelName!=='gm')return;const output=document.createElement('textarea');output.value=value;output.readOnly=true;output.setAttribute('aria-label','GM 效能診斷');output.style.width='100%';output.style.minHeight='120px';ui.content.querySelector('[data-gm-action="copy-runtime"]')?.after(output);output.select();try{if(document.execCommand('copy')){output.remove();ui.toast('已複製效能診斷');}}catch{}}
+ catch{if(!gmEditingEnabled(self?.profile)||ui.panelName!=='gm')return;ui.content.querySelector('[data-gm-runtime-output]')?.remove();const output=document.createElement('textarea');output.dataset.gmRuntimeOutput='1';output.value=value;output.readOnly=true;output.setAttribute('aria-label','GM 效能診斷');output.style.width='100%';output.style.minHeight='120px';ui.content.querySelector('[data-gm-action="copy-runtime"]')?.after(output);output.select();try{if(document.execCommand('copy')){output.remove();ui.toast('已複製效能診斷');}}catch{}}
 });
 function recordRenderHealth(now){
  if(now-lastHealthSampleAt<5000)return;lastHealthSampleAt=now;
