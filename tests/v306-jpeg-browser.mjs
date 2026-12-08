@@ -12,9 +12,39 @@ try{
   // Verify the production browser encoder (not just the WASM node fixture).
   const {compileArtworkRender}=await import('/src/artwork-render-compiler.js');
   const {inspectRenderAsset}=await import('/src/shared/artwork-render-format.js');
-  const cc=document.createElement('canvas');cc.width=cc.height=64;const cx=cc.getContext('2d');cx.fillStyle='#804020';cx.fillRect(0,0,64,64);const cb=await new Promise(r=>cc.toBlob(r,'image/png'));cc.width=cc.height=0;
+  const cc=document.createElement('canvas');cc.width=cc.height=64;const cx=cc.getContext('2d');cx.fillStyle='#804020';cx.fillRect(0,0,64,32);cx.fillStyle='#204080';cx.fillRect(0,32,64,32);const cb=await new Promise(r=>cc.toBlob(r,'image/png'));cc.width=cc.height=0;
   let encodeFailure='';const asset=await compileArtworkRender(cb,{onFailure:reason=>encodeFailure=reason});if(typeof OffscreenCanvas==='function'&&!asset)throw Error('Browser UASTC encoder failed: '+encodeFailure);
-  if(asset){const meta=inspectRenderAsset(new Uint8Array(await asset.arrayBuffer()));if(meta.width!==64||meta.height!==64||meta.levels!==7)throw Error('Invalid browser encoder output');}
+  if(asset){
+   const meta=inspectRenderAsset(new Uint8Array(await asset.arrayBuffer()));if(meta.width!==64||meta.height!==64||meta.levels!==7)throw Error('Invalid browser encoder output');
+   const {RENDER_HEADER}=await import('/src/shared/artwork-render-format.js'),{KTX2Loader}=await import('/vendor/three/examples/jsm/loaders/KTX2Loader.js');
+   const {loadArtworkRender,supportsArtworkRender}=await import('/src/artwork-render-texture.js'),{releaseArtworkAssets}=await import('/src/artwork-media-cache.js');
+   const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(8,8,false);
+   let texture,loader,rootA,rootB,url;
+   try{
+    if(supportsArtworkRender(renderer)){
+     const originalFetch=window.fetch;
+     try{
+      window.fetch=async(input,init)=>String(input).startsWith('https://render-fixture.invalid/')?new Response(asset):originalFetch(input,init);
+      const arena={renderer,renderAssetHashes:new Map([['a','fixture'],['b','fixture']])};
+      rootA=new T.Group();rootB=new T.Group();
+      const a=await loadArtworkRender(rootA,arena,{mime:'image/png',mediaId:'a'},'https://render-fixture.invalid'),b=await loadArtworkRender(rootB,arena,{mime:'image/png',mediaId:'b'},'https://render-fixture.invalid');
+      if(!a||!b||a.texture!==b.texture)throw Error('GPU artwork did not share its immutable texture');texture=a.texture;
+     }finally{window.fetch=originalFetch;}
+    }else{
+     // CI software GPU may expose only RGBA fallback. Still verify that the
+     // exact r160 transcoder can load the real uploaded KTX2 data.
+     loader=new KTX2Loader().setTranscoderPath('/vendor/three/examples/jsm/libs/basis/').setWorkerLimit(1).detectSupport(renderer);
+     url=URL.createObjectURL(asset.slice(RENDER_HEADER));texture=await loader.loadAsync(url);
+    }
+    const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,10);camera.position.z=2;
+    const material=createFlatArtworkMaterial(texture),geometry=new T.PlaneGeometry(2,2);scene.add(new T.Mesh(geometry,material));renderer.render(scene,camera);
+    const gl=renderer.getContext(),sample=y=>{const p=new Uint8Array(4);gl.readPixels(4,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return [...p];};
+    const top=sample(6),bottom=sample(1);if(gl.getError()||top[0]<top[2]+45||bottom[2]<bottom[0]+45)throw Error('UASTC GPU orientation or color failure: '+JSON.stringify({top,bottom}));
+    geometry.dispose();material.dispose();
+   }finally{
+    if(rootA){releaseArtworkAssets(rootA);releaseArtworkAssets(rootB);}else texture?.dispose();loader?.dispose();if(url)URL.revokeObjectURL(url);renderer.dispose();renderer.forceContextLoss();
+   }
+  }
   // Render the same image with two radically different room-light settings.
   const lightInvariant=(()=>{const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(8,8,false);const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,10);camera.position.z=2;const map=new T.DataTexture(new Uint8Array([128,64,32,255]),1,1);map.colorSpace=T.SRGBColorSpace;map.needsUpdate=true;const material=createFlatArtworkMaterial(map);const geometry=new T.PlaneGeometry(2,2);const mesh=new T.Mesh(geometry,material);const group=new T.Group();group.add(mesh);scene.add(group);applyArtworkAppearance(group,{});const light=new T.PointLight(0xff0000,0);light.position.set(0,0,1);scene.add(light);const gl=renderer.getContext(),pixel=()=>{renderer.render(scene,camera);const p=new Uint8Array(4);gl.readPixels(4,4,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return [...p];};const a=pixel();light.intensity=1000;light.color.set(0x0000ff);const b=pixel();applyArtworkAppearance(group,{brightness:.5});const c=pixel();const error=gl.getError();material.dispose();map.dispose();geometry.dispose();renderer.dispose();renderer.forceContextLoss();return {a,b,c,error};})();
   if(lightInvariant.a.some((v,i)=>v!==lightInvariant.b[i])||lightInvariant.a.slice(0,3).some((v,i)=>Math.abs(v-[128,64,32][i])>2)||lightInvariant.c[0]>=lightInvariant.a[0]||lightInvariant.error)throw Error('Unlit artwork pixel invariant '+JSON.stringify(lightInvariant));

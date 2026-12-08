@@ -1,6 +1,6 @@
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {prepareGalleryMedia,artworkRenderAliases} from './artwork-media-cache.js';
-import {supportsArtworkRender} from './artwork-render-texture.js';
+import {supportsArtworkRender,retireIdleArtworkRenderLoader} from './artwork-render-texture.js';
 import {migrateArtworkRenders} from './artwork-render-compiler.js';
 import {installManagedShaderCompilation} from './managed-shader-compilation.js';
 import {applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphicsQuality} from './graphics-quality.js';
@@ -1684,7 +1684,7 @@ function runRenderMaintenanceWork(deadline){
  }
  if(renderMemory.poolScan)renderMemory.advancePoolScan(ample&&deadline.timeRemaining()>=2?64:16);
  if(ample&&deadline.timeRemaining()>=4&&gpuFrames.pending.length<gpuFrames.limit&&(detailRequested||now-lastNativeSweepAt>=5000)){
-  lastNativeSweepAt=now;arena.releaseIdleModelDecoder();arena.retireUnusedBuildTextures(renderMemory);
+  lastNativeSweepAt=now;arena.releaseIdleModelDecoder();retireIdleArtworkRenderLoader(renderer,now);arena.retireUnusedBuildTextures(renderMemory);
   if(detailRequested){renderMemory.sweepPools(vfx.idlePoolGroups().concat(statusVisuals.idlePoolGroups()),now,scene,true,Infinity);detailRequested=false;}
  }
  if(ample&&deadline.timeRemaining()>=2&&gpuFrames.pending.length<gpuFrames.limit){renderMemory.advanceAccounting();if(profileRender&&deadline.timeRemaining()>=2)recordRenderHealth(now);}

@@ -785,7 +785,7 @@ export class TempleArena{
      }
      tickGif(gif,now,visible||!!d.editing);continue;
     }
-    const image=artworkImageResidency.get(root);if(!image)continue;
+    const image=artworkImageResidency.get(root);if(!image||root.userData.gpuCompressed)continue;
     const p=d.depthParts;
     let far=false;
     if(!d.editing&&p){

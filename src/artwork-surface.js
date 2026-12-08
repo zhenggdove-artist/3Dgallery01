@@ -284,7 +284,7 @@ export function disposeArtworkRoot(root){
  root.removeFromParent();
  for(const g of geometries)g.dispose();
  for(const m of materials)m.dispose();
- const bitmaps=new Set();for(const tex of textures){const image=tex.image;if(tex!==gifTexture&&tex!==videoTexture)tex.dispose();if(root.userData.model&&typeof ImageBitmap!=='undefined'&&image instanceof ImageBitmap&&!THREE.Cache.enabled)bitmaps.add(image);}
+ const bitmaps=new Set();for(const tex of textures){const image=tex.image;if(tex!==gifTexture&&tex!==videoTexture&&!(root.userData.gpuCompressed&&tex.isCompressedTexture))tex.dispose();if(root.userData.model&&typeof ImageBitmap!=='undefined'&&image instanceof ImageBitmap&&!THREE.Cache.enabled)bitmaps.add(image);}
  for(const image of bitmaps)image.close();
  releaseArtworkAssets(root);
  });
