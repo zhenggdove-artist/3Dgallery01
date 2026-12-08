@@ -94,3 +94,29 @@ test('confirmed release is bounded on a forced maintenance deadline and waits fo
  test('certified texture reuse does not submit an extra GPU fence',async()=>{
   let waits=0;const f=await fixture(async()=>{waits++;return true;}),a=f.add();await f.uploads.upload(a);f.uploads.maintain();assert.equal(waits,1);assert.equal(await f.uploads.upload(a),true);assert.equal(waits,1);releaseOriginalImageSource(f.source);
  });
+
+// These fixtures inspect the encoded directory only; the native image object
+// remains authoritative and is never repacked, resampled or color-converted.
+const pngChunk=(tag,n=0)=>{const b=new Uint8Array(n+12);new DataView(b.buffer).setUint32(0,n);b.set([...tag].map(c=>c.charCodeAt(0)),4);return b;};
+const png=(animated=false)=>new Blob([Uint8Array.of(137,80,78,71,13,10,26,10),pngChunk('IHDR',13),...(animated?[pngChunk('acTL',8)]:[]),pngChunk('IDAT',2),pngChunk('IEND')],{type:'image/png'});
+function webp(animated=false){const b=new Uint8Array(12+18+10);b.set([82,73,70,70],0);new DataView(b.buffer).setUint32(4,b.length-8,true);b.set([87,69,66,80,86,80,56,88],8);new DataView(b.buffer).setUint32(16,10,true);b[20]=animated?2:0;b.set([86,80,56,32],30);new DataView(b.buffer).setUint32(34,2,true);return new Blob([b],{type:'image/webp'});}
+test('static PNG/WebP may use native recovery, but APNG/animated WebP cannot',async()=>{
+ const {isStaticArtworkImage}=await import('../src/artwork-image-residency.js');
+ for(const [blob,valid] of [[png(),true],[png(true),false],[webp(),true],[webp(true),false]])assert.equal(await isStaticArtworkImage(blob,blob.type),valid);
+});
+test('the serial installer can release a certified source before the next decode without touching unrelated owners',async()=>{
+ const f=await fixture(),a=f.add();const g=await fixture(),b=g.add();
+ await f.uploads.upload(a);assert.ok(f.source.data);assert.equal(f.uploads.releaseConfirmed(a),true);assert.equal(f.source.data,null);assert.ok(g.source.data);assert.equal(f.uploads.ready(a),true);
+ assert.equal(f.uploads.releaseConfirmed(a),false);removeOriginalImageMember(a);removeOriginalImageMember(b);releaseOriginalImageSource(f.source);releaseOriginalImageSource(g.source);
+});
+test('static PNG and WebP retain exact native source until a real completion fence, then release and remain reconstructible',async()=>{
+ const desc=Object.getOwnPropertyDescriptor(globalThis,'navigator');Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'iPhone'}});
+ try{for(const blob of [png(),webp(),png(true),webp(true)]){
+  const renderer=mockRenderer(),uploads=new LargeArtworkUploads(renderer,{wait:async()=>true});const source=new T.Source({width:2048,height:2048,removeAttribute(){}});await prepareOriginalImageSource(source,blob,blob.type,uploads);
+  const texture=new T.Texture();texture.needsUpdate=true;texture.source=source;const member={texture};registerOriginalImageMember(member);const eligible=await (await import('../src/artwork-image-residency.js')).isStaticArtworkImage(blob,blob.type);
+  assert.equal(largeArtworkMember(member),eligible);assert.equal(uploads.releaseConfirmed(member),false);assert.ok(source.data);
+  if(eligible){await uploads.upload(member);assert.equal(uploads.releaseConfirmed(member),true);assert.equal(source.data,null);assert.equal(uploads.ready(member),true);}
+  else assert.ok(source.data);
+  removeOriginalImageMember(member);releaseOriginalImageSource(source);
+ }}finally{if(desc)Object.defineProperty(globalThis,'navigator',desc);else delete globalThis.navigator;}
+});

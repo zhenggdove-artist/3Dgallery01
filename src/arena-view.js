@@ -18,7 +18,7 @@ import {DisplayPlatforms} from './display-platforms.js';
 import {artworkPosition,artworkLanding,artworkRenderFlight} from './shared/artwork-flight.js';
 import {artworkDefinitions,artworkPickupReach,ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
 import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency} from './artwork-surface.js';
-import {retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,LargeArtworkUploads,largeArtworkMember,ensureOriginalImageSource} from './artwork-image-residency.js';
+import {retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,originalArtworkDimensions,LargeArtworkUploads,largeArtworkMember,ensureOriginalImageSource} from './artwork-image-residency.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
@@ -376,12 +376,12 @@ export class TempleArena{
       if(preparing){try{await this.warmCustomArtwork(root);}catch(error){disposeArtworkRoot(root);throw error;}}
       else if(video&&this.artworkCamera&&this.renderer.compileAsync){try{if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       const image=artworkImageResidency.get(root),depth=root.userData.depthParts;
-      if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)){try{const generation=this.largeArtworkUploads.generation;globalThis.templeIphoneDiag?.mark('image-gpu-upload-start',image.width,image.height,this.renderer.info.memory.textures);const uploaded=await this.largeArtworkUploads.upload(image);globalThis.templeIphoneDiag?.mark('image-gpu-upload-ready',Number(uploaded),this.renderer.info.memory.textures);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('JPEG installation upload unconfirmed');}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
+      if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)){try{const generation=this.largeArtworkUploads.generation;const dimensions=originalArtworkDimensions(image.texture);globalThis.templeIphoneDiag?.mark('image-gpu-upload-start',dimensions?.width||0,dimensions?.height||0,this.renderer.info.memory.textures);const uploaded=await this.largeArtworkUploads.upload(image);globalThis.templeIphoneDiag?.mark('image-gpu-upload-ready',Number(uploaded),this.renderer.info.memory.textures);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('Artwork installation upload unconfirmed');if(uploaded)this.largeArtworkUploads.releaseConfirmed(image);}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
       if(!current()){disposeArtworkRoot(root);return;}
       // Only park a never-uploaded image if its real bounds are safely far
       // from the current camera. Near/visible artwork keeps its existing path.
       if(largeArtworkMember(image)&&this.artworkCamera&&depth&&artworkDepthFar(root,depth,residencyView(this.artworkCamera,75)))this.largeArtworkUploads.parkUnseen(image);
-      this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);if(diag)diag.mark('art-installed-size',image?.width||root.userData.video?.videoWidth||0,image?.height||root.userData.video?.videoHeight||0,Number(!!root.userData.gpuCompressed),this.artworks.size,this.renderer.info.memory.textures);
+      this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);if(diag){const dim=image&&(originalArtworkDimensions(image.texture)||image.texture.image);diag.mark('art-installed-size',dim?.width||root.userData.video?.videoWidth||0,dim?.height||root.userData.video?.videoHeight||0,Number(!!root.userData.gpuCompressed),this.artworks.size,this.renderer.info.memory.textures);}
      };
      let pending;
      if(preparing||touch||useStablePaintPixels()){
@@ -417,7 +417,7 @@ export class TempleArena{
    const depth=root.userData.depthParts;
    if(useStablePaintPixels()&&depth&&artworkDepthFar(root,depth,residencyView(camera,75)))return;
    const textures=new Set();root.traverse(node=>{for(const mat of Array.isArray(node.material)?node.material:node.material?[node.material]:[])for(const value of Object.values(mat))if(value?.isTexture)textures.add(value);});
-   for(const texture of textures){const image=artworkImageResidency.get(root);if(largeArtworkMember(image)&&image.texture===texture){await this.largeArtworkUploads.upload(image);}else{renderer.initTexture(texture);if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);}}
+   for(const texture of textures){const image=artworkImageResidency.get(root);if(largeArtworkMember(image)&&image.texture===texture){if(await this.largeArtworkUploads.upload(image))this.largeArtworkUploads.releaseConfirmed(image);}else{renderer.initTexture(texture);if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);}}
   }
   setPlayerAnimation(root,name){const data=root?.userData;if(!data?.actions||data.current===name)return;const next=data.actions[name]||data.actions.idle,current=data.actions[data.current];current?.fadeOut(.1);if(next){next.setLoop(name==='jump'?THREE.LoopOnce:THREE.LoopRepeat);next.clampWhenFinished=name==='jump';next.reset().fadeIn(.1).play();}data.current=name;}
   sync(world,players=[]){
@@ -750,7 +750,7 @@ export class TempleArena{
     // so a first turn does not synchronously upload several full-size maps.
     await new Promise(resolve=>setTimeout(resolve,0));
     if(this.renderer.getContext().isContextLost())break;
-    if(image.dormant){if(!largeArtworkMember(image))wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}if(largeArtworkMember(image)){await this.largeArtworkUploads.upload(image);}else this.renderer.initTexture(texture);
+    if(image.dormant){if(!largeArtworkMember(image))wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}if(largeArtworkMember(image)){if(await this.largeArtworkUploads.upload(image))this.largeArtworkUploads.releaseConfirmed(image);}else this.renderer.initTexture(texture);
     // Complete the native upload before staging the next full-size image on WebKit.
     if(useStablePaintPixels()&&!largeArtworkMember(image))await awaitNativeWarmGpu(this.renderer);
     uploaded.add(texture);

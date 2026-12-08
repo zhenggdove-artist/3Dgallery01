@@ -1600,7 +1600,7 @@ window.templeCompileExistingArtworks=()=>{
 };
 ui.addEventListener('gm-compile-artwork-renders',()=>{try{window.templeCompileExistingArtworks().catch(error=>ui.toast(error.message));}catch(error){ui.toast(error.message);}});
 const gpuFrames=new GPUFrameQueue(renderer.getContext(),coarse,2,()=>performance.now(),{onStall:requestGpuRecovery});
-iphoneDiag?.setProbe(()=>[Number(joined),Number(roomSceneReady),renderer.info.memory.textures,renderer.info.memory.geometries,renderer.info.programs?.length||0,arena.customLoads.size,gpuFrames.pending.length,Number(contextLost),lastSuccessfulSubmissionAt?performance.now()-lastSuccessfulSubmissionAt:-1,renderer.info.render.calls]);
+iphoneDiag?.setProbe(()=>{const a=arena.originalImageDiagnostics(),j=a.largeJPEG;iphoneDiag.mark('artwork-native-residency',a.uniqueSources,a.estimatedDecodedBytes,j.sources,j.estimatedNativeBytes,j.gpuAndBlobOnly,j.blobBytes,j.estimatedResidentRGBA8Bytes,j.residentGPUHandles,j.decodeInFlight,j.failures);return [Number(joined),Number(roomSceneReady),renderer.info.memory.textures,renderer.info.memory.geometries,renderer.info.programs?.length||0,arena.customLoads.size,gpuFrames.pending.length,Number(contextLost),lastSuccessfulSubmissionAt?performance.now()-lastSuccessfulSubmissionAt:-1,renderer.info.render.calls];});
 let previousRuntimeHealth=null;try{previousRuntimeHealth=JSON.parse(localStorage.getItem(runtimeHealthKey)||localStorage.getItem('temple-render-health-v029')||localStorage.getItem('temple-render-health-v024')||localStorage.getItem('temple-render-health-v023')||'null');}catch{}
 const renderMemory=new RenderMemoryManager({mobile:coarse,deferSceneRetirement:true});
 const appleTouch=useStablePaintPixels();

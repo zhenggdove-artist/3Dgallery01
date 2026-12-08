@@ -64,22 +64,38 @@ export async function staticLargeJPEG(blob){
 export async function isStaticArtworkImage(blob,mime){
  if(mime==='image/jpeg')return staticLargeJPEG(blob);
  if(mime==='image/webp'){
-  const bytes=new Uint8Array(await blob.slice(0,30).arrayBuffer());
-  if(bytes.length<20)return false;
-  const str=(p,n)=>String.fromCharCode(...bytes.subarray(p,p+n));
-  if(str(0,4)!=='RIFF'||str(8,4)!=='WEBP')return false;
-  const kind=str(12,4);return kind==='VP8 '||kind==='VP8L'||kind==='VP8X'&&bytes.length>=30&&!(bytes[20]&2);
+  if(blob.type!=='image/webp')return false;
+  const header=new Uint8Array(await blob.slice(0,12).arrayBuffer());
+  if(header.length!==12)return false;
+  const ascii=b=>String.fromCharCode(...b);
+  if(ascii(header.subarray(0,4))!=='RIFF'||ascii(header.subarray(8,12))!=='WEBP'||new DataView(header.buffer).getUint32(4,true)+8!==blob.size)return false;
+  let image=false,extended=false,p=12;
+  for(let i=0;p+8<=blob.size&&i<512;i++){
+   const b=new Uint8Array(await blob.slice(p,p+8).arrayBuffer()),tag=ascii(b.subarray(0,4)),n=new DataView(b.buffer).getUint32(4,true),next=p+8+n+(n&1);
+   if(next>blob.size)return false;
+   if(tag==='VP8X'){if(p!==12||extended||n!==10)return false;const flags=new Uint8Array(await blob.slice(p+8,p+9).arrayBuffer())[0];if(flags&2)return false;extended=true;}
+   else if(tag==='ANIM'||tag==='ANMF')return false;
+   else if(tag==='VP8 '||tag==='VP8L'){if(image||!n)return false;image=true;}
+   else if(!['ALPH','ICCP','EXIF','XMP '].includes(tag))return false;
+   p=next;
+   if(p===blob.size)return image;
+  }
+  return false;
  }
  if(mime==='image/png'){
-  // APNG advertises acTL before the first IDAT. Read headers only;
-  // never clone the full encoded Blob just to determine eligibility.
+  if(blob.type!=='image/png')return false;
+  // Validate the entire chunk directory, not the encoded pixel payload.
+  // APNG or malformed/multi-image containers keep the existing native path.
   const sig=new Uint8Array(await blob.slice(0,8).arrayBuffer());
-  if(sig.length!==8||sig[0]!==137||sig[1]!==80||sig[2]!==78||sig[3]!==71)return false;
-  for(let p=8,i=0;p+12<=blob.size&&i<512;i++){
+  if(sig.length!==8||!sig.every((b,i)=>b===[137,80,78,71,13,10,26,10][i]))return false;
+  let data=false;
+  for(let p=8,i=0;p+12<=blob.size&&i<4096;i++){
    const b=new Uint8Array(await blob.slice(p,p+8).arrayBuffer()),n=new DataView(b.buffer).getUint32(0),tag=String.fromCharCode(...b.subarray(4));
-   if(p+12+n>blob.size)return false;
+   if(p+12+n>blob.size||i===0&&(tag!=='IHDR'||n!==13)||i!==0&&tag==='IHDR')return false;
    if(tag==='acTL'||tag==='fcTL'||tag==='fdAT')return false;
-   if(tag==='IDAT')return true;p+=n+12;
+   if(tag==='IDAT')data=true;
+   if(tag==='IEND')return data&&n===0&&p+12===blob.size;
+   p+=n+12;
   }
  }
  return false;
@@ -91,8 +107,9 @@ export async function prepareOriginalImageSource(source,blob,mime,owner=null){
  if(!THREE.Cache.enabled&&w*h<=MAX_PIXELS&&inspect&&blob.size<=2*1024*1024){
   try{eligible=inspect(new Uint8Array(await blob.arrayBuffer()));}catch{}
  }
- let large=false;if(owner&&useStablePaintPixels()&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=mime==='image/jpeg'&&await staticLargeJPEG(blob);}catch{}}
- sources.set(source,{width:w,height:h,eligible,members:new Set(),archive:null,packedBytes:0,blob:large?blob:null,owner:large?owner:null,pins:0,decode:null,released:false,revision:0,counters:{uploads:0,decodes:0,cancels:0,failures:0}});
+ let large=false;if(owner&&useStablePaintPixels()&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=await isStaticArtworkImage(blob,mime);}catch{}}
+ sources.set(source,{width:w,height:h,mime,eligible,members:new Set(),archive:null,packedBytes:0,blob:large?blob:null,owner:large?owner:null,pins:0,decode:null,released:false,revision:0,counters:{uploads:0,decodes:0,cancels:0,failures:0}});
+ globalThis.templeIphoneDiag?.mark('image-native-policy',w,h,Number(large),mime==='image/jpeg'?1:mime==='image/png'?2:mime==='image/webp'?3:0,blob.size);
 }
 export function registerOriginalImageMember(member,owner=undefined){
  const state=sources.get(member.texture.source);if(!state)return;state.members.add(member);state.revision++;
@@ -121,10 +138,10 @@ export async function ensureOriginalImageSource(source){
  const job=(async()=>{
   let url=null,image=null;state.counters.decodes++;
   try{
-   url=URL.createObjectURL(blob);const texture=await new THREE.TextureLoader().loadAsync(url);image=texture.image;
+   url=URL.createObjectURL(blob);globalThis.templeIphoneDiag?.mark('image-native-restore-start',state.width,state.height);const texture=await new THREE.TextureLoader().loadAsync(url);image=texture.image;
    if(state.released||generation!==state.owner.generation){state.counters.cancels++;disposeNativeImage(image);throw Error('Artwork decode invalidated');}
    if(image.width!==state.width||image.height!==state.height){disposeNativeImage(image);throw Error('Artwork native dimensions changed');}
-   source.data=image;return image;
+   source.data=image;globalThis.templeIphoneDiag?.mark('image-native-restore-ready',state.width,state.height);return image;
   }catch(error){state.counters.failures++;throw error;}
   finally{if(url)URL.revokeObjectURL(url);}
  })();
@@ -159,6 +176,14 @@ export class LargeArtworkUploads{
    member.observedGeneration=this.generation;member.observedVersion=member.texture.version;if(!state.unsafe&&state.revision===revision){this.pending.delete(source);this.confirmed.set(source,revision);}return true;
   }catch(error){state.counters.failures++;throw error;}finally{unpin();}
  }
+ // Called within the existing serial installation/wake lane, after the
+ // original full-resolution GL upload and completion fence. No new fence.
+ // Releasing this exact source must not wait for an idle rendering window.
+ releaseConfirmed(member){
+  if(!largeArtworkMember(member))return false;
+  const source=member.texture.source;
+  return this.retireConfirmedSource(source,this.confirmed.get(source),null)==='retired';
+ }
  uploadHealthy(){const gl=this.renderer.getContext();return !gl.isContextLost()&&(!gl.getError||gl.getError()===gl.NO_ERROR);}
  // Only sources observed in this submission get a completion fence.
  afterSubmission(){
@@ -171,20 +196,29 @@ export class LargeArtworkUploads{
   this.flight=job;
  }
  hasMaintenance(){return this.confirmed.size>0;}
+ retireConfirmedSource(source,revision,manager){
+  const state=sources.get(source);
+  if(revision===undefined||!state||state.released||state.unsafe||state.revision!==revision||!source.data||!state.members.size){this.confirmed.delete(source);return 'skip';}
+  if(state.pins||state.decode)return 'skip';
+  const active=[...state.members].filter(m=>!m.removed&&!m.dormant);
+  if(!active.length||active.some(m=>m.coldPending||!this.ready(m))){this.confirmed.delete(source);return 'skip';}
+  if(this.lost||THREE.Cache.enabled)return 'stop';
+  const release=()=>{
+   for(const m of active){m.gpuGeneration=this.generation;m.gpuVersion=m.texture.version;m.gpuSourceVersion=source.version;}
+   const image=source.data;source.data=null;disposeNativeImage(image);
+   globalThis.templeIphoneDiag?.mark('image-native-released',state.width,state.height,state.width*state.height*4,active.length);
+  };
+  if(manager&&!manager.retire('jpegDecoded',release))return 'stop';
+  if(!manager)release();
+  this.confirmed.delete(source);this.pending.delete(source);return 'retired';
+ }
  maintain(manager,limit=Infinity){
   let retired=0;
   for(const [source,revision] of this.confirmed){
    if(retired>=limit)break;
-   const state=sources.get(source);
-   if(!state||state.released||state.unsafe||state.revision!==revision||!source.data||!state.members.size){this.confirmed.delete(source);continue;}
-   if(state.pins||state.decode)continue;
-   const active=[...state.members].filter(m=>!m.removed&&!m.dormant);
-   if(!active.length||active.some(m=>m.coldPending||!this.ready(m))){this.confirmed.delete(source);continue;}
-   if(this.lost||THREE.Cache.enabled)return;
-   const release=()=>{for(const m of active){m.gpuGeneration=this.generation;m.gpuVersion=m.texture.version;m.gpuSourceVersion=source.version;}const image=source.data;source.data=null;disposeNativeImage(image);};
-   if(manager&&!manager.retire('jpegDecoded',release))break;
-   if(!manager)release();
-   this.confirmed.delete(source);this.pending.delete(source);retired++;
+   const result=this.retireConfirmedSource(source,revision,manager);
+   if(result==='stop')break;
+   if(result==='retired')retired++;
   }
  }
  needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(member.dormant)return true;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
@@ -196,7 +230,7 @@ export class LargeArtworkUploads{
   if(source.data&&this.generation===0)return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)){
    const generation=this.generation;
-   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost)return;if(!await this.upload(member))throw Error('JPEG recovery upload unconfirmed');},true);
+   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost)return;if(!await this.upload(member))throw Error('Artwork recovery upload unconfirmed');this.releaseConfirmed(member);},true);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member);
   return false;
@@ -211,6 +245,7 @@ export class LargeArtworkUploads{
   this.confirmed.delete(source);
   if(source.data&&[...state.members].every(m=>m.removed||m.dormant)){
    const image=source.data;source.data=null;disposeNativeImage(image);this.pending.delete(source);
+   globalThis.templeIphoneDiag?.mark('image-native-parked',state.width,state.height,state.width*state.height*4);
   }else if(source.data)this.pending.add(source);
   return true;
  }
