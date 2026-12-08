@@ -16,23 +16,24 @@ jobs:
         env:
           CHANNEL: d32e3002688485551b175556fa43e454e47f4d39eda1ab39fde00c4c98d0921f
         run: |
-          python - <<'PY'
-          import json,os,urllib.request
-          url='https://temple-arena.zhenggdove-artist.workers.dev/api/iphone-capture/'+os.environ['CHANNEL']
-          import time
-          for attempt in range(8):
-              try:
-                  with urllib.request.urlopen(url,timeout=15) as response:
-                      result=json.load(response)
-                  break
-              except Exception:
-                  if attempt==7: raise
-                  time.sleep(8)
-          assert result.get('format')==1
-          print('CAPTURE_COUNT',len(result['batches']))
-          for row in result['batches']:
-              print('CAPTURE_BATCH '+json.dumps(row,separators=(',',':')))
-          PY
+          node --input-type=module - <<'JS'
+          const base='https://temple-arena.zhenggdove-artist.workers.dev';
+          const options={headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)};
+          const health=await fetch(base+'/health',options);
+          console.log('CAPTURE_HEALTH_HTTP',health.status);
+          const url=base+'/api/iphone-capture/'+process.env.CHANNEL;
+          let result;
+          for(let i=0;i<3;i++){
+            try{
+              const r=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)});
+              console.log('CAPTURE_READ_HTTP',r.status,'content-type',r.headers.get('content-type'),'server',r.headers.get('server'));
+              if(!r.ok){const body=await r.text();console.log('CAPTURE_READ_ERROR',body.slice(0,700));throw Error('HTTP '+r.status);}
+              result=await r.json();if(result.format!==1||!Array.isArray(result.batches))throw Error('Unexpected capture response');break;
+            }catch(e){if(i===2)throw e;await new Promise(r=>setTimeout(r,2000));}
+          }
+          console.log('CAPTURE_COUNT',result.batches.length);
+          for(const row of result.batches)console.log('CAPTURE_BATCH '+JSON.stringify(row));
+          JS
       - name: Verify deployed encrypted round trip with synthetic data
         run: |
           node --input-type=module - <<'JS'
