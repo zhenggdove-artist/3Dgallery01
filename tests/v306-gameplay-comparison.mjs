@@ -49,7 +49,8 @@ try{
   await until(()=>wire.some(m=>m.type==='welcome'));
   socket.send(JSON.stringify({type:'state',data:{position:PLAYER_SPAWNS[admin.seat],rotation:0,animation:'idle',visible:true,seq:1}}));
   await until(()=>wire.some(m=>m.type==='state-ack'&&m.data.seq===1));
-  for(let i=0;i<blobs.length;i++){const media=await post('/api/art-media',blobs[i],admin.token,'image/jpeg');const published=await post('/api/action',{action:'add-artwork',requestId:crypto.randomUUID(),artwork:{mediaId:media.id,title:'CI JPEG '+i,position:[(i%4-1.5)*4,2,-5-Math.floor(i/4)*4]}},admin.token);rows.push(published.artwork);}
+  const uploadWindow=Date.now();
+  for(let i=0;i<blobs.length;i++){if(i===8){console.log('V307 fixture: respecting existing 8 uploads/minute rate limit');await delay(Math.max(0,uploadWindow+61000-Date.now()));}const media=await post('/api/art-media',blobs[i],admin.token,'image/jpeg');const published=await post('/api/action',{action:'add-artwork',requestId:crypto.randomUUID(),artwork:{mediaId:media.id,title:'CI JPEG '+i,position:[(i%4-1.5)*4,2,-5-Math.floor(i/4)*4]}},admin.token);rows.push(published.artwork);}
  }finally{socket.close();}
  assert.equal(rows.length,12);const mediaIds=new Set(rows.map(r=>r.mediaId));
  let sequence=0;
