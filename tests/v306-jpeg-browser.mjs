@@ -50,6 +50,35 @@ try{
   if(lightInvariant.a.some((v,i)=>v!==lightInvariant.b[i])||lightInvariant.a.slice(0,3).some((v,i)=>Math.abs(v-[128,64,32][i])>2)||lightInvariant.c[0]>=lightInvariant.a[0]||lightInvariant.error)throw Error('Unlit artwork pixel invariant '+JSON.stringify(lightInvariant));
   console.log('V308_UNLIT_PIXELS',JSON.stringify(lightInvariant));
   const wait=async renderer=>{const gl=renderer.getContext(),f=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!f)return false;try{gl.flush();const deadline=performance.now()+30000;while(performance.now()<deadline){if(gl.isContextLost())return false;const status=gl.clientWaitSync(f,0,0);if(status===gl.ALREADY_SIGNALED||status===gl.CONDITION_SATISFIED)return true;if(status!==gl.TIMEOUT_EXPIRED)return false;await new Promise(r=>setTimeout(r,10));}return false;}finally{gl.deleteSync(f);}};
+  // V313: actual transparent native PNG/WebP pixel parity before/after a
+  // certified release and a re-decode from the original encoded bytes.
+  const nativeParity=[];
+  for(const mime of ['image/png','image/webp']){
+   const canvas=document.createElement('canvas');canvas.width=1536;canvas.height=1024;
+   const ctx=canvas.getContext('2d');ctx.fillStyle='rgba(45,145,210,1)';ctx.fillRect(40,50,900,600);ctx.fillStyle='rgba(214,63,80,.6)';ctx.fillRect(700,300,700,680);
+   const blob=await new Promise(r=>canvas.toBlob(r,mime,.9));canvas.width=canvas.height=0;
+   if(!blob||blob.type!==mime){if(mime==='image/png')throw Error('PNG encoder missing');continue;}
+   const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(64,48,false);
+   const scene=new T.Scene(),camera=new T.PerspectiveCamera(55,64/48,.1,100);camera.position.set(0,1,5);camera.lookAt(0,1,0);
+   const originalFetch=window.fetch,record={id:'native-'+mime,mediaId:'native-'+mime,title:'Native transparent artwork',type:'image',mime,position:[0,1,0]};let root;
+   const draw=()=>{renderer.render(scene,camera);const gl=renderer.getContext(),p=new Uint8Array(64*48*4);gl.readPixels(0,0,64,48,gl.RGBA,gl.UNSIGNED_BYTE,p);if(gl.getError())throw Error('Native parity GL error');return p;};
+   try{
+    window.fetch=async(input,init)=>String(input).includes('/api/art-media/native-')?new Response(blob,{headers:{'Content-Type':blob.type}}):originalFetch(input,init);
+    root=await loadCustomArtwork({world:{}},record,location.origin);scene.add(root);const baseline=draw();disposeArtworkRoot(root);root=null;
+    const uploads=new LargeArtworkUploads(renderer,{wait});root=await loadCustomArtwork({world:{},largeArtworkUploads:uploads},record,location.origin);
+    const member=artworkImageResidency.get(root),source=member.texture.source,version=source.version;
+    if(!await uploads.upload(member)||!uploads.releaseConfirmed(member)||source.data!==null)throw Error('V313 native release not certified '+mime);
+    scene.add(root);const released=draw();
+    // Force a legal cold retirement without altering texture settings, then
+    // exercise the real native reconstruction and original GPU upload path.
+    member.texture.dispose();member.dormant=false;
+    if(!await uploads.upload(member)||!uploads.releaseConfirmed(member)||source.data!==null)throw Error('V313 native restore not certified '+mime);
+    const restored=draw();let changed=0;for(let i=0;i<baseline.length;i++)if(baseline[i]!==released[i]||baseline[i]!==restored[i])changed++;
+    if(changed||source.version!==version)throw Error('Native image parity failed '+mime+' pixels '+changed);
+    nativeParity.push({mime,changed,nativeBytes:0,width:1536,height:1024});
+   }finally{window.fetch=originalFetch;if(root)disposeArtworkRoot(root);renderer.dispose();renderer.forceContextLoss();}
+  }
+  console.log('V313_NATIVE_PARITY '+JSON.stringify(nativeParity));
   const dims=[[3530,2527],[3695,2688],[2631,2616],...Array.from({length:9},()=>[1025,1025])],blobs=[];
   // EXIF orientation 6 and a valid generated sRGB ICC profile, inserted as
   // JPEG APP markers; the entropy-coded pixels are unchanged.
