@@ -1,4 +1,4 @@
-const TTL=48*3600000,MAX_BODY=18000,MAX_BATCHES=600,GLOBAL_BATCHES=2000;
+const TTL=48*3600000,MAX_BODY=18000,MAX_BATCHES=2400,GLOBAL_BATCHES=6000,PAGE_SIZE=600;
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 const validHex=(s,n)=>typeof s==='string'&&s.length===n&&/^[a-f0-9]+$/.test(s);
 const toHex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -10,8 +10,11 @@ export async function iphoneCaptureApi(room,request,id,now=Date.now()){
  if(!validHex(id,64))return json({error:'Invalid channel'},404);
  const sql=room.sql;
  if(request.method==='GET'){
-  const rows=sql.exec('SELECT run,first,last,iv,data,updated FROM iphone_capture_v1 WHERE channel=? AND updated>=? ORDER BY updated,run,first LIMIT ?',id,now-TTL,MAX_BATCHES).toArray();
-  return json({format:1,batches:rows});
+  const offset=Number(new URL(request.url).searchParams.get('offset')||0);
+  if(!Number.isSafeInteger(offset)||offset<0||offset>=MAX_BATCHES)return json({error:'Invalid offset'},400);
+  const total=Number(sql.exec('SELECT COUNT(*) AS n FROM iphone_capture_v1 WHERE channel=? AND updated>=?',id,now-TTL).toArray()[0].n);
+  const rows=sql.exec('SELECT run,first,last,iv,data,updated FROM iphone_capture_v1 WHERE channel=? AND updated>=? ORDER BY updated DESC,run DESC,first DESC LIMIT ? OFFSET ?',id,now-TTL,PAGE_SIZE,offset).toArray().reverse();
+  return json({format:1,batches:rows,total,offset,nextOffset:offset+rows.length<total?offset+rows.length:null});
  }
  if(request.method!=='POST')return json({error:'Method not allowed'},405);
  if(!room.consumeRate('iphone-capture-global',180,60000))return json({error:'Rate limit'},429);
