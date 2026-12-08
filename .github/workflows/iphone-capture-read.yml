@@ -1,0 +1,28 @@
+name: Encrypted iPhone diagnostic reader
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/iphone-capture-read.yml'
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read encrypted batches only
+        env:
+          CHANNEL: d32e3002688485551b175556fa43e454e47f4d39eda1ab39fde00c4c98d0921f
+        run: |
+          python - <<'PY'
+          import json,os,urllib.request
+          url='https://temple-arena.zhenggdove-artist.workers.dev/api/iphone-capture/'+os.environ['CHANNEL']
+          with urllib.request.urlopen(url,timeout=20) as response:
+              result=json.load(response)
+          assert result.get('format')==1
+          print('CAPTURE_COUNT',len(result['batches']))
+          for row in result['batches']:
+              print('CAPTURE_BATCH '+json.dumps(row,separators=(',',':')))
+          PY
