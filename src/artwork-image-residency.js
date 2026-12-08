@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {staticLargeJPEG,staticJPEGKind} from './shared/static-artwork-jpeg.js';
 import {packColdLabelPixels,unpackColdLabelPixels,useStablePaintPixels} from './paint-texture-source.js';
 // Native decoding remains authoritative. Plain 8-bit PNG and unprofiled
 // JPEG/WebP may archive only when every decoded alpha byte is opaque.
@@ -37,30 +38,8 @@ export function isPlainOpaqueWebP(bytes){
   p=q+n+(n&1);if(p===bytes.length)return image;
  }return false;
 }
-// Bounded marker inspection of the original file; reject unknown/multi-picture
-// formats rather than interpreting MIME alone. EXIF/ICC remain native.
-export async function staticLargeJPEG(blob){
- if(blob.type!=='image/jpeg'||blob.size<4)return false;
- const read=async(p,n)=>new Uint8Array(await blob.slice(p,p+n).arrayBuffer());
- const head=await read(0,2),tail=await read(blob.size-2,2);
- if(head[0]!==255||head[1]!==216||tail[0]!==255||tail[1]!==217)return false;
- let frame=false,p=2;
- // Skip metadata payloads, including EXIF and ICC, rather than copying
- // a complete compressed image into a second allocation.
- for(let segments=0;segments<512&&p+4<=blob.size;segments++){
-  const h=await read(p,4);if(h[0]!==255)return false;
-  if(h[1]===255){p++;continue;}const marker=h[1],n=h[2]*256+h[3];
-  if(marker===0xd9||marker===0||n<2||p+2+n>blob.size)return false;
-  if(marker===0xda)return frame;
-  if(marker===0xe2&&n>=6){const v=await read(p+4,4);if(v[0]===77&&v[1]===80&&v[2]===70&&v[3]===0)return false;}
-  if([0xc0,0xc1,0xc2].includes(marker)){
-   if(frame||n<8)return false;const sof=await read(p+4,6);
-   if(sof[0]!==8||![1,3].includes(sof[5])||!(sof[1]*256+sof[2])||!(sof[3]*256+sof[4]))return false;
-   frame=true;
-  }else if(marker>=0xc0&&marker<=0xcf&&![0xc4,0xcc].includes(marker))return false;
-  p+=2+n;
- }return false;
-}
+// Bounded native JPEG inspection includes the narrowly validated MPF class.
+export {staticLargeJPEG} from './shared/static-artwork-jpeg.js';
 export async function isStaticArtworkImage(blob,mime){
  if(mime==='image/jpeg')return staticLargeJPEG(blob);
  if(mime==='image/webp'){
@@ -107,9 +86,9 @@ export async function prepareOriginalImageSource(source,blob,mime,owner=null){
  if(!THREE.Cache.enabled&&w*h<=MAX_PIXELS&&inspect&&blob.size<=2*1024*1024){
   try{eligible=inspect(new Uint8Array(await blob.arrayBuffer()));}catch{}
  }
- let large=false;if(owner&&useStablePaintPixels()&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=await isStaticArtworkImage(blob,mime);}catch{}}
+ let large=false,jpegKind=0;if(owner&&useStablePaintPixels()&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{if(mime==='image/jpeg'){jpegKind=await staticJPEGKind(blob);large=jpegKind!==0;}else large=await isStaticArtworkImage(blob,mime);}catch{}}
  sources.set(source,{width:w,height:h,mime,eligible,members:new Set(),archive:null,packedBytes:0,blob:large?blob:null,owner:large?owner:null,pins:0,decode:null,released:false,revision:0,counters:{uploads:0,decodes:0,cancels:0,failures:0}});
- globalThis.templeIphoneDiag?.mark('image-native-policy',w,h,Number(large),mime==='image/jpeg'?1:mime==='image/png'?2:mime==='image/webp'?3:0,blob.size);
+ globalThis.templeIphoneDiag?.mark('image-native-policy',w,h,Number(large),mime==='image/jpeg'?1:mime==='image/png'?2:mime==='image/webp'?3:0,blob.size,jpegKind);
 }
 export function registerOriginalImageMember(member,owner=undefined){
  const state=sources.get(member.texture.source);if(!state)return;state.members.add(member);state.revision++;
@@ -223,16 +202,16 @@ export class LargeArtworkUploads{
  }
  needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(member.dormant)return true;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
  // Existing visibility traversal supplies only actual visible owners.
- observe(member,visible,queue){
+ observe(member,visible,queue,{needed=()=>true,priority=2}={}){
   if(!largeArtworkMember(member)||!visible)return true;
   const source=member.texture.source,state=sources.get(source);
   if(this.ready(member)){if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
   if(source.data&&this.generation===0)return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)){
    const generation=this.generation;
-   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost)return;if(!await this.upload(member))throw Error('Artwork recovery upload unconfirmed');this.releaseConfirmed(member);},true);
+   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return;if(!await this.upload(member))throw Error('Artwork recovery upload unconfirmed');this.releaseConfirmed(member);},priority);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
-  }else if(member.restoreJob)queue.prioritize(member);
+  }else if(member.restoreJob)queue.prioritize(member,priority);
   return false;
  }
  // Newly installed, provably distant JPEGs need no GPU allocation or

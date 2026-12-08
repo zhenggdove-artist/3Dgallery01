@@ -53,11 +53,15 @@ try{
   // V313: actual transparent native PNG/WebP pixel parity before/after a
   // certified release and a re-decode from the original encoded bytes.
   const nativeParity=[];
-  for(const mime of ['image/png','image/webp']){
+  for(const mime of ['image/png','image/webp','image/jpeg']){
    const canvas=document.createElement('canvas');canvas.width=1536;canvas.height=1024;
    const ctx=canvas.getContext('2d');ctx.fillStyle='rgba(45,145,210,1)';ctx.fillRect(40,50,900,600);ctx.fillStyle='rgba(214,63,80,.6)';ctx.fillRect(700,300,700,680);
-   const blob=await new Promise(r=>canvas.toBlob(r,mime,.9));canvas.width=canvas.height=0;
-   if(!blob||blob.type!==mime){if(mime==='image/png')throw Error('PNG encoder missing');continue;}
+   let blob=await new Promise(r=>canvas.toBlob(r,mime,.9));canvas.width=canvas.height=0;
+   if(!blob||blob.type!==mime){if(mime!=='image/webp')throw Error('Native encoder missing');continue;}
+   if(mime==='image/jpeg'){
+    const {makeMPF}=await import('/tests/fixtures/mpf-jpeg.js'),{staticJPEGKind}=await import('/src/shared/static-artwork-jpeg.js');
+    const small=document.createElement('canvas');small.width=small.height=32;small.getContext('2d').fillRect(0,0,32,32);const auxiliary=await new Promise(r=>small.toBlob(r,'image/jpeg',.9));small.width=small.height=0;blob=makeMPF(blob,auxiliary);if(await staticJPEGKind(blob)!==2)throw Error('MPF fixture invalid');
+   }
    const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(64,48,false);
    const scene=new T.Scene(),camera=new T.PerspectiveCamera(55,64/48,.1,100);camera.position.set(0,1,5);camera.lookAt(0,1,0);
    const originalFetch=window.fetch,record={id:'native-'+mime,mediaId:'native-'+mime,title:'Native transparent artwork',type:'image',mime,position:[0,1,0]};let root;
