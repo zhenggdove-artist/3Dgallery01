@@ -196,3 +196,34 @@ test('V317 turning between two fitting resident originals does not re-decode or 
  for(let i=0;i<20;i++){facing=i%2;const m=facing?b.member:a;f.uploads.used(m);assert.equal(f.uploads.observe(m,true,q),true);assert.equal(f.uploads.needsVisibility(m),false);}
  assert.equal(f.uploads.pressureEvictions,0);assert.equal(f.uploads.restoreMisses,2);assert.equal(q.pending.length,0);releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);
 });
+
+test('V318 native decode plus GPU mip allocation is charged against the scene peak before eviction',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const b=await extraSource(f.uploads,()=>2);assert.equal(f.uploads.parkUnseen(b.member),true);
+ f.uploads.budgetBytes=192*1024*1024;f.uploads.peakBudgetBytes=100*1024*1024;f.uploads.externalBytes=()=>60*1024*1024;
+ const old=T.TextureLoader.prototype.loadAsync;
+ try{T.TextureLoader.prototype.loadAsync=async()=>new T.Texture({width:2048,height:2048,removeAttribute(){}});
+  assert.equal(await f.uploads.upload(b.member,{speculative:true}),false);assert.equal(f.uploads.ready(a),true);
+  assert.equal(await f.uploads.upload(b.member),true);assert.equal(f.uploads.ready(a),false);assert.equal(f.uploads.ready(b.member),true);
+  assert.equal(f.uploads.lastReserve,2048*2048*4+(await import('../src/artwork-image-residency.js')).rgba8TextureBytes(2048,2048,true));
+ }finally{T.TextureLoader.prototype.loadAsync=old;releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);}
+});
+test('V318 image headers reserve original pixel dimensions without decoding',async()=>{
+ const {nativeImageHeader}=await import('../src/artwork-peak-budget.js');
+ const b=new Uint8Array(33);b.set([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82]);const d=new DataView(b.buffer);d.setUint32(16,4000);d.setUint32(20,4000);
+ assert.deepEqual(await nativeImageHeader(new Blob([b],{type:'image/png'})),{width:4000,height:4000});
+ const j=Uint8Array.of(255,216,255,192,0,11,8,15,160,15,160,1,1,17,0,255,217);
+ assert.deepEqual(await nativeImageHeader(new Blob([j],{type:'image/jpeg'})),{width:4000,height:4000});
+ const w=new Uint8Array(30);w.set([82,73,70,70,22,0,0,0,87,69,66,80,86,80,56,88,10,0,0,0]);w.set([159,15,0,159,15,0],24);
+ assert.deepEqual(await nativeImageHeader(new Blob([w],{type:'image/webp'})),{width:4000,height:4000});
+ assert.equal(await nativeImageHeader(new Blob([Uint8Array.of(255,216,255,192,0,11)])),null);
+});
+test('V318 external scene estimate deduplicates shared geometry and excludes managed image sources',async()=>{
+ const {estimateExternalArtworkBytes}=await import('../src/artwork-peak-budget.js');
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(9),3));
+ const texture=new T.Texture({width:4,height:2});const material=new T.MeshBasicMaterial({map:texture});
+ const scene=new T.Scene();scene.add(new T.Mesh(g,material),new T.Mesh(g,material));
+ const handle={};const renderer={properties:{get:()=>({__webglTexture:handle})}};
+ assert.equal(estimateExternalArtworkBytes(scene,renderer,new Set()),36+32+44);
+ assert.equal(estimateExternalArtworkBytes(scene,renderer,new Set([{texture}])),36);
+});
