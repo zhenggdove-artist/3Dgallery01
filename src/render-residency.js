@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {originalArtworkDimensions} from './artwork-image-residency.js';
 import {outfitTextureResources,wearableResourceSnapshot} from './shared-render-resources.js';
 // Keep a guard band and the full native bounding sphere. Never retire any
 // resource that could be drawn by the current camera. Retirement distance
@@ -219,7 +220,7 @@ export class RenderMemoryManager{
 // Includes mip overhead for common formats; unknown/compressed layouts are not inferred.
 function accountTexture(a,t){
  if(a.textures.has(t))return;a.textures.add(t);a.textureCount++;
- const image=t.image,w=image?.videoWidth||image?.width||0,h=image?.videoHeight||image?.height||0;
+ const image=t.image||originalArtworkDimensions(t),w=image?.videoWidth||image?.width||0,h=image?.videoHeight||image?.height||0;
  if(!w||!h)return;
  const channels=t.format===THREE.RedFormat||t.format===THREE.RedIntegerFormat?1:t.format===THREE.RGFormat||t.format===THREE.RGIntegerFormat?2:4;
  const unit=t.type===THREE.FloatType?4:t.type===THREE.HalfFloatType?2:1;

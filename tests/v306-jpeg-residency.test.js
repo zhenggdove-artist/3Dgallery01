@@ -48,3 +48,7 @@ test('cold retirement revalidates current camera before GPU disposal',async()=>{
  let resolve;const old=T.TextureLoader.prototype.loadAsync;
  try{T.TextureLoader.prototype.loadAsync=()=>new Promise(r=>resolve=r);f.uploads.observeCold(a,true,1,manager,q,()=>far);f.uploads.observeCold(a,true,15002,manager,q,()=>far);assert.equal(job.valid(),true);job.dispose();await new Promise(r=>setImmediate(r));far=false;f.uploads.observeCold(a,false,15003,manager,q,()=>far);resolve(new T.Texture({width:2048,height:2048,removeAttribute(){}}));await a.coldJob;await new Promise(r=>setImmediate(r));assert.equal(a.dormant,undefined);assert.equal(f.uploads.ready(a),true);assert.ok(f.source.data);releaseOriginalImageSource(f.source);}finally{T.TextureLoader.prototype.loadAsync=old;}
 });
+
+test('an upload completion cannot certify a source after a new member is registered',async()=>{
+ let resolve;const f=await fixture(()=>new Promise(r=>resolve=r)),a=f.add();const job=f.uploads.upload(a);await new Promise(r=>setImmediate(r));const b=f.add();resolve(true);await job;f.uploads.maintain();assert.ok(f.source.data);removeOriginalImageMember(a);removeOriginalImageMember(b);releaseOriginalImageSource(f.source);
+});
