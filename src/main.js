@@ -1582,7 +1582,7 @@ function requestGpuRecovery(){
  }catch(error){gpuRecoveryExtension=null;gpuRecoveryState='request-failed';renderDiagnostics.lastError=String(error?.message||error);}
 }
 let iphoneFirstFrame=true,iphoneRecoveryFrame=false,iphoneFirstWalk=true,iphoneIdleStart=0,iphoneIdleIndex=0;
-const iphoneIdleMilestones=[5000,10000,20000,40000,60000];
+const iphoneIdleMilestones=[5000,10000,20000,40000,60000,90000,120000];
 // One explicit migration operation for an authenticated desktop GM; never encode
 // an existing gallery on a normal viewer or mobile game session.
 let renderMigration=null;
