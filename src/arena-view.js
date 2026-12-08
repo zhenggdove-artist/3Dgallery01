@@ -378,9 +378,14 @@ export class TempleArena{
       const image=artworkImageResidency.get(root),depth=root.userData.depthParts;
       if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)){try{const generation=this.largeArtworkUploads.generation;const dimensions=originalArtworkDimensions(image.texture);globalThis.templeIphoneDiag?.mark('image-gpu-upload-start',dimensions?.width||0,dimensions?.height||0,this.renderer.info.memory.textures);const uploaded=await this.largeArtworkUploads.upload(image);globalThis.templeIphoneDiag?.mark('image-gpu-upload-ready',Number(uploaded),this.renderer.info.memory.textures);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('Artwork installation upload unconfirmed');if(uploaded)this.largeArtworkUploads.releaseConfirmed(image);}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
       if(!current()){disposeArtworkRoot(root);return;}
-      // Only park a never-uploaded image if its real bounds are safely far
-      // from the current camera. Near/visible artwork keeps its existing path.
-      if(largeArtworkMember(image)&&this.artworkCamera&&depth&&artworkDepthFar(root,depth,residencyView(this.artworkCamera,75)))this.largeArtworkUploads.parkUnseen(image);
+      // Keep nearby guarded images ready for a turn, but do not retain the
+      // decoded pixels of never-submitted artwork outside that wider guard.
+      // The existing exact visibility gate restores full original pixels
+      // before a newly visible draw; already resident GPU maps stay resident.
+      if(largeArtworkMember(image)&&this.artworkCamera&&depth&&!root.userData.editing){
+       const view=residencyView(this.artworkCamera,75);
+       if(artworkDepthFar(root,depth,view)||!artworkDepthVisible(root,depth,view.artworkGuardFrustum))this.largeArtworkUploads.parkUnseen(image);
+      }
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);if(diag){const dim=image&&(originalArtworkDimensions(image.texture)||image.texture.image);diag.mark('art-installed-size',dim?.width||root.userData.video?.videoWidth||0,dim?.height||root.userData.video?.videoHeight||0,Number(!!root.userData.gpuCompressed),this.artworks.size,this.renderer.info.memory.textures);}
      };
      let pending;
@@ -790,8 +795,9 @@ export class TempleArena{
      const uploads=this.largeArtworkUploads,queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
      uploads.observeCold(image,far,now,manager,queue,()=>artworkImageResidency.get(root)===image&&!root.userData.editing&&artworkDepthFar(root,p,residencyView(this.artworkCamera,75)));
      if(uploads.needsVisibility(image)&&root.visible&&p){
-      if(artworkDepthVisible(root,p,view.frustum)){if(!uploads.observe(image,true,queue))ready=false;}
-      else if(!far&&view.guardFrustum&&artworkDepthVisible(root,p,view.guardFrustum))uploads.observe(image,true,queue);
+      const needed=image.visibilityNeeded??=()=>artworkImageResidency.get(root)===image&&root.visible&&(root.userData.editing||artworkDepthVisible(root,p,residencyView(this.artworkCamera,75).artworkGuardFrustum));
+      if(artworkDepthVisible(root,p,view.frustum)){if(!uploads.observe(image,true,queue,{needed,priority:2}))ready=false;}
+      else if(!far&&view.artworkGuardFrustum&&artworkDepthVisible(root,p,view.artworkGuardFrustum))uploads.observe(image,true,queue,{needed,priority:1});
      }
      continue;
     }

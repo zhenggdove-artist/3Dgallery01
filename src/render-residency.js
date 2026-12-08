@@ -6,16 +6,17 @@ import {outfitTextureResources,wearableResourceSnapshot} from './shared-render-r
 // is independent of the actual camera far plane: large fog distances must not
 // pin every offscreen artwork/paint texture in GPU memory.
 const sphere=new THREE.Sphere(),matrix=new THREE.Matrix4(),frustum=new THREE.Frustum(),eye=new THREE.Vector3();
-const guardMatrix=new THREE.Matrix4(),guardFrustum=new THREE.Frustum();
+const guardMatrix=new THREE.Matrix4(),guardFrustum=new THREE.Frustum(),artworkGuardMatrix=new THREE.Matrix4(),artworkGuardFrustum=new THREE.Frustum();
+let artworkGuardCurrent=false;
 // A small conservative clip-space guard avoids repeated index/instance buffer
 // compaction when the camera moves by a few pixels or a skill shakes it.
 // It affects submission only, never the camera, picking or visible pixels.
-export function visibilityGuard(matrix,outMatrix,outFrustum){
+export function visibilityGuard(matrix,outMatrix,outFrustum,scale=1.08){
  outMatrix.copy(matrix);const e=outMatrix.elements;
- for(let i=0;i<16;i+=4){e[i]/=1.08;e[i+1]/=1.08;}
+ for(let i=0;i<16;i+=4){e[i]/=scale;e[i+1]/=scale;}
  return outFrustum.setFromProjectionMatrix(outMatrix);
 }
-const view={matrix,frustum,guardFrustum,eye,distance:0};
+const view={matrix,frustum,guardFrustum,artworkGuardFrustum,eye,distance:0};
 const lastViewMatrix=new THREE.Matrix4(),lastProjection=new THREE.Matrix4();let lastViewCamera=null;
 const sampleRef=value=>typeof WeakRef==='function'?new WeakRef(value):value;
 const sampleNode=ref=>typeof WeakRef==='function'&&ref instanceof WeakRef?ref.deref():ref;
@@ -24,9 +25,10 @@ export function residencyView(camera,retirementDistance=Infinity){
  if(lastViewCamera!==camera||!lastViewMatrix.equals(camera.matrixWorld)||!lastProjection.equals(camera.projectionMatrix)){
   lastViewCamera=camera;lastViewMatrix.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);
   frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-  visibilityGuard(matrix,guardMatrix,guardFrustum);
+  visibilityGuard(matrix,guardMatrix,guardFrustum);artworkGuardCurrent=false;
   eye.setFromMatrixPosition(camera.matrixWorld);
  }
+ if(Number.isFinite(retirementDistance)&&!artworkGuardCurrent){visibilityGuard(matrix,artworkGuardMatrix,artworkGuardFrustum,1.35);artworkGuardCurrent=true;}
  view.distance=Math.min(camera.far,retirementDistance);return view;
 }
 export function farMesh(mesh,v,margin=12,worldMatrixReady=false){

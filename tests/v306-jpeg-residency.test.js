@@ -120,3 +120,21 @@ test('static PNG and WebP retain exact native source until a real completion fen
   removeOriginalImageMember(member);releaseOriginalImageSource(source);
  }}finally{if(desc)Object.defineProperty(globalThis,'navigator',desc);else delete globalThis.navigator;}
 });
+
+test('validated baseline-primary and auxiliary MPF keeps the complete original file; malformed MPF stays rejected',async()=>{
+ const {makeMPF}=await import('./fixtures/mpf-jpeg.js'),{staticJPEGKind}=await import('../src/shared/static-artwork-jpeg.js');
+ const blob=makeMPF(jpeg(),jpeg());assert.equal(await staticJPEGKind(blob),2);
+ const bytes=new Uint8Array(await blob.arrayBuffer());bytes[10+66]=0x80;assert.equal(await staticJPEGKind(new Blob([bytes],{type:blob.type})),0);
+ assert.equal(await staticJPEGKind(new Blob([blob,Uint8Array.of(255,217)],{type:blob.type})),0);
+ assert.equal(await staticJPEGKind(jpeg(true)),0);
+});
+test('actual visible restores take precedence over speculative guard jobs, FIFO within priority',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let release;
+ const a=q.enqueue('active',()=>new Promise(r=>release=r)),cold=q.enqueue('cold',()=>order.push('cold')),guard=q.enqueue('guard',()=>order.push('guard'),1),visible=q.enqueue('visible',()=>order.push('visible'),2);
+ await new Promise(r=>setImmediate(r));release();await Promise.all([a,cold,guard,visible]);assert.deepEqual(order,['visible','guard','cold']);
+});
+test('a speculative restore that is no longer visible does not decode or upload',async()=>{
+ const f=await fixture(),a=f.add();assert.equal(f.uploads.parkUnseen(a),true);a.dormant=false;let needed=true,release;
+ const q=new NativeArtworkLoadQueue(),active=q.enqueue('active',()=>new Promise(r=>release=r));
+ assert.equal(f.uploads.observe(a,true,q,{needed:()=>needed,priority:1}),false);needed=false;await new Promise(r=>setImmediate(r));release();await active;await a.restoreJob;assert.equal(f.source.data,null);assert.equal(f.uploads.ready(a),false);releaseOriginalImageSource(f.source);
+});
