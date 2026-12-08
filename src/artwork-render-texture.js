@@ -17,10 +17,12 @@ async function getLoader(renderer){
 }
 export async function loadArtworkRender(root,arena,record,base,signal){
  if(!RENDER_TYPES.has(record.mime)||!supportsArtworkRender(arena.renderer)||arena.renderAssetAvailability?.get(record.mediaId)===false)return null;
- const url=renderAssetURL(base,record.mediaId);
+ const url=renderAssetURL(base,record.mediaId),aliasURL=renderAssetURL(base,arena.renderAssetAliases?.get(record.mediaId)||record.mediaId);
+ const identity=arena.renderAssetHashes?.get(record.mediaId)||url;
  try{
-  const value=await acquireArtworkAsset(root,'render-v1:'+url,async sharedSignal=>{
-   const response=await cachedArtworkResponse(url,{signal:sharedSignal});
+  const value=await acquireArtworkAsset(root,'render-v1:'+identity,async sharedSignal=>{
+   let response=await cachedArtworkResponse(aliasURL,{signal:sharedSignal});
+   if(!response.ok&&aliasURL!==url){await response.body?.cancel();response=await cachedArtworkResponse(url,{signal:sharedSignal});}
    if(response.status===404){arena.renderAssetAvailability?.set(record.mediaId,false);return null;}
    if(!response.ok)throw Error('Render asset HTTP '+response.status);
    const bytes=new Uint8Array(await response.arrayBuffer()),meta=inspectRenderAsset(bytes);

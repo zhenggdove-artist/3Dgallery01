@@ -2,11 +2,11 @@ import {GIF_MAX_BYTES,validateArtworkGif} from '../src/shared/artwork-gif.js';
 import {validateArtworkBytes} from '../src/shared/artwork-media-format.js';
 import {RENDER_TYPES,RENDER_MAX,inspectRenderAsset} from '../src/shared/artwork-render-format.js';
 const MAX=32*1024*1024,CHUNK=512*1024,RENDER_QUOTA=256*1024*1024;
-export function initializeArtMedia(sql){sql.exec('CREATE TABLE IF NOT EXISTS art_media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_chunks (id TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id,part))');sql.exec('CREATE TABLE IF NOT EXISTS art_media_blobs (hash TEXT PRIMARY KEY, storage_id TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_links (id TEXT PRIMARY KEY, hash TEXT NOT NULL)');sql.exec('CREATE INDEX IF NOT EXISTS art_media_links_hash ON art_media_links(hash)');sql.exec('CREATE TABLE IF NOT EXISTS art_render_v1 (key TEXT PRIMARY KEY,size INTEGER NOT NULL,created_at INTEGER NOT NULL)');}
+export function initializeArtMedia(sql){sql.exec('CREATE TABLE IF NOT EXISTS art_media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_chunks (id TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id,part))');sql.exec('CREATE TABLE IF NOT EXISTS art_media_blobs (hash TEXT PRIMARY KEY, storage_id TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_links (id TEXT PRIMARY KEY, hash TEXT NOT NULL)');sql.exec('CREATE INDEX IF NOT EXISTS art_media_links_hash ON art_media_links(hash)');sql.exec('CREATE TABLE IF NOT EXISTS art_render_v1 (key TEXT PRIMARY KEY,size INTEGER NOT NULL,created_at INTEGER NOT NULL,sha256 TEXT)');if(!sql.exec('PRAGMA table_info(art_render_v1)').toArray().some(c=>c.name==='sha256'))sql.exec('ALTER TABLE art_render_v1 ADD COLUMN sha256 TEXT');}
 // Each upload keeps its own owner and media ID. Only immutable bytes are shared.
 export function deleteArtMedia(sql,id){deleteArtworkRenderIfLast(sql,id);const link=sql.exec('SELECT hash FROM art_media_links WHERE id=?',id).toArray()[0];sql.exec('DELETE FROM art_media WHERE id=?',id);if(!link){sql.exec('DELETE FROM art_media_chunks WHERE id=?',id);return;}sql.exec('DELETE FROM art_media_links WHERE id=?',id);if(!sql.exec('SELECT id FROM art_media_links WHERE hash=? LIMIT 1',link.hash).toArray().length){const blob=sql.exec('SELECT storage_id FROM art_media_blobs WHERE hash=?',link.hash).toArray()[0];if(blob)sql.exec('DELETE FROM art_media_chunks WHERE id=?',blob.storage_id);sql.exec('DELETE FROM art_media_blobs WHERE hash=?',link.hash);}}
 function physicalArtBytes(sql){return Number(sql.exec('SELECT COALESCE(SUM(m.size),0) AS n FROM art_media m LEFT JOIN art_media_links l ON m.id=l.id WHERE l.id IS NULL').toArray()[0].n)+Number(sql.exec('SELECT COALESCE(SUM(size),0) AS n FROM art_media_blobs').toArray()[0].n);}
-export function artMediaHealth(sql){const sum=q=>Number(sql.exec(q).toArray()[0]?.n||0),logicalBytes=sum('SELECT COALESCE(SUM(size),0) AS n FROM art_media'),legacyBytes=sum('SELECT COALESCE(SUM(m.size),0) AS n FROM art_media m LEFT JOIN art_media_links l ON m.id=l.id WHERE l.id IS NULL'),physicalBytes=legacyBytes+sum('SELECT COALESCE(SUM(size),0) AS n FROM art_media_blobs');return {logicalBytes,physicalBytes,savedBytes:Math.max(0,logicalBytes-physicalBytes),limitBytes:256*1024*1024,assets:sum('SELECT COUNT(*) AS n FROM art_media'),uniqueNewBlobs:sum('SELECT COUNT(*) AS n FROM art_media_blobs'),formats:sql.exec('SELECT type,COUNT(*) AS count,SUM(size) AS bytes FROM art_media GROUP BY type ORDER BY type').toArray()};}
+export function artMediaHealth(sql){const sum=q=>Number(sql.exec(q).toArray()[0]?.n||0),logicalBytes=sum('SELECT COALESCE(SUM(size),0) AS n FROM art_media'),legacyBytes=sum('SELECT COALESCE(SUM(m.size),0) AS n FROM art_media m LEFT JOIN art_media_links l ON m.id=l.id WHERE l.id IS NULL'),physicalBytes=legacyBytes+sum('SELECT COALESCE(SUM(size),0) AS n FROM art_media_blobs');return {logicalBytes,physicalBytes,savedBytes:Math.max(0,logicalBytes-physicalBytes),limitBytes:256*1024*1024,assets:sum('SELECT COUNT(*) AS n FROM art_media'),uniqueNewBlobs:sum('SELECT COUNT(*) AS n FROM art_media_blobs'),renderAssets:sum('SELECT COUNT(*) AS n FROM art_render_v1'),renderBytes:sum('SELECT COALESCE(SUM(size),0) AS n FROM art_render_v1'),renderLimitBytes:RENDER_QUOTA,formats:sql.exec('SELECT type,COUNT(*) AS count,SUM(size) AS bytes FROM art_media GROUP BY type ORDER BY type').toArray()};}
 export async function uploadArtMedia(request,session,room){
  const world=room.world(),admin=world.profiles?.[session.profile_key]?.admin===true;
  if(!admin&&session.role!=='fighter')return Response.json({error:'Join as a fighter to upload artwork'},{status:403});
@@ -32,7 +32,7 @@ export async function uploadArtMedia(request,session,room){
   room.sql.exec('INSERT INTO art_media_links VALUES(?,?)',id,hash);
  });
  if(full)return Response.json({error:'Gallery upload storage limit reached (256 MB)'},{status:413});
- return Response.json({id,type,size,sha256,...(artworkRenderExists(room.sql,id)?{renderV1:true}:{})});
+ return Response.json({id,type,size,sha256,...artworkRenderInfo(room.sql,id)});
 }
 export function getArtMedia(sql,id,request){
  const meta=sql.exec('SELECT m.type,m.size,COALESCE(b.storage_id,m.id) AS storage_id FROM art_media m LEFT JOIN art_media_links l ON m.id=l.id LEFT JOIN art_media_blobs b ON l.hash=b.hash WHERE m.id=?',id).toArray()[0];
@@ -63,9 +63,11 @@ function renderParent(sql,id){
  if(!row||!RENDER_TYPES.has(row.type))return null;
  return {...row,key:JSON.stringify([row.owner,row.hash||id])};
 }
-export function artworkRenderExists(sql,id){
- const parent=renderParent(sql,id);return !!parent&&!!sql.exec('SELECT size FROM art_render_v1 WHERE key=?',parent.key).toArray()[0];
+export function artworkRenderInfo(sql,id){
+ const parent=renderParent(sql,id),meta=parent&&sql.exec('SELECT size,sha256 FROM art_render_v1 WHERE key=?',parent.key).toArray()[0];
+ return meta?{renderV1:true,...(meta.sha256?{renderHash:meta.sha256}:{})}:{};
 }
+export function artworkRenderExists(sql,id){return artworkRenderInfo(sql,id).renderV1===true;}
 function deleteArtworkRenderIfLast(sql,id){
  const parent=renderParent(sql,id);if(!parent)return;
  if(parent.hash&&sql.exec('SELECT m.id FROM art_media m JOIN art_media_links l ON m.id=l.id WHERE m.owner=? AND l.hash=? AND m.id!=? LIMIT 1',parent.owner,parent.hash,id).toArray().length)return;
@@ -96,6 +98,7 @@ export async function uploadArtworkRender(request,session,room,id){
  for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>RENDER_MAX){await reader.cancel();return Response.json({error:'Render asset too large'},{status:413});}chunks.push(value);}
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}chunks.length=0;
  try{inspectRenderAsset(bytes);}catch(error){return Response.json({error:error.message},{status:400});}
+ const digest=await crypto.subtle.digest('SHA-256',bytes),sha256=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
  let result=200;
  room.ctx.storage.transactionSync(()=>{
   const current=renderParent(room.sql,id);if(!current||current.key!==parent.key){result=404;return;}
@@ -103,7 +106,7 @@ export async function uploadArtworkRender(request,session,room,id){
   const used=Number(room.sql.exec('SELECT COALESCE(SUM(size),0) AS n FROM art_render_v1').toArray()[0].n);
   if(used+size>RENDER_QUOTA){result=413;return;}
   for(let i=0;i<size;i+=CHUNK)room.sql.exec('INSERT INTO art_media_chunks VALUES(?,?,?)','render-v1:'+parent.key,i/CHUNK,bytes.slice(i,i+CHUNK));
-  room.sql.exec('INSERT INTO art_render_v1 VALUES(?,?,?)',parent.key,size,Date.now());
+  room.sql.exec('INSERT INTO art_render_v1 (key,size,created_at,sha256) VALUES(?,?,?,?)',parent.key,size,Date.now(),sha256);
  });
- return Response.json({ok:result===200},{status:result});
+ return Response.json({ok:result===200,...(result===200?artworkRenderInfo(room.sql,id):{})},{status:result});
 }

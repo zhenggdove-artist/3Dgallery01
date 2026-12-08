@@ -7,7 +7,7 @@ import {chromium,webkit} from 'playwright';
 const engine=process.argv[2]||'chromium',upstream='http://127.0.0.1:8000',worker='http://127.0.0.1:8787',baselineSHA='6146c5687d19c507c3023981b1cea8cac55e0c00';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 for(let i=0;i<120;i++){try{if((await fetch(upstream)).ok&&(await fetch(worker+'/health')).ok)break;}catch{}await delay(500);}
-const changed=execFileSync('git',['diff','--name-only',baselineSHA,'HEAD','--','src/','vendor/','index.html','temple-config.js'],{encoding:'utf8'}).trim().split('\n').filter(Boolean);
+const changed=execFileSync('git',['diff','--name-only','--diff-filter=MD',baselineSHA,'HEAD','--','src/','vendor/','index.html','temple-config.js'],{encoding:'utf8'}).trim().split('\n').filter(Boolean);
 const old=new Map(changed.map(p=>['/'+p,execFileSync('git',['show',baselineSHA+':'+p],{encoding:'utf8'})]));
 old.set('/index.html',execFileSync('git',['show',baselineSHA+':index.html'],{encoding:'utf8'}));old.set('/',old.get('/index.html'));
 // Both variants use the same loopback HTTP origin and unmodified network stack.

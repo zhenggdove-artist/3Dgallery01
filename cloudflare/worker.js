@@ -4,7 +4,7 @@ import {GIF_MAX_BYTES,GIF_MAX_EDGE,GIF_MAX_FRAMES,GIF_MAX_PIXELS} from '../src/s
 import {initializeEntryMedia,publicEntrySettings,entryBackgroundResponse,entrySettingsApi} from './entry-settings.js';
 import {initializeWanted,wantedApi,wantedMedia} from './wanted-api.js';
 import {initializeSpacePaintCheckpoints,readSpacePaintCheckpoint,readSpacePaintCheckpointOwners,verifySpacePaintCheckpoint,prepareSpacePaintCheckpoints,commitSpacePaintCheckpoints} from './space-paint-checkpoints.js';
-import {initializeArtMedia,uploadArtMedia,getArtMedia,deleteArtMedia,artMediaHealth,artworkRenderExists,getArtworkRender,uploadArtworkRender} from './art-media.js';
+import {initializeArtMedia,uploadArtMedia,getArtMedia,deleteArtMedia,artMediaHealth,artworkRenderInfo,getArtworkRender,uploadArtworkRender} from './art-media.js';
 import {initializeWingOrders,wingPaymentStatus,wingCheckoutApi,wingOrderStatus,wingNotifyApi,paymentMode} from './ecpay-wing-payments.js';
 import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm} from './firebase-auth.js';
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
@@ -149,11 +149,11 @@ export class TempleRoom extends DurableObject{
       if(path==='/api/gallery-media-manifest'&&request.method==='GET'){
        // Only already-public, published media identifiers; no account or profile data.
        const world=this.readWorld(),removed=new Set(world.removedArtworkIds||[]);
-       const artworks=(world.customArtworks||[]).filter(a=>!removed.has(a.id)&&typeof a.mediaId==='string'&&a.mediaId) .map(a=>({mediaId:a.mediaId,...(artworkRenderExists(this.sql,a.mediaId)?{renderV1:true}:{})}));
+       const artworks=(world.customArtworks||[]).filter(a=>!removed.has(a.id)&&typeof a.mediaId==='string'&&a.mediaId) .map(a=>({mediaId:a.mediaId,...artworkRenderInfo(this.sql,a.mediaId)}));
        if(url.searchParams.get('prepare')==='1'){
         const visible=(world.customArtworks||[]).filter(a=>!removed.has(a.id)&&typeof a.mediaId==='string'&&a.mediaId);
         // Public exhibit properties only. Never expose account IDs or owners.
-        return withCors(request,json({preparationV299:true,artworks:visible.map(({id,mediaId,type,mime,title,author,position,audioEnabled})=>({id,mediaId,type,mime,title,author,position,audioEnabled:audioEnabled===true,...(artworkRenderExists(this.sql,mediaId)?{renderV1:true}:{})})),layouts:Object.fromEntries(visible.map(a=>{const l=world.artworkLayout?.[a.id]||{};return [a.id,{position:l.position||a.position,rotation:l.rotation||[0,0,0],scale:l.scale||[1,1,1],appearance:l.appearance,title:l.title,author:l.author}];}))}),this.env);
+        return withCors(request,json({preparationV299:true,artworks:visible.map(({id,mediaId,type,mime,title,author,position,audioEnabled})=>({id,mediaId,type,mime,title,author,position,audioEnabled:audioEnabled===true,...artworkRenderInfo(this.sql,mediaId)})),layouts:Object.fromEntries(visible.map(a=>{const l=world.artworkLayout?.[a.id]||{};return [a.id,{position:l.position||a.position,rotation:l.rotation||[0,0,0],scale:l.scale||[1,1,1],appearance:l.appearance,title:l.title,author:l.author}];}))}),this.env);
        }
        return withCors(request,Response.json({artworks},{headers:{'Cache-Control':'no-store'}}),this.env);
       }

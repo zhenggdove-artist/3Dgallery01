@@ -91,7 +91,7 @@ export async function prepareOriginalImageSource(source,blob,mime,owner=null){
  if(!THREE.Cache.enabled&&w*h<=MAX_PIXELS&&inspect&&blob.size<=2*1024*1024){
   try{eligible=inspect(new Uint8Array(await blob.arrayBuffer()));}catch{}
  }
- let large=false;if(owner&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=await isStaticArtworkImage(blob,mime);}catch{}}
+ let large=false;if(owner&&useStablePaintPixels()&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{large=await isStaticArtworkImage(blob,mime);}catch{}}
  sources.set(source,{width:w,height:h,eligible,members:new Set(),archive:null,packedBytes:0,blob:large?blob:null,owner:large?owner:null,pins:0,decode:null,released:false,revision:0,counters:{uploads:0,decodes:0,cancels:0,failures:0}});
 }
 export function registerOriginalImageMember(member,owner=undefined){
@@ -187,12 +187,13 @@ export class LargeArtworkUploads{
    this.confirmed.delete(source);this.pending.delete(source);retired++;
   }
  }
- needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(member.dormant)return true;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return true;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
+ needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(member.dormant)return true;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
  // Existing visibility traversal supplies only actual visible owners.
  observe(member,visible,queue){
   if(!largeArtworkMember(member)||!visible)return true;
   const source=member.texture.source,state=sources.get(source);
   if(this.ready(member)){if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
+  if(source.data&&this.generation===0)return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)){
    const generation=this.generation;
    const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost)return;if(!await this.upload(member))throw Error('JPEG recovery upload unconfirmed');},true);

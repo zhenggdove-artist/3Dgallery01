@@ -80,5 +80,5 @@ test('login completion no longer references the deleted previousHealHp variable'
  assert.match(main,/joined=true;lastHealVisualAt=0;/);
  assert.match(main,/await warmPlayableScene\(\);[\s\S]*?ui\.enter\([^;]*\);roomSceneReady=true/);
  assert.doesNotMatch(main,/previousHealHp/);
- assert.match(main,/catch\(error\)\{if\(!joined&&network\.token\)\{network\.close\(\);[^}]*\}ui\.joinError\(error\.message\);\}/);
+ assert.match(main,/catch\(error\)\{[\s\S]*?if\(!roomSceneReady\)\{[\s\S]*?joined=false;roomSceneReady=false;[\s\S]*?network\.close\(\);network\.token='';[\s\S]*?controller\?\.dispose\(\);[\s\S]*?roots\.clear\(\);[\s\S]*?queuedWorld=null;lastSyncedWorld=null;[\s\S]*?ui\.entry\.hidden=false;ui\.hud\.hidden=true;[\s\S]*?ui\.joinError\(error\.message\);/);
 });

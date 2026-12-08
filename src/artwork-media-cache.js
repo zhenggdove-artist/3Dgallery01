@@ -18,8 +18,10 @@ export async function cachedArtworkVideoURL(url,signal){
 }
 // One streaming download at a time; count artworks, deduplicate media bytes.
 // Report failures separately: boot must not report 100% for missing originals.
+export function artworkRenderAliases(records){const byHash=new Map(),aliases=new Map();for(const a of records||[])if(a.renderV1===true&&/^[a-f0-9]{64}$/.test(a.renderHash||'')){if(!byHash.has(a.renderHash))byHash.set(a.renderHash,a.mediaId);aliases.set(a.mediaId,byHash.get(a.renderHash));}return aliases;}
 export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage=globalThis.caches,fetcher=globalThis.fetch,{attempts=2,timeoutMs=120000,compressed=false}={}){
- const counts=new Map();for(const a of records||[])if(typeof a.mediaId==='string'&&a.mediaId){const url=compressed&&a.renderV1===true?renderAssetURL(base,a.mediaId):mediaURL(base,a.mediaId);counts.set(url,(counts.get(url)||0)+1);}
+ const aliases=compressed?artworkRenderAliases(records):new Map();
+ const counts=new Map();for(const a of records||[])if(typeof a.mediaId==='string'&&a.mediaId){const url=compressed&&a.renderV1===true?renderAssetURL(base,aliases.get(a.mediaId)||a.mediaId):mediaURL(base,a.mediaId);counts.set(url,(counts.get(url)||0)+1);}
  const urls=[...counts],total=urls.reduce((n,[,count])=>n+count,0);
  let cached=0,failed=0;onProgress(0,total,0,0);
  if(!total)return {total,cached,failed};
