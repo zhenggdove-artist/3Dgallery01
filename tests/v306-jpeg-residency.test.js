@@ -138,3 +138,23 @@ test('a speculative restore that is no longer visible does not decode or upload'
  const q=new NativeArtworkLoadQueue(),active=q.enqueue('active',()=>new Promise(r=>release=r));
  assert.equal(f.uploads.observe(a,true,q,{needed:()=>needed,priority:1}),false);needed=false;await new Promise(r=>setImmediate(r));release();await active;await a.restoreJob;assert.equal(f.source.data,null);assert.equal(f.uploads.ready(a),false);releaseOriginalImageSource(f.source);
 });
+
+test('GPU pressure evicts only offscreen reconstructible owners and does not refuse mandatory visible uploads',async()=>{
+ const f=await fixture(),a=f.add();f.uploads.budgetBytes=24*1024*1024;a.liveVisibility=()=>0;await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const b=await fixture(); // independent renderer unaffected
+ const foreign=b.add();await b.uploads.upload(foreign);
+ const desc=Object.getOwnPropertyDescriptor(globalThis,'navigator');Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'iPhone'}});
+ const source=new T.Source({width:2048,height:2048,removeAttribute(){}});try{await prepareOriginalImageSource(source,jpeg(),'image/jpeg',f.uploads);}finally{if(desc)Object.defineProperty(globalThis,'navigator',desc);else delete globalThis.navigator;}
+ const t=new T.Texture();t.needsUpdate=true;t.source=source;const c={texture:t,liveVisibility:()=>2};registerOriginalImageMember(c);
+ assert.equal(await f.uploads.upload(c),true);assert.equal(f.uploads.ready(a),false);assert.equal(a.dormant,true);assert.equal(f.source.data,null);assert.equal(f.uploads.ready(c),true);assert.equal(b.uploads.ready(foreign),true);
+ f.uploads.releaseConfirmed(c);f.uploads.budgetBytes=1;
+ assert.equal(f.uploads.makeRoom(null,0,true),false);assert.equal(f.uploads.ready(c),true);
+ releaseOriginalImageSource(f.source);releaseOriginalImageSource(source);releaseOriginalImageSource(b.source);
+});
+test('speculative GPU admission is rejected without evicting an actual visible or guarded map',async()=>{
+ const f=await fixture(),a=f.add();let visibility=2;a.liveVisibility=()=>visibility;await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ f.uploads.budgetBytes=24*1024*1024;const b=f.add();b.liveVisibility=()=>1;
+ assert.equal(await f.uploads.upload(b,{speculative:true}),false);assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.ready(b),false);
+ visibility=1;assert.equal(await f.uploads.upload(b,{speculative:true}),false);assert.equal(f.uploads.ready(a),true);
+ releaseOriginalImageSource(f.source);
+});

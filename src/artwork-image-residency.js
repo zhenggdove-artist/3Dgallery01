@@ -93,7 +93,7 @@ export async function prepareOriginalImageSource(source,blob,mime,owner=null){
 export function registerOriginalImageMember(member,owner=undefined){
  const state=sources.get(member.texture.source);if(!state)return;state.members.add(member);state.revision++;
  if(!state.owner)return;
- if(owner!==undefined&&owner!==state.owner){state.unsafe=true;return;}member.largeOwner=state.owner;
+ if(owner!==undefined&&owner!==state.owner){state.unsafe=true;return;}member.largeOwner=state.owner;state.owner.members.add(member);
  const texture=member.texture,previous=texture.onUpdate;
  member.originalUpdate=previous;
  member.uploadHook=function(...args){try{previous?.apply(this,args);}finally{if(!state.released){if(state.owner.observing){state.revision++;state.counters.uploads++;member.observedGeneration=state.owner.generation;member.observedVersion=texture.version;state.owner.pending.add(texture.source);}else{state.unsafe=true;}}}};
@@ -101,7 +101,7 @@ export function registerOriginalImageMember(member,owner=undefined){
 }
 export function removeOriginalImageMember(member){
  if(!member)return;const state=sources.get(member.texture.source);if(!state)return;
- state.members.delete(member);state.revision++;member.removed=true;
+ state.members.delete(member);state.owner?.members.delete(member);state.revision++;member.removed=true;
  if(member.texture.onUpdate===member.uploadHook)member.texture.onUpdate=member.originalUpdate;
  if(state.owner&&state.members.size&&state.members.values().next().value.texture.source.data)state.owner.pending.add(member.texture.source);
 }
@@ -131,19 +131,55 @@ export async function ensureOriginalImageSource(source){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait}={}){this.renderer=renderer;this.wait=wait;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;}
+ constructor(renderer,{wait,budgetBytes=Infinity}={}){this.renderer=renderer;this.wait=wait;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;}
  ready(member){
   const t=member.texture,p=this.renderer.properties.get(t),sp=this.renderer.properties.get(t.source);
   return !this.lost&&!this.renderer.getContext().isContextLost()&&!!p.__webglTexture&&p.__version===t.version&&sp.__version===t.source.version;
  }
  begin(){this.observing=true;}
+ // 2: actually visible or editing; 1: predictive guard; 0: safely off-camera.
+ // Owners without a live classification are conservatively protected.
+ visibility(member){try{return member.liveVisibility?.()??2;}catch{return 2;}}
+ budgetSnapshot(){
+  const handles=new Map();let bytes=0;
+  for(const m of this.members){if(m.removed||!this.ready(m))continue;const s=sources.get(m.texture.source);if(!s)continue;const handle=this.renderer.properties.get(m.texture).__webglTexture;let e=handles.get(handle);if(!e){e={members:[],bytes:rgba8TextureBytes(s.width,s.height,m.texture.generateMipmaps)};handles.set(handle,e);bytes+=e.bytes;}e.members.push(m);}
+  return {bytes,handles};
+ }
+ // Dispose a complete unneeded GPU handle only if every sharing member is
+ // reconstructible and outside the live camera. GL deletion is ordered by
+ // WebGL; existing upload fences remain authoritative for new pixels.
+ evictHandle(entry,target,allowGuard=false){
+  if(this.lost||THREE.Cache.enabled||entry.members.some(m=>{const s=sources.get(m.texture.source);return m===target||m.removed||!m.liveVisibility||this.visibility(m)>(allowGuard?1:0)||!s||s.released||s.unsafe||s.pins||s.decode||m.restoreJob||!this.ready(m);}))return false;
+  const affected=new Set();
+  for(const m of entry.members){const s=sources.get(m.texture.source);m.texture.dispose();m.dormant=true;m.gpuGeneration=-1;m.observedGeneration=-1;s.revision++;affected.add(m.texture.source);}
+  for(const source of affected){const s=sources.get(source);this.confirmed.delete(source);this.pending.delete(source);if(source.data&&[...s.members].every(m=>m.removed||m.dormant)){const image=source.data;source.data=null;disposeNativeImage(image);}else if(source.data)this.pending.add(source);}
+  this.pressureEvictions++;this.pressureBytes+=entry.bytes;
+  globalThis.templeIphoneDiag?.mark('image-gpu-pressure-retired',entry.bytes,entry.members.length,this.pressureEvictions);
+  return true;
+ }
+ makeRoom(target=null,reserve=0,speculative=false){
+  if(!Number.isFinite(this.budgetBytes)||this.lost)return true;
+  const snapshot=this.budgetSnapshot();let projected=snapshot.bytes+reserve;
+  if(projected<=this.budgetBytes)return true;
+  const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.visibility(m)))})).filter(x=>x.rank<2).sort((a,b)=>a.rank-b.rank||b.e.bytes-a.e.bytes);
+  for(const {e,rank} of candidates){if(projected<=this.budgetBytes)break;if(rank===1&&(speculative||!target))continue;if(this.evictHandle(e,target,rank===1))projected-=e.bytes;}
+  if(projected<=this.budgetBytes)return true;
+  if(speculative){this.pressureDeferrals++;return false;}
+  // A mandatory visible texture must never be refused, even if the complete
+  // visible working set alone exceeds the estimated budget.
+  if(target){this.pressureOverages++;globalThis.templeIphoneDiag?.rare('image-gpu-budget-overage',projected,this.budgetBytes);}
+  return true;
+ }
+ beforeDecode(){this.makeRoom(null,48*1024*1024,false);}
+ pressureSnapshot(){return [this.budgetSnapshot().bytes,this.budgetBytes,this.pressureEvictions,this.pressureBytes,this.pressureDeferrals,this.pressureOverages];}
  end(){this.observing=false;}
  invalidate(lost){this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;}
- async upload(member){
+ async upload(member,{speculative=false}={}){
   if(!largeArtworkMember(member)||member.removed)return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
   // A certified resident texture is already valid; another fence does no work.
   if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision))return true;
+  if(!this.ready(member)&&!this.makeRoom(member,rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),speculative))return false;
   const unpin=pinOriginalImageSource(source);
   try{
    if(!this.ready(member)){await ensureOriginalImageSource(source);if(member.removed||generation!==this.generation||this.lost)return false;
@@ -200,16 +236,16 @@ export class LargeArtworkUploads{
    if(result==='retired')retired++;
   }
  }
- needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(member.dormant)return true;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
+ needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(member.dormant)return true;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return Number.isFinite(this.budgetBytes)&&!!member.liveVisibility||source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
  // Existing visibility traversal supplies only actual visible owners.
  observe(member,visible,queue,{needed=()=>true,priority=2}={}){
   if(!largeArtworkMember(member)||!visible)return true;
   const source=member.texture.source,state=sources.get(source);
   if(this.ready(member)){if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
-  if(source.data&&this.generation===0)return true;
+  if(source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)){
    const generation=this.generation;
-   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return;if(!await this.upload(member))throw Error('Artwork recovery upload unconfirmed');this.releaseConfirmed(member);},priority);
+   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return;const speculative=!!member.liveVisibility&&this.visibility(member)<2;if(!await this.upload(member,{speculative})){if(speculative){member.retryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member,priority);
   return false;
@@ -302,7 +338,7 @@ export function restoreOriginalImageSource(source){
 }
 export function wakeOriginalArtworkImage(member){restoreOriginalImageSource(member.texture.source);member.texture.needsUpdate=true;}
 export function releaseOriginalImageSource(source){
- const state=sources.get(source);if(!state)return;sources.delete(source);state.released=true;state.owner?.pending.delete(source);state.owner?.confirmed.delete(source);state.blob=null;
+ const state=sources.get(source);if(!state)return;sources.delete(source);state.released=true;if(state.owner)for(const m of state.members)state.owner.members.delete(m);state.owner?.pending.delete(source);state.owner?.confirmed.delete(source);state.blob=null;
  const data=source.data;source.data=null;state.archive=null;state.members.clear();
  if(data&&!THREE.Cache.enabled){if(typeof HTMLCanvasElement!=='undefined'&&data instanceof HTMLCanvasElement)data.width=data.height=0;else if(typeof ImageBitmap!=='undefined'&&data instanceof ImageBitmap)data.close();else data.removeAttribute?.('src');}
 }
