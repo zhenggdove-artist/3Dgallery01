@@ -6,7 +6,7 @@ const code='a'.repeat(32),other='b'.repeat(32),now=1796761441161;
 const payload={version:'V311-diag-r441',sha:'production',started:now,mode:'original',meaningful:true,events:[[0,'html-config-ready',0],[100,'room-entered',0],[200,'art-installed-size',0,4096,4096,0]],token:'secret',name:'artist'};
 test('sanitization excludes identities and rejects text events',()=>{const value=sanitizeIphoneDiagnostic(payload);assert.equal(value.token,undefined);assert.equal(value.name,undefined);assert.throws(()=>sanitizeIphoneDiagnostic({...payload,events:[[1,'test',0,'secret']]}));});
 test('share code isolated, snapshots overwritten rather than accumulated, expiry enforced',async()=>{
- const db=new DatabaseSync(':memory:');const sql={exec(q,...a){return {toArray:()=>db.prepare(q).all(...a)};}};const room={sql,consumeRate:()=>true};initializeIphoneDiagnostic(sql);
+ const db=new DatabaseSync(':memory:');const sql={exec(q,...a){const rows=db.prepare(q).all(...a);return {toArray:()=>rows};}};const room={sql,consumeRate:()=>true};initializeIphoneDiagnostic(sql);
  const post=(value)=>new Request('https://test/api/iphone-diagnostic/'+code,{method:'POST',body:JSON.stringify(value)}),get=()=>new Request('https://test/api/iphone-diagnostic/'+code);
  try{
   assert.equal((await iphoneDiagnosticApi(room,post(payload),code,now)).status,200);
