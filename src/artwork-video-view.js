@@ -101,10 +101,18 @@ async function fallbackPixels(s,width,height,generation){
   const ctx=scratch.ctx??=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
   if(!ctx)throw Error('Video fallback canvas unavailable');
   scratch.lastUsed=performance.now();
-  ctx.globalCompositeOperation='copy';ctx.drawImage(bitmap||s.video,0,0,width,height);
+  // Draw directly in the DataTexture's existing bottom-up row order.
+  // Integer reflection preserves the native dimensions and avoids a full RGBA
+  // row-swap pass. Retain the old CPU path for contexts without setTransform.
+  const reflected=typeof ctx.setTransform==='function';
+  ctx.globalCompositeOperation='copy';
+  if(reflected)ctx.setTransform(1,0,0,-1,0,height);
+  ctx.drawImage(bitmap||s.video,0,0,width,height);
   bitmap?.close();bitmap=null;
+  const pixels=ctx.getImageData(0,0,width,height).data;
+  if(reflected){scratch.row=null;return new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);}
   if(scratch.row?.length!==width*4)scratch.row=new Uint8Array(width*4);
-  return flipVideoRows(ctx.getImageData(0,0,width,height).data,width,height,scratch.row);
+  return flipVideoRows(pixels,width,height,scratch.row);
  }finally{bitmap?.close();}
 }
 async function readPixelsNow(s,width,height,generation){

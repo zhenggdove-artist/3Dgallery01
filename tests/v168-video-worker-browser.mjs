@@ -8,6 +8,12 @@ try{
  await page.route('**/v168-video-probe.html',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script>'}));
  await page.goto(base+'/v168-video-probe.html');
  const result=await page.evaluate(async()=>{
+  // Validate an asymmetric, odd-height, mixed-alpha image byte-for-byte.
+  const source=new OffscreenCanvas(5,3),sourceCtx=source.getContext('2d');
+  const pattern=sourceCtx.createImageData(5,3);for(let i=0;i<pattern.data.length;i+=4){pattern.data[i]=i*3%256;pattern.data[i+1]=i*7%256;pattern.data[i+2]=i*11%256;pattern.data[i+3]=i%12===0?128:255;}sourceCtx.putImageData(pattern,0,0);
+  const expectedCtx=new OffscreenCanvas(5,3).getContext('2d',{willReadFrequently:true});expectedCtx.globalCompositeOperation='copy';expectedCtx.drawImage(source,0,0);const expectedRows=expectedCtx.getImageData(0,0,5,3).data;
+  const reflectedCtx=new OffscreenCanvas(8,6).getContext('2d',{willReadFrequently:true});reflectedCtx.globalCompositeOperation='copy';reflectedCtx.setTransform(1,0,0,-1,0,3);reflectedCtx.drawImage(source,0,0,5,3);const reflectedRows=reflectedCtx.getImageData(0,0,5,3).data;
+  for(let y=0;y<3;y++)for(let x=0;x<20;x++)if(expectedRows[y*20+x]!==reflectedRows[(2-y)*20+x])throw Error('Native reflection changed pixel data');
   const T=await import('three'),{loadArtworkVideo}=await import('/src/artwork-surface.js'),{createArtworkVideo,artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,releaseArtworkVideo}=await import('/src/artwork-video-view.js');
   const video=await loadArtworkVideo('/tests/fixtures/artwork-video.webm','worker fixture'),root={};
   const texture=await createArtworkVideo(root,video),s=artworkVideoOwners.get(root);
