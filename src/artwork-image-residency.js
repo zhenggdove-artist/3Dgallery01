@@ -77,7 +77,7 @@ export function registerOriginalImageMember(member,owner=undefined){
  if(owner!==undefined&&owner!==state.owner){state.unsafe=true;return;}member.largeOwner=state.owner;
  const texture=member.texture,previous=texture.onUpdate;
  member.originalUpdate=previous;
- member.uploadHook=function(...args){try{previous?.apply(this,args);}finally{if(!state.released){if(state.owner.observing){state.revision++;state.counters.uploads++;member.observedGeneration=state.owner.generation;member.observedVersion=texture.version;state.owner.pending.add(texture.source);}else{state.unsafe=true;}}}};
+ member.uploadHook=function(...args){try{previous?.apply(this,args);}finally{if(!state.released){state.revision++;state.counters.uploads++;if(state.owner.observing){member.observedGeneration=state.owner.generation;member.observedVersion=texture.version;state.owner.pending.add(texture.source);}else{state.unsafe=true;}}}};
  texture.onUpdate=member.uploadHook;
 }
 export function removeOriginalImageMember(member){
@@ -120,9 +120,12 @@ export class LargeArtworkUploads{
  begin(){this.observing=true;}
  end(){this.observing=false;}
  invalidate(lost){this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;}
- async upload(member){
+ async upload(member,{forceFence=false}={}){
   if(!largeArtworkMember(member)||member.removed)return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
+  // Already-current GPU-only images must not enqueue a new fence or
+  // rebuild native pixels just to repeat preparation.
+  if(!forceFence&&this.ready(member)&&(!source.data||this.confirmed.get(source)===state.revision))return true;
   const unpin=pinOriginalImageSource(source);
   try{
    if(!this.ready(member)){await ensureOriginalImageSource(source);if(member.removed||generation!==this.generation||this.lost)return false;
@@ -161,13 +164,15 @@ export class LargeArtworkUploads{
    this.confirmed.delete(source);this.pending.delete(source);retired++;
   }
  }
- needsVisibility(member){const source=member.texture.source,state=sources.get(source);if(!state?.owner)return false;if(!source.data&&member.gpuGeneration===this.generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version)return false;if(!this.ready(member))return source.data===null||this.generation!==0;return !!source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version);}
+ needsVisibility(member){const source=member.texture.source;if(!sources.get(source)?.owner||source.data)return false;return member.gpuGeneration!==this.generation||member.gpuVersion!==member.texture.version||member.gpuSourceVersion!==source.version;}
  // Existing visibility traversal supplies only actual visible owners.
  observe(member,visible,queue){
   if(!largeArtworkMember(member)||!visible)return true;
   const source=member.texture.source,state=sources.get(source);
   if(this.ready(member)){if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
-  if(source.data&&this.generation===0)return true;
+  // A valid native source can follow the ordinary Three upload path even
+  // after restoration; only actually missing pixels require recovery.
+  if(source.data)return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)){
    const generation=this.generation;
    const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost)return;if(!await this.upload(member))throw Error('JPEG recovery upload unconfirmed');},true);
@@ -175,27 +180,18 @@ export class LargeArtworkUploads{
   }else if(member.restoreJob)queue.prioritize(member);
   return false;
  }
- // Cold GPU disposal is deferred until native pixels are available again.
- // A camera turn cancels the decision, never the still-valid GPU texture.
+ // Do not reconstruct a full-size native image merely to evict its GPU
+ // allocation. Keep already-detached immutable textures resident until
+ // deletion/context loss. Decoded sources retain the ordinary cold policy.
  observeCold(member,far,now,manager,queue,valid){
   const state=sources.get(member.texture.source),source=member.texture.source;
   if(!far){if(member.farSince==null&&!member.coldPending&&!member.dormant)return;manager?.cancelSceneRetirement(member);member.farSince=null;const cancelled=member.coldPending;member.coldPending=false;if(cancelled)state.counters.cancels++;if(member.dormant){wakeOriginalArtworkImage(member);member.dormant=false;manager?.recordWake('artwork');}if(cancelled&&source.data&&this.ready(member))this.pending.add(source);return;}
+  if(!source.data){manager?.cancelSceneRetirement(member);member.farSince=null;member.coldPending=false;return;}
   if(member.farSince==null)member.farSince=now;
-  if(member.dormant||now-member.farSince<15000||!manager||now<(member.coldRetryAt||0))return;
+  if(member.dormant||now-member.farSince<15000||!manager)return;
   const since=member.farSince,generation=this.generation;
-  const live=()=>!member.removed&&generation===this.generation&&member.farSince===since&&valid();
-  const retire=()=>{
-   if(!source.data){
-    if(member.coldJob)return;
-    member.coldPending=true;
-    const job=queue.enqueue(member,async()=>{if(!live())return;await ensureOriginalImageSource(source);},false);
-    member.coldJob=job;job.catch(()=>{member.coldRetryAt=performance.now()+1000;}).finally(()=>{if(member.coldJob===job)member.coldJob=null;if(!live()){member.coldPending=false;if(!member.removed&&source.data)this.pending.add(source);}});
-    return;
-   }
-   if(!live())return;
-   retireOriginalArtworkImage(member);member.dormant=true;member.coldPending=false;
-  };
-  if(!member.coldJob&&!manager.renewSceneRetirement(member,'artwork'))manager.queueSceneRetirement(member,'artwork',retire,live);
+  const live=()=>!member.removed&&!!source.data&&generation===this.generation&&member.farSince===since&&valid();
+  if(!manager.renewSceneRetirement(member,'artwork'))manager.queueSceneRetirement(member,'artwork',()=>{if(!live())return;retireOriginalArtworkImage(member);member.dormant=true;member.coldPending=false;},live);
  }
 }
 function encodeBands(image,w,h){
