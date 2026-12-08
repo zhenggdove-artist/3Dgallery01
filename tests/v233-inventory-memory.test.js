@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 test('failed equipment portrait is not rebuilt every animation frame',()=>{
  const view=new EquipmentPortraitViewport(),canvas={setAttribute(){}},root={};
  let calls=0;view.build=()=>{calls++;throw Error('allocation failed');};
- view.canvas=canvas;view.renderer={};view.markFailure(canvas,'same',Error('allocation failed'));
+ view.canvas=canvas;view.scene={};view.markFailure(canvas,'same',Error('allocation failed'));
  for(let i=0;i<120;i++)view.sync(canvas,root,'same');
  assert.equal(calls,0);
  assert.throws(()=>view.sync(canvas,root,'changed'),/allocation failed/);

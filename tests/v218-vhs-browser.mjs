@@ -45,7 +45,28 @@ try{
   const expected=ctx.getImageData(0,0,128,160).data,actual=copy.getContext('2d').getImageData(0,0,128,160).data;let portraitMax=0;
   for(let i=0;i<expected.length;i++)portraitMax=Math.max(portraitMax,Math.abs(expected[i]-actual[i]));
   const restored=shared.domElement.width===192&&shared.domElement.height===192;releaseAuxiliaryRenderer(shared);original.dispose();original.forceContextLoss();
-  renderer.dispose();renderer.forceContextLoss();return {worst,max,skyMax,skyChanged,portraitMax,same,restored};
+  const {acquireHudRenderer,renderAuxiliaryHud,auxiliaryRendererDiagnostics}=await import('/src/auxiliary-renderer.js');
+  const hud=acquireHudRenderer(1.5),borrow=acquireAuxiliaryRenderer(),hudCanvas=document.createElement('canvas'),hudOriginal=document.createElement('canvas');
+  const hudScene=new T.Scene(),hudCamera=new T.Camera();hudScene.add(new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:0x8833aa,transparent:true,opacity:.65})));
+  const hudOld=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});hudOld.setSize(48,96);hudOld.setPixelRatio(1.5);hudOld.render(hudScene,hudCamera);
+  hudOriginal.width=72;hudOriginal.height=144;hudOriginal.getContext('2d').drawImage(hudOld.domElement,0,0);
+  borrow.setPixelRatio(1);borrow.setSize(192,192,false);
+  renderAuxiliaryHud(hud,hudScene,hudCamera,hudCanvas,1.5);
+  const hp=hudCanvas.getContext('2d').getImageData(0,0,72,144).data,op=hudOriginal.getContext('2d').getImageData(0,0,72,144).data;let hudMax=0;
+  for(let i=0;i<hp.length;i++)hudMax=Math.max(hudMax,Math.abs(hp[i]-op[i]));
+  const hudShared=hud===borrow&&auxiliaryRendererDiagnostics().contexts===1&&borrow.domElement.width===192;
+  releaseAuxiliaryRenderer(borrow);const hudRestored=hud.domElement.width===72&&hud.domElement.height===144;releaseAuxiliaryRenderer(hud);hudOld.dispose();hudOld.forceContextLoss();
+  const {prepareOriginalImageSource,registerOriginalImageMember,retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,releaseOriginalImageSource}=await import('/src/artwork-image-residency.js');
+  // Canvas PNG is opaque, with a plain RGB PNG header. Exercise the archive
+  // explicitly using the same native pixels and the original Texture type.
+  const originalImage=document.createElement('canvas');originalImage.width=128;originalImage.height=64;const ic=originalImage.getContext('2d',{alpha:false});ic.fillStyle='#4876aa';ic.fillRect(0,0,128,64);ic.fillStyle='#dd9933';ic.fillRect(12,19,61,26);
+  const source=new T.Source(originalImage),texture=new T.Texture();texture.source=source;texture.colorSpace=T.SRGBColorSpace;texture.needsUpdate=true;
+  await prepareOriginalImageSource(source,new Blob([]),'image/png',true);const member={texture,dormant:false};registerOriginalImageMember(member);
+  const originalScene=new T.Scene(),imageMaterial=new T.MeshBasicMaterial({map:texture,toneMapped:false});originalScene.add(new T.Mesh(new T.PlaneGeometry(2,2),imageMaterial));
+  renderer.render(originalScene,camera);gl.readPixels(0,0,390,220,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+  retireOriginalArtworkImage(member);member.dormant=true;const packed=source.data===null;
+  wakeOriginalArtworkImage(member);renderer.render(originalScene,camera);gl.readPixels(0,0,390,220,gl.RGBA,gl.UNSIGNED_BYTE,q);let imageMax=0;for(let i=0;i<q.length;i++)imageMax=Math.max(imageMax,Math.abs(q[i]-pixels[i]));
+  texture.dispose();releaseOriginalImageSource(source);imageMaterial.dispose();renderer.dispose();renderer.forceContextLoss();return {worst,max,skyMax,skyChanged,portraitMax,same,restored,hudMax,hudShared,hudRestored,packed,imageMax};
  });
- console.log('V218_VHS_PARITY='+JSON.stringify(result));assert.ok(result.worst<.01&&result.max<=2);assert.equal(result.skyChanged,0,'sky branch optimization must preserve every pixel');assert.equal(result.portraitMax,0,'shared auxiliary context must preserve opaque portrait pixels');assert.equal(result.same,true);assert.equal(result.restored,true);
+ console.log('V218_VHS_PARITY='+JSON.stringify(result));assert.ok(result.worst<.01&&result.max<=2);assert.equal(result.skyChanged,0,'sky branch optimization must preserve every pixel');assert.equal(result.portraitMax,0,'shared auxiliary context must preserve opaque portrait pixels');assert.equal(result.same,true);assert.equal(result.restored,true);assert.equal(result.hudMax,0,'transparent HUD output must remain identical');assert.equal(result.hudShared,true);assert.equal(result.hudRestored,true);assert.equal(result.packed,true);assert.equal(result.imageMax,0,'original opaque image must survive a cold round trip byte-exactly');
 }finally{await browser.close();}

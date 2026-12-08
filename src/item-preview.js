@@ -336,7 +336,7 @@ async function renderPreview(item){
  if(renderer?.getContext().isContextLost())releasePreviewRenderer();
  if(!renderer){
   globalThis.templeIphoneDiag?.rare('preview-context-start');renderer=acquireAuxiliaryRenderer();globalThis.templeIphoneDiag?.rare('preview-context-created');
-  renderer.setSize(192,192);renderer.setPixelRatio(1);
+  renderer.setPixelRatio(1);renderer.setSize(192,192);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   scene=new THREE.Scene();scene.add(new THREE.HemisphereLight(0xffffff,0x786c86,2));
   const light=new THREE.DirectionalLight(0xffffff,3);light.position.set(3,5,4);scene.add(light);

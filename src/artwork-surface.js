@@ -1,6 +1,7 @@
 import {cachedArtworkResponse,acquireCachedArtworkVideoURL,acquireArtworkAsset,releaseArtworkAssets} from './artwork-media-cache.js';
 import {snapshotLabelTexture,packColdLabelPixels,unpackColdLabelPixels} from './paint-texture-source.js';
 import {updateResidency} from './render-residency.js';
+import {prepareOriginalImageSource,registerOriginalImageMember,removeOriginalImageMember,restoreOriginalImageSource,releaseOriginalImageSource} from './artwork-image-residency.js';
 import {loadGifArtwork,artworkGifOwners,releaseGifArtwork} from './artwork-gif-view.js';
 import {createArtworkVideo,releaseArtworkVideo} from './artwork-video-view.js';
 import * as THREE from 'three';
@@ -21,7 +22,7 @@ export function addArtworkDepth(root,texture,width,height,maskSource=texture.ima
  const front=root.children.find(o=>o.isMesh&&o.geometry?.type==='PlaneGeometry');if(!front)return;
  if(!renderOwnerKind(root))registerRenderOwner(root,'artwork');
  // Only this artwork owns the image; front, back and side share it.
- if(!root.userData.video&&!artworkGifOwners.has(root))artworkImageResidency.set(root,{texture,width,height,farSince:null,released:false});front.material.alphaTest=.035;front.material.transparent=false;
+ if(!root.userData.video&&!artworkGifOwners.has(root)){const state={texture,width,height,farSince:null,released:false};artworkImageResidency.set(root,state);registerOriginalImageMember(state);}front.material.alphaTest=.035;front.material.transparent=false;
  front.material.side=THREE.FrontSide;
  const back=new THREE.Mesh(front.geometry,front.material.clone());back.material.side=THREE.BackSide;root.add(back);
  const positions=[],uv=[],size=128;
@@ -127,7 +128,7 @@ export function loadArtworkVideo(url,title,signal,timeoutMs=20000){
 async function artworkResponse(url,signal,kind){const controller=new AbortController(),cancel=()=>controller.abort(signal?.reason);if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});const timer=setTimeout(()=>controller.abort(Error('Artwork download timed out')),30000);try{const r=await cachedArtworkResponse(url,{signal:controller.signal});if(!r.ok)throw Error('Artwork download HTTP '+r.status);return kind==='blob'?await r.blob():await r.arrayBuffer();}finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}}
 export async function loadCustomArtwork(arena,record,base,signal){const root=new THREE.Group();registerRenderOwner(root,'artwork');root.name='Artwork '+record.title;root.userData={platformId:record.id,record,base:record.position};const url=base+'/api/art-media/'+encodeURIComponent(record.mediaId);
  try{if(record.type==='model'){const gltf=await arena.parseArtworkModel(await artworkResponse(url,signal,'buffer')),model=gltf.scene;model.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(model,true),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),scale=3/Math.max(size.x,size.y,size.z,.001);model.position.copy(center).negate();const holder=new THREE.Group();holder.add(model);holder.scale.setScalar(scale);root.add(holder);root.userData.model=true;if(gltf.animations.length){const mixer=new THREE.AnimationMixer(model);mixer.clipAction(gltf.animations[0]).play();arena.mixers.push(mixer);artworkAnimations.set(root,{arena,mixer,model});}}
- else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){const localURL=await acquireCachedArtworkVideoURL(root,url,signal);let v;try{v=await loadArtworkVideo(localURL||url,record.title,signal);}catch(error){if(!localURL)throw error;releaseArtworkAssets(root);if(signal?.aborted)throw error;v=await loadArtworkVideo(url,record.title,signal);}root.userData.video=v;texture=await createArtworkVideo(root,v);width=v.videoWidth;height=v.videoHeight;}else{const source=await acquireArtworkAsset(root,'image:'+url,async sharedSignal=>{const blob=await artworkResponse(url,sharedSignal,'blob'),objectURL=URL.createObjectURL(blob);try{const decoded=await new THREE.TextureLoader().loadAsync(objectURL);return decoded.source;}finally{URL.revokeObjectURL(objectURL);}},signal);texture=new THREE.Texture();texture.needsUpdate=true;texture.source=source;width=texture.image.width;height=texture.image.height;}texture.colorSpace=THREE.SRGBColorSpace;const h=3,w=3*width/height,mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map:texture,alphaTest:.035,side:THREE.DoubleSide,roughness:.7,emissive:0xffffff,emissiveMap:texture,emissiveIntensity:.16}));root.add(mesh);addArtworkDepth(root,texture,w,h,root.userData.video||texture.image);}
+ else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){const localURL=await acquireCachedArtworkVideoURL(root,url,signal);let v;try{v=await loadArtworkVideo(localURL||url,record.title,signal);}catch(error){if(!localURL)throw error;releaseArtworkAssets(root);if(signal?.aborted)throw error;v=await loadArtworkVideo(url,record.title,signal);}root.userData.video=v;texture=await createArtworkVideo(root,v);width=v.videoWidth;height=v.videoHeight;}else{const source=await acquireArtworkAsset(root,'image:'+url,async sharedSignal=>{const blob=await artworkResponse(url,sharedSignal,'blob'),objectURL=URL.createObjectURL(blob);try{const decoded=await new THREE.TextureLoader().loadAsync(objectURL);await prepareOriginalImageSource(decoded.source,blob,record.mime);return decoded.source;}finally{URL.revokeObjectURL(objectURL);}},signal,releaseOriginalImageSource);restoreOriginalImageSource(source);texture=new THREE.Texture();texture.needsUpdate=true;texture.source=source;width=texture.image.width;height=texture.image.height;}texture.colorSpace=THREE.SRGBColorSpace;const h=3,w=3*width/height,mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map:texture,alphaTest:.035,side:THREE.DoubleSide,roughness:.7,emissive:0xffffff,emissiveMap:texture,emissiveIntensity:.16}));root.add(mesh);addArtworkDepth(root,texture,w,h,root.userData.video||texture.image);}
  const initialLayout=arena.world?.artworkLayout?.[record.id],initialAppearance=initialLayout?.appearance||record.appearance;
  root.userData.titleOverride=initialLayout?.title;root.userData.authorOverride=initialLayout?.author;
  addArtworkTitlePlate(root,initialLayout?.title??record.title,initialAppearance?.labelBackground,initialAppearance);
@@ -243,11 +244,10 @@ export function updateArtworkTitleResidency(root,now,manager){
  const plate=root?.userData?.titlePlate,texture=plate?.userData.textSprite?.material?.map;
  if(!texture?.isDataTexture)return;
  let state=coldTitleStates.get(plate);
- if(!state){if(plate.visible||!texture.image?.data)return;state={texture,bytes:texture.image.data.byteLength,packed:null,dormant:false,farSince:null,unpackable:false};coldTitleStates.set(plate,state);}
+ if(!state){if(plate.visible||!texture.image?.data)return;state={texture,bytes:texture.image.data.byteLength,packed:null,dormant:false,farSince:null,unpackedNever:false};coldTitleStates.set(plate,state);}
  if(state.unpackedNever)return;
  const far=!plate.visible&&!root.userData.editing;
  if(!far){manager?.cancelSceneRetirement?.(state);wakeArtworkTitlePixels(plate);state.farSince=null;return;}
- if(state.unpackedNever)return;
  const actions=state.actions??={retire:()=>{const packed=packColdLabelPixels(texture.image.data);if(!packed){state.unpackedNever=true;return;}texture.dispose();state.packed=packed;texture.image.data=null;},wake:()=>wakeArtworkTitlePixels(plate),live:()=>root.userData.titlePlate===plate&&!plate.visible&&!root.userData.editing};
  updateResidency(state,true,now,actions.retire,actions.wake,true,manager,'artworkLabel',actions.live);
 }
@@ -262,7 +262,7 @@ export function disposeArtworkRoot(root){
  return releaseWearable(root,()=>{
  const video=root.userData.video,videoTexture=releaseArtworkVideo(root);
  if(video){video.pause();video.removeAttribute('src');video.load();}
- const gifTexture=artworkGifOwners.get(root)?.texture;releaseGifArtwork(root);releaseArtworkAnimation(root);releaseArtworkTitlePixels(root);artworkImageResidency.delete(root);
+ const gifTexture=artworkGifOwners.get(root)?.texture;releaseGifArtwork(root);releaseArtworkAnimation(root);releaseArtworkTitlePixels(root);removeOriginalImageMember(artworkImageResidency.get(root));artworkImageResidency.delete(root);
  const geometries=new Set(),materials=new Set(),textures=new Set();
  root.traverse(obj=>{
   if(obj.isInstancedMesh)obj.dispose();

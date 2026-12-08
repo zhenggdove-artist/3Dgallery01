@@ -17,7 +17,7 @@ test('equipped marker, stable quickbar-anchored chat, GM help inside S and opaqu
  assert.match(css,/#gm-help\{display:none!important\}/);
  assert.match(ui,/data-gm-action="help" aria-label="GM instructions and shortcuts"/);
  assert.match(css,/#panel #bag-portrait-frame::after\{display:none!important\}/);
- assert.match(portrait,/alpha:false/);assert.match(portrait,/setClearColor\(0xf5f4f7,1\)/);
+ assert.match(portrait,/renderAuxiliaryPortrait\(scene,camera,this\.canvas/);const aux=source('src/auxiliary-renderer.js');assert.match(aux,/getContext\('2d',\{alpha:false\}\)/);assert.match(aux,/setClearColor\(opaque\?0xf5f4f7:0,opaque\?1:0\)/);
 });
 test('store moves storm and prism staffs into Far while retaining other Mid staffs and melee categories',()=>{
  for(const id of ['water','tide-1','tide-5','frost-5','ember-5','bloom-5','nova-5']){
