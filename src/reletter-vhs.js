@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-// Shader copied verbatim from RELETTER index.html; only viewport host adapted.
+// Original RELETTER compositor; pure time-only terms evaluated once per frame.
 const VHSShader={
   uniforms:{
     tDiffuse:{value:null},
     time:{value:0},
+    timeWave:{value:0},
+    dizzyWave:{value:0},
     intensity:{value:1.0},
     brightness:{value:2.0},
     resolution:{value:new THREE.Vector2(globalThis.innerWidth||1,globalThis.innerHeight||1)},
@@ -16,6 +18,8 @@ const VHSShader={
   fragmentShader:`
     uniform sampler2D tDiffuse;
     uniform float time;
+    uniform float timeWave;
+    uniform float dizzyWave;
     uniform float intensity;
     uniform float brightness;
     uniform float dizzy;
@@ -35,7 +39,7 @@ const VHSShader={
       }else{
         float radius=length(centered);
         float spin=dizzy*(1.0-smoothstep(.05,.72,radius))*
-          (1.75+sin(time*9.0)*.65);
+          (1.75+dizzyWave*.65);
         float cs=cos(spin),sn=sin(spin);
         uv=vec2(centered.x*cs-centered.y*sn,centered.x*sn+centered.y*cs)+vec2(.5);
       }
@@ -53,7 +57,7 @@ const VHSShader={
 
       // === 垂直抖動（整個畫面上下微跳） ===
       // 13.0=跳動速度  0.0008=跳動幅度
-      uv.y+=sin(time*13.0)*0.0008*intensity;
+      uv.y+=timeWave*0.0008*intensity;
 
       // === 色差分離（RGB頻道錯位） ===
       // 0.002=偏移量（越大彩色邊緣越明顯，0=關閉）
@@ -141,5 +145,5 @@ export function createVHS(renderer){
   // Prepare the actual HalfFloat variant used during play.
   await prepareWorld(world,view);
   this.render(world,view,time,renderWorld);presented=false;
- },screenRay(event,rect){return paintScreenRay(event,rect,presented?frame:null);},setDizzy(amount){material.uniforms.dizzy.value=Math.max(0,Math.min(1,amount));},render(world,view,time,renderWorld=null,fullScreenNative=false){/* Always composite native flame/ice passes through VHS. */renderer.getDrawingBufferSize(size);if(width!==size.x||height!==size.y){width=size.x;height=size.y;target.setSize(width,height);material.uniforms.resolution.value.copy(size);}const autoReset=renderer.info.autoReset;renderer.info.autoReset=false;renderer.info.reset();const previous=renderer.getRenderTarget();try{renderer.setRenderTarget(target);if(renderWorld)renderWorld(renderer,world,view);else renderer.render(world,view);renderer.setRenderTarget(previous);material.uniforms.tDiffuse.value=target.texture;material.uniforms.time.value=time;renderer.render(scene,camera);frame.matrixWorld.copy(view.matrixWorld);frame.projectionMatrixInverse.copy(view.projectionMatrixInverse);frame.time=time;frame.dizzy=material.uniforms.dizzy.value;frame.intensity=material.uniforms.intensity.value;presented=true;}finally{if(renderer.getRenderTarget()!==previous)renderer.setRenderTarget(previous);renderer.info.autoReset=autoReset;}}};
+ },screenRay(event,rect){return paintScreenRay(event,rect,presented?frame:null);},setDizzy(amount){material.uniforms.dizzy.value=Math.max(0,Math.min(1,amount));},render(world,view,time,renderWorld=null,fullScreenNative=false){/* Always composite native flame/ice passes through VHS. */renderer.getDrawingBufferSize(size);if(width!==size.x||height!==size.y){width=size.x;height=size.y;target.setSize(width,height);material.uniforms.resolution.value.copy(size);}const autoReset=renderer.info.autoReset;renderer.info.autoReset=false;renderer.info.reset();const previous=renderer.getRenderTarget();try{renderer.setRenderTarget(target);if(renderWorld)renderWorld(renderer,world,view);else renderer.render(world,view);renderer.setRenderTarget(previous);material.uniforms.tDiffuse.value=target.texture;material.uniforms.time.value=time;const gpuTime=Math.fround(time);material.uniforms.timeWave.value=Math.sin(Math.fround(gpuTime*13));material.uniforms.dizzyWave.value=Math.sin(Math.fround(gpuTime*9));renderer.render(scene,camera);frame.matrixWorld.copy(view.matrixWorld);frame.projectionMatrixInverse.copy(view.projectionMatrixInverse);frame.time=time;frame.dizzy=material.uniforms.dizzy.value;frame.intensity=material.uniforms.intensity.value;presented=true;}finally{if(renderer.getRenderTarget()!==previous)renderer.setRenderTarget(previous);renderer.info.autoReset=autoReset;}}};
 }
