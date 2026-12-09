@@ -326,3 +326,24 @@ test('V322 only new vertex savings fund capped resident credit, not atlas saving
  assert.equal(f.uploads.makeRoom(null,104*1024*1024,true,0),false);
  releaseOriginalImageSource(f.source);
 });
+
+test('V323 stale visible priority cannot bypass an active native decoder',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let resume,rank=3;
+ const media=q.enqueue('video',async wait=>{await wait(()=>new Promise(r=>resume=r));order.push('video');});
+ await new Promise(r=>setImmediate(r));
+ const image=q.enqueue('image',()=>order.push('image'),3,()=>true,()=>rank);
+ rank=1;
+ await new Promise(r=>setImmediate(r));assert.deepEqual(order,[]);
+ q.prioritize('image',3);await new Promise(r=>setImmediate(r));assert.deepEqual(order,[]);
+ resume();await Promise.all([media,image]);assert.deepEqual(order,['video','image']);
+});
+test('V323 live promotion still bypasses decoder, while offscreen work cannot',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let resume,rank=0;
+ const media=q.enqueue('video',async wait=>{await wait(()=>new Promise(r=>resume=r));order.push('video');});
+ await new Promise(r=>setImmediate(r));
+ const a=q.enqueue('a',()=>order.push('a'),3,()=>true,()=>rank);
+ const b=q.enqueue('b',()=>order.push('b'),3,()=>true,()=>0);
+ await new Promise(r=>setImmediate(r));assert.deepEqual(order,[]);
+ rank=3;q.prioritize('a',3);await a;assert.deepEqual(order,['a']);
+ resume();await Promise.all([media,b]);assert.deepEqual(order,['a','video','b']);
+});
