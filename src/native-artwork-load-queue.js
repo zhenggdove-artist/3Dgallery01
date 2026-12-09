@@ -1,13 +1,14 @@
-// One native allocation lane. Only mandatory visible-image restores may
-// bypass a job explicitly suspended on transport/first-frame readiness.
+// One native allocation lane. Mandatory visible-image restores may bypass
+// suspended media waits; verified-headroom guard jobs may use the otherwise
+// idle lane, but never delay a ready suspended job.
 // The suspended job must reacquire the lane before touching textures or scene.
 export const VISIBLE_ARTWORK_PRIORITY=3;
 export class NativeArtworkLoadQueue {
  constructor(){this.pending=[];this.running=null;this.waiting=null;}
  get active(){return this.running!==null;}
- enqueue(id,run,priority=false){
+ enqueue(id,run,priority=false,canBypassMedia=null){
   return new Promise((resolve,reject)=>{
-   const job={id,run,resolve,reject,priority:priority===true?2:Number(priority)||0};
+   const job={id,run,resolve,reject,priority:priority===true?2:Number(priority)||0,canBypassMedia};
    this.pending.push(job);this.drain();
   });
  }
@@ -27,7 +28,7 @@ export class NativeArtworkLoadQueue {
   if(this.running)return;
   let index=-1;
   for(let i=0;i<this.pending.length;i++){
-   if(this.waiting&&this.pending[i].priority<VISIBLE_ARTWORK_PRIORITY)continue;
+   if(this.waiting&&this.pending[i].priority<VISIBLE_ARTWORK_PRIORITY&&(this.waiting.ready||!this.pending[i].canBypassMedia?.()))continue;
    if(index<0||this.pending[i].priority>this.pending[index].priority)index=i;
   }
   if(index<0){
@@ -35,7 +36,7 @@ export class NativeArtworkLoadQueue {
    return;
   }
   const job=this.pending.splice(index,1)[0];this.running=job;
-  if(this.waiting)globalThis.templeIphoneDiag?.mark('native-visible-bypass',this.pending.length);
+  if(this.waiting)globalThis.templeIphoneDiag?.mark(job.priority>=VISIBLE_ARTWORK_PRIORITY?'native-visible-bypass':'native-guard-bypass',this.pending.length);
   const finish=(ok,value)=>{if(this.running===job)this.running=null;if(ok)job.resolve(value);else job.reject(value);this.drain();};
   Promise.resolve().then(()=>job.run(work=>this.waitForMedia(job,work))).then(value=>finish(true,value),error=>finish(false,error));
  }
