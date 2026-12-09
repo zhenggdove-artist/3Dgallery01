@@ -109,10 +109,11 @@ export function updateArtworkTitleVisibility(root,viewerPosition,force=false){
 export function loadArtworkVideo(url,title,signal,timeoutMs=20000){
  const v=document.createElement('video');v.crossOrigin='anonymous';v.defaultMuted=true;v.muted=true;v.loop=true;v.playsInline=true;v.preload='auto';
  return new Promise((resolve,reject)=>{
-  let done=false,requestedPlay=false;
+  let done=false,requestedPlay=false,frameRequest=null;
   const finish=error=>{
    if(done)return;done=true;clearTimeout(timeout);signal?.removeEventListener('abort',abort);
-   v.onloadedmetadata=v.onloadeddata=v.oncanplay=v.onplaying=v.onerror=null;
+   v.onloadedmetadata=v.onloadeddata=v.oncanplay=v.onplaying=v.ontimeupdate=v.onseeked=v.onerror=null;
+   if(frameRequest!==null){try{v.cancelVideoFrameCallback?.(frameRequest);}catch{}frameRequest=null;}
    if(error){v.pause();v.removeAttribute('src');v.load();reject(error);return;}
    if(requestedPlay)v.pause();
    resolve(v);
@@ -120,12 +121,17 @@ export function loadArtworkVideo(url,title,signal,timeoutMs=20000){
   const abort=()=>finish(signal?.reason||Error('Video load cancelled'));
   const ready=()=>{if(v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0)finish();};
   const timeout=setTimeout(()=>{const error=Error('Video load timed out: '+title);error.code='ART_VIDEO_TIMEOUT';finish(error);},timeoutMs);
-  v.onloadeddata=v.oncanplay=v.onplaying=ready;
+  v.onloadeddata=v.oncanplay=v.onplaying=v.ontimeupdate=v.onseeked=ready;
   v.onloadedmetadata=()=>{
    globalThis.templeIphoneDiag?.rare('video-metadata-ready',v.videoWidth,v.videoHeight);ready();if(done||requestedPlay)return;
    // Mobile Safari may load metadata but defer the first frame despite preload=auto.
    // Muted inline playback is best-effort; a rejected play must not reject decoding.
-   requestedPlay=true;try{Promise.resolve(v.play()).catch(()=>{});}catch{}
+   requestedPlay=true;
+   // Some native first-frame transitions resolve play or present a frame
+   // without another loadeddata/canplay event. Check the same readiness
+   // predicate, without polling, seeking, or changing playback speed.
+   try{if(typeof v.requestVideoFrameCallback==='function')frameRequest=v.requestVideoFrameCallback(()=>{frameRequest=null;ready();});}catch{}
+   try{Promise.resolve(v.play()).then(ready,()=>{});}catch{}
   };
   v.onerror=()=>finish(Error('Video cannot be decoded: '+title));
   if(signal?.aborted){abort();return;}
