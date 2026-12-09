@@ -312,6 +312,11 @@ export class LargeArtworkUploads{
   // immutable vertex bytes can fund a small additional resident working set.
   const residentCredit=Math.min(Math.floor(bufferSavings/2),16*1024*1024);
   const limit=Math.min(this.budgetBytes,baselineOverflow?this.overflowWorkingSetBytes+residentCredit:Math.max(0,this.peakBudgetBytes-external-native-decodeReserve));
+  // At the edge of baseline overflow the normal limit previously collapsed
+  // to zero, just before jumping back to the existing emergency cap. Keep
+  // only already-resident bytes (up to the existing uncredited fallback)
+  // as an eviction floor, never as speculative or net-growth headroom.
+  const retentionLimit=speculative||baselineOverflow?limit:Math.max(limit,Math.min(this.budgetBytes,this.overflowWorkingSetBytes,snapshot.bytes));
   if(this.lastLimit!==limit){this.lastLimit=limit;this.regionFitUntil=0;}
   if(baselineOverflow)globalThis.templeIphoneDiag?.rare('image-peak-baseline-overflow',external,native,this.peakBudgetBytes,limit);
   this.lastExternal=external;this.lastNative=native;this.lastReserve=reserve+decodeReserve;this.lastPeak=projected+external+native+decodeReserve;
@@ -320,7 +325,8 @@ export class LargeArtworkUploads{
   // Charge BOTH decode and native staging against the fallback for speculative work.
   if(baselineOverflow&&speculative&&(!credit||native+decodeReserve>credit||projected+native+decodeReserve>limit)){this.pressureDeferrals++;return false;}
   if(baselineOverflow&&credit)globalThis.templeIphoneDiag?.rare('image-verified-headroom',savings,credit,projected,native,decodeReserve,limit,bufferSavings,residentCredit);
-  if(projected<=limit)return true;
+  if(projected<=retentionLimit)return true;
+  if(retentionLimit>limit)globalThis.templeIphoneDiag?.rare('image-budget-retention-floor',limit,retentionLimit,snapshot.bytes,reserve,decodeReserve);
   // Guard uploads may consume unused space only. They cannot evict a
   // resident texture, even one which is currently behind the camera.
   if(speculative){this.pressureDeferrals++;return false;}
@@ -329,7 +335,7 @@ export class LargeArtworkUploads{
    .map(x=>({...x,tail:x.e.members.every(m=>this.regionalTailCandidate(m)),distance:Math.min(...x.e.members.map(m=>this.regionalFullDistance(m))),cost:Math.max(...x.e.members.map(m=>m.restoreCost||0))}))
    .sort((a,b)=>Number(a.regional)-Number(b.regional)||Number(b.tail)-Number(a.tail)||(a.regional&&b.regional?Number(a.recent)-Number(b.recent)||a.cost-b.cost||b.distance-a.distance:0)||Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
   for(const {e,rank,recent,regional} of candidates){
-   if(projected<=limit)break;
+   if(projected<=retentionLimit)break;
    // Generic pre-decode reservations must never evict the recent working
    // set or predictive guard. Actual visible demand may use the oldest
    // remaining off-camera resource only if no safer candidate fits.
@@ -341,7 +347,7 @@ export class LargeArtworkUploads{
     if(regional){this.regionalEvictions++;this.regionFitUntil=0;globalThis.templeIphoneDiag?.mark('image-regional-pressure-retired',e.bytes,this.regionalEvictions);}
    }
   }
-  if(projected<=limit)return true;
+  if(projected<=retentionLimit)return true;
   // A mandatory visible texture must never be refused, even if the complete
   // visible working set alone exceeds the estimated budget.
   if(target){this.pressureOverages++;globalThis.templeIphoneDiag?.rare('image-gpu-budget-overage',projected,limit);}

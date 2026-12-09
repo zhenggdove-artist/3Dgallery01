@@ -448,7 +448,7 @@ export class TempleArena{
   async attachPreparedGallery(records,base,layouts){if(!this.preparedNativeMips?.size)return;await this.loadCustomArtworks(records,base,{preparedOnly:true,layouts});globalThis.templeIphoneDiag?.mark('gallery-prepared-attached',...this.galleryLifecycleDiagnostics());}
   bindArtworkBudget(root,image=artworkImageResidency.get(root),depth=root.userData.depthParts){
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
-   image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
+   image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)&&artworkDepthMayDraw(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
    image.liveRegion=()=>!image.removed&&root.visible&&!!this.artworkCamera&&artworkDepthInRegion(root,depth,this.artworkResidencyAnchor?.()||this.artworkCamera.position,Math.min(this.artworkCamera.far,75));
    const worldPosition=new THREE.Vector3();image.liveRegionalDistance=()=>{const anchor=this.artworkResidencyAnchor?.()||this.artworkCamera?.position;return anchor?root.getWorldPosition(worldPosition).distanceTo(anchor):0;};
    // Already-validated static original images with the unchanged 1x sampler.

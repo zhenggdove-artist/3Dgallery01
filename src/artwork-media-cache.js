@@ -85,6 +85,37 @@ export class ImmutableArtworkAssets{
   }};
  }
 }
+// Byte-identical native images can have different upload IDs. The existing
+// per-URL lease remains authoritative; its value borrows one content lease.
+// Sharing is scoped to the owning renderer and declared MIME, not dimensions,
+// title or filename. Never share mutable video/GIF playback or models.
+const nativeSourcePools=new WeakMap(),nativeSourceLeases=new WeakMap();
+async function nativeContentDigest(blob){
+ if(!globalThis.crypto?.subtle||blob.size>8*1024*1024)return null;
+ return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+}
+export async function acquireNativeImageContent(owner,blob,mime,create,destroy,digest=nativeContentDigest){
+ let hash=null;
+ if(owner&&['image/jpeg','image/png','image/webp'].includes(mime)&&blob.type===mime){
+  try{hash=await digest(blob);}catch{}
+ }
+ if(!hash)return create();
+ let pool=nativeSourcePools.get(owner);if(!pool){pool=new ImmutableArtworkAssets();nativeSourcePools.set(owner,pool);}
+ const lease=pool.acquire(mime+':'+blob.size+':'+hash,create,destroy);
+ try{
+  const source=await lease.promise;
+  let leases=nativeSourceLeases.get(source);if(!leases){leases=[];nativeSourceLeases.set(source,leases);}
+  leases.push(lease);
+  globalThis.templeIphoneDiag?.mark('image-native-content-lease',leases.length,blob.size);
+  return source;
+ }catch(error){lease.release();throw error;}
+}
+export function releaseNativeImageContent(source,destroy){
+ const leases=nativeSourceLeases.get(source);
+ if(!leases?.length){destroy(source);return;}
+ const lease=leases.pop();if(!leases.length)nativeSourceLeases.delete(source);
+ lease.release();
+}
 export const immutableArtworkAssets=new ImmutableArtworkAssets();
 const artworkAssetLeases=new WeakMap();
 export async function acquireArtworkAsset(root,key,create,signal,destroy=null){

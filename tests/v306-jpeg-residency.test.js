@@ -431,3 +431,16 @@ test('V329 urgent visible restore overtakes same-pass guard work before native a
  const visible=q.enqueue('visible',()=>order.push('visible'),3);
  await Promise.all([guard,visible]);assert.deepEqual(order,['visible','guard']);
 });
+
+test('V331 near-overflow eviction floor protects only existing bytes, not speculative admission',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;
+ f.uploads.budgetBytes=192*1024*1024;f.uploads.peakBudgetBytes=384*1024*1024;f.uploads.overflowWorkingSetBytes=96*1024*1024;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const before=f.uploads.budgetSnapshot().bytes;f.uploads.externalBytes=()=>383*1024*1024;
+ assert.equal(f.uploads.makeRoom(null,0,true,0),false);
+ assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.lastLimit,1024*1024);
+ assert.equal(f.uploads.makeRoom(null,0,false,16*1024*1024),true);
+ assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.budgetSnapshot().bytes,before);
+ assert.equal(f.uploads.makeRoom(null,4*1024*1024,true,0),false);
+ releaseOriginalImageSource(f.source);
+});
