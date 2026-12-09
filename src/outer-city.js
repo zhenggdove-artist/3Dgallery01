@@ -10,6 +10,7 @@ import {paintAtlasBands,useStablePaintPixels} from './paint-texture-source.js';
 import {CityFireField} from './city-fire-field.js';
 import {CitySplinterField} from './city-splinter-field.js';
 import {CityVisibleIndices} from './city-visible-indices.js';
+import {installCityColorPalette} from './city-color-palette.js';
 import {archiveStaticTexture,restoreStaticTexture,forgetStaticTexture,staticTextureSavedBytes,trackImmutableAttributeUploads,staticAttributeArchiveInfo} from './static-texture-archive.js';
 
 // All 432 lots remain present on mobile. Simplification changes only geometry
@@ -39,7 +40,7 @@ function compactedSand(){
  const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;return map;
 }
 const roofVisual=cityRooftopVisual;
-function batchGeometry(lots,mobile){
+export function batchGeometry(lots,mobile){
  const position=[],normal=[],color=[],indices=[],lotRanges=new Map(),partRanges=new Map(),lotIds=[],localPoints=[],tilePoints=[];
  let category='core',current=-1;
  const face=(corners,n,col,lot,locals,axis)=>{
@@ -473,6 +474,8 @@ export class OuterCity{
     mesh.frustumCulled=false; // The vertex positions change during staged structural collapse.
     installDeformation(mesh,this.gpuPose);
    }
+  // Before any GPU submission: preserve the exact authored vertex colors.
+  if(useStablePaintPixels())installCityColorPalette(this.walls,renderer);
   this.visibilityBatches=[this.walls,this.signs,this.graffiti].map(mesh=>new CityVisibleIndices(mesh.geometry,mesh,mobile&&!mesh.material.transparent));
   this.wires=wires(this.lots);this.root.add(this.walls,this.signs,this.graffiti,this.wires);
   this.wallPaint=new CityWallPaint(this.root,this);
