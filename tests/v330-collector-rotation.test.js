@@ -66,3 +66,19 @@ test('island filtered clips keep exact track data without allocating a second co
  const m1=new T.AnimationMixer(one),m2=new T.AnimationMixer(two);m1.clipAction(filtered).play();m2.clipAction(filtered).play();m1.update(.25);m2.update(.75);
  assert.deepEqual(a.position.toArray(),[.25,.5,.75]);assert.deepEqual(b.position.toArray(),[.75,1.5,2.25]);assert.deepEqual(Array.from(t.values),[0,0,0,1,2,3]);
 });
+
+test('thin offscreen artwork does not require a texture just because its bounding sphere intersects',async()=>{
+ const {artworkDepthMayDraw,artworkPartMayDraw}=await import('../src/artwork-mip-demand.js');
+ const camera=new T.OrthographicCamera(-1,1,1,-1,.1,100);
+ camera.position.z=10;camera.updateMatrixWorld(true);
+ const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+ const root=new T.Group(),material=new T.MeshBasicMaterial();material.userData.flatArtwork=true;
+ const part=new T.Mesh(new T.PlaneGeometry(.2,20),material);root.add(part);root.position.x=3;root.updateMatrixWorld(true);
+ assert.equal(frustum.intersectsObject(part),true,'old sphere false positive');
+ assert.equal(artworkPartMayDraw(part,frustum),false);
+ assert.equal(artworkDepthMayDraw(root,{front:part},frustum),false);
+ root.position.x=.95;assert.equal(artworkDepthMayDraw(root,{front:part},frustum),true,'edge pixels remain');
+ root.position.x=3;part.frustumCulled=false;assert.equal(artworkDepthMayDraw(root,{front:part},frustum),true,'explicit no-cull fails open');
+ part.frustumCulled=true;material.userData.flatArtwork=false;assert.equal(artworkDepthMayDraw(root,{front:part},frustum),true,'unknown shaders fail open');
+ material.dispose();part.geometry.dispose();
+});
