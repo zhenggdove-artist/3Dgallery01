@@ -347,3 +347,41 @@ test('V323 live promotion still bypasses decoder, while offscreen work cannot',a
  rank=3;q.prioritize('a',3);await a;assert.deepEqual(order,['a']);
  resume();await Promise.all([media,b]);assert.deepEqual(order,['a','video','b']);
 });
+
+test('V324 fixed-position neighbourhood survives pressure before a recently drawn outside map',async()=>{
+ const f=await fixture(),a=f.add();let facing=false;
+ a.liveVisibility=()=>facing?2:0;a.liveRegion=()=>true;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const outside=await extraSource(f.uploads,()=>0);
+ await f.uploads.upload(outside.member);f.uploads.releaseConfirmed(outside.member);
+ f.uploads.budgetBytes=48*1024*1024;
+ const b=await extraSource(f.uploads,()=>facing?0:2);b.member.liveRegion=()=>true;
+ assert.equal(await f.uploads.upload(b.member),true);f.uploads.releaseConfirmed(b.member);
+ assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.ready(outside.member),false);
+ const q=new NativeArtworkLoadQueue(),misses=f.uploads.restoreMisses;
+ for(let i=0;i<20;i++){facing=i%2===0;assert.equal(f.uploads.observe(facing?a:b.member,true,q),true);}
+ assert.equal(f.uploads.restoreMisses,misses);assert.equal(f.uploads.regionalEvictions,0);
+ for(const source of [f.source,outside.source,b.source])releaseOriginalImageSource(source);
+});
+test('V324 oversized region remains bounded: speculation cannot retire neighbours and visible fallback is measured',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;a.liveRegion=()=>true;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);f.uploads.budgetBytes=24*1024*1024;
+ const b=await extraSource(f.uploads,()=>2);b.member.liveRegion=()=>true;
+ assert.equal(await f.uploads.upload(b.member,{speculative:true}),false);
+ assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.regionalFits(),false);
+ assert.equal(await f.uploads.upload(b.member),true);
+ assert.equal(f.uploads.ready(a),false);assert.equal(f.uploads.regionalEvictions,1);
+ assert.ok(f.uploads.budgetSnapshot().bytes<=f.uploads.budgetBytes);
+ for(const source of [f.source,b.source])releaseOriginalImageSource(source);
+});
+test('V324 regional prefetch checks total originals and native staging against the existing envelope',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;a.liveRegion=()=>true;
+ f.uploads.budgetBytes=48*1024*1024;await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const b=await extraSource(f.uploads,()=>0);b.member.liveRegion=()=>true;
+ assert.equal(f.uploads.regionalFits(),false,'two full mipmaps plus native staging exceed 48 MiB');
+ f.uploads.budgetBytes=80*1024*1024;assert.equal(f.uploads.makeRoom(null,0,true),true);
+ assert.equal(f.uploads.regionalFits(),true);
+ assert.equal(await f.uploads.upload(b.member,{speculative:true}),true);
+ assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.pressureEvictions,0);
+ for(const source of [f.source,b.source])releaseOriginalImageSource(source);
+});

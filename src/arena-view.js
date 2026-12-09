@@ -86,6 +86,13 @@ export function artworkDepthFar(root,p,view,rootReady=false){
  }
  return true;
 }
+// Use the authored retirement radius and complete world-space bounds, but
+// deliberately omit the view direction. Camera yaw is not a resource event.
+const noDirectionalIntersection=Object.freeze({intersectsSphere:()=>false});
+export function artworkDepthInRegion(root,depth,anchor,distance){
+ if(!anchor||!depth)return false;
+ return !artworkDepthFar(root,depth,{eye:anchor,distance,frustum:noDirectionalIntersection});
+}
 export class TempleArena{
   constructor(scene,renderer){
     this.scene=scene;this.renderer=renderer;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,overflowWorkingSetBytes:96*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members),verifiedSavings:()=>this.outerCity?.signPixelSavings()||0,verifiedBufferSavings:()=>this.outerCity?.wallAttributeSavings()||0}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
@@ -392,11 +399,12 @@ export class TempleArena{
       if(largeArtworkMember(image)&&this.artworkCamera&&depth&&!root.userData.editing){
        const view=residencyView(this.artworkCamera,75);
        const uploads=this.largeArtworkUploads,guarded=!artworkDepthFar(root,depth,view)&&artworkDepthVisible(root,depth,view.artworkGuardFrustum);
+       const regional=uploads.inRegion(image)&&uploads.regionalFits();
        // A denied guard upload must not leave full decoded pixels parked in
        // RAM. Try only no-eviction admission, then keep the original Blob.
        if(!uploads.ready(image)&&!artworkDepthVisible(root,depth,view.frustum)){
         try{
-         if(guarded&&await uploads.upload(image,{speculative:true}))uploads.releaseConfirmed(image);
+         if((guarded||regional)&&await uploads.upload(image,{speculative:true}))uploads.releaseConfirmed(image);
          else if(!artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum))uploads.parkUnseen(image);
         }catch(error){disposeArtworkRoot(root);throw error;}
        }
@@ -430,6 +438,7 @@ export class TempleArena{
   bindArtworkBudget(root,image=artworkImageResidency.get(root),depth=root.userData.depthParts){
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
    image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
+   image.liveRegion=()=>!image.removed&&root.visible&&!!this.artworkCamera&&artworkDepthInRegion(root,depth,this.artworkResidencyAnchor?.()||this.artworkCamera.position,Math.min(this.artworkCamera.far,75));
    // Actual camera draw, not every visibility test. Retain any authored
    // hook, and do not count offscreen shader warmups as camera use.
    for(const part of [depth.front,depth.back,depth.side]){const previous=part.onBeforeRender;part.onBeforeRender=(renderer,scene,camera,...args)=>{previous?.call(part,renderer,scene,camera,...args);if(camera===this.artworkCamera&&!image.removed)image.largeOwner.used(image);};}
@@ -795,7 +804,7 @@ export class TempleArena{
    this.displayPlatforms?.sync();
   }
   updateImageResidency(view,now,manager=null){
-   let ready=true;
+   let ready=true,regionalQueued=false;
    for(const root of this.artworks.values()){
     updateArtworkTitleResidency(root,now,manager);
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
@@ -818,11 +827,17 @@ export class TempleArena{
     if(largeArtworkMember(image)){
      this.bindArtworkBudget(root,image,p);
      const uploads=this.largeArtworkUploads,queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
-     uploads.observeCold(image,far,now,manager,queue,()=>artworkImageResidency.get(root)===image&&!root.userData.editing&&artworkDepthFar(root,p,residencyView(this.artworkCamera,75)));
+     if(far&&uploads.inRegion(image))far=false;
+     uploads.observeCold(image,far,now,manager,queue,()=>artworkImageResidency.get(root)===image&&!root.userData.editing&&!uploads.inRegion(image)&&artworkDepthFar(root,p,residencyView(this.artworkCamera,75)));
      if(uploads.needsVisibility(image)&&root.visible&&p){
-      const needed=image.visibilityNeeded??=()=>artworkImageResidency.get(root)===image&&root.visible&&(root.userData.editing||artworkDepthVisible(root,p,residencyView(this.artworkCamera,75).artworkGuardFrustum));
+      const needed=image.visibilityNeeded??=()=>artworkImageResidency.get(root)===image&&root.visible&&(root.userData.editing||uploads.inRegion(image)||artworkDepthVisible(root,p,residencyView(this.artworkCamera,75).artworkGuardFrustum));
       if(artworkDepthVisible(root,p,view.frustum)){if(!uploads.observe(image,true,queue,{needed,priority:2}))ready=false;}
       else if(!far&&view.artworkGuardFrustum&&artworkDepthVisible(root,p,view.artworkGuardFrustum))uploads.observe(image,true,queue,{needed,priority:1});
+      else if(!regionalQueued&&!image.restoreJob&&uploads.inRegion(image)&&uploads.regionalFits()&&!queue.active&&!queue.waiting&&!queue.pending.length){
+       // At most one additional neighbourhood job on the already existing
+       // allocation lane. Never compete with a queued decoder or visible job.
+       uploads.observe(image,true,queue,{needed,priority:1});regionalQueued=!!image.restoreJob;
+      }
      }
      continue;
     }
