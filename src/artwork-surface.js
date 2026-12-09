@@ -246,7 +246,7 @@ async function prepareNativeMipEntries(arena,rows,onProgress){
 export function adoptPreparedMip(arena,root,record){
  const m=artworkImageResidency.get(root),e=m&&preparedMip(arena,record.mediaId,m.texture.source);
  if(!e||!largeArtworkMember(m)||!supportsNativeMipTail(arena.renderer,m.texture)){if(arena.preparedNativeMips?.has(record.mediaId)){globalThis.templeIphoneDiag?.mark('image-native-mip-adoption-rejected',Number(!!m),Number(!!e));releasePreparedMip(arena,record.mediaId);}return;}
- m.nativeMipTail=e.member.nativeMipTail;e.member.nativeMipTail=null;arena.largeArtworkUploads.regionFitUntil=0;
+ m.nativeMipTail=e.member.nativeMipTail;e.member.nativeMipTail=null;
  releasePreparedMip(arena,record.mediaId);
  globalThis.templeIphoneDiag?.mark('image-native-mip-prewarm-adopted',m.texture.id,m.nativeMipTail.bytes);
 }

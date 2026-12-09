@@ -481,3 +481,62 @@ test('V332 generic decode reservation never evaluates tail or distance for prote
  assert.equal(extra,0);assert.equal(f.uploads.ready(a),true);
  assert.equal(f.uploads.pressureEvictions,0);releaseOriginalImageSource(f.source);
 });
+
+test('V333 reclaim an unused duplicate tail before a full local original without changing the budget',async()=>{
+ const f=await fixture(),a=f.add(),M=1024*1024;
+ a.liveVisibility=()=>0;a.liveRegion=()=>true;await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const tail=new T.Texture();f.r.initTexture(tail);
+ a.nativeMipTail={texture:tail,bytes:8*M,confirmed:true,generation:f.uploads.generation,level:1};a.nativeMipSelected=a.texture;
+ f.uploads.nativeMipBytes=8*M;
+ const b=await extraSource(f.uploads,()=>2);b.member.liveRegion=()=>true;
+ f.uploads.budgetBytes=48*M;
+ const before=f.uploads.budgetSnapshot().bytes;
+ assert.equal(f.uploads.makeRoom(b.member,20*M,true),false,'speculation cannot reclaim any resident storage');
+ assert.equal(a.nativeMipTail.texture,tail);
+ assert.equal(f.uploads.makeRoom(b.member,20*M,false),true);
+ assert.equal(a.nativeMipTail,null);assert.equal(a.nativeMipSuppressed,true);
+ assert.equal(f.uploads.budgetSnapshot().bytes,before-8*M);
+ assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.pressureEvictions,0);
+ assert.equal(f.uploads.regionalEvictions,0);assert.equal(f.r.properties.get(tail).__webglTexture,undefined);
+ releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);
+});
+test('V333 protect a tail selected for drawing or certified for the entire region',async()=>{
+ const f=await fixture(),a=f.add(),M=1024*1024;
+ a.liveVisibility=()=>2;a.liveRegion=()=>true;await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const tail=new T.Texture();f.r.initTexture(tail);
+ a.nativeMipTail={texture:tail,bytes:8*M,confirmed:true,generation:f.uploads.generation,level:1};f.uploads.nativeMipBytes=8*M;
+ a.nativeMipSelected=tail;f.uploads.budgetBytes=24*M;
+ assert.equal(f.uploads.makeRoom(null,0,false),true);assert.equal(a.nativeMipTail.texture,tail);
+ a.nativeMipSelected=a.texture;a.liveRegionalMipDemand=()=>true;
+ assert.equal(f.uploads.makeRoom(null,0,false),true);assert.equal(a.nativeMipTail.texture,tail);
+ releaseOriginalImageSource(f.source);
+});
+test('V333 regional candidate considers mandatory storage rather than requiring an optional copy to fit',async()=>{
+ const f=await fixture(),a=f.add(),M=1024*1024;
+ a.liveVisibility=()=>1;a.liveRegion=()=>true;
+ f.uploads.budgetBytes=24*M;f.uploads.lastLimit=24*M;
+ f.uploads.mipReserve=()=>8*M;
+ assert.equal(f.uploads.regionalCandidate(new NativeArtworkLoadQueue()),a);
+ assert.equal(f.uploads.pressureEvictions,0);
+ releaseOriginalImageSource(f.source);
+});
+
+test('V333 idle regional preflight reuses resident byte total until real texture disposal or upload',async()=>{
+ const f=await fixture(),a=f.add(),M=1024*1024;
+ a.liveVisibility=()=>0;a.liveRegion=()=>false;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const b=await extraSource(f.uploads,()=>1);b.member.liveRegion=()=>true;
+ f.uploads.lastLimit=f.uploads.budgetBytes=f.uploads.budgetSnapshot().bytes;
+ f.uploads.regionFullBytes=null;
+ const snapshot=f.uploads.budgetSnapshot.bind(f.uploads);let scans=0;
+ f.uploads.budgetSnapshot=()=>{scans++;return snapshot();};
+ const q=new NativeArtworkLoadQueue();
+ for(let i=0;i<60;i++)assert.equal(f.uploads.regionalCandidate(q),null);
+ assert.equal(scans,1);
+ a.texture.dispose();
+ assert.equal(f.uploads.regionalCandidate(q),b.member);assert.equal(scans,2);
+ await f.uploads.upload(b.member);f.uploads.releaseConfirmed(b.member);
+ assert.equal(f.uploads.regionFullBytes,null);
+ assert.equal(f.uploads.regionalCandidate(q),null);
+ releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);
+});
