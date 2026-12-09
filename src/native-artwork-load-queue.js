@@ -15,10 +15,10 @@ export class NativeArtworkLoadQueue {
  prioritize(id,priority=2){const job=this.pending.find(j=>j.id===id);if(job){job.priority=Math.max(job.priority,priority===true?2:Number(priority)||0);this.drain();}}
  // Only call this at a direct await boundary before allocating GPU pixels.
  // Do not yield an in-flight texture upload, shared decode, or install.
- waitForMedia(job,work){
+ waitForMedia(job,work,{transportOnly=false}={}){
   if(this.running!==job||this.waiting||job.priority>=VISIBLE_ARTWORK_PRIORITY)return Promise.resolve().then(work);
   return new Promise((resolve,reject)=>{
-   const wait={job,ready:false,resume:null};this.waiting=wait;this.running=null;
+   const wait={job,ready:false,resume:null,transportOnly};this.waiting=wait;this.running=null;
    globalThis.templeIphoneDiag?.mark('native-media-wait-begin',this.pending.length);
    Promise.resolve().then(work).then(value=>{wait.resume=()=>resolve(value);},error=>{wait.resume=()=>reject(error);}).finally(()=>{wait.ready=true;this.drain();});
    this.drain();
@@ -28,7 +28,7 @@ export class NativeArtworkLoadQueue {
   if(this.running)return;
   let index=-1;
   for(let i=0;i<this.pending.length;i++){
-   if(this.waiting&&this.pending[i].priority<VISIBLE_ARTWORK_PRIORITY&&(this.waiting.ready||!this.pending[i].canBypassMedia?.()))continue;
+   if(this.waiting&&this.pending[i].priority<VISIBLE_ARTWORK_PRIORITY&&(this.waiting.ready||!this.waiting.transportOnly||!this.pending[i].canBypassMedia?.()))continue;
    if(index<0||this.pending[i].priority>this.pending[index].priority)index=i;
   }
   if(index<0){
@@ -38,6 +38,6 @@ export class NativeArtworkLoadQueue {
   const job=this.pending.splice(index,1)[0];this.running=job;
   if(this.waiting)globalThis.templeIphoneDiag?.mark(job.priority>=VISIBLE_ARTWORK_PRIORITY?'native-visible-bypass':'native-guard-bypass',this.pending.length);
   const finish=(ok,value)=>{if(this.running===job)this.running=null;if(ok)job.resolve(value);else job.reject(value);this.drain();};
-  Promise.resolve().then(()=>job.run(work=>this.waitForMedia(job,work))).then(value=>finish(true,value),error=>finish(false,error));
+  Promise.resolve().then(()=>job.run((work,options)=>this.waitForMedia(job,work,options))).then(value=>finish(true,value),error=>finish(false,error));
  }
 }

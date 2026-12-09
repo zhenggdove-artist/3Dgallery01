@@ -391,8 +391,17 @@ export class TempleArena{
       // before a newly visible draw; already resident GPU maps stay resident.
       if(largeArtworkMember(image)&&this.artworkCamera&&depth&&!root.userData.editing){
        const view=residencyView(this.artworkCamera,75);
-       if(artworkDepthFar(root,depth,view)||!artworkDepthVisible(root,depth,view.artworkGuardFrustum))this.largeArtworkUploads.parkUnseen(image);
+       const uploads=this.largeArtworkUploads,guarded=!artworkDepthFar(root,depth,view)&&artworkDepthVisible(root,depth,view.artworkGuardFrustum);
+       // A denied guard upload must not leave full decoded pixels parked in
+       // RAM. Try only no-eviction admission, then keep the original Blob.
+       if(!uploads.ready(image)&&!artworkDepthVisible(root,depth,view.frustum)){
+        try{
+         if(guarded&&await uploads.upload(image,{speculative:true}))uploads.releaseConfirmed(image);
+         else if(!artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum))uploads.parkUnseen(image);
+        }catch(error){disposeArtworkRoot(root);throw error;}
+       }
       }
+      if(!current()){disposeArtworkRoot(root);return;}
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);if(diag){const dim=image&&(originalArtworkDimensions(image.texture)||image.texture.image);diag.mark('art-installed-size',dim?.width||root.userData.video?.videoWidth||0,dim?.height||root.userData.video?.videoHeight||0,Number(!!root.userData.gpuCompressed),this.artworks.size,this.renderer.info.memory.textures);}
      };
      let pending;
