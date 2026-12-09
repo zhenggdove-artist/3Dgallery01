@@ -20,7 +20,7 @@ import {cityGroundHeight,cityBlocked,structureSignSpecs,signWorldPosition} from 
 import {DisplayPlatforms} from './display-platforms.js';
 import {artworkPosition,artworkLanding,artworkRenderFlight} from './shared/artwork-flight.js';
 import {artworkDefinitions,artworkPickupReach,ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
-import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,loadBuiltinNativeTexture,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency,prepareNativeMipGallery,prunePreparedNativeMips,hasPreparedNativeMip,preparedNativeMipStats} from './artwork-surface.js';
+import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,loadBuiltinNativeTexture,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency,prepareNativeMipGallery,prunePreparedNativeMips,hasPreparedNativeMip,preparedNativeMipStats,prepareBuiltinNativeMips,adoptPreparedMip} from './artwork-surface.js';
 import {retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,originalArtworkDimensions,LargeArtworkUploads,largeArtworkMember,ensureOriginalImageSource} from './artwork-image-residency.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
@@ -102,8 +102,10 @@ export class TempleArena{
     this.mixers=[];this.lightPool=[];this.lastLightUpdate=0;this.stairs=[];this.shared={};this.monster=null;this.monsterMixer=null;this.throwClones=[];this.buildPreview=null;this.debrisBursts=[];this.collapsingShells=[];this.destroyedEffects=new Set();this.structureHitTimes=new Map();this.seenStructureHits=new Set();this.presentation=new ReletterPresentation(scene);this.grass=null;this.defaultLayout={};this.adventure=new AdventureView(scene,id=>this.pickupPreviews.has('pickup-drop',id));this.islandEnemies=new IslandEnemies(scene);
   }
   async load(progress=()=>{}){
+    const readArt=()=>fetch('./state.min.json').then(r=>{if(!r.ok)throw Error('Artwork state missing');return r.json();});
+    let earlyArt=null;if(this.largeArtworkUploads){earlyArt=await readArt();await prepareBuiltinNativeMips(this,(earlyArt.artworks||[]).slice(0,PLATFORMS.length).filter(r=>r.type!=='model').map(r=>artworkDelivery[r.src]||r.src),(done,total)=>progress(.08,`Preparing built-in gallery ${done}/${total}`));}
     progress(.08,'Building arena');await loadSignPortraits();this.buildEnvironment();
-    const loadArt=()=>fetch('./state.min.json').then(r=>{if(!r.ok)throw Error('Artwork state missing');return r.json();}).then(state=>this.loadArtworks(state.artworks||[],value=>progress(.1+value*.65,'Loading 13 artworks')));
+    const loadArt=()=>Promise.resolve(earlyArt||readArt()).then(state=>this.loadArtworks(state.artworks||[],value=>progress(.1+value*.65,'Loading 13 artworks')));
     const loadCharacter=()=>this.loader.loadAsync('./temple-assets/character.temple.glb');
     const loadCoin=()=>this.loader.loadAsync('./temple-assets/coin_small.temple.glb');
     let character,coin;
@@ -171,7 +173,7 @@ export class TempleArena{
   async loadBuiltinArtwork(record,index){
     const platform=PLATFORMS[index],root=new THREE.Group();root.name=`Artwork ${record.title}`;root.userData={platformId:platform.id,record,base:platform.artPosition};
     if(record.type==='model'){const gltf=await this.loader.loadAsync('./models/model_0004.temple.glb'),model=gltf.scene;fitObject(model,Math.min(5.2,Math.max(3.2,record.size?.h*.7||4)));root.add(model);root.userData.model=true;}
-    else{const displaySource=artworkDelivery[record.src]||record.src,texture=await loadBuiltinNativeTexture(root,this,displaySource);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=Math.min(4,this.renderer.capabilities.getMaxAnisotropy());const aspect=record.naturalAspect||texture.image.width/texture.image.height,height=Math.min(4.8,Math.max(2.2,(record.size?.h||3)*.68)),width=height*aspect,geometry=new THREE.PlaneGeometry(width,height),material=createFlatArtworkMaterial(texture,{transparent:!!record.transparent,alphaTest:record.transparent?.035:0,side:THREE.DoubleSide});const art=new THREE.Mesh(geometry,material);art.name=record.title;root.add(art);root.userData.displaySize=[width,height];addArtworkDepth(root,texture,width,height,texture.image,this.largeArtworkUploads??null);}
+    else{const displaySource=artworkDelivery[record.src]||record.src,texture=await loadBuiltinNativeTexture(root,this,displaySource);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=Math.min(4,this.renderer.capabilities.getMaxAnisotropy());const dimensions=originalArtworkDimensions(texture)||texture.image,aspect=record.naturalAspect||dimensions.width/dimensions.height,height=Math.min(4.8,Math.max(2.2,(record.size?.h||3)*.68)),width=height*aspect,geometry=new THREE.PlaneGeometry(width,height),material=createFlatArtworkMaterial(texture,{transparent:!!record.transparent,alphaTest:record.transparent?.035:0,side:THREE.DoubleSide});const art=new THREE.Mesh(geometry,material);art.name=record.title;root.add(art);root.userData.displaySize=[width,height];addArtworkDepth(root,texture,width,height,texture.image,this.largeArtworkUploads??null);if(this.largeArtworkUploads)adoptPreparedMip(this,root,{mediaId:'builtin:'+displaySource});}
     root.position.fromArray(platform.artPosition);root.rotation.y=platform.artYaw;if(record.type==='model')registerRenderOwner(root,'artwork');this.scene.add(root);this.artworks.set(platform.id,root);this.bindArtworkBudget(root);
     return root;
   }
@@ -185,7 +187,8 @@ export class TempleArena{
       const image=artworkImageResidency.get(root),uploads=this.largeArtworkUploads;
       if(largeArtworkMember(image)){
         const speculative=uploads.visibility(image)<2;
-        if(await uploads.upload(image,{speculative}))uploads.releaseConfirmed(image);
+        if(image.nativeMipTail?.confirmed&&(uploads.useNativeMip(image)||speculative))uploads.selectMip(image,true);
+        else if(await uploads.upload(image,{speculative}))uploads.releaseConfirmed(image);
         else if(!speculative||!uploads.parkUnseen(image))throw Error('Graphics context interrupted while loading gallery. Please retry.');
       }else if(await this.warmArtworkTextures([root])!==1)throw Error('Graphics context interrupted while loading gallery. Please retry.');
       pending.shift();
@@ -454,7 +457,7 @@ export class TempleArena{
    if(supportsNativeMipTail(this.renderer,image.texture)){
     const dim=originalArtworkDimensions(image.texture),level=dim&&exactImplicitMipLevel(dim.width,dim.height);
     if(level){image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
-     const demand=createMipDemandSnapshot(depth,dim.width,dim.height,level);
+     const demand=createMipDemandSnapshot(depth,dim.width,dim.height,level,image.texture.anisotropy);
      image.liveMipDemand=()=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&demand(residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height);
      image.liveRegionalMipDemand=()=>!root.userData.editing&&root.visible&&regionalMipCandidate(depth,this.artworkCamera,this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,level,image.texture.anisotropy);}
    }

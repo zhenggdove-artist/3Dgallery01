@@ -31,11 +31,11 @@ function outside(v,width,height){
  return (v[0]<-2&&v[5]<-2&&v[10]<-2)||(v[0]>width+2&&v[5]>width+2&&v[10]>width+2)||
  (v[1]<-2&&v[6]<-2&&v[11]<-2)||(v[1]>height+2&&v[6]>height+2&&v[11]>height+2);
 }
-export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,imageHeight,level=2){
+export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,imageHeight,level=2,anisotropy=1){
  if(!depth||!view?.matrix||!(screenWidth>0&&screenHeight>0&&imageWidth>0&&imageHeight>0))return false;
  // Twice the minimum hardware footprint, deliberately conservative for
  // implicit-vs-explicit derivative approximation and float precision.
- const required=2**(level+1);let tested=false;
+ const required=2**(level+1)*Math.max(1,anisotropy);let tested=false;
  for(const part of [depth.front,depth.back,depth.side]){
   if(!part?.visible)continue;
   part.updateWorldMatrix(true,false);
@@ -71,7 +71,7 @@ export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,i
 // Cache exact per-view certificates, including geometry, transforms and
 // visibility. Never reuse a result for a different projection or artwork.
 // Region planning is separate from actual pixel sampling.
-export function createMipDemandSnapshot(depth,width,height,level){
+export function createMipDemandSnapshot(depth,width,height,level,anisotropy=1){
  const lastMatrix=new T.Matrix4(),matrices=[new T.Matrix4(),new T.Matrix4(),new T.Matrix4()];
  let known=false,result=false,lastW=0,lastH=0,parts=[];
  return (view,w,h)=>{
@@ -84,7 +84,7 @@ export function createMipDemandSnapshot(depth,width,height,level){
    if(!previous||previous.part!==part||previous.visible!==part?.visible||previous.g!==g||previous.p!==p||previous.pv!==p?.version||previous.uv!==uv||previous.uvv!==uv?.version||previous.index!==index||previous.iv!==index?.version||part&&!matrices[i].equals(part.matrixWorld))same=false;
   }
   if(same)return result;
-  result=nativeMipDemand(depth,view,w,h,width,height,level);
+  result=nativeMipDemand(depth,view,w,h,width,height,level,anisotropy);
   lastMatrix.copy(view.matrix);lastW=w;lastH=h;
   parts=current.map((part,i)=>{const g=part?.geometry,p=g?.attributes?.position,uv=g?.attributes?.uv,index=g?.index;if(part)matrices[i].copy(part.matrixWorld);return {part,visible:part?.visible,g,p,pv:p?.version,uv,uvv:uv?.version,index,iv:index?.version};});
   known=true;return result;

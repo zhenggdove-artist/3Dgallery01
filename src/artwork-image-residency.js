@@ -138,8 +138,8 @@ export class LargeArtworkUploads{
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
- beginGatePass(){this.lastGateMembers=this.gateMembers;this.gateMembers=new Set();}
- recordGateMember(member){this.gateMembers.add(member);if(!this.lastGateMembers.has(member)){const s=sources.get(member.texture.source);globalThis.templeIphoneDiag?.mark('image-gate-member',member.texture.id,s?.width||0,s?.height||0,Number(!!member.nativeMipTail?.confirmed),this.gateMembers.size);}}
+ beginGatePass(){if(!globalThis.templeIphoneDiag)return;const previous=this.lastGateMembers;this.lastGateMembers=this.gateMembers;this.gateMembers=previous;previous.clear();}
+ recordGateMember(member){if(!globalThis.templeIphoneDiag)return;this.gateMembers.add(member);if(!this.lastGateMembers.has(member)){const s=sources.get(member.texture.source);globalThis.templeIphoneDiag?.mark('image-gate-member',member.texture.id,s?.width||0,s?.height||0,Number(!!member.nativeMipTail?.confirmed),this.gateMembers.size);}}
  recent(member,now=this.clock()){return member.lastUsedAt!==undefined&&now-member.lastUsedAt<this.recentMs;}
  noteRetirement(){this.retirementSerial++;}
  // GPU completion orders old commands before the next decode/upload. This

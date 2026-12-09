@@ -10,18 +10,19 @@ try{
  await page.route('**/v326-live-test',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><body></body>'}));
  await page.goto(site+'/v326-live-test');
  const report=await page.evaluate(async()=>{
-  const T=await import('three'),{createNativeMipTail,captureNativeMipPages,unpackMipPage,exactImplicitMipLevel,canCopyNativeMip}=await import('/src/artwork-native-mip-pages.js');
+  const T=await import('three'),{createNativeMipTail,captureNativeMipPages,unpackMipPage,exactImplicitMipLevel,canCopyNativeMip,probeNativeAnisotropicMip}=await import('/src/artwork-native-mip-pages.js');
   const {nativeMipDemand}=await import('/src/artwork-mip-demand.js');
   const {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance}=await import('/src/artwork-surface.js');
   const renderer=new T.WebGLRenderer({antialias:false,alpha:true,premultipliedAlpha:false});renderer.setSize(390,844,false);
   const target=new T.WebGLRenderTarget(390,844),camera=new T.PerspectiveCamera(55,390/844,.1,200),scene=new T.Scene();
   if(!canCopyNativeMip(renderer))throw Error('Exact GPU copy capability probe failed on test renderer');
+  const factor=probeNativeAnisotropicMip(renderer);console.log('V328_ANISOTROPY_PROBE '+JSON.stringify({available:renderer.capabilities.getMaxAnisotropy(),factor}));
   const cases=[],compare=(a,b)=>{let unequal=0,max=0;for(let i=0;i<a.length;i++){const d=Math.abs(a[i]-b[i]);if(d)unequal++;max=Math.max(max,d);}return {unequal,max};};
-  for(const [w,h,alpha=false] of [[2048,2048],[3072,2048],[3074,2050],[3073,2049],[2048,2048,true],[3074,2050,true]]){
+  for(const [w,h,alpha=false,anisotropy=1] of [[2048,2048],[3072,2048],[3074,2050],[3073,2049],[2048,2048,true],[3074,2050,true],...(factor>1?[[2048,2048,false,factor],[1536,2048,true,factor]]:[])]){
    const pixels=new Uint8Array(w*h*4);
    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;pixels[i]=(x*19+y*5)&255;pixels[i+1]=(x^y)&255;pixels[i+2]=(x*7+y*13)&255;pixels[i+3]=alpha&&((x>>5)+(y>>5))%3===0?0:255;}
    const original=new T.DataTexture(pixels,w,h,T.RGBAFormat,T.UnsignedByteType);
-   original.colorSpace=T.SRGBColorSpace;original.generateMipmaps=true;original.minFilter=T.LinearMipmapLinearFilter;original.magFilter=T.LinearFilter;original.needsUpdate=true;renderer.initTexture(original);
+   original.colorSpace=T.SRGBColorSpace;original.anisotropy=anisotropy;original.generateMipmaps=true;original.minFilter=T.LinearMipmapLinearFilter;original.magFilter=T.LinearFilter;original.needsUpdate=true;renderer.initTexture(original);
    const originalError=renderer.getContext().getError();if(originalError!==0)throw Error('Original texture upload GL error '+originalError);
    const exactLevel=exactImplicitMipLevel(w,h),level=exactLevel||2;
    const tail=createNativeMipTail(renderer,original,w,h,level);
@@ -37,8 +38,8 @@ try{
    const view=()=>{camera.updateMatrixWorld(true);const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);return {matrix,frustum:new T.Frustum().setFromProjectionMatrix(matrix)};};
    const draw=(map,useTail)=>{for(const m of materials)m.map=map;renderer.setRenderTarget(target);renderer.setClearColor(0,0);renderer.clear();renderer.render(scene,camera);const error=gl.getError();if(error!==gl.NO_ERROR)throw Error('Actual artwork draw GL error '+error+' tail '+useTail);const p=new Uint8Array(390*844*4);renderer.readRenderTargetPixels(target,0,0,390,844,p);return p;};
    const views=[];
-   for(const position of [[0,0,60],[18,5,60],[-22,5,60],[0,0,2]]){
-    camera.position.fromArray(position);camera.lookAt(0,0,0);const allowed=!!exactLevel&&nativeMipDemand(d,view(),390,844,w,h,exactLevel);
+   for(const position of (anisotropy>1?[[0,0,155],[35,15,150],[-42,5,150],[0,0,2]]:[[0,0,60],[18,5,60],[-22,5,60],[0,0,2]])){
+    camera.position.fromArray(position);camera.lookAt(0,0,0);const allowed=!!exactLevel&&nativeMipDemand(d,view(),390,844,w,h,exactLevel,anisotropy);
     const full=draw(original,false);const sample=allowed?draw(tail.texture,true):draw(original,false);const diff=compare(full,sample);
     views.push({position,allowed,...diff,nonzero:full.some(v=>v!==0)});
    }
@@ -46,7 +47,7 @@ try{
    // retained native tail must survive independently of the original handle.
    const certified=views.find(v=>v.allowed);camera.position.fromArray(certified?.position||[0,0,60]);camera.lookAt(0,0,0);view();const prior=draw(original,false);if(certified)original.dispose();const after=draw(certified?tail.texture:original,!!certified);
    const detached=compare(prior,after);
-   const glError=gl.getError();cases.push({w,h,alpha,exactLevel,rawMismatch,directCopy,views,detached,glError,tailBytes:tail.bytes});
+   const glError=gl.getError();cases.push({w,h,alpha,anisotropy,exactLevel,rawMismatch,directCopy,views,detached,glError,tailBytes:tail.bytes});
    scene.remove(root);for(const m of materials)m.dispose();d.front.geometry.dispose();d.side.geometry.dispose();original.dispose();tail.texture.dispose();
   }
   renderer.setRenderTarget(null);target.dispose();renderer.dispose();return cases;
