@@ -64,8 +64,14 @@ try{
   const arena={renderer,largeArtworkUploads:uploads,artworkRenderEnabled:false,world:null};
   const canvas=document.createElement('canvas');canvas.width=1536;canvas.height=1296;
   const ctx=canvas.getContext('2d');ctx.fillStyle='#a5a8dd';ctx.fillRect(0,0,1536,1296);ctx.fillStyle='#f8823b';ctx.fillRect(87,73,1060,820);
-  ctx.clearRect(230,180,511,417);const expectedMask=nativeArtworkAlphaMask(canvas);
+  ctx.clearRect(230,180,511,417);
   const pngBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));const jpegBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.92));canvas.width=canvas.height=0;
+  // Compare against the actual pre-V326 native HTMLImageElement decode, not
+  // the authoring canvas: Chromium may use different resampling kernels.
+  const referenceURL=URL.createObjectURL(pngBlob);let expectedMask;
+  try{const reference=await new T.TextureLoader().loadAsync(referenceURL);const image=reference.image;
+   const probe=document.createElement('canvas');probe.width=probe.height=128;const context=probe.getContext('2d',{willReadFrequently:true});context.drawImage(image,0,0,128,128);const pixels=context.getImageData(0,0,128,128).data;expectedMask=new Uint8Array(2048);for(let i=0;i<16384;i++)if(pixels[i*4+3]>9)expectedMask[i>>3]|=1<<(i&7);probe.width=probe.height=0;reference.dispose();image.removeAttribute?.('src');
+  }finally{URL.revokeObjectURL(referenceURL);}
   const record={id:'v326-live-fixture',mediaId:'v326-native-prewarm-fixture',title:'Native fixture',type:'image',mime:'image/jpeg',position:[0,0,0]},png={...record,id:'v326-png-fixture',mediaId:'v326-native-prewarm-png',mime:'image/png'};
   const oldFetch=globalThis.fetch;let requests=0;
   globalThis.fetch=(url,options)=>{if(String(url).endsWith('/api/art-media/'+record.mediaId)){requests++;return Promise.resolve(new Response(jpegBlob,{headers:{'Content-Type':'image/jpeg'}}));}if(String(url).endsWith('/api/art-media/'+png.mediaId)){requests++;return Promise.resolve(new Response(pngBlob,{headers:{'Content-Type':'image/png'}}));}return oldFetch(url,options);};
@@ -77,8 +83,10 @@ try{
    const alphaMaskExact=p.mask?.length===expectedMask.length&&p.mask.every((v,i)=>v===expectedMask[i]);
    pngRoot=await loadCustomArtwork(arena,png,location.origin);const pm=artworkImageResidency.get(pngRoot);
    const alphaAdopted=pm.nativeMipTail?.confirmed&&pm.texture.source.data===null&&!arena.preparedNativeMips.has(png.mediaId);
-   let segments=0;forEachMaskEdge(128,(x,y)=>x>=0&&y>=0&&x<128&&y<128&&!!(expectedMask[(y*128+x)>>3]&(1<<((y*128+x)&7))),()=>segments++);
-   const alphaGeometryExact=pngRoot.userData.depthParts.side.geometry.attributes.position.count===segments*6;
+   const positions=[],uv=[],width=3*1536/1296,height=3;
+   forEachMaskEdge(128,(x,y)=>x>=0&&y>=0&&x<128&&y<128&&!!(expectedMask[(y*128+x)>>3]&(1<<((y*128+x)&7))),(x1,y1,x2,y2)=>{const a=[(x1/128-.5)*width,(.5-y1/128)*height],b=[(x2/128-.5)*width,(.5-y2/128)*height];for(const [p,z] of [[a,-.5],[b,-.5],[b,.5],[a,-.5],[b,.5],[a,.5]]){positions.push(p[0],p[1],z);uv.push(p[0]/width+.5,p[1]/height+.5);}});
+   const geometry=pngRoot.userData.depthParts.side.geometry,expectedPositions=new Float32Array(positions),expectedUV=new Float32Array(uv);
+   const alphaGeometryExact=geometry.attributes.position.array.length===expectedPositions.length&&geometry.attributes.position.array.every((v,i)=>v===expectedPositions[i])&&geometry.attributes.uv.array.length===expectedUV.length&&geometry.attributes.uv.array.every((v,i)=>v===expectedUV[i]);
    disposeArtworkRoot(pngRoot);pngRoot=null;
    const prepared=arena.preparedNativeMips.get(record.mediaId),before=uploads.budgetSnapshot();
    if(!prepared)throw Error('Native JPEG prewarm was not adopted into the loading cache');
