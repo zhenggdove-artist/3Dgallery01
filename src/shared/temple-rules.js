@@ -1636,6 +1636,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
   const until=Math.min(landing.time,elapsed);
   const from=Math.min(until,Math.max(0,((flight.lastAt||event.time)-event.time)/1000));
   const owner=world.profiles?.[event.owner]||null,bomb=!!event.bomb;
+  const hubProtected=flight.hubCast||actors.some(a=>a.key===event.owner&&insideSafeZone(a.position));
   const size=Math.max(1,Math.min(3,Number(flight.bombSize)||1));
   // A sphere fitted to the thrown art meets real upright player/monster
   // capsules. Never use the previous generous 2.5m centre-to-centre
@@ -1681,7 +1682,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
    changed=true;
   };
   const check=(p,blast=false)=>{
-   if(flight.focusHarmless||flight.hubCast||owner?.focusMode===true||actors.some(a=>a.key===event.owner&&insideSafeZone(a.position)))return;
+   if(flight.focusHarmless||hubProtected||owner?.focusMode===true)return;
    const point=Array.isArray(p)?p:[...p];
    for(const target of actors){
     if(tracked('hitActors',target.key)||target.key===event.owner||sameCombatTeam(world,event.owner,target.key)||target.role!=='fighter')continue;
