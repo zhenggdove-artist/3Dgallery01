@@ -49,7 +49,7 @@ export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,i
  if(!depth||!view?.matrix||!(screenWidth>0&&screenHeight>0&&imageWidth>0&&imageHeight>0))return reject(1);
  // Twice the minimum hardware footprint, deliberately conservative for
  // implicit-vs-explicit derivative approximation and float precision.
- const required=2**(level+1)*Math.max(1,anisotropy);let tested=false;
+ const required=2**(level+1)*Math.max(1,anisotropy);let tested=false,considered=false;
  for(const [partIndex,part] of [depth.front,depth.back,depth.side].entries()){
   if(!part?.visible||part.material?.visible===false)continue;
   part.updateWorldMatrix(true,false);
@@ -58,7 +58,11 @@ export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,i
   if(!p||!uv||p.count!==uv.count)return reject(2,partIndex);
   transform.multiplyMatrices(view.matrix,part.matrixWorld);
   const side=part.material?.side,detWorld=part.matrixWorld.determinant();
-  const count=index?index.count:p.count;
+  // WebKit showed one unequal channel on a mirrored oblique 3994x2032
+  // map even with integral native mip dimensions. Preserve L0 in all
+  // mirrored/degenerate cases rather than weakening parity acceptance.
+  if(!(detWorld>1e-12))return reject(6,partIndex);
+  const count=index?index.count:p.count;considered=true;
   for(let i=0;i+2<count;i+=3){
    let bad=false;
    for(let j=0;j<3;j++){
@@ -76,16 +80,19 @@ export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,i
    // Only exact degeneracy has no rasterized area; uncertain near-edge
    // triangles must use the full texture.
    if(det===0)continue;
-   // Three reverses front winding for mirrored transforms. Skip only a
-   // well-conditioned triangle with a single, known culling material.
-   if(Math.abs(det)>1e-7&&Math.abs(detWorld)>1e-12&&(side===T.FrontSide||side===T.BackSide)){
-    const front=det*Math.sign(detWorld)>0;if(side===T.FrontSide?!front:front)continue;
+   // Mirrored/degenerate world transforms already fall back. Cull only
+   // well-conditioned triangles with a single, known culling material.
+   if(Math.abs(det)>1e-7&&(side===T.FrontSide||side===T.BackSide)){
+    const front=det>0;if(side===T.FrontSide?!front:front)continue;
    }
    tested=true;
    const bound=triangleMipLowerBound(corners,2,screenWidth,screenHeight);if(bound<required)return reject(4,partIndex,bound);
   }
  }
- if(report)Object.assign(report,{reason:tested?0:5,part:-1,bound:0});return tested;
+ // A sphere may intersect the frustum although every triangle is proven
+ // outside the guarded viewport, degenerate, or culled. A ready tail can
+ // satisfy such a draw without allocating L0 (no fragment samples it).
+ if(report)Object.assign(report,{reason:tested?0:considered?7:5,part:-1,bound:0});return considered;
 }
 
 // Cache exact per-view certificates, including geometry, transforms and

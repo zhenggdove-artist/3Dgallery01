@@ -11,7 +11,8 @@ test('V329 face elimination ignores non-drawing UV-degenerate triangles and inva
  assert.equal(nativeMipDemand(depth,view,800,800,4096,4096,2,1,report),true);
  const check=createMipDemandSnapshot(depth,4096,4096,2);assert.equal(check(view,800,800),true);
  back.material.side=T.DoubleSide;assert.equal(check(view,800,800),false);
- back.material.side=T.BackSide;back.scale.x=-1;assert.equal(check(view,800,800),true);
+ back.material.side=T.BackSide;back.scale.x=-1;assert.equal(check(view,800,800),false,'mirrored transforms retain original sampler');
+ back.scale.x=1;assert.equal(check(view,800,800),true);
  back.rotation.y=Math.PI;assert.equal(check(view,800,800),false);
 });
 test('V329 insufficient projected footprint retains full original and records reason',()=>{
@@ -41,4 +42,12 @@ test('V329 island cache keeps the exact model and animations but does not retain
  const {retainIslandAsset}=await import('../src/reletter/island-actors.js');
  const scene=new T.Group(),animations=[new T.AnimationClip('Idle',1,[])],asset={scene,animations,parser:{cache:new ArrayBuffer(1024)},scenes:[scene,new T.Group()]};
  const retained=retainIslandAsset(asset);assert.equal(retained.scene,scene);assert.equal(retained.animations,animations);assert.equal('parser' in retained,false);assert.equal('scenes' in retained,false);
+});
+
+test('V329 sphere false positive with all backfaces culled does not require original pixels',()=>{
+ const camera=new T.PerspectiveCamera(55,1,.1,200);camera.position.z=20;camera.updateMatrixWorld(true);
+ const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),back=new T.Mesh(new T.PlaneGeometry(3,3),new T.MeshBasicMaterial({side:T.BackSide})),hidden=new T.Mesh();hidden.visible=false;
+ const report={};back.geometry.attributes.uv.array.fill(0);
+ assert.equal(nativeMipDemand({front:back,back:hidden,side:hidden},{matrix},800,800,2048,1632,2,1,report),true);
+ assert.equal(report.reason,7);
 });

@@ -261,7 +261,7 @@ export class LargeArtworkUploads{
   if(this.lost||queue.active||queue.waiting||queue.pending.length||!this.lastLimit||candidates.length===0)return null;
   const now=this.clock(),snapshot=this.budgetSnapshot(),native=this.nativeBytes(),overflow=this.lastExternal+native>=this.peakBudgetBytes;
   const credit=overflow?Math.min(Math.floor(Math.max(0,Number(this.verifiedSavings())||0)/2),32*1024*1024):Infinity;
-  let best=null,bestScore=-Infinity;
+  let best=null,bestScore=-Infinity,eligible=0;
   for(const m of candidates){
    if(m.removed||m.restoreJob||now<(m.speculativeRetryAt||0)||this.ready(m)||!m.liveVisibility||!this.inRegion(m)||this.regionalTailCandidate(m))continue;
    const state=sources.get(m.texture.source);if(!state||state.released||state.unsafe||state.decode)continue;
@@ -269,9 +269,10 @@ export class LargeArtworkUploads{
    // The current estimate is only a cheap reject. Actual admission rechecks
    // scene resources and retirement, and speculative work never evicts.
    if(snapshot.bytes+reserve>this.lastLimit||overflow&&(native+decode>credit||snapshot.bytes+reserve+native+decode>this.lastLimit)||!overflow&&this.lastExternal+native+decode+snapshot.bytes+reserve>this.peakBudgetBytes)continue;
-   const score=(m.restoreCost||0)/Math.max(1,full/1048576)+1/(1+this.regionalFullDistance(m));
+   eligible++;const score=(m.restoreCost||0)/Math.max(1,full/1048576)+1/(1+this.regionalFullDistance(m));
    if(score>bestScore){best=m;bestScore=score;}
   }
+  globalThis.templeIphoneDiag?.rare('image-regional-partial-plan',snapshot.bytes,native,this.lastLimit,eligible,best?.texture.id||0);
   return best;
  }
  budgetSnapshot(){
