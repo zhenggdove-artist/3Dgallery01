@@ -36,6 +36,7 @@ export class NativeArtworkLoadQueue {
   }
   const job=this.pending.splice(index,1)[0];this.running=job;
   if(this.waiting)globalThis.templeIphoneDiag?.mark('native-visible-bypass',this.pending.length);
-  Promise.resolve().then(()=>job.run(work=>this.waitForMedia(job,work))).then(job.resolve,job.reject).finally(()=>{if(this.running===job)this.running=null;this.drain();});
+  const finish=(ok,value)=>{if(this.running===job)this.running=null;if(ok)job.resolve(value);else job.reject(value);this.drain();};
+  Promise.resolve().then(()=>job.run(work=>this.waitForMedia(job,work))).then(value=>finish(true,value),error=>finish(false,error));
  }
 }
