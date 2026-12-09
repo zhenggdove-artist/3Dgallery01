@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {VISIBLE_ARTWORK_PRIORITY} from './native-artwork-load-queue.js';
 import {staticLargeJPEG,staticJPEGKind} from './shared/static-artwork-jpeg.js';
 import {packColdLabelPixels,unpackColdLabelPixels,useStablePaintPixels} from './paint-texture-source.js';
 // Native decoding remains authoritative. Plain 8-bit PNG and unprofiled
@@ -132,7 +133,7 @@ export async function ensureOriginalImageSource(source,{reserved=false}={}){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,externalBytes=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.externalBytes=externalBytes;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;}
+ constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
@@ -189,9 +190,15 @@ export class LargeArtworkUploads{
   const snapshot=this.budgetSnapshot();let projected=snapshot.bytes+reserve;
   const external=Number.isFinite(this.peakBudgetBytes)?Math.max(0,this.externalBytes(this.members)||0):0;
   const native=Number.isFinite(this.peakBudgetBytes)?this.nativeBytes():0;
-  const limit=Math.min(this.budgetBytes,this.peakBudgetBytes-external-native-decodeReserve);
+  // When unmanaged baseline alone exceeds the peak budget, destroying every
+  // managed image cannot satisfy it. Keep a separately bounded emergency
+  // working set; deny speculative growth and report the unsatisfied baseline.
+  const baselineOverflow=external+native>=this.peakBudgetBytes;
+  const limit=Math.min(this.budgetBytes,baselineOverflow?this.overflowWorkingSetBytes:Math.max(0,this.peakBudgetBytes-external-native-decodeReserve));
+  if(baselineOverflow)globalThis.templeIphoneDiag?.rare('image-peak-baseline-overflow',external,native,this.peakBudgetBytes,limit);
   this.lastExternal=external;this.lastNative=native;this.lastReserve=reserve+decodeReserve;this.lastPeak=projected+external+native+decodeReserve;
   globalThis.templeIphoneDiag?.mark('image-peak-admission',snapshot.bytes,external,native,reserve,decodeReserve,this.peakBudgetBytes,Number(speculative));
+  if(baselineOverflow&&speculative){this.pressureDeferrals++;return false;}
   if(projected<=limit)return true;
   // Guard uploads may consume unused space only. They cannot evict a
   // resident texture, even one which is currently behind the camera.
@@ -288,9 +295,9 @@ export class LargeArtworkUploads{
   if(source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation;
-   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return;const speculative=!!member.liveVisibility&&this.visibility(member)<2;if(!await this.upload(member,{speculative})){if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority);
+   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return;const speculative=!!member.liveVisibility&&this.visibility(member)<2;if(!await this.upload(member,{speculative})){if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
-  }else if(member.restoreJob)queue.prioritize(member,priority);
+  }else if(member.restoreJob)queue.prioritize(member,priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);
   return false;
  }
  // Newly installed, provably distant JPEGs need no GPU allocation or
