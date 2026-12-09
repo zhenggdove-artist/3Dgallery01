@@ -1,6 +1,7 @@
 import {readArtworkPrefix} from './artwork-prepared-preview.js';
 import {prepareEncodedArtworkOnce} from './artwork-upload-task.js';
-import {publishArtworkBake} from './artwork-bake.js';
+import {buildArtworkLOD,publishArtworkLOD} from './artwork-lod.js';
+import {isStaticArtworkImage} from './artwork-image-residency.js';
 import {deduplicateGLB} from './shared/artwork-media-format.js';
 import {loadArtworkVideo} from './artwork-surface.js';
 import * as THREE from 'three';
@@ -12,13 +13,13 @@ export const ART_ACCEPT='.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.glb,.gltf,.fbx,.
 export async function prepareArtwork(files,{maxBytes=8*1024*1024}={}){
  const file=files.find(f=>/\.(glb|gltf|fbx)$/i.test(f.name))||files.find(f=>/\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(f.name));if(!file)throw Error('Choose PNG / JPEG / WebP / GIF, MP4 / WebM, or GLB / glTF / FBX.');
  if(files.reduce((n,f)=>n+f.size,0)>64*1024*1024)throw Error('Selected files exceed 64 MB.');
- const ext=file.name.split('.').pop().toLowerCase(),title=file.name.replace(/\.[^.]+$/,'');let blob=file;
+ const ext=file.name.split('.').pop().toLowerCase(),title=file.name.replace(/\.[^.]+$/,'');let blob=file,lod=null;
  if(['gif','png','jpg','jpeg','webp','mp4','webm'].includes(ext)){
   blob=await prepareEncodedArtworkOnce(file,ext,maxBytes);
   // Preserve the original browser-native decode checks. The worker only
   // handles encoded bytes, not the browser's image/video decoder contract.
   if(['png','jpg','jpeg','webp'].includes(ext)){
-   const image=await createImageBitmap(file);try{if(!image.width||!image.height)throw Error('Image has no pixels.');}finally{image.close();}
+   const image=await createImageBitmap(file);try{if(!image.width||!image.height)throw Error('Image has no pixels.');try{if(await isStaticArtworkImage(blob,blob.type))lod=buildArtworkLOD(image);}catch{}}finally{image.close();}
   }else if(ext==='mp4'||ext==='webm'){
    const url=URL.createObjectURL(blob);let video;
    try{video=await loadArtworkVideo(url,title,undefined,15000);if(video.videoWidth>3840||video.videoHeight>2160)throw Error('Video resolution exceeds 4K; export a smaller copy.');}
@@ -31,7 +32,7 @@ export async function prepareArtwork(files,{maxBytes=8*1024*1024}={}){
   let root,animations=[];const draco=new DRACOLoader();draco.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');
   try{if(ext==='fbx'){root=new FBXLoader(manager).parse(await file.arrayBuffer(),'');animations=root.animations||[];if(pending)await Promise.race([done,new Promise((_,reject)=>setTimeout(()=>reject(Error('Model textures timed out')),20000))]);}else{const loader=new GLTFLoader(manager).setDRACOLoader(draco),asset=await loader.parseAsync(ext==='gltf'?await file.text():await file.arrayBuffer(),'');root=asset.scene;animations=asset.animations||[];}if(errors.length)throw Error('A model texture failed to decode.');let triangles=0,meshes=0;root.traverse(o=>{if(o.isMesh){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position?.count||0)/3;}});if(!meshes||!Number.isFinite(triangles))throw Error('Model contains no valid mesh.');if(triangles>500000)throw Error('Model exceeds 500,000 triangles. Simplify it before upload.');if(meshes>200)throw Error('Model exceeds 200 mesh objects. Merge materials / meshes first.');const binary=await new GLTFExporter().parseAsync(root,{binary:true,animations,maxTextureSize:2048});blob=new Blob([deduplicateGLB(new Uint8Array(binary))],{type:'model/gltf-binary'});}finally{urls.forEach(URL.revokeObjectURL);draco.dispose();if(root){const geometries=new Set(),materials=new Set(),textures=new Set();root.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){materials.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});textures.forEach(t=>t.dispose());materials.forEach(m=>m.dispose());geometries.forEach(g=>g.dispose());}}
  }
- if(!blob||blob.size>maxBytes)throw Error('Prepared artwork exceeds '+Math.round(maxBytes/1024/1024)+' MB. Use a smaller file, resolution, or model.');return {blob,title};
+ if(!blob||blob.size>maxBytes)throw Error('Prepared artwork exceeds '+Math.round(maxBytes/1024/1024)+' MB. Use a smaller file, resolution, or model.');return {blob,title,lod};
 }
 export async function uploadArtwork(network,files,{maxBytes=8*1024*1024}={}){
  // Check the deployed Worker first. A successful GitHub Pages update cannot
@@ -43,7 +44,7 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024}={}){
  }catch(error){throw Error('Could not connect to the artwork upload server: '+error.message);}
  if(health?.features?.artMediaUpload!==true||health?.features?.artBombPlace!==true)
   throw Error('Artwork upload API is not available on the deployed server. Please try again after deployment.');
- const {blob,title}=await prepareArtwork(files,{maxBytes});
+ const {blob,title,lod}=await prepareArtwork(files,{maxBytes});
  if(blob.type==='image/gif'&&health?.features?.artworkGifDeleteV164!==true)throw Error('GIF upload requires the V164 backend');
  let response;
  try{response=await fetch(network.base+'/api/art-media',{method:'POST',headers:{Authorization:'Bearer '+network.token,'Content-Type':blob.type},body:blob});}
@@ -63,9 +64,7 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024}={}){
  const expected=new Uint8Array(await blob.slice(0,32).arrayBuffer()),sample=await readArtworkPrefix(verify,expected.length);
  if(sample.length<expected.length||!expected.every((v,i)=>sample[i]===v))throw Error('Backend artwork bytes failed readback verification');
  if((verify.headers.get('Content-Type')||'').split(';')[0]!==media.type)throw Error('Backend returned the wrong media format');
- // The original is already safely stored. Desktop-only bounded baking;
- // mobile/unsupported devices retain the original without another decoder.
- // A failed candidate must never reject a valid artwork upload.
- if(media.sha256&&['image/jpeg','image/png','image/webp'].includes(blob.type)){const baked=await publishArtworkBake(network,media.id,blob,media.sha256);globalThis.templeIphoneDiag?.mark('artwork-offline-bake',Number(baked));}
+ // Reuse the validation bitmap's tiny LOD pyramid, no second decoder or GL context.
+ if(lod&&media.sha256){const saved=await publishArtworkLOD(network,media.id,lod,media.sha256);globalThis.templeIphoneDiag?.mark('artwork-lod-published',Number(saved));}
  return {title,mediaId:media.id,mediaType:media.type,mediaSize:media.size};
 }

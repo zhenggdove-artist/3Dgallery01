@@ -4,6 +4,7 @@ import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue,STATIC_INSTALL_PRIORITY} from './native-artwork-load-queue.js';
 import {createMipDemandSnapshot,createRegionalMipSnapshot,nativeMipDemand,classifyArtworkDepth} from './artwork-mip-demand.js';
 import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
+import {artworkLODNear} from './artwork-lod.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
 import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
@@ -397,13 +398,13 @@ export class TempleArena{
       else if(video&&this.artworkCamera&&this.renderer.compileAsync){try{if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       const image=artworkImageResidency.get(root),depth=root.userData.depthParts;
       this.bindArtworkBudget(root,image,depth);
-      if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)&&!this.largeArtworkUploads.useNativeMip(image)){try{const generation=this.largeArtworkUploads.generation;const dimensions=originalArtworkDimensions(image.texture);globalThis.templeIphoneDiag?.mark('image-gpu-upload-start',dimensions?.width||0,dimensions?.height||0,this.renderer.info.memory.textures);const uploaded=await this.largeArtworkUploads.upload(image);globalThis.templeIphoneDiag?.mark('image-gpu-upload-ready',Number(uploaded),this.renderer.info.memory.textures);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('Artwork installation upload unconfirmed');if(uploaded)this.largeArtworkUploads.releaseConfirmed(image);}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
+      if(largeArtworkMember(image)&&!image.lod&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)&&!this.largeArtworkUploads.useNativeMip(image)){try{const generation=this.largeArtworkUploads.generation;const dimensions=originalArtworkDimensions(image.texture);globalThis.templeIphoneDiag?.mark('image-gpu-upload-start',dimensions?.width||0,dimensions?.height||0,this.renderer.info.memory.textures);const uploaded=await this.largeArtworkUploads.upload(image);globalThis.templeIphoneDiag?.mark('image-gpu-upload-ready',Number(uploaded),this.renderer.info.memory.textures);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('Artwork installation upload unconfirmed');if(uploaded)this.largeArtworkUploads.releaseConfirmed(image);}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
       if(!current()){disposeArtworkRoot(root);return;}
       // Keep nearby guarded images ready for a turn, but do not retain the
       // decoded pixels of never-submitted artwork outside that wider guard.
       // The existing exact visibility gate restores full original pixels
       // before a newly visible draw; already resident GPU maps stay resident.
-      if(largeArtworkMember(image)&&this.artworkCamera&&depth&&!root.userData.editing){
+      if(largeArtworkMember(image)&&!image.lod&&this.artworkCamera&&depth&&!root.userData.editing){
        const view=residencyView(this.artworkCamera,75);
        const uploads=this.largeArtworkUploads,guarded=!artworkDepthFar(root,depth,view)&&artworkDepthVisible(root,depth,view.artworkGuardFrustum);
        // A denied guard upload must not leave full decoded pixels parked in
@@ -448,6 +449,9 @@ export class TempleArena{
   async attachPreparedGallery(records,base,layouts){if(!this.preparedNativeMips?.size)return;await this.loadCustomArtworks(records,base,{preparedOnly:true,layouts});globalThis.templeIphoneDiag?.mark('gallery-prepared-attached',...this.galleryLifecycleDiagnostics());}
   bindArtworkBudget(root,image=artworkImageResidency.get(root),depth=root.userData.depthParts){
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
+   if(image.lod){const worldPosition=new THREE.Vector3(),scale=new THREE.Vector3();let near=false;
+    image.liveLODNear=()=>{if(image.removed||!root.visible)return false;const eye=this.artworkResidencyAnchor?.()||this.artworkCamera?.position;if(!eye)return !!root.userData.editing;root.getWorldPosition(worldPosition);root.getWorldScale(scale);const radius=Math.hypot(image.width*Math.abs(scale.x),image.height*Math.abs(scale.y))*.5;near=artworkLODNear(Math.max(0,eye.distanceTo(worldPosition)-radius),near,!!root.userData.editing);return near;};
+    image.liveVisibility=()=>image.liveLODNear()?2:0;image.liveRegion=image.liveLODNear;image.liveRestoreRank=image.liveVisibility;image.liveRegionalDistance=()=>{const eye=this.artworkResidencyAnchor?.()||this.artworkCamera?.position;return eye?root.getWorldPosition(worldPosition).distanceTo(eye):0;};return;}
    image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return classifyArtworkDepth(root,depth,v.frustum)===2?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
    image.liveRegion=()=>!image.removed&&root.visible&&!!this.artworkCamera&&artworkDepthInRegion(root,depth,this.artworkResidencyAnchor?.()||this.artworkCamera.position,Math.min(this.artworkCamera.far,75));
    // The old needed() and liveVisibility() callbacks repeated the same
@@ -486,7 +490,7 @@ export class TempleArena{
    this.bindArtworkBudget(root,artworkImageResidency.get(root),depth);
    if(useStablePaintPixels()&&depth&&artworkDepthFar(root,depth,residencyView(camera,75)))return;
    const textures=new Set();root.traverse(node=>{for(const mat of Array.isArray(node.material)?node.material:node.material?[node.material]:[])for(const value of Object.values(mat))if(value?.isTexture)textures.add(value);});
-   for(const texture of textures){if(exactTail&&texture===image.nativeMipTail?.texture)continue;if(largeArtworkMember(image)&&image.texture===texture){if(await this.largeArtworkUploads.upload(image))this.largeArtworkUploads.releaseConfirmed(image);}else{renderer.initTexture(texture);if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);}}
+   for(const texture of textures){if(image?.lod&&(texture===image.texture||texture===image.nativeMipTail?.texture))continue;if(exactTail&&texture===image.nativeMipTail?.texture)continue;if(largeArtworkMember(image)&&image.texture===texture){if(await this.largeArtworkUploads.upload(image))this.largeArtworkUploads.releaseConfirmed(image);}else{renderer.initTexture(texture);if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);}}
   }
   setPlayerAnimation(root,name){const data=root?.userData;if(!data?.actions||data.current===name)return;const next=data.actions[name]||data.actions.idle,current=data.actions[data.current];current?.fadeOut(.1);if(next){next.setLoop(name==='jump'?THREE.LoopOnce:THREE.LoopRepeat);next.clampWhenFinished=name==='jump';next.reset().fadeIn(.1).play();}data.current=name;}
   sync(world,players=[]){
@@ -819,6 +823,7 @@ export class TempleArena{
     // so a first turn does not synchronously upload several full-size maps.
     await new Promise(resolve=>setTimeout(resolve,0));
     if(this.renderer.getContext().isContextLost())break;
+    if(image.lod){if(await this.largeArtworkUploads.restoreLODProxy(image))uploaded.add(texture);continue;}
     if(image.dormant){if(!largeArtworkMember(image))wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}if(largeArtworkMember(image)){if(!await this.largeArtworkUploads.upload(image))continue;this.largeArtworkUploads.releaseConfirmed(image);}else this.renderer.initTexture(texture);
     // Complete the native upload before staging the next full-size image on WebKit.
     if(useStablePaintPixels()&&!largeArtworkMember(image)&&!await awaitNativeWarmGpu(this.renderer))continue;
@@ -851,6 +856,7 @@ export class TempleArena{
     }
     const image=artworkImageResidency.get(root);if(!image||root.userData.gpuCompressed)continue;
     const p=d.depthParts;
+    if(image.lod){this.bindArtworkBudget(root,image,p);const u=this.largeArtworkUploads,q=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();if(!u.updateLOD(image,q))ready=false;continue;}
     let far=false;
     if(!d.editing&&p){
      far=artworkDepthFar(root,p,view);
@@ -890,7 +896,7 @@ export class TempleArena{
      updateResidency(image,far,now,actions.retire,actions.wake,true,manager,'artwork',actions.live);
     }
    }
-   for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden,manager);}const image=artworkImageResidency.get(root);if(largeArtworkMember(image)&&!this.largeArtworkUploads.observe(image,true,this.nativeArtworkQueue??=new NativeArtworkLoadQueue()))ready=false;}
+   for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden,manager);}const image=artworkImageResidency.get(root);if(image?.lod){this.bindArtworkBudget(root,image,root.userData.depthParts);if(!this.largeArtworkUploads.updateLOD(image,this.nativeArtworkQueue??=new NativeArtworkLoadQueue()))ready=false;}else if(largeArtworkMember(image)&&!this.largeArtworkUploads.observe(image,true,this.nativeArtworkQueue??=new NativeArtworkLoadQueue()))ready=false;}
    const uploads=this.largeArtworkUploads,queue=this.nativeArtworkQueue;
    if(ready&&uploads&&queue)uploads.resumeDeferredTail(queue);
    if(ready&&regionalCandidates?.length&&uploads&&queue&&!queue.active&&!queue.waiting&&!queue.pending.length){
