@@ -194,17 +194,17 @@ export class LargeArtworkUploads{
   // managed image cannot satisfy it. Keep a separately bounded emergency
   // working set; deny speculative growth and report the unsatisfied baseline.
   const baselineOverflow=external+native>=this.peakBudgetBytes;
-  // Spend at most half of verified redundant CPU bytes, retaining the rest
-  // for allocator overhead and transient decode. No credit from estimates alone.
+  // V321: keep the V319 resident limit. Verified savings are a prerequisite
+  // for speculation, not permission to raise the mandatory allocation cap.
   const savings=baselineOverflow?Math.max(0,Number(this.verifiedSavings())||0):0;
   const credit=Math.min(Math.floor(savings/2),32*1024*1024);
-  const limit=Math.min(this.budgetBytes,baselineOverflow?this.overflowWorkingSetBytes+credit:Math.max(0,this.peakBudgetBytes-external-native-decodeReserve));
+  const limit=Math.min(this.budgetBytes,baselineOverflow?this.overflowWorkingSetBytes:Math.max(0,this.peakBudgetBytes-external-native-decodeReserve));
   if(baselineOverflow)globalThis.templeIphoneDiag?.rare('image-peak-baseline-overflow',external,native,this.peakBudgetBytes,limit);
   this.lastExternal=external;this.lastNative=native;this.lastReserve=reserve+decodeReserve;this.lastPeak=projected+external+native+decodeReserve;
   globalThis.templeIphoneDiag?.mark('image-peak-admission',snapshot.bytes,external,native,reserve,decodeReserve,this.peakBudgetBytes,Number(speculative));
   // Prediction may spend only verified headroom and cannot evict a resident.
   // Charge BOTH decode and native staging against the fallback for speculative work.
-  if(baselineOverflow&&speculative&&(!credit||projected+native+decodeReserve>limit)){this.pressureDeferrals++;return false;}
+  if(baselineOverflow&&speculative&&(!credit||native+decodeReserve>credit||projected+native+decodeReserve>limit)){this.pressureDeferrals++;return false;}
   if(baselineOverflow&&credit)globalThis.templeIphoneDiag?.rare('image-verified-headroom',savings,credit,projected,native,decodeReserve,limit);
   if(projected<=limit)return true;
   // Guard uploads may consume unused space only. They cannot evict a
@@ -305,8 +305,8 @@ export class LargeArtworkUploads{
   if(this.ready(member)){member.dormant=false;if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
   if(source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
-   const generation=this.generation;
-   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return;const speculative=!!member.liveVisibility&&this.visibility(member)<2;if(!await this.upload(member,{speculative})){if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0);
+   const generation=this.generation,queuedAt=globalThis.templeIphoneDiag?this.clock():0;
+   const job=queue.enqueue(member,async()=>{globalThis.templeIphoneDiag?.mark('image-restore-queue-ms',member.texture.id,this.clock()-queuedAt,priority);if(member.removed||generation!==this.generation||this.lost||!needed())return;const speculative=!!member.liveVisibility&&this.visibility(member)<2;if(!await this.upload(member,{speculative})){if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member,priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);
   return false;
