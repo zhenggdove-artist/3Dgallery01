@@ -164,7 +164,7 @@ export function installNativeMipMaterial(material,gradient){
  material.onBeforeCompile=function(shader,...args){
   old?.call(this,shader,...args);
   shader.uniforms.artNativeMipGradient=gradient;
-  shader.fragmentShader='uniform vec3 artNativeMipGradient;\\n'+shader.fragmentShader;
+  shader.fragmentShader='uniform vec3 artNativeMipGradient;\n'+shader.fragmentShader;
   const original=THREE.ShaderChunk.map_fragment;
   const map=original.replace('texture2D( map, vMapUv )','( artNativeMipGradient.z > 0.5 ? textureGrad( map, vMapUv, dFdx( vMapUv ) * artNativeMipGradient.xy, dFdy( vMapUv ) * artNativeMipGradient.xy ) : texture2D( map, vMapUv ) )');
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',map);
