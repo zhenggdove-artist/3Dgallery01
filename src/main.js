@@ -46,7 +46,7 @@ import {normalMeleeFootprint} from './shared/melee-contact.js';
 import {projectileFlightMs,SNIPER_RANGE} from './shared/combat-balance.js';
 import {chargedVisualData} from './shared/charged-visual-data.js';
 import {TempleUI} from './ui.js';
-import {PLAYER_SPAWNS} from './shared/arena.js';
+import {PLAYER_SPAWNS,insideSafeZone} from './shared/arena.js';
 import {canPlaceArtworkAt,previewImmediateBuildingDamage,previewActorContacts} from './shared/temple-rules.js';
 import {updateHitFlash} from './hit-flash.js';
 import {itemById,ITEMS,EQUIPPABLE_SLOTS,attackStats} from './shared/catalog.js';
@@ -1380,6 +1380,7 @@ function performInteract(target=null){if(!controller||self?.role!=='fighter')ret
 const localContactPreviews=new Map();
 function cancelContactPreview(inputId){localContactPreviews.delete(inputId);arena.outerCity?.finishPredictedContact(inputId);}
 function beginContactPreview(inputId,item,data,at){
+ if(controller?.root&&insideSafeZone(controller.root.position.toArray()))return;
  try{
   for(const hit of previewImmediateBuildingDamage(world,item,data))arena.previewStructureContact(hit,inputId);
   const attacks=[data,...(data.fusionEchoes||[])].map(v=>({...v,flightMs:v.flightMs||projectileFlightMs(itemById(v.weapon)||item,!!v.ultimate,v.range)}));
@@ -1390,6 +1391,7 @@ function beginContactPreview(inputId,item,data,at){
 }
 function updateContactPreviews(now=performance.now()){
  if(!localContactPreviews.size)return;
+ if(controller?.root&&insideSafeZone(controller.root.position.toArray())){for(const id of localContactPreviews.keys())cancelContactPreview(id);return;}
  // No target scan or map allocation until a cast actually needs a sample.
  let due=false;
  for(const [id,cast] of localContactPreviews){const elapsed=Math.max(0,now-cast.at);if(elapsed>Math.max(350,...cast.attacks.map(v=>v.flightMs+300))){localContactPreviews.delete(id);continue;}if(elapsed-cast.previous>=25||elapsed===0)due=true;}
