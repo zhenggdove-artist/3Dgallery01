@@ -6,9 +6,9 @@ export const VISIBLE_ARTWORK_PRIORITY=3;
 export class NativeArtworkLoadQueue {
  constructor(){this.pending=[];this.running=null;this.waiting=null;}
  get active(){return this.running!==null;}
- enqueue(id,run,priority=false,canBypassMedia=null){
+ enqueue(id,run,priority=false,canBypassMedia=null,livePriority=null){
   return new Promise((resolve,reject)=>{
-   const job={id,run,resolve,reject,priority:priority===true?2:Number(priority)||0,canBypassMedia};
+   const job={id,run,resolve,reject,priority:priority===true?2:Number(priority)||0,canBypassMedia,livePriority};
    this.pending.push(job);this.drain();
   });
  }
@@ -24,20 +24,30 @@ export class NativeArtworkLoadQueue {
    this.drain();
   });
  }
+ effectivePriority(job){try{return job.livePriority?Number(job.livePriority())||0:job.priority;}catch{return 0;}}
  drain(){
   if(this.running)return;
-  let index=-1;
+  let index=-1,best=-Infinity;
   for(let i=0;i<this.pending.length;i++){
-   if(this.waiting&&this.pending[i].priority<VISIBLE_ARTWORK_PRIORITY&&(this.waiting.ready||!this.waiting.transportOnly||!this.pending[i].canBypassMedia?.()))continue;
-   if(index<0||this.pending[i].priority>this.pending[index].priority)index=i;
+   const job=this.pending[i],priority=this.effectivePriority(job);
+   if(this.waiting&&priority<VISIBLE_ARTWORK_PRIORITY&&(this.waiting.ready||!this.waiting.transportOnly||priority<=0||!job.canBypassMedia?.()))continue;
+   if(priority>best){index=i;best=priority;}
   }
   if(index<0){
    if(this.waiting?.ready){const wait=this.waiting;this.waiting=null;this.running=wait.job;globalThis.templeIphoneDiag?.mark('native-media-wait-end',this.pending.length);wait.resume();}
    return;
   }
   const job=this.pending.splice(index,1)[0];this.running=job;
-  if(this.waiting)globalThis.templeIphoneDiag?.mark(job.priority>=VISIBLE_ARTWORK_PRIORITY?'native-visible-bypass':'native-guard-bypass',this.pending.length);
   const finish=(ok,value)=>{if(this.running===job)this.running=null;if(ok)job.resolve(value);else job.reject(value);this.drain();};
-  Promise.resolve().then(()=>job.run((work,options)=>this.waitForMedia(job,work,options))).then(value=>finish(true,value),error=>finish(false,error));
+  Promise.resolve().then(()=>{
+   const priority=this.effectivePriority(job);
+   // Revalidate at the execution boundary as well as queue selection.
+   // A downgraded job must not keep the lane acquired as visible demand.
+   if(this.waiting&&priority<VISIBLE_ARTWORK_PRIORITY&&(this.waiting.ready||!this.waiting.transportOnly||priority<=0||!job.canBypassMedia?.())){
+    this.running=null;this.pending.push(job);this.drain();return;
+   }
+   if(this.waiting)globalThis.templeIphoneDiag?.mark(priority>=VISIBLE_ARTWORK_PRIORITY?'native-visible-bypass':'native-guard-bypass',this.pending.length);
+   return Promise.resolve(job.run((work,options)=>this.waitForMedia(job,work,options),{priority,nativeWait:!!this.waiting&&!this.waiting.transportOnly})).then(value=>finish(true,value),error=>finish(false,error));
+  }).catch(error=>finish(false,error));
  }
 }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import {spawnSync} from 'node:child_process';
 import {packStaticPixels,unpackStaticPixels,archiveStaticTexture,restoreStaticTexture,staticTextureSavedBytes,staticTextureArchiveBytes,forgetStaticTexture,archiveUploadedAttribute,staticAttributeArchiveInfo,trackImmutableAttributeUploads} from '../src/static-texture-archive.js';
 import {estimateExternalArtworkBytes} from '../src/artwork-peak-budget.js';
 function fixture(){
@@ -57,4 +58,26 @@ test('V322 mutation replaces an archived array without silently restoring stale 
  assert.ok(archiveUploadedAttribute(a)>0);
  const replacement=new Float32Array(a.count*3).fill(.5);a.array=replacement;
  assert.equal(a.array,replacement);assert.equal(staticAttributeArchiveInfo(a),null);
+});
+
+test('V323 original attribute backing becomes collectible while compressed archive remains alive',()=>{
+ const moduleURL=new URL('../src/static-texture-archive.js',import.meta.url).href;
+ const program=`
+ import assert from 'node:assert/strict';
+ import {archiveUploadedAttribute,staticAttributeArchiveInfo} from ${JSON.stringify(moduleURL)};
+ const [attribute,weak]=(()=>{
+  const raw=new Float32Array(196608);raw.fill(.125);
+  const attribute={isBufferAttribute:true,array:raw,count:65536,itemSize:3};
+  const weak=new WeakRef(raw.buffer);
+  assert.ok(archiveUploadedAttribute(attribute)>0);
+  return [attribute,weak];
+ })();
+ for(let i=0;i<12;i++){await new Promise(r=>setImmediate(r));global.gc();}
+ assert.equal(weak.deref(),undefined,'archived backing must not be strongly retained');
+ assert.ok(staticAttributeArchiveInfo(attribute));
+ assert.equal(attribute.array[0],.125);
+ assert.equal(attribute.array.length,196608);
+ `;
+ const result=spawnSync(process.execPath,['--expose-gc','--input-type=module','-e',program],{encoding:'utf8',timeout:20000});
+ assert.equal(result.status,0,result.stderr||String(result.error||''));
 });
