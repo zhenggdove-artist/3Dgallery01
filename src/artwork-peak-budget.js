@@ -1,6 +1,7 @@
 // Allocation-time estimates only. Never resample, transcode or inspect decoded pixels.
 import {rgba8TextureBytes} from './artwork-image-residency.js';
 import {geometryCategory} from './geometry-capture.js';
+import {staticTextureArchiveBytes} from './static-texture-archive.js';
 const ownerSampleTimes=new WeakMap();
 export async function nativeImageHeader(blob){
  const read=async(p,n)=>new Uint8Array(await blob.slice(p,p+n).arrayBuffer());
@@ -47,7 +48,7 @@ export function estimateExternalArtworkBytes(scene,renderer,members){
   if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return;
   const compressed=t.isCompressedTexture,storage=compressed?t.mipmaps.reduce((n,m)=>n+(m.data?.byteLength||0),0):rgba8TextureBytes(w,h,t.generateMipmaps);
   let counted=0;
-  if(!native.has(t.source)){native.add(t.source);const size=compressed?storage:w*h*4;nativeBytes+=size;counted+=size;}
+  if(!native.has(t.source)){native.add(t.source);const size=staticTextureArchiveBytes(t.source)??(compressed?storage:w*h*4);nativeBytes+=size;counted+=size;}
   const handle=renderer.properties.get(t).__webglTexture;if(handle&&!handles.has(handle)){handles.add(handle);gpuBytes+=storage;counted+=storage;}
   if(t.isVideoTexture||image?.videoWidth)videoBytes+=counted;
   if(compressed)compressedBytes+=counted;accountOwner(counted);
