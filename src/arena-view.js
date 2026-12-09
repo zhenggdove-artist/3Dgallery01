@@ -2,7 +2,7 @@ import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue,STATIC_INSTALL_PRIORITY} from './native-artwork-load-queue.js';
-import {createMipDemandSnapshot,createRegionalMipSnapshot} from './artwork-mip-demand.js';
+import {createMipDemandSnapshot,createRegionalMipSnapshot,nativeMipDemand} from './artwork-mip-demand.js';
 import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
@@ -457,10 +457,11 @@ export class TempleArena{
    if(supportsNativeMipTail(this.renderer,image.texture)){
     const dim=originalArtworkDimensions(image.texture),level=dim&&exactImplicitMipLevel(dim.width,dim.height);
     if(level){image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
-     const demand=createMipDemandSnapshot(depth,dim.width,dim.height,level,image.texture.anisotropy);
-     image.liveMipDemand=()=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&demand(residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height);
-     const regional=createRegionalMipSnapshot(depth,dim.width,dim.height,level,image.texture.anisotropy);
-     image.liveRegionalMipDemand=()=>{if(root.userData.editing||!root.visible)return false;const envelope=this.artworkResidencyEnvelope?.();return regional(this.artworkCamera,this.renderer.domElement.width,this.renderer.domElement.height,envelope?.center,envelope?.radius||0);};}
+     const demands=[null,...Array.from({length:level},(_,i)=>createMipDemandSnapshot(depth,dim.width,dim.height,i+1,image.texture.anisotropy))];
+     image.liveMipDemand=(l=image.nativeMipTail?.level||level)=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&!!demands[l]?.(residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height);
+     image.liveMipRejection=()=>{const report={};if(this.artworkCamera)nativeMipDemand(depth,residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,image.nativeMipTail?.level||level,image.texture.anisotropy,report);return report;};
+     const regional=[null,...Array.from({length:level},(_,i)=>createRegionalMipSnapshot(depth,dim.width,dim.height,i+1,image.texture.anisotropy))];
+     image.liveRegionalMipDemand=(l=image.nativeMipTail?.level||level)=>{if(root.userData.editing||!root.visible)return false;const envelope=this.artworkResidencyEnvelope?.();return !!regional[l]?.(this.artworkCamera,this.renderer.domElement.width,this.renderer.domElement.height,envelope?.center,envelope?.radius||0);};}
    }
    // Actual camera draw, not every visibility test. Retain any authored
    // hook, and do not count offscreen shader warmups as camera use.
