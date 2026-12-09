@@ -71,7 +71,7 @@ export class NativeArtworkLoadQueue {
    // restore after selecting an earlier guard job but before it starts.
    // Re-arbitrate once at the real execution boundary; never interrupt an
    // already-running decode/upload or change FIFO ties.
-   if(!this.canDispatch(job,priority)||this.pending.some(next=>{const p=this.effectivePriority(next);return p>priority&&this.canDispatch(next,p);})){
+   if(!this.canDispatch(job,priority)||job.livePriority&&priority<VISIBLE_ARTWORK_PRIORITY&&this.pending.some(next=>{const p=this.effectivePriority(next);return p>=VISIBLE_ARTWORK_PRIORITY&&this.canDispatch(next,p);})){
     this.running=null;this.pending.unshift(job);this.drain();return;
    }
    if(this.waiting)globalThis.templeIphoneDiag?.mark(priority>=VISIBLE_ARTWORK_PRIORITY?'native-visible-bypass':job.staticInstall?'native-static-bypass':'native-guard-bypass',this.pending.length);

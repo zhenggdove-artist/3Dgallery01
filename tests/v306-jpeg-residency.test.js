@@ -427,7 +427,7 @@ test('V329 optional native mip allocation cannot evict another resident original
 });
 test('V329 urgent visible restore overtakes same-pass guard work before native allocation starts',async()=>{
  const q=new NativeArtworkLoadQueue(),order=[];
- const guard=q.enqueue('guard',()=>order.push('guard'),1);
+ const guard=q.enqueue('guard',()=>order.push('guard'),1,null,()=>1);
  const visible=q.enqueue('visible',()=>order.push('visible'),3);
  await Promise.all([guard,visible]);assert.deepEqual(order,['visible','guard']);
 });
