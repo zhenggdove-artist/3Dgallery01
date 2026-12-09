@@ -58,14 +58,16 @@ try{
     c.cameraLocked=true;t.camera.position.set(0,3,12);t.camera.lookAt(0,2,-7);t.camera.updateMatrixWorld(true);
     await a.loadCustomArtworks([],t.network.base);
     const {artworkImageResidency}=await import('/src/artwork-surface.js');
-    window.v306Test={rows,stats:()=>a.originalImageDiagnostics(),textures:rows.map(r=>artworkImageResidency.get(a.artworks.get(r.id)))};
+    const {originalImageResidencyStats}=await import('/src/artwork-image-residency.js');
+    const fixtureRoots=()=>rows.map(r=>a.artworks.get(r.id)).filter(Boolean);
+    window.v306Test={rows,stats:()=>originalImageResidencyStats(fixtureRoots(),artworkImageResidency),allStats:()=>a.originalImageDiagnostics(),textures:fixtureRoots().map(r=>artworkImageResidency.get(r))};
     // Use the normal warm path to certify every fixture source, including
     // offscreen ones, before the two matched timed routes.
     await a.warmArtworkTextures(rows.map(r=>a.artworks.get(r.id)));
     if(a.largeArtworkUploads)a.largeArtworkUploads.maintain();
    });
    try{await page.waitForFunction(candidate=>!candidate||v306Test.stats().largeJPEG.gpuAndBlobOnly===12,candidate,{timeout:90000});}
-   catch(error){console.log('V325_FULL_RESIDENCY_FAILURE '+JSON.stringify(await page.evaluate(()=>({stats:v306Test.stats(),budget:templeTest.arena.largeArtworkUploads?.pressureSnapshot(),regionLimit:templeTest.arena.largeArtworkUploads?.lastLimit,regionFit:templeTest.arena.largeArtworkUploads?.regionFit,regionalEvictions:templeTest.arena.largeArtworkUploads?.regionalEvictions}))));/* Continue measuring the real overloaded route. The original strict residency assertion below still fails this run. */}
+   catch(error){console.log('V325_FULL_RESIDENCY_FAILURE '+JSON.stringify(await page.evaluate(()=>({stats:v306Test.stats(),allStats:v306Test.allStats(),budget:templeTest.arena.largeArtworkUploads?.pressureSnapshot(),regionLimit:templeTest.arena.largeArtworkUploads?.lastLimit,regionFit:templeTest.arena.largeArtworkUploads?.regionFit,regionalEvictions:templeTest.arena.largeArtworkUploads?.regionalEvictions}))));/* Continue measuring the real overloaded route. The original strict residency assertion below still fails this run. */}
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' gallery-warm');
    const initial=await page.evaluate(()=>({stats:v306Test.stats(),buffer:[templeTest.renderer.domElement.width,templeTest.renderer.domElement.height],quality:JSON.parse(render_game_to_text()).render.graphicsQuality}));
    const route=async(name,x,z)=>page.evaluate(async({x,z})=>{

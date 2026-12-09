@@ -171,7 +171,7 @@ export class LargeArtworkUploads{
  // Full-level eviction must respect current sampling demand, not just
  // frustum visibility. A validated tail can stand in for full levels only
  // when the current projection cannot sample any omitted mip.
- mipUsable(member){const t=member.nativeMipTail;return !!t&&!this.lost&&t.generation===this.generation&&!!this.renderer.properties.get(t.texture).__webglTexture&&!!member.liveMipDemand?.();}
+ mipUsable(member){const t=member.nativeMipTail;if(!t||!t.confirmed||this.lost||t.generation!==this.generation||!this.renderer.properties.get(t.texture).__webglTexture)return false;try{return !!member.liveMipDemand?.();}catch{return false;}}
  fullVisibility(member){const rank=this.visibility(member);return rank===2&&this.mipUsable(member)?1:rank;}
  selectMip(member,useTail){
   const t=useTail&&member.nativeMipTail,texture=t?t.texture:member.texture;
@@ -200,8 +200,10 @@ export class LargeArtworkUploads{
   if(this.budgetSnapshot().bytes+bytes>this.lastLimit)return;
   const start=this.clock(),tail=createNativeMipTail(this.renderer,member.texture,state.width,state.height);
   if(!tail){member.nativeMipFailed=true;return;}
-  if(!await this.wait(this.renderer)||this.lost||generation!==this.generation||member.removed||state.released){tail.texture.dispose();return;}
-  tail.generation=generation;member.nativeMipTail=tail;this.nativeMipBytes+=tail.bytes;this.regionFitUntil=0;
+  // Charge the allocation immediately, even while its fence is pending.
+  tail.generation=generation;tail.confirmed=false;member.nativeMipTail=tail;this.nativeMipBytes+=tail.bytes;this.regionFitUntil=0;
+  let ok=false;try{ok=await this.wait(this.renderer);}finally{if(!ok||this.lost||generation!==this.generation||member.removed||state.released){if(member.nativeMipTail===tail)this.dropMipTail(member);}}
+  if(member.nativeMipTail!==tail)return;tail.confirmed=true;
   globalThis.templeIphoneDiag?.mark('image-native-mip-ready',member.texture.id,tail.bytes,this.nativeMipBytes,this.clock()-start);
  }
  // Only expand speculative warming to the entire neighbourhood when its
@@ -216,8 +218,8 @@ export class LargeArtworkUploads{
   for(const m of this.members){
    if(m.removed||!this.inRegion(m)||seen.has(m.texture))continue;
    const state=sources.get(m.texture.source);if(!state||state.released)continue;
-   seen.add(m.texture);bytes+=m.nativeMipTail?.bytes??rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
-   if(!m.nativeMipTail&&!this.ready(m))maxDecode=Math.max(maxDecode,state.width*state.height*4);
+   seen.add(m.texture);if(m.nativeMipTail?.confirmed){bytes+=m.nativeMipTail.bytes;continue;}bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
+   if(!this.ready(m))maxDecode=Math.max(maxDecode,state.width*state.height*4);
   }
   const overflow=this.lastExternal+this.lastNative>=this.peakBudgetBytes;
   const credit=overflow?Math.min(Math.floor(Math.max(0,Number(this.verifiedSavings())||0)/2),32*1024*1024):Infinity;
