@@ -324,7 +324,7 @@ export function installFacadeCracks(mesh,tileMap=houseTileTexture()){
  const map=new THREE.DataTexture(bytes,width,1,THREE.RGBAFormat,THREE.UnsignedByteType);
  map.minFilter=map.magFilter=THREE.NearestFilter;map.wrapS=THREE.ClampToEdgeWrapping;
  map.generateMipmaps=false;map.needsUpdate=true;
- const compact=!!mesh.geometry.getAttribute('cityTileEnabled');
+ const compact=!!mesh.geometry?.getAttribute?.('cityTileEnabled');
  mesh.material.onBeforeCompile=shader=>{
   shader.uniforms.uCityDamage={value:map};shader.uniforms.uHouseTile={value:tileMap};
   const tileAttribute=compact?'attribute vec2 cityTile;\nattribute float cityTileEnabled;\n':'attribute vec3 cityTile;\n';
