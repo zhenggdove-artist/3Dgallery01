@@ -12,7 +12,7 @@ export function retainIslandAsset(asset){return {scene:asset.scene,animations:as
 const loadIslandAsset=file=>new GLTFLoader().loadAsync(file).then(retainIslandAsset);
 // AnimationMixer/Action own independent playback state. Track times and
 // values are immutable asset data; preserve the exact prior filtering.
-export function sharedIslandClips(asset){let clips=filteredClips.get(asset);if(!clips){clips=asset.animations.map(clip=>{const c=clip.clone();c.tracks=c.tracks.filter(t=>!t.name.endsWith('.position')||!/hips|root|armature|mixamorig/i.test(t.name));return c;});filteredClips.set(asset,clips);}return clips;}
+export function sharedIslandClips(asset){let clips=filteredClips.get(asset);if(!clips){clips=asset.animations.map(clip=>new T.AnimationClip(clip.name,clip.duration,clip.tracks.filter(t=>!t.name.endsWith('.position')||!/hips|root|armature|mixamorig/i.test(t.name)),clip.blendMode));filteredClips.set(asset,clips);}return clips;}
 // A skinned vertex is a weighted average of points transformed by its bones.
 // The union of each bone's transformed influence box encloses that average.
 const islandSkinEnvelopes=new WeakMap();

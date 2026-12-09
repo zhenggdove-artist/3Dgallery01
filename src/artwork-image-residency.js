@@ -103,7 +103,7 @@ export function registerOriginalImageMember(member,owner=undefined){
 }
 export function removeOriginalImageMember(member){
  if(!member)return;const state=sources.get(member.texture.source);if(!state)return;
- state.owner?.dropMipTail(member);state.members.delete(member);state.owner?.members.delete(member);if(state.owner)state.owner.regionFitUntil=0;state.revision++;member.removed=true;
+ state.owner?.dropMipTail(member);state.owner?.deferredTails?.delete(member);state.members.delete(member);state.owner?.members.delete(member);if(state.owner)state.owner.regionFitUntil=0;state.revision++;member.removed=true;
  if(member.texture.onUpdate===member.uploadHook)member.texture.onUpdate=member.originalUpdate;
  if(state.owner&&state.members.size&&state.members.values().next().value.texture.source.data)state.owner.pending.add(member.texture.source);
 }
@@ -134,7 +134,7 @@ export async function ensureOriginalImageSource(source,{reserved=false}={}){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();}
+ constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();this.deferredTails=new Set();}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
@@ -350,13 +350,18 @@ export class LargeArtworkUploads{
  async beforeDecode(width=0,height=0){const known=Number.isSafeInteger(width)&&Number.isSafeInteger(height)&&width>0&&height>0&&Number.isSafeInteger(width*height*4);if(known)this.makeRoom(null,0,false,width*height*4);else this.makeRoom(null,48*1024*1024,false);return this.waitForRetirements();}
  pressureSnapshot(){return [this.budgetSnapshot().bytes,this.budgetBytes,this.pressureEvictions,this.pressureBytes,this.pressureDeferrals,this.pressureOverages,this.recentEvictions,this.retirementFences,Math.round(this.retirementWaitMs),this.restoreHits,this.restoreMisses];}
  end(){this.observing=false;}
- invalidate(lost){clearNativeMipCopyProbe(this.renderer);for(const m of this.members){this.dropMipTail(m);m.nativeMipFailed=false;m.nativeMipPromotionFailed=false;m.finerMipRequested=false;}this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
- async upload(member,{speculative=false,stillNeeded=null}={}){
+ invalidate(lost){this.deferredTails.clear();clearNativeMipCopyProbe(this.renderer);for(const m of this.members){this.dropMipTail(m);m.nativeMipFailed=false;m.nativeMipPromotionFailed=false;m.finerMipRequested=false;}this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
+ async upload(member,{speculative=false,stillNeeded=null,allowOptionalTail=()=>true}={}){
   if(!largeArtworkMember(member)||member.removed||stillNeeded&&!stillNeeded())return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
   const diag=globalThis.templeIphoneDiag,started=this.clock();
   // A certified resident texture is already valid; another fence does no work.
   if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision)){this.restoreHits++;return true;}
+  // Existing GPU deletions may still be in flight. Do not evict additional
+  // residents for a camera demand that becomes stale while awaiting them.
+  if(!this.ready(member)&&this.retirementConfirmed!==this.retirementSerial){
+   if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost||stillNeeded&&!stillNeeded())return false;
+  }
   if(!this.ready(member)){
    const full=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),decode=source.data?0:state.width*state.height*4;
    // An optional tail must never force eviction of another original during
@@ -377,9 +382,28 @@ export class LargeArtworkUploads{
    if(!await this.wait(this.renderer)||generation!==this.generation||member.removed||state.released||!this.ready(member))return false;
    const elapsed=this.clock()-started;if(elapsed>0)member.restoreCost=member.restoreCost?Math.round((member.restoreCost+elapsed)/2):Math.round(elapsed);
    diag?.mark('image-restore-stage-ms',member.texture.id,Number(speculative),admitted-started,retireMs,decodeMs,uploadMs,this.clock()-fenceStarted,this.clock()-started,state.width,state.height);
-   await this.prepareMipTail(member,state,generation);if(generation!==this.generation||member.removed||this.lost)return false;
+   // A full original is already certified. Do not hold the native lane for
+   // optional GPU copy/readback while another visible original is waiting.
+   if(allowOptionalTail()){this.deferredTails.delete(member);await this.prepareMipTail(member,state,generation);}
+   else if(this.mipReserve(member,state))this.deferredTails.add(member);
+   if(generation!==this.generation||member.removed||this.lost)return false;
    member.dormant=false;this.used(member);member.observedGeneration=this.generation;member.observedVersion=member.texture.version;if(!state.unsafe&&state.revision===revision){this.pending.delete(source);this.confirmed.set(source,revision);}return true;
   }catch(error){state.counters.failures++;throw error;}finally{unpin();if(abandoned&&!this.lost&&!THREE.Cache.enabled&&!state.released&&!state.unsafe&&!state.pins&&!state.decode&&state.members.size===1&&!this.ready(member)&&source.data){const pixels=source.data;source.data=null;disposeNativeImage(pixels);member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;state.revision++;this.confirmed.delete(source);this.pending.delete(source);globalThis.templeIphoneDiag?.mark('image-stale-restore-discarded',state.width,state.height);}}
+ }
+ // Resume a deferred optional copy only after the complete visibility pass
+ // and only on the existing idle native lane. Never reserve or evict for it.
+ resumeDeferredTail(queue){
+  if(this.lost||!queue||queue.active||queue.waiting||queue.pending.length)return false;
+  for(const member of this.deferredTails){
+   this.deferredTails.delete(member);
+   const state=sources.get(member.texture.source),generation=this.generation;
+   const valid=()=>!this.lost&&this.generation===generation&&!member.removed&&!state?.released&&this.ready(member);
+   if(!state||!valid()||!this.mipReserve(member,state))continue;
+   const priority=()=>valid()?1:0;
+   queue.enqueue(member,async()=>{if(!valid())return;if(queue.pending.some(j=>queue.effectivePriority(j)>=VISIBLE_ARTWORK_PRIORITY)){this.deferredTails.add(member);return;}await this.prepareMipTail(member,state,generation);},1,null,priority).catch(error=>{globalThis.templeIphoneDiag?.rare('image-deferred-tail-failed',member.texture.id);console.warn('Deferred artwork mip copy failed',error);});
+   return true;
+  }
+  return false;
  }
  // Called within the existing serial installation/wake lane, after the
  // original full-resolution GL upload and completion fence. No new fence.
@@ -438,7 +462,7 @@ export class LargeArtworkUploads{
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation,queuedAt=globalThis.templeIphoneDiag?this.clock():0;
    const livePriority=()=>{if(member.removed||generation!==this.generation||this.lost||!needed()||this.mipUsable(member))return 0;const rank=this.visibility(member);return rank>=2?VISIBLE_ARTWORK_PRIORITY:rank;};
-   const job=queue.enqueue(member,async(_wait,dispatch)=>{const current=livePriority();globalThis.templeIphoneDiag?.mark('image-restore-queue-ms',member.texture.id,this.clock()-queuedAt,current);if(!current)return;const speculative=current<VISIBLE_ARTWORK_PRIORITY;if(speculative&&dispatch?.nativeWait)return;let cancelled=false;const stillNeeded=()=>{const valid=livePriority()>=(speculative?1:VISIBLE_ARTWORK_PRIORITY);if(!valid)cancelled=true;return valid;};if(!await this.upload(member,{speculative,stillNeeded})){if(cancelled)return;if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0,livePriority);
+   const job=queue.enqueue(member,async(_wait,dispatch)=>{const current=livePriority();globalThis.templeIphoneDiag?.mark('image-restore-queue-ms',member.texture.id,this.clock()-queuedAt,current);if(!current)return;const speculative=current<VISIBLE_ARTWORK_PRIORITY;if(speculative&&dispatch?.nativeWait)return;let cancelled=false;const stillNeeded=()=>{const valid=livePriority()>=(speculative?1:VISIBLE_ARTWORK_PRIORITY);if(!valid)cancelled=true;return valid;};if(!await this.upload(member,{speculative,stillNeeded,allowOptionalTail:()=>!queue.pending.some(next=>queue.effectivePriority(next)>=VISIBLE_ARTWORK_PRIORITY)})){if(cancelled)return;if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0,livePriority);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member,priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);
   return false;
@@ -531,7 +555,7 @@ export function restoreOriginalImageSource(source){
 }
 export function wakeOriginalArtworkImage(member){restoreOriginalImageSource(member.texture.source);member.texture.needsUpdate=true;}
 export function releaseOriginalImageSource(source){
- const state=sources.get(source);if(!state)return;sources.delete(source);state.released=true;if(state.owner)for(const m of state.members){state.owner.dropMipTail(m);state.owner.members.delete(m);}state.owner?.pending.delete(source);state.owner?.confirmed.delete(source);state.blob=null;
+ const state=sources.get(source);if(!state)return;sources.delete(source);state.released=true;if(state.owner)for(const m of state.members){state.owner.dropMipTail(m);state.owner.deferredTails.delete(m);state.owner.members.delete(m);}state.owner?.pending.delete(source);state.owner?.confirmed.delete(source);state.blob=null;
  const data=source.data;source.data=null;state.archive=null;state.members.clear();
  if(data&&!THREE.Cache.enabled){if(typeof HTMLCanvasElement!=='undefined'&&data instanceof HTMLCanvasElement)data.width=data.height=0;else if(typeof ImageBitmap!=='undefined'&&data instanceof ImageBitmap)data.close();else data.removeAttribute?.('src');}
 }

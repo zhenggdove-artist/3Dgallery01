@@ -7,8 +7,24 @@ import {MONSTER_PACK_SIZE} from './shared/monster-pack.js';
 import {setHealthBar,faceHealthBar} from './health-bars.js';
 import {samplePanBlastPosition} from './shared/pan-blast-flight.js';
 import {cityBlocked} from './shared/city-layout.js';
+import {trackImmutableAttributeUploads,staticAttributeArchiveInfo} from './static-texture-archive.js';
+import {useStablePaintPixels} from './paint-texture-source.js';
 
 const makeInvisible=root=>{root.visible=false;return root;};
+// GLTF actor clones share geometry, but retain the original CPU arrays.
+// Only immutable non-position, non-index attributes enter this archive.
+// Do not touch morphs, interleaved attributes, instance data, or bone state.
+export function islandImmutableAttributes(actors){
+ const unique=new Set();
+ for(const root of actors)root?.traverse(o=>{
+  if(!o.isMesh||!o.geometry)return;
+  for(const name of ['normal','uv','uv1','uv2','tangent','color','skinWeight']){
+   const a=o.geometry.getAttribute(name);
+   if(a?.isBufferAttribute&&!a.isInterleavedBufferAttribute&&a.usage===THREE.StaticDrawUsage)unique.add(a);
+  }
+ });
+ return [...unique];
+}
 export class IslandEnemies{
  constructor(scene,{loadTestModel=islandModel}={}){
   this.loadTestModel=loadTestModel;this.testModels=new Map();
@@ -29,13 +45,15 @@ export class IslandEnemies{
  }
  // Prewarm every real gameplay pose: upright Walk, frost Kick, Jump, Idle.
  // Compiling invisible geometry alone does not initialize GPU vertex buffers.
- async warmModels(renderer,camera){
+ immutableAttributeSavings(){return (this.immutableAttributes||[]).reduce((n,a)=>{const state=staticAttributeArchiveInfo(a);return n+(state?state.rawBytes-state.bytes:0);},0);}
+ async warmModels(renderer,camera,wait=null){
   const actors=[...this.models.values(),...this.extraModels].filter(Boolean);
   const stage=new THREE.Scene(),view=camera.clone();
   view.position.set(0,14,38);view.lookAt(0,4,0);view.updateMatrixWorld(true);
   const stageLight=new THREE.HemisphereLight('#ffffff','#555555',1);stage.add(stageLight);
   const target=new THREE.WebGLRenderTarget(32,32),previous=renderer.getRenderTarget();
   const saved=actors.map(root=>({root,parent:root.parent,position:root.position.clone(),visible:root.visible}));
+  const archive=useStablePaintPixels()&&wait?trackImmutableAttributeUploads(this.immutableAttributes=islandImmutableAttributes(actors)):null;
   try{
    for(let i=0;i<actors.length;i++){
     const root=actors[i];root.position.set((i%4-1.5)*7,0,(Math.floor(i/4)-.5)*5);
@@ -65,6 +83,7 @@ export class IslandEnemies{
     root.position.copy(position);root.visible=visible;
     root.userData.pivot.position.y=0;root.userData.pivot.rotation.x=0;
    }
+   if(archive)try{const bytes=await archive(renderer,wait);globalThis.templeIphoneDiag?.mark('island-immutable-archive',bytes,this.immutableAttributeSavings(),this.immutableAttributes.length);}catch(error){console.warn('Island immutable attribute archive unavailable',error);}
   }
  }
  sync(state,extras=[]){
