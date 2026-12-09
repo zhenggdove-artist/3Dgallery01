@@ -46,6 +46,13 @@ export function forgetStaticTexture(texture){
  const state=archives.get(texture?.source);if(!state||state.texture!==texture)return;
  texture.removeEventListener('dispose',state.onDispose);archives.delete(texture.source);
 }
+// Keep persistent callbacks outside the allocation scope. No original pixels,
+// renderer or readiness closure are reachable through the disposal listener.
+function installTextureArchive(texture,source,image,archive){
+ const onDispose=()=>restoreStaticTexture(texture);
+ texture.addEventListener('dispose',onDispose);
+ archives.set(source,{texture,image,archive,onDispose});
+}
 export async function archiveStaticTexture(texture,renderer,wait){
  const source=texture?.source,image=texture?.image,pixels=image?.data;
  if(!texture?.isDataTexture||!(pixels instanceof Uint8Array)||pixels.byteLength!==image.width*image.height*4||archives.has(source))return 0;
@@ -55,8 +62,7 @@ export async function archiveStaticTexture(texture,renderer,wait){
  renderer.initTexture(texture);
  const ready=()=>{const p=renderer.properties.get(texture),sp=renderer.properties.get(source);return !gl.isContextLost()&&!!p.__webglTexture&&p.__version===version&&sp.__version===sourceVersion&&texture.version===version&&source.version===sourceVersion&&texture.image===image&&image.data===pixels;};
  if(!ready()||gl.getError()!==gl.NO_ERROR||!await wait(renderer)||!ready())return 0;
- const onDispose=()=>restoreStaticTexture(texture);
- texture.addEventListener('dispose',onDispose);archives.set(source,{texture,image,archive,onDispose});
+ installTextureArchive(texture,source,image,archive);
  image.data=null;
  const saved=archive.length-archive.bytes;
  globalThis.templeIphoneDiag?.mark('static-atlas-archived',image.width,image.height,archive.length,archive.bytes,saved);
@@ -75,14 +81,19 @@ export function archiveUploadedAttribute(attribute){
  const descriptor=Object.getOwnPropertyDescriptor(attribute,'array');
  if(!descriptor?.configurable||!descriptor.writable)return 0;
  const archive=packStaticPixels(new Uint8Array(array.buffer));if(!archive)return 0;
+ return installAttributeArchive(attribute,archive,descriptor.enumerable);
+}
+// Deliberately separate lexical scope: never capture the original array,
+// descriptor.value, or any view into its ArrayBuffer.
+function installAttributeArchive(attribute,archive,enumerable){
  const state={bytes:archive.bytes,rawBytes:archive.length};
  function restore(value,replace=false){
   const restored=replace?value:new Float32Array(unpackStaticPixels(archive).buffer);
-  Object.defineProperty(attribute,'array',{...descriptor,value:restored});
+  Object.defineProperty(attribute,'array',{configurable:true,enumerable,writable:true,value:restored});
   attributeArchives.delete(attribute);
   return restored;
  }
- Object.defineProperty(attribute,'array',{configurable:true,enumerable:descriptor.enumerable,get(){return restore();},set(value){restore(value,true);}});
+ Object.defineProperty(attribute,'array',{configurable:true,enumerable,get(){return restore();},set(value){restore(value,true);}});
  attributeArchives.set(attribute,state);
  return state.rawBytes-state.bytes;
 }
