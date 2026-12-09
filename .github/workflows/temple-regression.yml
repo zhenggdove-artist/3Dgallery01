@@ -325,6 +325,9 @@ jobs:
           npm run start > /tmp/temple-v306-static.log 2>&1 &
       - name: Actual game submission intervals, movement, BAG and ice/fire
         run: node tests/v306-gameplay-comparison.mjs ${{ matrix.engine }}
+      - if: always()
+        name: V326 exact native mip world rotations (independent, no change to NPOT stress assertions)
+        run: node tests/v306-gameplay-comparison.mjs ${{ matrix.engine }} --native-tail-route
       - if: failure()
         run: |
           cat /tmp/temple-v306-worker.log || true
