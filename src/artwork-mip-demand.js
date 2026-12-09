@@ -182,7 +182,7 @@ export function artworkPartMayDraw(part,frustum){
  if(part.frustumCulled===false||!frustum?.planes)return true;
  if(!frustum.intersectsObject(part))return false;
  const g=part.geometry,m=part.material;
- if(!part.isMesh||part.isSkinnedMesh||part.isInstancedMesh||!m?.isMeshBasicMaterial||!m.userData?.flatArtwork||g?.morphAttributes?.position?.length||!g.attributes?.position)return true;
+ if(!part.isMesh||part.isSkinnedMesh||part.isInstancedMesh||!m?.isMeshBasicMaterial||!m.userData?.flatArtwork||g?.morphAttributes?.position?.length||!g?.attributes?.position)return true;
  if(!g.boundingBox)g.computeBoundingBox();
  const box=g.boundingBox,e=part.matrixWorld.elements;
  if(!box||box.isEmpty())return true;
