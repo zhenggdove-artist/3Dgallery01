@@ -364,7 +364,7 @@ export class TempleArena{
       return;
      }
      const current=()=>this.expectedCustomMedia?.get(record.id)===record.mediaId;
-     const load=async(waitForMedia)=>{if(!current())return null;if(this.largeArtworkUploads&&(record.type!=='image'||record.mime==='image/gif')&&!await this.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');if(!current())return null;const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
+     const load=async(waitForMedia)=>{if(!current())return null;if(this.largeArtworkUploads&&record.type!=='model'&&(record.type!=='image'||record.mime==='image/gif')&&!await this.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');if(!current())return null;const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
       try{return await loadCustomArtwork(this,record,base,abort.signal,waitForMedia);}catch(error){
        if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
        // One bounded retry for a slow first frame; no polling or retry storm.
