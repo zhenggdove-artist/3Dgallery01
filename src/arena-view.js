@@ -2,7 +2,7 @@ import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue,STATIC_INSTALL_PRIORITY} from './native-artwork-load-queue.js';
-import {nativeMipDemand} from './artwork-mip-demand.js';
+import {createMipDemandSnapshot,regionalMipCandidate} from './artwork-mip-demand.js';
 import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
@@ -454,7 +454,9 @@ export class TempleArena{
    if(supportsNativeMipTail(this.renderer,image.texture)){
     const dim=originalArtworkDimensions(image.texture),level=dim&&exactImplicitMipLevel(dim.width,dim.height);
     if(level){image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
-     image.liveMipDemand=()=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&nativeMipDemand(depth,residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,level);}
+     const demand=createMipDemandSnapshot(depth,dim.width,dim.height,level);
+     image.liveMipDemand=()=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&demand(residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height);
+     image.liveRegionalMipDemand=()=>!root.userData.editing&&root.visible&&regionalMipCandidate(depth,this.artworkCamera,this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,level,image.texture.anisotropy);}
    }
    // Actual camera draw, not every visibility test. Retain any authored
    // hook, and do not count offscreen shader warmups as camera use.
@@ -821,7 +823,7 @@ export class TempleArena{
    this.displayPlatforms?.sync();
   }
   updateImageResidency(view,now,manager=null){
-   let ready=true,regionalQueued=false;
+   let ready=true,regionalQueued=false;this.largeArtworkUploads?.beginGatePass();
    for(const root of this.artworks.values()){
     updateArtworkTitleResidency(root,now,manager);
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
@@ -858,9 +860,9 @@ export class TempleArena{
      if(image.nativeMipTail&&!visible)continue;
      if(needs&&root.visible&&p){
       const needed=image.visibilityNeeded??=()=>artworkImageResidency.get(root)===image&&root.visible&&(root.userData.editing||uploads.inRegion(image)||artworkDepthVisible(root,p,residencyView(this.artworkCamera,75).artworkGuardFrustum));
-      if(visible){if(!uploads.observe(image,true,queue,{needed,priority:2}))ready=false;}
+      if(visible){if(!uploads.observe(image,true,queue,{needed,priority:2})){ready=false;uploads.recordGateMember(image);}}
       else if(!far&&view.artworkGuardFrustum&&artworkDepthVisible(root,p,view.artworkGuardFrustum))uploads.observe(image,true,queue,{needed,priority:1});
-      else if(!regionalQueued&&!image.restoreJob&&uploads.inRegion(image)&&uploads.regionalFits()&&!queue.active&&!queue.waiting&&!queue.pending.length){
+      else if(!regionalQueued&&!image.restoreJob&&!queue.active&&!queue.waiting&&!queue.pending.length&&uploads.inRegion(image)&&uploads.regionalFits()){
        // At most one additional neighbourhood job on the already existing
        // allocation lane. Never compete with a queued decoder or visible job.
        uploads.observe(image,true,queue,{needed,priority:1});regionalQueued=!!image.restoreJob;

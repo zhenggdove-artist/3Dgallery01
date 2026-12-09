@@ -67,3 +67,63 @@ export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,i
  }
  return tested;
 }
+
+// Cache exact per-view certificates, including geometry, transforms and
+// visibility. Never reuse a result for a different projection or artwork.
+// Region planning is separate from actual pixel sampling.
+export function createMipDemandSnapshot(depth,width,height,level){
+ const lastMatrix=new T.Matrix4(),matrices=[new T.Matrix4(),new T.Matrix4(),new T.Matrix4()];
+ let known=false,result=false,lastW=0,lastH=0,parts=[];
+ return (view,w,h)=>{
+  if(!view?.matrix)return false;
+  const current=[depth.front,depth.back,depth.side];let same=known&&lastW===w&&lastH===h&&lastMatrix.equals(view.matrix);
+  for(let i=0;i<3;i++){
+   const part=current[i];if(part)part.updateWorldMatrix(true,false);
+   const g=part?.geometry,p=g?.attributes?.position,uv=g?.attributes?.uv,index=g?.index;
+   const previous=parts[i];
+   if(!previous||previous.part!==part||previous.visible!==part?.visible||previous.g!==g||previous.p!==p||previous.pv!==p?.version||previous.uv!==uv||previous.uvv!==uv?.version||previous.index!==index||previous.iv!==index?.version||part&&!matrices[i].equals(part.matrixWorld))same=false;
+  }
+  if(same)return result;
+  result=nativeMipDemand(depth,view,w,h,width,height,level);
+  lastMatrix.copy(view.matrix);lastW=w;lastH=h;
+  parts=current.map((part,i)=>{const g=part?.geometry,p=g?.attributes?.position,uv=g?.attributes?.uv,index=g?.index;if(part)matrices[i].copy(part.matrixWorld);return {part,visible:part?.visible,g,p,pv:p?.version,uv,uvv:uv?.version,index,iv:index?.version};});
+  known=true;return result;
+ };
+}
+// Direction-independent planning only: a conservative bound on possible
+// projected pixels per original texel. This is NOT a draw certificate.
+// The exact per-view derivative check remains mandatory for every tail draw.
+export function regionalMipCandidate(depth,camera,w,h,iw,ih,level,anisotropy=1){
+ if(!camera?.isPerspectiveCamera||!(w>0&&h>0&&iw>0&&ih>0)||camera.view?.enabled||camera.filmOffset!==0)return false;
+ camera.updateWorldMatrix(true,false);const eye=new T.Vector3().setFromMatrixPosition(camera.matrixWorld),projection=camera.projectionMatrix.elements;
+ const fx=Math.abs(projection[0])*w/2,fy=Math.abs(projection[5])*h/2;
+ if(!(fx>0&&fy>0))return false;
+ const tanX=(w/2+4)/fx,tanY=(h/2+4)/fy,angular=1+tanX*tanX+tanY*tanY;
+ const sphere=new T.Sphere(),a=new T.Vector3(),b=new T.Vector3();
+ let tested=false;
+ for(const part of [depth.front,depth.back,depth.side]){
+  if(!part?.visible)continue;
+  const g=part.geometry,p=g?.attributes?.position,uv=g?.attributes?.uv,index=g?.index;
+  if(!p||!uv||p.count!==uv.count)return false;
+  if(!g.boundingSphere)g.computeBoundingSphere();if(!g.boundingSphere)return false;
+  part.updateWorldMatrix(true,false);sphere.copy(g.boundingSphere).applyMatrix4(part.matrixWorld);
+  const nearest=eye.distanceTo(sphere.center)-sphere.radius;
+  if(!(nearest>Math.max(camera.near*Math.sqrt(angular)*2,0)))return false;
+  // Bound the screen derivative along at least one authored UV edge per
+  // triangle. Additional safety factor covers derivative lanes; uncertain
+  // triangles simply keep their full chain in the planned working set.
+  const pixelsPerMetre=Math.max(fx,fy)*angular/nearest;
+  for(let i=0,n=index?index.count:p.count;i+2<n;i+=3){
+   let best=0;
+   for(let j=0;j<3;j++){
+    const u=index?index.getX(i+j):i+j,v=index?index.getX(i+(j+1)%3):i+(j+1)%3;
+    a.fromBufferAttribute(p,u).applyMatrix4(part.matrixWorld);b.fromBufferAttribute(p,v).applyMatrix4(part.matrixWorld);
+    const metres=a.distanceTo(b),texels=Math.max(Math.abs(uv.getX(u)-uv.getX(v))*iw,Math.abs(uv.getY(u)-uv.getY(v))*ih);
+    if(metres>0)best=Math.max(best,texels/(metres*pixelsPerMetre*2));
+   }
+   if(best<2**(level+1)*Math.max(1,anisotropy))return false;
+   tested=true;
+  }
+ }
+ return tested;
+}

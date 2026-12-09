@@ -45,7 +45,7 @@ export function restoreStaticTexture(texture){
 }
 // Final owner disposal: do not allocate the raw pixels just to free them.
 export function forgetStaticTexture(texture){
- const lazy=lazyArchives.get(texture?.source);if(lazy?.texture===texture){lazy.finish(null);return;}
+ const lazy=lazyArchives.get(texture?.source);if(lazy&&lazy.texture===texture){lazy.finish(null);return;}
  const state=archives.get(texture?.source);if(!state||state.texture!==texture)return;
  texture.removeEventListener('dispose',state.onDispose);archives.delete(texture.source);
 }

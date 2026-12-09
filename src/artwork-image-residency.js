@@ -134,10 +134,12 @@ export async function ensureOriginalImageSource(source,{reserved=false}={}){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;}
+ constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
+ beginGatePass(){this.lastGateMembers=this.gateMembers;this.gateMembers=new Set();}
+ recordGateMember(member){this.gateMembers.add(member);if(!this.lastGateMembers.has(member)){const s=sources.get(member.texture.source);globalThis.templeIphoneDiag?.mark('image-gate-member',member.texture.id,s?.width||0,s?.height||0,Number(!!member.nativeMipTail?.confirmed),this.gateMembers.size);}}
  recent(member,now=this.clock()){return member.lastUsedAt!==undefined&&now-member.lastUsedAt<this.recentMs;}
  noteRetirement(){this.retirementSerial++;}
  // GPU completion orders old commands before the next decode/upload. This
@@ -217,14 +219,14 @@ export class LargeArtworkUploads{
  // the last verified admission envelope. The actual upload still rechecks
  // makeRoom; this bounded cache never grants memory or blocks visible demand.
  regionalFits(){
-  const now=this.clock();
-  if(now<this.regionFitUntil)return this.regionFit;
-  this.regionFitUntil=now+1000;
+  // Only called when the native lane is idle; a time-only cache would reuse
+  // the previous position or yaw's capacity decision after movement.
+  this.regionFitUntil=0;
   const seen=new Set();let bytes=0,maxDecode=0;
   for(const m of this.members){
    if(m.removed||!this.inRegion(m)||seen.has(m.texture))continue;
    const state=sources.get(m.texture.source);if(!state||state.released)continue;
-   seen.add(m.texture);if(m.nativeMipTail?.confirmed){bytes+=m.nativeMipTail.bytes;if(this.mipUsable(m))continue;}bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
+   seen.add(m.texture);if(m.nativeMipTail?.confirmed){bytes+=m.nativeMipTail.bytes;/* Planning never treats the current yaw as proof of all-direction fit. */ if(m.liveRegionalMipDemand?.()&&(!m.liveVisibility||m.liveVisibility()<2||this.mipUsable(m)))continue;}bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
    if(!this.ready(m))maxDecode=Math.max(maxDecode,state.width*state.height*4);
   }
   const overflow=this.lastExternal+this.lastNative>=this.peakBudgetBytes;

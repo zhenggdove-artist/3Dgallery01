@@ -62,13 +62,16 @@ export function packedRubbleMaterial(){
 
 export function packRubble(root,material){
  root.updateMatrixWorld(true);
- const inv=root.matrixWorld.clone().invert(),positions=[],normals=[],colors=[],local=[],surface=[],m=new THREE.Matrix4(),normalMatrix=new THREE.Matrix3(),p=new THREE.Vector3(),n=new THREE.Vector3(),original=[];
+ const inv=root.matrixWorld.clone().invert(),positions=[],normals=[],colors=[],local=[],surface=[],indices=[],m=new THREE.Matrix4(),normalMatrix=new THREE.Matrix3(),p=new THREE.Vector3(),n=new THREE.Vector3(),original=[];
  root.traverse(o=>{
   if(!o.isMesh||o.material.map||o.material.transparent)return;
   const g=o.geometry,mat=o.material,position=g.attributes.position,normal=g.attributes.normal,index=g.index;
   m.multiplyMatrices(inv,o.matrixWorld);normalMatrix.getNormalMatrix(m);
+  const remap=index?new Int32Array(position.count).fill(-1):null;
   for(let v=0;v<(index?.count||position.count);v++){
    const i=index?index.getX(v):v;
+   if(remap&&remap[i]>=0){indices.push(remap[i]);continue;}
+   const next=positions.length/3;indices.push(next);if(remap)remap[i]=next;
    p.fromBufferAttribute(position,i);local.push(p.x,p.y,p.z);p.applyMatrix4(m);positions.push(p.x,p.y,p.z);
    n.fromBufferAttribute(normal,i).applyNormalMatrix(normalMatrix);normals.push(n.x,n.y,n.z);
    colors.push(mat.color.r,mat.color.g,mat.color.b);surface.push(mat.userData.cityScarSeed??-1,mat.metalness||0);
@@ -78,6 +81,9 @@ export function packRubble(root,material){
  if(!positions.length)return null;
  for(const o of original){o.removeFromParent();o.geometry.dispose();if(o.material!==material)o.material.dispose();}
  const g=new THREE.BufferGeometry();for(const [key,data,size] of [['position',positions,3],['normal',normals,3],['color',colors,3],['rubbleLocal',local,3],['rubbleSurface',surface,2]])g.setAttribute(key,new THREE.Float32BufferAttribute(data,size));
+ // Keep the exact original expanded order on unpacking the index. For an
+ // unindexed source with no savings, retain the original nonindexed route.
+ if(indices.length>positions.length/3)g.setIndex(new THREE.BufferAttribute(positions.length/3<=65535?new Uint16Array(indices):new Uint32Array(indices),1));
  const mesh=new THREE.Mesh(g,material);root.add(mesh);return mesh;
 }
 // Indexed packing avoids the expanded triangle stream of packRubble.
