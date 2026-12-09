@@ -2,7 +2,7 @@
 // not a lossy codec or substitute sampler. No production caller until the
 // full world tests show a benefit. One page is held across each async write.
 import * as T from 'three';
-import {mipPageLayout,packMipPage,unpackMipPage} from './artwork-native-mip-pages.js';
+import {mipPageLayout,packMipPage,unpackMipPage} from '../../src/artwork-native-mip-pages.js';
 function withPixels(gl,pack,work){
  const names=pack?['PACK_ALIGNMENT','PACK_ROW_LENGTH','PACK_SKIP_PIXELS','PACK_SKIP_ROWS']:['UNPACK_ALIGNMENT','UNPACK_ROW_LENGTH','UNPACK_SKIP_PIXELS','UNPACK_SKIP_ROWS','UNPACK_FLIP_Y_WEBGL','UNPACK_PREMULTIPLY_ALPHA_WEBGL','UNPACK_COLORSPACE_CONVERSION_WEBGL'];
  const params=names.map(n=>gl[n]),values=params.map(p=>gl.getParameter(p)),bufferTarget=pack?gl.PIXEL_PACK_BUFFER:gl.PIXEL_UNPACK_BUFFER,oldBuffer=gl.getParameter(pack?gl.PIXEL_PACK_BUFFER_BINDING:gl.PIXEL_UNPACK_BUFFER_BINDING);

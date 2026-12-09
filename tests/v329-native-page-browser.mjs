@@ -6,7 +6,7 @@ const browser=engine==='webkit'?await webkit.launch({headless:true}):await chrom
 try{
  const page=await browser.newPage();await page.route('**/v329-native-page-test',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><body></body>'}));await page.goto(site+'/v329-native-page-test');
  const report=await page.evaluate(async()=>{
-  const T=await import('three'),{archiveNativeFullChain,restoreNativeFullChain}=await import('/src/artwork-native-page-store.js'),{createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance}=await import('/src/artwork-surface.js');
+  const T=await import('three'),{archiveNativeFullChain,restoreNativeFullChain}=await import('/tests/fixtures/v329-native-page-store.mjs'),{createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance}=await import('/src/artwork-surface.js');
   const renderer=new T.WebGLRenderer({antialias:false,alpha:true,premultipliedAlpha:false});renderer.setSize(390,844,false);const gl=renderer.getContext(),target=new T.WebGLRenderTarget(390,844),camera=new T.PerspectiveCamera(55,390/844,.1,200),scene=new T.Scene();
   const dbName='v329-native-page-ci',request=indexedDB.open(dbName,1);
   request.onupgradeneeded=()=>request.result.createObjectStore('pages');
