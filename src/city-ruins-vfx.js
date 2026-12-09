@@ -324,10 +324,12 @@ export function installFacadeCracks(mesh,tileMap=houseTileTexture()){
  const map=new THREE.DataTexture(bytes,width,1,THREE.RGBAFormat,THREE.UnsignedByteType);
  map.minFilter=map.magFilter=THREE.NearestFilter;map.wrapS=THREE.ClampToEdgeWrapping;
  map.generateMipmaps=false;map.needsUpdate=true;
+ const compact=!!mesh.geometry.getAttribute('cityTileEnabled');
  mesh.material.onBeforeCompile=shader=>{
   shader.uniforms.uCityDamage={value:map};shader.uniforms.uHouseTile={value:tileMap};
-  shader.vertexShader='attribute float cityLotId;\nattribute vec3 cityLocal;\nattribute vec3 cityTile;\nvarying vec3 vCityTile;\nvarying float vCityLot;\nvarying vec3 vCitySurface;\n'+shader.vertexShader;
-  shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvCityLot=cityLotId;vCitySurface=cityLocal;vCityTile=cityTile;');
+  const tileAttribute=compact?'attribute vec2 cityTile;\nattribute float cityTileEnabled;\n':'attribute vec3 cityTile;\n';
+  shader.vertexShader='attribute float cityLotId;\nattribute vec3 cityLocal;\n'+tileAttribute+'varying vec3 vCityTile;\nvarying float vCityLot;\nvarying vec3 vCitySurface;\n'+shader.vertexShader;
+  shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvCityLot=cityLotId;vCitySurface=cityLocal;vCityTile='+(compact?'vec3(cityTile,cityTileEnabled)':'cityTile')+';');
   const header=`uniform sampler2D uCityDamage;
 uniform sampler2D uHouseTile;
 varying vec3 vCityTile;
@@ -366,7 +368,7 @@ if(vCityLot>=0.){
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.014,.025),hitTint*.93);
 }`);
  };
- mesh.material.customProgramCacheKey=()=> 'city-facade-cracks-tiles-v072';
+ mesh.material.customProgramCacheKey=()=> 'city-facade-cracks-tiles-v072'+(compact?'-exact-tile-layout':'');
  mesh.material.needsUpdate=true;
  return {texture:map,set(index,hp,maxHp=CITY_MAX_HP){
   if(index<0||index>=width)return;

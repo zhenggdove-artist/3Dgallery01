@@ -40,13 +40,13 @@ function compactedSand(){
  const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;return map;
 }
 const roofVisual=cityRooftopVisual;
-export function batchGeometry(lots,mobile){
- const position=[],normal=[],color=[],indices=[],lotRanges=new Map(),partRanges=new Map(),lotIds=[],localPoints=[],tilePoints=[];
+export function batchGeometry(lots,mobile,compactTile=false){
+ const position=[],normal=[],color=[],indices=[],lotRanges=new Map(),partRanges=new Map(),lotIds=[],localPoints=[],tilePoints=[],tileFlags=compactTile?[]:null;
  let category='core',current=-1;
  const face=(corners,n,col,lot,locals,axis)=>{
   const at=position.length/3,c=rgb(col);
   for(let i=0;i<corners.length;i++){position.push(...corners[i]);normal.push(...n);color.push(...c);
-   lotIds.push(lot.index??-1);localPoints.push(...(locals?.[i]||[0,0,0]));const p=locals?.[i]||[0,0,0];tilePoints.push((axis===0?p[2]:p[0])/2.4,p[1]/1.2,category==='core'&&lot.index>=0&&axis!==1?1:0);}
+   lotIds.push(lot.index??-1);localPoints.push(...(locals?.[i]||[0,0,0]));const p=locals?.[i]||[0,0,0];const enabled=category==='core'&&lot.index>=0&&axis!==1?1:0;tilePoints.push((axis===0?p[2]:p[0])/2.4,p[1]/1.2);if(tileFlags)tileFlags.push(enabled);else tilePoints.push(enabled);}
   indices.push(at,at+1,at+2,at,at+2,at+3);
  };
  const box=(lot,x,y,z,w,h,d,c,rotation=0)=>{
@@ -177,7 +177,9 @@ export function batchGeometry(lots,mobile){
  // converts exactly to the existing float shader attribute; no pixel change.
  geo.setAttribute('cityLotId',new THREE.Int16BufferAttribute(lotIds,1));
  geo.setAttribute('cityLocal',new THREE.Float32BufferAttribute(localPoints,3));
- geo.setAttribute('cityTile',new THREE.Float32BufferAttribute(tilePoints,3));
+ // Preserve the exact Float32 UVs and integral tile flag. No quantization.
+ geo.setAttribute('cityTile',new THREE.Float32BufferAttribute(tilePoints,compactTile?2:3));
+ if(tileFlags)geo.setAttribute('cityTileEnabled',new THREE.Uint8BufferAttribute(tileFlags,1));
  geo.setIndex(indices);geo.computeBoundingSphere();
  const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97,metalness:.02,side:THREE.FrontSide}));
  mesh.name='Batched solid concrete, timber, red-brick, stone and ochre ruined homes';
@@ -463,7 +465,7 @@ export class OuterCity{
    batch.count=0;batch.visible=false;this.scrapBatches.push(batch);template.userData.batch=batch;this.root.add(batch);
   }
   // Outer district is covered by GrassField's continuous living grass canopy.
-  this.walls=batchGeometry(this.lots,mobile);this.facade=installFacadeCracks(this.walls);
+  this.walls=batchGeometry(this.lots,mobile,renderer?.capabilities?.isWebGL2===true&&useStablePaintPixels());this.facade=installFacadeCracks(this.walls);
   this.signs=buildShopSigns(this.lots,renderer?.capabilities?.isWebGL2===true&&useStablePaintPixels());this.graffiti=buildWallGraffiti(this.lots);
    installAttachedFlash(this.signs,this.facade.texture);installRooftopSignLighting(this.signs.material,{batched:true});installAttachedFlash(this.graffiti,this.facade.texture);
   this.gpuPose=cityDeformationTexture(this.lots);

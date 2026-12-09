@@ -269,7 +269,8 @@ export class LargeArtworkUploads{
   for(const m of candidates){
    if(m.removed||m.restoreJob||now<(m.speculativeRetryAt||0)||this.ready(m)||!m.liveVisibility||!this.inRegion(m)||this.regionalTailCandidate(m))continue;
    const state=sources.get(m.texture.source);if(!state||state.released||state.unsafe||state.decode)continue;
-   const decode=m.texture.source.data?0:state.width*state.height*4,full=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps),reserve=full+this.mipReserve(m,state);
+   const decode=m.texture.source.data?0:state.width*state.height*4,full=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps),reserve=full;
+   // Optional mip copies must not veto a fitting original; makeRoom is authoritative.
    // The current estimate is only a cheap reject. Actual admission rechecks
    // scene resources and retirement, and speculative work never evicts.
    if(snapshot.bytes+reserve>this.lastLimit||overflow&&(native+decode>credit||snapshot.bytes+reserve+native+decode>this.lastLimit)||!overflow&&this.lastExternal+native+decode+snapshot.bytes+reserve>this.peakBudgetBytes)continue;

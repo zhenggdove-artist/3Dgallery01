@@ -481,3 +481,5 @@ test('V332 generic decode reservation never evaluates tail or distance for prote
  assert.equal(extra,0);assert.equal(f.uploads.ready(a),true);
  assert.equal(f.uploads.pressureEvictions,0);releaseOriginalImageSource(f.source);
 });
+
+test('V334 candidate preflight requires only mandatory original storage',async()=>{const f=await fixture(),a=f.add(),M=1024*1024;a.liveVisibility=()=>1;a.liveRegion=()=>true;f.uploads.budgetBytes=24*M;f.uploads.lastLimit=24*M;f.uploads.mipReserve=()=>8*M;assert.equal(f.uploads.regionalCandidate(new NativeArtworkLoadQueue()),a);assert.equal(f.uploads.pressureEvictions,0);releaseOriginalImageSource(f.source);});
