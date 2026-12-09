@@ -828,7 +828,7 @@ export class TempleArena{
    this.displayPlatforms?.sync();
   }
   updateImageResidency(view,now,manager=null){
-   let ready=true,regionalQueued=false;this.largeArtworkUploads?.beginGatePass();
+   let ready=true,regionalQueued=false,regionalFit;this.largeArtworkUploads?.beginGatePass();
    for(const root of this.artworks.values()){
     updateArtworkTitleResidency(root,now,manager);
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
@@ -867,7 +867,7 @@ export class TempleArena{
       const needed=image.visibilityNeeded??=()=>artworkImageResidency.get(root)===image&&root.visible&&(root.userData.editing||uploads.inRegion(image)||artworkDepthVisible(root,p,residencyView(this.artworkCamera,75).artworkGuardFrustum));
       if(visible){if(!uploads.observe(image,true,queue,{needed,priority:2})){ready=false;uploads.recordGateMember(image);}}
       else if(!far&&view.artworkGuardFrustum&&artworkDepthVisible(root,p,view.artworkGuardFrustum))uploads.observe(image,true,queue,{needed,priority:1});
-      else if(!regionalQueued&&!image.restoreJob&&!queue.active&&!queue.waiting&&!queue.pending.length&&uploads.inRegion(image)&&uploads.regionalFits()){
+      else if(!regionalQueued&&!image.restoreJob&&!queue.active&&!queue.waiting&&!queue.pending.length&&uploads.inRegion(image)&&(regionalFit??=uploads.regionalFits())){
        // At most one additional neighbourhood job on the already existing
        // allocation lane. Never compete with a queued decoder or visible job.
        uploads.observe(image,true,queue,{needed,priority:1});regionalQueued=!!image.restoreJob;

@@ -46,7 +46,7 @@ try{
        else if(npotMode==5)sampledDiffuseColor=textureLod(map,vMapUv,ol-2.);
        else if(npotMode==6)sampledDiffuseColor=texture2D(map,vMapUv,ol-sl-2.);
        else sampledDiffuseColor=textureGrad(map,vMapUv,dx,dy);`;
-     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',T.ShaderChunk.map_fragment.replace('vec4 sampledDiffuseColor = texture2D( map, vMapUv );',sample));};
+     const chunk=T.ShaderChunk.map_fragment.replace('vec4 sampledDiffuseColor = texture2D( map, vMapUv );',sample);if(!chunk.includes('npotMode'))throw Error('Original sampler replacement failed');shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',chunk);};
     m.customProgramCacheKey=()=> 'v328-npot-research';m.needsUpdate=true;}
    const views=[];
    for(const ref of references){camera.position.fromArray(ref.p);camera.lookAt(0,0,0);camera.updateMatrixWorld(true);uniforms.mode.value=0;const control=compare(ref.pixels,draw(original));const samples={};for(let i=0;i<modes.length;i++){uniforms.mode.value=i+1;samples[modes[i]]=compare(ref.pixels,draw(i===modes.length-1?original:tail.texture));}views.push({p:ref.p,control,nonzero:ref.pixels.some(v=>v!==0),samples});}

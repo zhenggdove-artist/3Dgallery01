@@ -31,12 +31,12 @@ test('V328 shared monster tracks retain exact previous filter and independent ac
 });
 test('V328 indexed city scrap reconstructs exact original triangle attributes',()=>{
  const root=new T.Group(),source=new T.BoxGeometry(1,2,3),mat=new T.MeshStandardMaterial({color:'#aabbcc',roughness:.92});const child=new T.Mesh(source,mat);root.add(child);child.position.set(1,2,3);root.updateMatrixWorld(true);
- const p=source.attributes.position,n=source.attributes.normal,idx=source.index,expected=[],v=new T.Vector3();
- for(let i=0;i<idx.count;i++){const k=idx.getX(i);v.fromBufferAttribute(p,k).applyMatrix4(child.matrixWorld);expected.push(...v.toArray());}
- const packed=packRubble(root,packedRubbleMaterial()),g=packed.geometry,actual=[];
+ const p=source.attributes.position,n=source.attributes.normal,idx=source.index,v=new T.Vector3(),normalMatrix=new T.Matrix3().getNormalMatrix(child.matrixWorld);
+ const expected={position:[],normal:[],color:[],rubbleLocal:[],rubbleSurface:[]};
+ for(let i=0;i<idx.count;i++){const k=idx.getX(i);v.fromBufferAttribute(p,k);expected.rubbleLocal.push(...v.toArray());v.applyMatrix4(child.matrixWorld);expected.position.push(...v.toArray());v.fromBufferAttribute(n,k).applyNormalMatrix(normalMatrix);expected.normal.push(...v.toArray());expected.color.push(mat.color.r,mat.color.g,mat.color.b);expected.rubbleSurface.push(-1,mat.metalness);}
+ const packed=packRubble(root,packedRubbleMaterial()),g=packed.geometry;
  assert.ok(g.index);assert.ok(g.attributes.position.count<idx.count);
- for(let i=0;i<g.index.count;i++)actual.push(...v.fromBufferAttribute(g.attributes.position,g.index.getX(i)).toArray());
- assert.deepEqual(new Float32Array(actual),new Float32Array(expected));
+ for(const [key,values] of Object.entries(expected)){const a=g.getAttribute(key),actual=[];for(let i=0;i<g.index.count;i++){const k=g.index.getX(i)*a.itemSize;for(let j=0;j<a.itemSize;j++)actual.push(a.array[k+j]);}assert.deepEqual(new Float32Array(actual),new Float32Array(values),key);}
  g.dispose();packed.material.dispose();
 });
 
