@@ -555,7 +555,7 @@ export function restoreOriginalImageSource(source){
 }
 export function wakeOriginalArtworkImage(member){restoreOriginalImageSource(member.texture.source);member.texture.needsUpdate=true;}
 export function releaseOriginalImageSource(source){
- const state=sources.get(source);if(!state)return;sources.delete(source);state.released=true;if(state.owner)for(const m of state.members){state.owner.dropMipTail(m);state.owner.members.delete(m);}state.owner?.pending.delete(source);state.owner?.confirmed.delete(source);state.blob=null;
+ const state=sources.get(source);if(!state)return;sources.delete(source);state.released=true;if(state.owner)for(const m of state.members){state.owner.dropMipTail(m);state.owner.deferredTails.delete(m);state.owner.members.delete(m);}state.owner?.pending.delete(source);state.owner?.confirmed.delete(source);state.blob=null;
  const data=source.data;source.data=null;state.archive=null;state.members.clear();
  if(data&&!THREE.Cache.enabled){if(typeof HTMLCanvasElement!=='undefined'&&data instanceof HTMLCanvasElement)data.width=data.height=0;else if(typeof ImageBitmap!=='undefined'&&data instanceof ImageBitmap)data.close();else data.removeAttribute?.('src');}
 }
