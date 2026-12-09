@@ -1,7 +1,7 @@
 // Allocation-time estimates only. Never resample, transcode or inspect decoded pixels.
 import {rgba8TextureBytes} from './artwork-image-residency.js';
 import {geometryCategory} from './geometry-capture.js';
-import {staticTextureArchiveBytes} from './static-texture-archive.js';
+import {staticTextureArchiveBytes,staticAttributeArchiveInfo} from './static-texture-archive.js';
 const ownerSampleTimes=new WeakMap();
 export async function nativeImageHeader(blob){
  const read=async(p,n)=>new Uint8Array(await blob.slice(p,p+n).arrayBuffer());
@@ -41,7 +41,7 @@ export function estimateExternalArtworkBytes(scene,renderer,members){
  let object=null,ownerCode=0;
  const accountOwner=bytes=>{if(!owners||!bytes)return;ownerCode||=geometryCategory(object);owners[ownerCode]+=bytes;};
  let geometryBytes=0,nativeBytes=0,gpuBytes=0,videoBytes=0,compressedBytes=0;
- const attr=a=>{const b=a?.array?.buffer||a?.data?.array?.buffer;if(b&&!buffers.has(b)){buffers.add(b);geometryBytes+=b.byteLength;accountOwner(b.byteLength);}};
+ const attr=a=>{const archived=staticAttributeArchiveInfo(a);if(archived){if(!buffers.has(a)){buffers.add(a);geometryBytes+=archived.bytes;accountOwner(archived.bytes);}return;}const b=a?.array?.buffer||a?.data?.array?.buffer;if(b&&!buffers.has(b)){buffers.add(b);geometryBytes+=b.byteLength;accountOwner(b.byteLength);}};
  const texture=t=>{
   if(!t?.isTexture||textures.has(t)||managed.has(t.source))return;textures.add(t);
   const image=t.image,w=image?.videoWidth||image?.width,h=image?.videoHeight||image?.height;
