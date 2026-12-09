@@ -883,6 +883,7 @@ export class TempleArena{
    }
    for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden,manager);}const image=artworkImageResidency.get(root);if(largeArtworkMember(image)&&!this.largeArtworkUploads.observe(image,true,this.nativeArtworkQueue??=new NativeArtworkLoadQueue()))ready=false;}
    const uploads=this.largeArtworkUploads,queue=this.nativeArtworkQueue;
+   if(ready&&uploads&&queue)uploads.resumeDeferredTail(queue);
    if(ready&&regionalCandidates?.length&&uploads&&queue&&!queue.active&&!queue.waiting&&!queue.pending.length){
     const candidate=uploads.regionalCandidate(queue,regionalCandidates);if(candidate){uploads.observe(candidate,true,queue,{needed:()=>!candidate.removed&&uploads.inRegion(candidate),priority:1});globalThis.templeIphoneDiag?.rare('image-regional-partial-warm',candidate.texture.id,uploads.lastLimit);}
    }
