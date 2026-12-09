@@ -98,16 +98,25 @@ try{
    image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
    const camera=new T.PerspectiveCamera(55,390/844,.1,200);
    image.liveVisibility=()=>2;image.liveRegion=()=>true;
-   image.liveMipDemand=()=>{camera.updateMatrixWorld(true);const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);return nativeMipDemand(depth,{matrix,frustum:new T.Frustum().setFromProjectionMatrix(matrix)},390,844,1536,1296,2);};
+   image.liveMipDemand=(level=2)=>{camera.updateMatrixWorld(true);const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);return nativeMipDemand(depth,{matrix,frustum:new T.Frustum().setFromProjectionMatrix(matrix)},390,844,1536,1296,level);};
    camera.position.z=60;const far=uploads.useNativeMip(image);
    const noFull=uploads.budgetSnapshot().handles.size===0,adopted=arena.preparedNativeMips.size===0&&image.texture.source===oldSource&&image.nativeMipTail?.confirmed&&uploads.nativeMipBytes===retainedBefore;
-   camera.position.z=2;const nearRejected=!uploads.useNativeMip(image);const restored=await uploads.upload(image);uploads.releaseConfirmed(image);
+   camera.position.z=2;const nearRejected=!uploads.useNativeMip(image);
+   // Find an actual camera projection which needs L1 but not L0. Restore
+   // the original once; the adaptive tail must then cover this projection.
+   let promotionZ=0;for(let z=3;z<60;z+=.25){camera.position.z=z;if(image.liveMipDemand(1)&&!image.liveMipDemand(2)){promotionZ=z;break;}}
+   if(!promotionZ)throw Error('No L1-only projection in adaptive fixture');
+   camera.position.z=promotionZ;const previousTail=image.nativeMipTail,restored=await uploads.upload(image);uploads.releaseConfirmed(image);
+   const promoted=image.nativeMipTail?.level===1&&image.nativeMipTail?.confirmed&&image.nativeMipTail!==previousTail&&uploads.nativeMipBytes===image.nativeMipTail.bytes;
+   const promotionUsable=uploads.useNativeMip(image);
    camera.position.z=60;const reused=uploads.useNativeMip(image),handle=renderer.properties.get(image.texture).__webglTexture,entry=uploads.budgetSnapshot().handles.get(handle),evicted=uploads.evictHandle(entry,null,true);
    const remained=uploads.useNativeMip(image)&&!uploads.ready(image)&&image.texture.source.data===null;
+   camera.position.z=promotionZ;const retainedFiner=uploads.useNativeMip(image)&&!uploads.ready(image)&&image.nativeMipTail.level===1;
+   camera.position.z=2;const nearStillRejected=!uploads.useNativeMip(image);
    disposeArtworkRoot(root);root=null;
-   return {prewarm,alphaMaskExact,alphaAdopted,alphaGeometryExact,beforeFullHandles:before.handles.size,prewarmSourceReleased,far,noFull,adopted,nearRejected,restored,reused,evicted,remained,requests,remainingTailBytes:uploads.nativeMipBytes};
+   return {prewarm,alphaMaskExact,alphaAdopted,alphaGeometryExact,beforeFullHandles:before.handles.size,prewarmSourceReleased,far,noFull,adopted,nearRejected,restored,promoted,promotionUsable,retainedFiner,nearStillRejected,reused,evicted,remained,requests,remainingTailBytes:uploads.nativeMipBytes};
   }finally{if(root)disposeArtworkRoot(root);if(pngRoot)disposeArtworkRoot(pngRoot);await cache.delete(fixtureURL);await cache.delete(pngURL);globalThis.fetch=oldFetch;renderer.dispose();}
  });
  console.log('V326_LIVE_MIP_OWNERSHIP '+JSON.stringify({engine,ownership}));assert.equal(ownership.prewarm.prepared,2);assert.equal(ownership.beforeFullHandles,0);assert.equal(ownership.requests,2);assert.equal(ownership.remainingTailBytes,0);
- for(const key of ['alphaMaskExact','alphaAdopted','alphaGeometryExact','prewarmSourceReleased','far','noFull','adopted','nearRejected','restored','reused','evicted','remained'])assert.equal(ownership[key],true,key);
+ for(const key of ['alphaMaskExact','alphaAdopted','alphaGeometryExact','prewarmSourceReleased','far','noFull','adopted','nearRejected','restored','promoted','promotionUsable','retainedFiner','nearStillRejected','reused','evicted','remained'])assert.equal(ownership[key],true,key);
 }finally{await browser.close();}

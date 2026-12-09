@@ -398,3 +398,15 @@ test('V326 a stale restore abandons decoded staging before GPU upload without re
   assert.equal(await f.uploads.upload(a,{stillNeeded:()=>needed}),true);assert.equal(f.uploads.ready(a),true);
  }finally{T.TextureLoader.prototype.loadAsync=old;releaseOriginalImageSource(f.source);}
 });
+
+test('V329 partial region admits a fitting member even when the complete neighbourhood cannot fit',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;a.liveRegion=()=>true;await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const b=await extraSource(f.uploads,()=>1),c=await extraSource(f.uploads,()=>1);
+ b.member.liveRegion=c.member.liveRegion=()=>true;b.member.liveRegionalDistance=()=>4;c.member.liveRegionalDistance=()=>40;
+ f.uploads.budgetBytes=48*1024*1024;f.uploads.lastLimit=f.uploads.budgetBytes;
+ assert.equal(f.uploads.regionalFits(),false);
+ assert.equal(f.uploads.regionalCandidate(new NativeArtworkLoadQueue()),b.member);
+ assert.equal(await f.uploads.upload(b.member,{speculative:true}),true);f.uploads.releaseConfirmed(b.member);
+ assert.equal(f.uploads.regionalCandidate(new NativeArtworkLoadQueue()),null);assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.pressureEvictions,0);
+ for(const s of [f.source,b.source,c.source])releaseOriginalImageSource(s);
+});
