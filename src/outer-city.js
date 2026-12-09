@@ -516,7 +516,7 @@ export class OuterCity{
  async archiveSignPixels(renderer,wait){if(!useStablePaintPixels())return 0;return archiveStaticTexture(this.signs.material.map,renderer,wait);}
  restoreSignPixels(){return restoreStaticTexture(this.signs.material.map);}
  signPixelSavings(){return staticTextureSavedBytes(this.signs.material.map);}
- immutableWallAttributes(){return ['color','cityLocal','cityTile'].map(key=>this.walls.geometry.getAttribute(key)).filter(Boolean);}
+ immutableWallAttributes(){return ['normal','color','cityLocal','cityTile'].map(key=>this.walls.geometry.getAttribute(key)).filter(Boolean);}
  trackWallAttributeUploads(){return useStablePaintPixels()?trackImmutableAttributeUploads(this.immutableWallAttributes()):null;}
  wallAttributeSavings(){return this.immutableWallAttributes().reduce((n,a)=>{const state=staticAttributeArchiveInfo(a);return n+(state?state.rawBytes-state.bytes:0);},0);}
 
