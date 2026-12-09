@@ -357,7 +357,14 @@ export class LargeArtworkUploads{
   const diag=globalThis.templeIphoneDiag,started=this.clock();
   // A certified resident texture is already valid; another fence does no work.
   if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision)){this.restoreHits++;return true;}
-  if(!this.ready(member)){const full=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),tail=this.mipReserve(member,state),decode=source.data?0:state.width*state.height*4;if(!this.makeRoom(member,full+tail,speculative,decode)&&(!tail||!this.makeRoom(member,full,speculative,decode)))return false;}
+  if(!this.ready(member)){
+   const full=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),decode=source.data?0:state.width*state.height*4;
+   // An optional tail must never force eviction of another original during
+   // mandatory recovery. Only the full chain is needed for this frame.
+   // prepareMipTail separately checks actual remaining capacity before copy.
+   const tail=speculative?this.mipReserve(member,state):0;
+   if(!this.makeRoom(member,full+tail,speculative,decode)&&(!tail||!this.makeRoom(member,full,speculative,decode)))return false;
+  }
   const unpin=pinOriginalImageSource(source);
   const admitted=diag?this.clock():0;
   let decodeMs=0,retireMs=0,uploadMs=0,abandoned=false;
