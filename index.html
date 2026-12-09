@@ -18,15 +18,15 @@
   <title>Temple</title>
   <link rel="icon" href="data:,">
   <link rel="preload" href="./src/reletter/FONTS/Golden%20Girdle.otf" as="font" type="font/otf" crossorigin>
-  <link rel="stylesheet" href="./styles.css?v=20261209-v326-native-mip-residency-r457">
+  <link rel="stylesheet" href="./styles.css?v=20261209-v327-gallery-lifecycle-r458">
   <link rel="stylesheet" href="./src/reletter/fonts.css">
   <link rel="stylesheet" href="./reletter-theme.css">
-  <link rel="stylesheet" href="./gun.css?v=20261209-v326-native-mip-residency-r457">
-  <link rel="stylesheet" href="./sketch-hud.css?v=20261209-v326-native-mip-residency-r457">
-  <link rel="stylesheet" href="./fidelity-ui.css?v=20261209-v326-native-mip-residency-r457">
-  <link rel="stylesheet" href="./wing-atelier.css?v=20261209-v326-native-mip-residency-r457">
-  <link rel="stylesheet" href="./wall-paint.css?v=20261209-v326-native-mip-residency-r457">
-  <link rel="stylesheet" href="./wanted-list.css?v=20261209-v326-native-mip-residency-r457">
+  <link rel="stylesheet" href="./gun.css?v=20261209-v327-gallery-lifecycle-r458">
+  <link rel="stylesheet" href="./sketch-hud.css?v=20261209-v327-gallery-lifecycle-r458">
+  <link rel="stylesheet" href="./fidelity-ui.css?v=20261209-v327-gallery-lifecycle-r458">
+  <link rel="stylesheet" href="./wing-atelier.css?v=20261209-v327-gallery-lifecycle-r458">
+  <link rel="stylesheet" href="./wall-paint.css?v=20261209-v327-gallery-lifecycle-r458">
+  <link rel="stylesheet" href="./wanted-list.css?v=20261209-v327-gallery-lifecycle-r458">
   <style>
     /* Disable native double-tap zoom, including inside nested scroll areas.
        Keep explicit pan/none rules and custom game gestures intact. */
@@ -37,7 +37,7 @@
   </style>
   <link rel="preload" href="./temple-assets/character.temple.glb" as="fetch" crossorigin>
   <link rel="preload" href="./temple-assets/coin_small.temple.glb" as="fetch" crossorigin>
-  <script src="./temple-config.js?v=20261209-v326-native-mip-residency-r457"></script>
+  <script src="./temple-config.js?v=20261209-v327-gallery-lifecycle-r458"></script>
   <script id="iphone-crash-diagnostics">
 (() => {
   // Explicit diagnostic opt-in only; normal production visits never install listeners or write.
@@ -46,7 +46,7 @@
   const production=location.hostname==='zhenggdove-artist.github.io'&&/^\/3Dgallery01\/(?:index\.html)?$/.test(location.pathname);
   if(!(config?.preview===true||local||production)||new URLSearchParams(location.search).get('iphoneDiag')!=='1')return;
   const key='temple-iphone-diag-v1',archiveKey='temple-iphone-diag-history-v2',limit=4800,maxEvents=64,maxRuns=10;
-  const version='V326-diag-r457',sha=/^[a-f0-9]{40}$/.test(config?.previewSha||'')?config.previewSha:production?'production':'local';
+  const version='V327-diag-r458',sha=/^[a-f0-9]{40}$/.test(config?.previewSha||'')?config.previewSha:production?'production':'local';
   const cleanStage=s=>typeof s==='string'&&/^[a-z0-9-]{1,48}$/.test(s);
   const number=n=>Number.isFinite(n)?Math.max(-1,Math.min(1e15,Math.round(n))):-1;
   function bound(session){
@@ -90,7 +90,7 @@
    The fragment secrets never enter the HTTP request URL or public repository.
    The relay sees authenticated ciphertext, not gameplay diagnostics. */
 (()=>{
- const PREFIX='temple-capture-pending-v1:',MAX_EVENTS=512,MAX_RUNS=10,BATCH=24;
+ const PREFIX='temple-capture-pending-v1:',MAX_EVENTS=1024,MAX_RUNS=10,BATCH=64;
  const hex=s=>Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));
  const toHex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
  const b64=b=>{let s='';const bytes=new Uint8Array(b);for(let i=0;i<bytes.length;i+=4096)s+=String.fromCharCode(...bytes.subarray(i,i+4096));return btoa(s);};
@@ -101,7 +101,7 @@
   // Keep fragment on reload so a Safari crash recovery can resend old events.
   const run=toHex(crypto.getRandomValues(new Uint8Array(16))),runs=new Map();
   let probe=null,inFlight=false,lastTry=0,acknowledged=0,failures=0,storageOK=true,stopped=false;
-  const current={run,version,mode,started,next:0,events:[]};
+  const current={run,version,mode,started,next:0,dropped:0,events:[]};
   const settings=Promise.all([crypto.subtle.digest('SHA-256',hex(write)),crypto.subtle.importKey('raw',hex(keyHex),'AES-GCM',false,['encrypt'])]).then(([digest,key])=>({id:toHex(digest),key}));
   const storageKey=run=>PREFIX+run;
   function store(record){
@@ -122,7 +122,7 @@
    // first and latest events; any overflow is visible as a sequence gap.
    const sequence=current.next++;
    current.events.push([sequence,event]);
-   if(current.events.length>MAX_EVENTS)current.events.splice(1,1);
+   if(current.events.length>MAX_EVENTS){current.events.splice(1,1);current.dropped++;}
    store(current);
    if(Date.now()-lastTry>=1200)void flush();
   }
@@ -131,11 +131,11 @@
    const record=[...runs.values()].find(r=>r.events.length);
    if(!record)return;
    inFlight=true;lastTry=Date.now();
-   const selected=record.events.slice(0,BATCH),first=selected[0][0],last=selected.at(-1)[0];
+   const selected=record.events.slice(0,BATCH);while(selected.length>1&&JSON.stringify(selected).length>10000)selected.pop();const first=selected[0][0],last=selected.at(-1)[0];
    let timer;
    try{
     const {id,key}=await settings,iv=crypto.getRandomValues(new Uint8Array(12)),aad=new TextEncoder().encode(id+':'+record.run+':'+first+':'+last);
-    const payload=new TextEncoder().encode(JSON.stringify({version:record.version,mode:record.mode,started:record.started,events:selected}));
+    const payload=new TextEncoder().encode(JSON.stringify({version:record.version,mode:record.mode,started:record.started,dropped:record.dropped||0,events:selected}));
     const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},key,payload);
     const controller=new AbortController();timer=setTimeout(()=>controller.abort(),5000);
     const res=await fetch(backend.replace(/\/$/,'')+'/api/iphone-capture/'+id,{method:'POST',body:JSON.stringify({write,run:record.run,first,last,iv:b64(iv),data:b64(cipher)}),headers:{'Content-Type':'text/plain'},credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,signal:controller.signal});
@@ -187,7 +187,7 @@
     if(document.getElementById('iphone-diag-panel'))return;
     const panel=document.createElement('details');
     panel.id='iphone-diag-panel';panel.style.cssText='position:fixed;top:max(40px,env(safe-area-inset-top));right:4px;z-index:2147483647;background:#202020;color:white;font:12px sans-serif;padding:4px;max-width:92vw;touch-action:manipulation';
-    const summary=document.createElement('summary');summary.textContent='iPhone 診斷 V326';panel.append(summary);
+    const summary=document.createElement('summary');summary.textContent='iPhone 診斷 V327';panel.append(summary);
     const output=document.createElement('textarea');output.readOnly=true;output.rows=5;output.style.cssText='display:none;width:80vw;max-width:460px;font:12px monospace;user-select:text;touch-action:manipulation';
     const button=(label,action)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.cssText='display:block;margin:4px;touch-action:manipulation';b.addEventListener('click',action);panel.append(b);};
     const copy=which=>{const value=snapshot(which);output.value=value;output.style.display='block';output.focus();output.select();try{navigator.clipboard?.writeText(value).catch(()=>{});}catch{}};
@@ -208,7 +208,7 @@
     // Stable for one deployment: 15-second URL rotation previously defeated Safari cache
     // and forced every 4G reload to download the whole large module graph.
     // Bump this token when changing the boot graph or deployed JS modules.
-    const release = '20261209-v326-native-mip-residency-r457';
+    const release = '20261209-v327-gallery-lifecycle-r458';
     const imports = {
       "three": "./vendor/three/build/three.module.js",
       "three/addons/": "./vendor/three/examples/jsm/"
@@ -229,7 +229,7 @@
   // Import/link failures happen before main.js can enter its boot try/catch.
   (() => {
     let moduleFailure = "";
-    window.templeStartupDiagnostics = {release: "20261209-v326-native-mip-residency-r457", failures: []};
+    window.templeStartupDiagnostics = {release: "20261209-v327-gallery-lifecycle-r458", failures: []};
     function displayFailure(message) {
       if (!message || document.body?.classList.contains("ready")) return;
       // Do not replace the original module/import error with a later timeout.
@@ -268,7 +268,7 @@
 </head>
 <body class="booting">
   <canvas id="game" aria-label="Temple 3D game"></canvas>
-  <div id="loading" role="status"><section class="loading-window"><header class="win98-titlebar"><span>GGTemple</span><span aria-hidden="true">▁ ▣ ×</span></header><div class="loading-body"><p>Loading GGTemple…</p><div class="loading-track"><i id="loading-fill"></i></div><output id="loading-percent">0%</output><small id="loading-detail">Preparing arena</small><button id="loading-gallery-retry" type="button" hidden>Retry downloads</button></div></section><span id="loading-version" aria-label="Game version V326" style="position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:12px/1 monospace;color:#fff;background:none;border:0;box-shadow:none;padding:0;pointer-events:none;z-index:2">GGTEMPLE V326</span></div>
+  <div id="loading" role="status"><section class="loading-window"><header class="win98-titlebar"><span>GGTemple</span><span aria-hidden="true">▁ ▣ ×</span></header><div class="loading-body"><p>Loading GGTemple…</p><div class="loading-track"><i id="loading-fill"></i></div><output id="loading-percent">0%</output><small id="loading-detail">Preparing arena</small><button id="loading-gallery-retry" type="button" hidden>Retry downloads</button></div></section><span id="loading-version" aria-label="Game version V327" style="position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:12px/1 monospace;color:#fff;background:none;border:0;box-shadow:none;padding:0;pointer-events:none;z-index:2">GGTEMPLE V327</span></div>
 
   <main id="entry" aria-labelledby="entry-title" lang="en">
     <section class="temple-entry-card entry-zalgo-window" aria-label="GGTEMPLE Sign In">
@@ -314,7 +314,7 @@
       </form>
       </div>
     </section>
-    <span id="entry-version" aria-label="Game version V326" style="position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:12px/1 monospace;color:#fff;background:none;border:0;box-shadow:none;padding:0;pointer-events:none;z-index:2">GGTEMPLE V326</span>
+    <span id="entry-version" aria-label="Game version V327" style="position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:12px/1 monospace;color:#fff;background:none;border:0;box-shadow:none;padding:0;pointer-events:none;z-index:2">GGTEMPLE V327</span>
   </main>
 
   <section id="hud" hidden>

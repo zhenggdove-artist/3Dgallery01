@@ -3,34 +3,53 @@
 // idle lane, but never delay a ready suspended job.
 // The suspended job must reacquire the lane before touching textures or scene.
 export const VISIBLE_ARTWORK_PRIORITY=3;
+export const STATIC_INSTALL_PRIORITY=2.5;
+const PREEMPTED=Symbol('video-first-frame-preempted');
 export class NativeArtworkLoadQueue {
  constructor(){this.pending=[];this.running=null;this.waiting=null;}
  get active(){return this.running!==null;}
- enqueue(id,run,priority=false,canBypassMedia=null,livePriority=null){
+ enqueue(id,run,priority=false,canBypassMedia=null,livePriority=null,{staticInstall=false}={}){
   return new Promise((resolve,reject)=>{
-   const job={id,run,resolve,reject,priority:priority===true?2:Number(priority)||0,canBypassMedia,livePriority};
+   const job={id,run,resolve,reject,priority:priority===true?2:Number(priority)||0,canBypassMedia,livePriority,staticInstall};
    this.pending.push(job);this.drain();
   });
  }
  prioritize(id,priority=2){const job=this.pending.find(j=>j.id===id);if(job){job.priority=Math.max(job.priority,priority===true?2:Number(priority)||0);this.drain();}}
  // Only call this at a direct await boundary before allocating GPU pixels.
  // Do not yield an in-flight texture upload, shared decode, or install.
- waitForMedia(job,work,{transportOnly=false}={}){
+ async waitForMedia(job,work,options={}){
+  // A new static installation may interrupt only a cancellable video first
+  // frame wait. Resume the same job (not a second installation or retry).
+  for(;;){try{return await this.suspendMedia(job,work,options);}catch(error){if(error!==PREEMPTED)throw error;}}
+ }
+ suspendMedia(job,work,{transportOnly=false,interruptible=false}={}){
   if(this.running!==job||this.waiting||job.priority>=VISIBLE_ARTWORK_PRIORITY)return Promise.resolve().then(work);
   return new Promise((resolve,reject)=>{
-   const wait={job,ready:false,resume:null,transportOnly};this.waiting=wait;this.running=null;
+   const controller=interruptible?new AbortController():null;
+   const wait={job,ready:false,resume:null,transportOnly,controller,interrupted:false};this.waiting=wait;this.running=null;
    globalThis.templeIphoneDiag?.mark('native-media-wait-begin',this.pending.length);
-   Promise.resolve().then(work).then(value=>{wait.resume=()=>resolve(value);},error=>{wait.resume=()=>reject(error);}).finally(()=>{wait.ready=true;this.drain();});
+   Promise.resolve().then(()=>work(controller?.signal)).then(value=>{wait.interrupted=false;wait.resume=()=>resolve(value);},error=>{wait.resume=()=>reject(wait.interrupted&&controller.signal.reason===PREEMPTED?PREEMPTED:error);}).finally(()=>{wait.ready=true;this.drain();});
    this.drain();
   });
+ }
+ canDispatch(job,priority){
+  const wait=this.waiting;if(!wait||priority>=VISIBLE_ARTWORK_PRIORITY)return true;
+  // Transport cannot allocate native pixels. An interrupted video wait may
+  // yield only after its cleanup promise settles, never during decode.
+  if(job.staticInstall&&priority>0&&(wait.transportOnly&&!wait.ready||wait.interrupted&&wait.ready))return true;
+  return !wait.ready&&wait.transportOnly&&priority>0&&!!job.canBypassMedia?.();
  }
  effectivePriority(job){try{return job.livePriority?Number(job.livePriority())||0:job.priority;}catch{return 0;}}
  drain(){
   if(this.running)return;
+  const wait=this.waiting;
+  if(wait?.controller&&!wait.ready&&!wait.interrupted&&this.pending.some(j=>j.staticInstall&&this.effectivePriority(j)>0)){
+   wait.interrupted=true;globalThis.templeIphoneDiag?.mark('native-video-wait-interrupted',this.pending.length);wait.controller.abort(PREEMPTED);
+  }
   let index=-1,best=-Infinity;
   for(let i=0;i<this.pending.length;i++){
    const job=this.pending[i],priority=this.effectivePriority(job);
-   if(this.waiting&&priority<VISIBLE_ARTWORK_PRIORITY&&(this.waiting.ready||!this.waiting.transportOnly||priority<=0||!job.canBypassMedia?.()))continue;
+   if(!this.canDispatch(job,priority))continue;
    if(priority>best){index=i;best=priority;}
   }
   if(index<0){
@@ -43,7 +62,7 @@ export class NativeArtworkLoadQueue {
    const priority=this.effectivePriority(job);
    // Revalidate at the execution boundary as well as queue selection.
    // A downgraded job must not keep the lane acquired as visible demand.
-   if(this.waiting&&priority<VISIBLE_ARTWORK_PRIORITY&&(this.waiting.ready||!this.waiting.transportOnly||priority<=0||!job.canBypassMedia?.())){
+   if(!this.canDispatch(job,priority)){
     this.running=null;this.pending.push(job);this.drain();return;
    }
    if(this.waiting)globalThis.templeIphoneDiag?.mark(priority>=VISIBLE_ARTWORK_PRIORITY?'native-visible-bypass':'native-guard-bypass',this.pending.length);

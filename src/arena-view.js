@@ -1,7 +1,7 @@
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
-import {NativeArtworkLoadQueue} from './native-artwork-load-queue.js';
+import {NativeArtworkLoadQueue,STATIC_INSTALL_PRIORITY} from './native-artwork-load-queue.js';
 import {nativeMipDemand} from './artwork-mip-demand.js';
 import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
@@ -20,7 +20,7 @@ import {cityGroundHeight,cityBlocked,structureSignSpecs,signWorldPosition} from 
 import {DisplayPlatforms} from './display-platforms.js';
 import {artworkPosition,artworkLanding,artworkRenderFlight} from './shared/artwork-flight.js';
 import {artworkDefinitions,artworkPickupReach,ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
-import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,loadBuiltinNativeTexture,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency,prepareNativeMipGallery,prunePreparedNativeMips} from './artwork-surface.js';
+import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,loadBuiltinNativeTexture,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency,prepareNativeMipGallery,prunePreparedNativeMips,hasPreparedNativeMip,preparedNativeMipStats} from './artwork-surface.js';
 import {retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,originalArtworkDimensions,LargeArtworkUploads,largeArtworkMember,ensureOriginalImageSource} from './artwork-image-residency.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
@@ -324,7 +324,7 @@ export class TempleArena{
     this.scene.add(shell);this.collapsingShells.push(shell);
   }
   prepareNativeMipGallery(records,base,onProgress){return prepareNativeMipGallery(this,records,base,onProgress);}
-  async loadCustomArtworks(records,base,{background=false,onlyId=null,layouts=this.world?.artworkLayout,preparing=false,onProgress=()=>{}}={}){
+  async loadCustomArtworks(records,base,{background=false,onlyId=null,layouts=this.world?.artworkLayout,preparing=false,preparedOnly=false,onProgress=()=>{}}={}){
    this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedArtworkMedia??=new Map();prunePreparedNativeMips(this,records);
    const live=new Set((records||[]).map(record=>record.id));
    this.expectedCustomIds=live;const previousMedia=this.expectedCustomMedia;this.expectedCustomMedia=new Map((records||[]).map(r=>[r.id,r.mediaId]));
@@ -341,6 +341,7 @@ export class TempleArena{
    let preparedCount=0;const count=records?.length||0;
    const jobs=(records||[]).map(record=>{
     const video=record.type==='video';
+    if(preparedOnly&&!hasPreparedNativeMip(this,record.mediaId))return;
     if(onlyId&&record.id!==onlyId)return;
     if(background&&this.failedArtworkMedia.get(record.id)?.mediaId===record.mediaId)return;
     if(this.artworks.has(record.id)&&this.artworks.get(record.id).userData.record?.mediaId!==record.mediaId){disposeArtworkRoot(this.artworks.get(record.id));this.artworks.delete(record.id);}
@@ -420,14 +421,15 @@ export class TempleArena{
       // Avoid overlapping high-resolution image, model and video native
       // allocations. The queue includes installation and shader warmup.
       const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
-      pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),!background);
+      const staticInstall=!video;
+      pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),staticInstall?STATIC_INSTALL_PRIORITY:!background,null,()=>current()?(staticInstall?STATIC_INSTALL_PRIORITY:!background?2:0):0,{staticInstall});
      }else{
       const lanes=video?(this.customVideoLanes??=Array.from({length:touch?1:2},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:touch?2:4},()=>Promise.resolve()));
       const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
       pending=lanes[lane].then(load).then(install);
       lanes[lane]=pending.then(()=>{},()=>{});
      }
-     const task=pending.catch(error=>{if(current())this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:String(error.message||error)});throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
+     const task=pending.catch(error=>{if(current()&&!preparedOnly)this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:String(error.message||error)});throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
      this.customLoads.set(record.id,task);
      // Observe background errors once per task; explicit callers can still await it.
      task.catch(error=>console.warn('Gallery artwork unavailable:',record.title,error));
@@ -436,8 +438,11 @@ export class TempleArena{
     return this.customLoads.get(record.id);
    });
    if(preparing){let failed=0;await Promise.allSettled(jobs.map(job=>Promise.resolve(job).then(()=>onProgress(++preparedCount,count,failed),error=>{failed++;onProgress(preparedCount,count,failed);throw error;})));if(this.renderer.getContext().isContextLost())throw Error('Graphics context lost during gallery preparation; reload to recover');return {total:count,prepared:preparedCount,failed};}
+   else if(preparedOnly)await Promise.allSettled(jobs);
    else await Promise.all(jobs);
   }
+  galleryLifecycleDiagnostics(){const prepared=preparedNativeMipStats(this);let installed=0;for(const [id,media] of this.expectedCustomMedia||[])if(this.artworks.get(id)?.userData.record?.mediaId===media)installed++;const q=this.nativeArtworkQueue;return [this.expectedCustomIds?.size||0,installed,this.customLoads?.size||0,this.failedArtworkMedia?.size||0,prepared.count,prepared.valid,prepared.bytes,this.largeArtworkUploads?.nativeMipBytes||0,q?.pending.length||0,Number(!!q?.waiting)];}
+  async attachPreparedGallery(records,base,layouts){if(!this.preparedNativeMips?.size)return;await this.loadCustomArtworks(records,base,{preparedOnly:true,layouts});globalThis.templeIphoneDiag?.mark('gallery-prepared-attached',...this.galleryLifecycleDiagnostics());}
   bindArtworkBudget(root,image=artworkImageResidency.get(root),depth=root.userData.depthParts){
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
    image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
