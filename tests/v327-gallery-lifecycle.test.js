@@ -33,3 +33,16 @@ test('V327 visible restore priority remains above static installation; explicit 
  const ordinary=q.enqueue('ordinary',()=>order.push('ordinary'),false);
  q.prioritize('video');resume();await Promise.all([active,video,image,visible,ordinary]);assert.deepEqual(order,['visible','static','video','ordinary']);
 });
+
+test('V328 urgent visible restore waits for video decoder cleanup before allocating',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let abortDone,complete,calls=0;
+ const video=q.enqueue('video',async wait=>{await wait(signal=>new Promise((resolve,reject)=>{calls++;complete=resolve;signal.addEventListener('abort',()=>{order.push('interrupt');abortDone=()=>{order.push('released');reject(signal.reason);};},{once:true});}),{interruptible:true});order.push('video-installed');});
+ await tick();const urgent=q.enqueue('visible',()=>order.push('visible-upload'),3);
+ await tick();assert.deepEqual(order,['interrupt']);abortDone();await urgent;await tick();assert.equal(calls,2);assert.deepEqual(order,['interrupt','released','visible-upload']);
+ complete();await video;assert.deepEqual(order,['interrupt','released','visible-upload','video-installed']);
+});
+test('V328 video completion winning abort race installs before urgent image allocation',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let release;
+ const video=q.enqueue('video',async wait=>{await wait(signal=>new Promise(resolve=>{signal.addEventListener('abort',()=>resolve('first-frame-ready'),{once:true});}),{interruptible:true});order.push('video-install');await new Promise(r=>release=r);});
+ await tick();const urgent=q.enqueue('visible',()=>order.push('visible-upload'),3);await tick();assert.deepEqual(order,['video-install']);release();await Promise.all([urgent,video]);assert.deepEqual(order,['video-install','visible-upload']);
+});

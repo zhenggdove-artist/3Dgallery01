@@ -406,12 +406,11 @@ export class TempleArena{
       if(largeArtworkMember(image)&&this.artworkCamera&&depth&&!root.userData.editing){
        const view=residencyView(this.artworkCamera,75);
        const uploads=this.largeArtworkUploads,guarded=!artworkDepthFar(root,depth,view)&&artworkDepthVisible(root,depth,view.artworkGuardFrustum);
-       const regional=uploads.inRegion(image)&&uploads.regionalFits();
        // A denied guard upload must not leave full decoded pixels parked in
        // RAM. Try only no-eviction admission, then keep the original Blob.
        if(!image.nativeMipTail?.confirmed&&!uploads.ready(image)&&!artworkDepthVisible(root,depth,view.frustum)){
         try{
-         if((guarded||regional)&&await uploads.upload(image,{speculative:true}))uploads.releaseConfirmed(image);
+         if((guarded||uploads.inRegion(image)&&uploads.regionalFits())&&await uploads.upload(image,{speculative:true}))uploads.releaseConfirmed(image);
          else if(!artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum))uploads.parkUnseen(image);
         }catch(error){disposeArtworkRoot(root);throw error;}
        }
@@ -472,6 +471,9 @@ export class TempleArena{
    if(renderer.getContext().isContextLost())throw Error('Graphics context interrupted during gallery preparation');
    // Compile real material variants against the actual scene, and upload each
    // original texture once, including labels, GIF first frames and models.
+   const image=artworkImageResidency.get(root),uploads=this.largeArtworkUploads;
+   this.bindArtworkBudget(root,image,root.userData.depthParts);
+   const exactTail=largeArtworkMember(image)&&uploads.useNativeMip(image);
    if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await renderer.compileAsync(root,camera,this.scene);
    // A distant offscreen image may otherwise fill the Apple GPU before entry.
    // Reuse the existing exact bounds and residency distance, not a new cap.
@@ -479,7 +481,7 @@ export class TempleArena{
    this.bindArtworkBudget(root,artworkImageResidency.get(root),depth);
    if(useStablePaintPixels()&&depth&&artworkDepthFar(root,depth,residencyView(camera,75)))return;
    const textures=new Set();root.traverse(node=>{for(const mat of Array.isArray(node.material)?node.material:node.material?[node.material]:[])for(const value of Object.values(mat))if(value?.isTexture)textures.add(value);});
-   for(const texture of textures){const image=artworkImageResidency.get(root);if(largeArtworkMember(image)&&image.texture===texture){if(await this.largeArtworkUploads.upload(image))this.largeArtworkUploads.releaseConfirmed(image);}else{renderer.initTexture(texture);if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);}}
+   for(const texture of textures){if(exactTail&&texture===image.nativeMipTail?.texture)continue;if(largeArtworkMember(image)&&image.texture===texture){if(await this.largeArtworkUploads.upload(image))this.largeArtworkUploads.releaseConfirmed(image);}else{renderer.initTexture(texture);if(useStablePaintPixels())await awaitNativeWarmGpu(renderer);}}
   }
   setPlayerAnimation(root,name){const data=root?.userData;if(!data?.actions||data.current===name)return;const next=data.actions[name]||data.actions.idle,current=data.actions[data.current];current?.fadeOut(.1);if(next){next.setLoop(name==='jump'?THREE.LoopOnce:THREE.LoopRepeat);next.clampWhenFinished=name==='jump';next.reset().fadeIn(.1).play();}data.current=name;}
   sync(world,players=[]){
