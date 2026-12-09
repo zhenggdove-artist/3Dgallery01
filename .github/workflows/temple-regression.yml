@@ -362,3 +362,5 @@ jobs:
         run: node tests/v329-native-page-browser.mjs ${{ matrix.engine }}
       - name: V330 opaque NPOT native RGB8 sampling research (not enabled live)
         run: node tests/v330-native-rgb-browser.mjs ${{ matrix.engine }}
+      - name: V331 fixed native sRGB page pool and NPOT sampler research (not enabled live)
+        run: node tests/v331-virtual-page-browser.mjs ${{ matrix.engine }}

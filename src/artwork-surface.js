@@ -5,7 +5,7 @@ import {updateResidency} from './render-residency.js';
 import {loadArtworkRender} from './artwork-render-texture.js';
 import {nativeImageHeader} from './artwork-peak-budget.js';
 import {renderMaskSolid} from './shared/artwork-render-format.js';
-import {prepareOriginalImageSource,registerOriginalImageMember,removeOriginalImageMember,ensureOriginalImageSource,pinOriginalImageSource,releaseOriginalImageSource,largeArtworkMember,originalArtworkDimensions} from './artwork-image-residency.js';
+import {prepareOriginalImageSource,registerOriginalImageMember,removeOriginalImageMember,ensureOriginalImageSource,pinOriginalImageSource,releaseOriginalImageSource,largeArtworkMember,originalArtworkDimensions,isStaticArtworkImage} from './artwork-image-residency.js';
 import {supportsNativeMipTail,nativeMipTailSize,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {loadGifArtwork,artworkGifOwners,releaseGifArtwork} from './artwork-gif-view.js';
 import {createArtworkVideo,releaseArtworkVideo} from './artwork-video-view.js';
@@ -150,8 +150,12 @@ export function loadArtworkVideo(url,title,signal,timeoutMs=20000,interruptSigna
 // Bound transport time independently of decoding; deletion aborts in-flight requests.
 async function artworkResponse(url,signal,kind){const controller=new AbortController(),cancel=()=>controller.abort(signal?.reason);if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});const timer=setTimeout(()=>controller.abort(Error('Artwork download timed out')),30000);try{const r=await cachedArtworkResponse(url,{signal:controller.signal});if(!r.ok)throw Error('Artwork download HTTP '+r.status);return kind==='blob'?await r.blob():await r.arrayBuffer();}finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}}
 function releaseNativeArtworkSource(source){releaseNativeImageContent(source,releaseOriginalImageSource);}
-function decodeNativeArtworkSource(arena,blob,mime){
- return acquireNativeImageContent(arena.largeArtworkUploads,blob,mime,()=>decodeUniqueNativeArtworkSource(arena,blob,mime),releaseOriginalImageSource);
+async function decodeNativeArtworkSource(arena,blob,mime){
+ const owner=arena.largeArtworkUploads;
+ // A nominal PNG/WebP can contain animation. Only a structurally validated
+ // static container may share its native decoded source across upload IDs.
+ let immutable=false;if(owner&&staticNativeMime(mime))try{immutable=await isStaticArtworkImage(blob,mime);}catch{}
+ return acquireNativeImageContent(immutable?owner:null,blob,mime,()=>decodeUniqueNativeArtworkSource(arena,blob,mime),releaseOriginalImageSource);
 }
 async function decodeUniqueNativeArtworkSource(arena,blob,mime){
  const owner=arena.largeArtworkUploads;
