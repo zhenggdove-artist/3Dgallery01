@@ -265,3 +265,25 @@ test('V319 exhausted external baseline keeps a bounded real working set without 
  f.uploads.overflowWorkingSetBytes=24*1024*1024;facing=1;assert.equal(f.uploads.makeRoom(b.member),true);assert.equal(f.uploads.ready(a),false);assert.equal(f.uploads.ready(b.member),true);
  releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);
 });
+
+test('V320 guard work uses only proven savings and cannot evict a resident map',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;
+ f.uploads.budgetBytes=192*1024*1024;f.uploads.peakBudgetBytes=384*1024*1024;f.uploads.overflowWorkingSetBytes=96*1024*1024;f.uploads.externalBytes=()=>585*1024*1024;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const b=await extraSource(f.uploads,()=>1);
+ assert.equal(await f.uploads.upload(b.member,{speculative:true}),false);
+ f.uploads.verifiedSavings=()=>40*1024*1024;
+ assert.equal(await f.uploads.upload(b.member,{speculative:true}),true);f.uploads.releaseConfirmed(b.member);
+ assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.pressureEvictions,0);
+ assert.equal(f.uploads.makeRoom(null,120*1024*1024,true,16*1024*1024),false);assert.equal(f.uploads.ready(a),true);
+ releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);
+});
+test('V320 verified guard may fill suspended media wait but ready media beats queued guards',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let resume,finishGuard;
+ const media=q.enqueue('media',async wait=>{await wait(()=>new Promise(r=>resume=r));order.push('media');});
+ await new Promise(r=>setImmediate(r));
+ const g=q.enqueue('guard1',()=>{order.push('guard1');return new Promise(r=>finishGuard=r);},1,()=>true);
+ await new Promise(r=>setImmediate(r));const g2=q.enqueue('guard2',()=>order.push('guard2'),1,()=>true);
+ resume();await new Promise(r=>setImmediate(r));assert.deepEqual(order,['guard1']);
+ finishGuard();await Promise.all([media,g,g2]);assert.deepEqual(order,['guard1','media','guard2']);
+});

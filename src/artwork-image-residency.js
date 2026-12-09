@@ -133,7 +133,7 @@ export async function ensureOriginalImageSource(source,{reserved=false}={}){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;}
+ constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
@@ -180,7 +180,7 @@ export class LargeArtworkUploads{
   for(const m of entry.members){const s=sources.get(m.texture.source);if(!textures.has(m.texture)){textures.add(m.texture);m.texture.dispose();}m.dormant=true;m.gpuGeneration=-1;m.observedGeneration=-1;s.revision++;affected.add(m.texture.source);}
   for(const source of affected){const s=sources.get(source);this.confirmed.delete(source);this.pending.delete(source);if(source.data&&[...s.members].every(m=>m.removed||m.dormant)){const image=source.data;source.data=null;disposeNativeImage(image);}else if(source.data)this.pending.add(source);}
   this.noteRetirement();this.pressureEvictions++;this.pressureBytes+=entry.bytes;if(entry.members.some(m=>this.recent(m)))this.recentEvictions++;
-  globalThis.templeIphoneDiag?.mark('image-gpu-pressure-retired',entry.bytes,entry.members.length,this.pressureEvictions);
+  globalThis.templeIphoneDiag?.mark('image-gpu-pressure-retired',entry.bytes,entry.members.length,this.pressureEvictions,entry.members[0]?.texture.id??-1);
   return true;
  }
  // Count native backing once per Source, separately from actual GL handles.
@@ -194,11 +194,18 @@ export class LargeArtworkUploads{
   // managed image cannot satisfy it. Keep a separately bounded emergency
   // working set; deny speculative growth and report the unsatisfied baseline.
   const baselineOverflow=external+native>=this.peakBudgetBytes;
-  const limit=Math.min(this.budgetBytes,baselineOverflow?this.overflowWorkingSetBytes:Math.max(0,this.peakBudgetBytes-external-native-decodeReserve));
+  // Spend at most half of verified redundant CPU bytes, retaining the rest
+  // for allocator overhead and transient decode. No credit from estimates alone.
+  const savings=baselineOverflow?Math.max(0,Number(this.verifiedSavings())||0):0;
+  const credit=Math.min(Math.floor(savings/2),32*1024*1024);
+  const limit=Math.min(this.budgetBytes,baselineOverflow?this.overflowWorkingSetBytes+credit:Math.max(0,this.peakBudgetBytes-external-native-decodeReserve));
   if(baselineOverflow)globalThis.templeIphoneDiag?.rare('image-peak-baseline-overflow',external,native,this.peakBudgetBytes,limit);
   this.lastExternal=external;this.lastNative=native;this.lastReserve=reserve+decodeReserve;this.lastPeak=projected+external+native+decodeReserve;
   globalThis.templeIphoneDiag?.mark('image-peak-admission',snapshot.bytes,external,native,reserve,decodeReserve,this.peakBudgetBytes,Number(speculative));
-  if(baselineOverflow&&speculative){this.pressureDeferrals++;return false;}
+  // Prediction may spend only verified headroom and cannot evict a resident.
+  // Charge BOTH decode and native staging against the fallback for speculative work.
+  if(baselineOverflow&&speculative&&(!credit||projected+native+decodeReserve>limit)){this.pressureDeferrals++;return false;}
+  if(baselineOverflow&&credit)globalThis.templeIphoneDiag?.rare('image-verified-headroom',savings,credit,projected,native,decodeReserve,limit);
   if(projected<=limit)return true;
   // Guard uploads may consume unused space only. They cannot evict a
   // resident texture, even one which is currently behind the camera.
@@ -227,17 +234,21 @@ export class LargeArtworkUploads{
  async upload(member,{speculative=false}={}){
   if(!largeArtworkMember(member)||member.removed)return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
+  const diag=globalThis.templeIphoneDiag,started=diag?this.clock():0;
   // A certified resident texture is already valid; another fence does no work.
   if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision)){this.restoreHits++;return true;}
   if(!this.ready(member)&&!this.makeRoom(member,rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),speculative,source.data?0:state.width*state.height*4))return false;
   const unpin=pinOriginalImageSource(source);
+  const admitted=diag?this.clock():0;
+  let decodeMs=0,retireMs=0,uploadMs=0;
   try{
-   if(!this.ready(member)){this.restoreMisses++;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;await ensureOriginalImageSource(source,{reserved:true});if(member.removed||generation!==this.generation||this.lost)return false;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;
-    globalThis.templeIphoneDiag?.mark('image-native-upload-start',state.width,state.height);this.begin();try{this.renderer.initTexture(member.texture);}finally{this.end();}globalThis.templeIphoneDiag?.mark('image-native-upload-submitted',state.width,state.height);
+   if(!this.ready(member)){this.restoreMisses++;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;const decodeStart=diag?this.clock():0;await ensureOriginalImageSource(source,{reserved:true});const decodedAt=diag?this.clock():0;decodeMs=decodedAt-decodeStart;if(member.removed||generation!==this.generation||this.lost)return false;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;const uploadStart=diag?this.clock():0;retireMs=decodeStart-admitted+uploadStart-decodedAt;
+    globalThis.templeIphoneDiag?.mark('image-native-upload-start',state.width,state.height);this.begin();try{this.renderer.initTexture(member.texture);}finally{this.end();}globalThis.templeIphoneDiag?.mark('image-native-upload-submitted',state.width,state.height);uploadMs=diag?this.clock()-uploadStart:0;
     if(!this.ready(member)||!this.uploadHealthy()){state.unsafe=true;throw Error('JPEG texture upload unconfirmed');}
    }
-   const revision=state.revision;
+   const revision=state.revision,fenceStarted=diag?this.clock():0;
    if(!await this.wait(this.renderer)||generation!==this.generation||member.removed||state.released||!this.ready(member))return false;
+   diag?.mark('image-restore-stage-ms',member.texture.id,Number(speculative),admitted-started,retireMs,decodeMs,uploadMs,this.clock()-fenceStarted,this.clock()-started,state.width,state.height);
    member.dormant=false;this.used(member);member.observedGeneration=this.generation;member.observedVersion=member.texture.version;if(!state.unsafe&&state.revision===revision){this.pending.delete(source);this.confirmed.set(source,revision);}return true;
   }catch(error){state.counters.failures++;throw error;}finally{unpin();}
  }
@@ -295,7 +306,7 @@ export class LargeArtworkUploads{
   if(source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation;
-   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return;const speculative=!!member.liveVisibility&&this.visibility(member)<2;if(!await this.upload(member,{speculative})){if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);
+   const job=queue.enqueue(member,async()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return;const speculative=!!member.liveVisibility&&this.visibility(member)<2;if(!await this.upload(member,{speculative})){if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member,priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);
   return false;
