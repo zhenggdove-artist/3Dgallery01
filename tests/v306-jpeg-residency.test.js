@@ -280,10 +280,36 @@ test('V320 guard work uses only proven savings and cannot evict a resident map',
 });
 test('V320 verified guard may fill suspended media wait but ready media beats queued guards',async()=>{
  const q=new NativeArtworkLoadQueue(),order=[];let resume,finishGuard;
- const media=q.enqueue('media',async wait=>{await wait(()=>new Promise(r=>resume=r));order.push('media');});
+ const media=q.enqueue('media',async wait=>{await wait(()=>new Promise(r=>resume=r),{transportOnly:true});order.push('media');});
  await new Promise(r=>setImmediate(r));
  const g=q.enqueue('guard1',()=>{order.push('guard1');return new Promise(r=>finishGuard=r);},1,()=>true);
  await new Promise(r=>setImmediate(r));const g2=q.enqueue('guard2',()=>order.push('guard2'),1,()=>true);
  resume();await new Promise(r=>setImmediate(r));assert.deepEqual(order,['guard1']);
  finishGuard();await Promise.all([media,g,g2]);assert.deepEqual(order,['guard1','media','guard2']);
+});
+
+test('V321 verified savings do not raise the V319 mandatory resident cap',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;
+ f.uploads.budgetBytes=192*1024*1024;f.uploads.peakBudgetBytes=384*1024*1024;f.uploads.overflowWorkingSetBytes=96*1024*1024;f.uploads.externalBytes=()=>585*1024*1024;f.uploads.verifiedSavings=()=>44*1024*1024;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ assert.equal(f.uploads.makeRoom(null,80*1024*1024,true,0),false);
+ assert.equal(f.uploads.makeRoom(null,4*1024*1024,true,24*1024*1024),false);
+ assert.equal(f.uploads.makeRoom(null,4*1024*1024,true,8*1024*1024),true);
+ assert.equal(f.uploads.ready(a),true);
+ releaseOriginalImageSource(f.source);
+});
+test('V321 verified guard cannot overlap native video decoder wait but visible demand retains V319 bypass',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let resume;
+ const media=q.enqueue('video',async wait=>{await wait(()=>new Promise(r=>resume=r));order.push('video');});
+ await new Promise(r=>setImmediate(r));
+ const guard=q.enqueue('guard',()=>order.push('guard'),1,()=>true);
+ const visible=q.enqueue('visible',()=>order.push('visible'),3);
+ await visible;assert.deepEqual(order,['visible']);
+ resume();await Promise.all([media,guard]);assert.deepEqual(order,['visible','video','guard']);
+});
+test('V321 denied guard can park decoded source without allocating a GL texture',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>1;
+ f.uploads.budgetBytes=192*1024*1024;f.uploads.peakBudgetBytes=384*1024*1024;f.uploads.overflowWorkingSetBytes=96*1024*1024;f.uploads.externalBytes=()=>585*1024*1024;
+ assert.equal(await f.uploads.upload(a,{speculative:true}),false);assert.ok(f.source.data);
+ assert.equal(f.uploads.parkUnseen(a),true);assert.equal(f.source.data,null);assert.equal(f.uploads.ready(a),false);assert.equal(f.uploads.restoreMisses,0);releaseOriginalImageSource(f.source);
 });
