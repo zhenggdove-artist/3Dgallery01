@@ -840,13 +840,15 @@ export class TempleArena{
      uploads.observeCold(image,far,now,manager,queue,()=>artworkImageResidency.get(root)===image&&!root.userData.editing&&!uploads.inRegion(image)&&artworkDepthFar(root,p,residencyView(this.artworkCamera,75)));
      // Choose the exact sampled mip chain before any world submission.
      // Never wake an original map when its retained native tail suffices.
+     const needs=uploads.needsVisibility(image),hasTail=!!image.nativeMipTail?.confirmed;
+     if(!needs&&!hasTail)continue;
      const visible=root.visible&&p&&artworkDepthVisible(root,p,view.frustum);
      if(image.nativeMipMaterials&&visible&&uploads.useNativeMip(image))continue;
      if(image.nativeMipMaterials)uploads.selectMip(image,false);
      // A retained tail already covers certified minification. Do not let an
      // offscreen prediction restore a full original merely because of yaw.
      if(image.nativeMipTail&&!visible)continue;
-     if(uploads.needsVisibility(image)&&root.visible&&p){
+     if(needs&&root.visible&&p){
       const needed=image.visibilityNeeded??=()=>artworkImageResidency.get(root)===image&&root.visible&&(root.userData.editing||uploads.inRegion(image)||artworkDepthVisible(root,p,residencyView(this.artworkCamera,75).artworkGuardFrustum));
       if(visible){if(!uploads.observe(image,true,queue,{needed,priority:2}))ready=false;}
       else if(!far&&view.artworkGuardFrustum&&artworkDepthVisible(root,p,view.artworkGuardFrustum))uploads.observe(image,true,queue,{needed,priority:1});

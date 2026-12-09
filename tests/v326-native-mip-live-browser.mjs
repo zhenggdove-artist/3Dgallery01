@@ -6,7 +6,7 @@ const engine=process.argv[2]||'chromium',site='http://127.0.0.1:8000';
 for(let i=0;i<60;i++){try{if((await fetch(site)).ok)break;}catch{}await new Promise(r=>setTimeout(r,500));}
 const browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({channel:'chrome',headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--enable-webgl']});
 try{
- const page=await browser.newPage({viewport:{width:390,height:844}}),faults=[];page.on('pageerror',e=>faults.push(e.message));
+ const page=await browser.newPage({viewport:{width:390,height:844}}),faults=[];page.on('pageerror',e=>faults.push(e.message));page.on('console',m=>{if(['error','warning'].includes(m.type()))console.log('V326_BROWSER '+m.type()+' '+m.text());});
  await page.route('**/v326-live-test',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><body></body>'}));
  await page.goto(site+'/v326-live-test');
  const report=await page.evaluate(async()=>{
@@ -21,6 +21,7 @@ try{
    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;pixels[i]=(x*19+y*5)&255;pixels[i+1]=(x^y)&255;pixels[i+2]=(x*7+y*13)&255;pixels[i+3]=255;}
    const original=new T.DataTexture(pixels,w,h,T.RGBAFormat,T.UnsignedByteType);
    original.colorSpace=T.SRGBColorSpace;original.generateMipmaps=true;original.minFilter=T.LinearMipmapLinearFilter;original.magFilter=T.LinearFilter;original.needsUpdate=true;renderer.initTexture(original);
+   console.log('V326 original upload',w,h,renderer.getContext().getError());
    const tail=createNativeMipTail(renderer,original,w,h,2);
    if(!tail)throw Error('Actual Three native mip tail could not be created');
    const gl=renderer.getContext(),a=captureNativeMipPages(gl,renderer.properties.get(original).__webglTexture,w,h,2,128),b=captureNativeMipPages(gl,renderer.properties.get(tail.texture).__webglTexture,tail.width,tail.height,0,128);
@@ -31,7 +32,7 @@ try{
    scene.add(root);const d=root.userData.depthParts,gradient={value:new T.Vector3(1,1,0)},materials=[d.front.material,d.back.material,d.side.material];
    for(const m of materials)installNativeMipMaterial(m,gradient);
    const view=()=>{camera.updateMatrixWorld(true);const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);return {matrix,frustum:new T.Frustum().setFromProjectionMatrix(matrix)};};
-   const draw=(map,useTail)=>{gradient.value.set(useTail?tail.gradientX:1,useTail?tail.gradientY:1,useTail?1:0);for(const m of materials)m.map=map;renderer.setRenderTarget(target);renderer.setClearColor(0,0);renderer.clear();renderer.render(scene,camera);const p=new Uint8Array(390*844*4);renderer.readRenderTargetPixels(target,0,0,390,844,p);return p;};
+   const draw=(map,useTail)=>{gradient.value.set(useTail?tail.gradientX:1,useTail?tail.gradientY:1,useTail?1:0);for(const m of materials)m.map=map;renderer.setRenderTarget(target);renderer.setClearColor(0,0);renderer.clear();renderer.render(scene,camera);const error=gl.getError();if(error!==gl.NO_ERROR)throw Error('Actual artwork draw GL error '+error+' tail '+useTail);const p=new Uint8Array(390*844*4);renderer.readRenderTargetPixels(target,0,0,390,844,p);return p;};
    const views=[];
    for(const position of [[0,0,60],[18,5,60],[-22,5,60],[0,0,2]]){
     camera.position.fromArray(position);camera.lookAt(0,0,0);const allowed=nativeMipDemand(d,view(),390,844,w,h,2);

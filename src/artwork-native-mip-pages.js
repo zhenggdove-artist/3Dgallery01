@@ -112,7 +112,8 @@ export function nativeMipTailSize(width,height,level=2){
 export function createNativeMipTail(renderer,original,width,height,level=2){
  if(!supportsNativeMipTail(renderer,original)||width>renderer.capabilities.maxTextureSize||height>renderer.capabilities.maxTextureSize)return null;
  const gl=renderer.getContext(),source=renderer.properties.get(original).__webglTexture;
- if(!source||gl.isContextLost()||gl.getError()!==gl.NO_ERROR)return null;
+ if(!source||gl.isContextLost())return null;
+ const initialError=gl.getError();if(initialError!==gl.NO_ERROR){console.warn('Native mip tail skipped: original GL error',initialError);return null;}
  const size=nativeMipTailSize(width,height,level),texture=new THREE.FramebufferTexture(size.width,size.height);
  texture.colorSpace=original.colorSpace;texture.minFilter=original.minFilter;texture.magFilter=original.magFilter;
  texture.wrapS=original.wrapS;texture.wrapT=original.wrapT;texture.anisotropy=original.anisotropy;
@@ -122,7 +123,7 @@ export function createNativeMipTail(renderer,original,width,height,level=2){
  try{
   renderer.initTexture(texture);
   const dest=renderer.properties.get(texture).__webglTexture;
-  if(!dest||gl.getError()!==gl.NO_ERROR)throw Error('Native tail allocation failed');
+  const allocationError=gl.getError();if(!dest||allocationError!==gl.NO_ERROR)throw Error('Native tail allocation failed: '+allocationError);
   oldFramebuffer=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);oldTexture=gl.getParameter(gl.TEXTURE_BINDING_2D);
   oldPack=gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);oldUnpack=gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING);
   params=[gl.PACK_ALIGNMENT,gl.PACK_ROW_LENGTH,gl.PACK_SKIP_PIXELS,gl.PACK_SKIP_ROWS,gl.UNPACK_ALIGNMENT,gl.UNPACK_ROW_LENGTH,gl.UNPACK_SKIP_PIXELS,gl.UNPACK_SKIP_ROWS,gl.UNPACK_FLIP_Y_WEBGL,gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,gl.UNPACK_COLORSPACE_CONVERSION_WEBGL];
@@ -134,7 +135,7 @@ export function createNativeMipTail(renderer,original,width,height,level=2){
   const scratch=new Uint8Array(Math.min(256*1024,w*h*4));
   for(;;){
    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,source,l+level);
-   if(gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Native mip framebuffer incomplete');
+   const status=gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER);if(status!==gl.FRAMEBUFFER_COMPLETE)throw Error('Native mip framebuffer incomplete: '+status+' at level '+(l+level));
    const band=Math.max(1,Math.floor(scratch.length/(w*4)));
    for(let y=0;y<h;y+=band){
     const rows=Math.min(band,h-y),data=scratch.subarray(0,w*rows*4);
@@ -142,12 +143,12 @@ export function createNativeMipTail(renderer,original,width,height,level=2){
     gl.readPixels(0,y,w,rows,gl.RGBA,gl.UNSIGNED_BYTE,data);
     gl.texSubImage2D(gl.TEXTURE_2D,l,0,y,w,rows,gl.RGBA,gl.UNSIGNED_BYTE,data);
    }
-   if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())throw Error('Native tail copy failed');
+   const copyError=gl.getError();if(copyError!==gl.NO_ERROR||gl.isContextLost())throw Error('Native tail copy failed: '+copyError+' at level '+l);
    if(w===1&&h===1)break;w=Math.max(1,Math.floor(w/2));h=Math.max(1,Math.floor(h/2));l++;
   }
   success=true;
   return {...size,texture,gradientX:width/(size.width*2**level),gradientY:height/(size.height*2**level)};
- }catch(error){globalThis.templeIphoneDiag?.mark('image-native-mip-tail-failed',width,height,level);return null;}
+ }catch(error){console.warn('Native mip tail unavailable',error);globalThis.templeIphoneDiag?.mark('image-native-mip-tail-failed',width,height,level);return null;}
  finally{
   if(bound){gl.bindFramebuffer(gl.READ_FRAMEBUFFER,oldFramebuffer);gl.bindTexture(gl.TEXTURE_2D,oldTexture);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,oldPack);gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,oldUnpack);params.forEach((p,i)=>gl.pixelStorei(p,values[i]));}
   gl.deleteFramebuffer(framebuffer);if(!success)texture.dispose();
