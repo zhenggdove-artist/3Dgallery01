@@ -1,3 +1,4 @@
+import {staticAttributeArchiveInfo} from './static-texture-archive.js';
 import * as THREE from 'three';
 import {originalArtworkDimensions} from './artwork-image-residency.js';
 import {outfitTextureResources,wearableResourceSnapshot} from './shared-render-resources.js';
@@ -200,7 +201,7 @@ export class RenderMemoryManager{
   const add=attribute=>{const b=attribute?.buffer;if(b&&!a.seen.has(b)){a.seen.add(b);a.bytes+=b.byteLength;}};
   while(a.stack.length&&n<this.accountNodeLimit&&performance.now()-start<available){
    const o=sampleNode(a.stack.pop());if(!o)continue;n++;const g=o.geometry;
-   if(g){add(g.index?.array);for(const attr of Object.values(g.attributes||{}))add(attr.array||attr.data?.array);}
+   if(g){add(g.index?.array);for(const attr of Object.values(g.attributes||{})){const archived=staticAttributeArchiveInfo(attr);if(archived){if(!a.seen.has(attr)){a.seen.add(attr);a.bytes+=archived.bytes;}}else add(attr.array||attr.data?.array);}}
    add(o.instanceMatrix?.array);add(o.instanceColor?.array);
    if(a.phase==='scene')for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){
     for(const value of Object.values(m))if(value?.isTexture)accountTexture(a,value);
