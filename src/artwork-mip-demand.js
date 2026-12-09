@@ -172,3 +172,44 @@ export function createRegionalMipSnapshot(depth,iw,ih,level,anisotropy=1){
   return result;
  };
 }
+
+// A large, thin artwork's sphere may intersect the viewport even when its
+// entire oriented box is outside. Prove separation against an actual camera
+// plane, using an outward precision guard; uncertain geometry fails open.
+// Only the unchanged flat artwork shader is eligible, never deformed meshes.
+export function artworkPartMayDraw(part,frustum){
+ if(!part?.visible||part.material?.visible===false)return false;
+ if(part.frustumCulled===false||!frustum?.planes)return true;
+ if(!frustum.intersectsObject(part))return false;
+ const g=part.geometry,m=part.material;
+ if(!part.isMesh||part.isSkinnedMesh||part.isInstancedMesh||!m?.isMeshBasicMaterial||!m.userData?.flatArtwork||g?.morphAttributes?.position?.length||!g.attributes?.position)return true;
+ if(!g.boundingBox)g.computeBoundingBox();
+ const box=g.boundingBox,e=part.matrixWorld.elements;
+ if(!box||box.isEmpty())return true;
+ const x=(box.min.x+box.max.x)*.5,y=(box.min.y+box.max.y)*.5,z=(box.min.z+box.max.z)*.5;
+ const a=(box.max.x-box.min.x)*.5,b=(box.max.y-box.min.y)*.5,c=(box.max.z-box.min.z)*.5;
+ const wx=e[0]*x+e[4]*y+e[8]*z+e[12],wy=e[1]*x+e[5]*y+e[9]*z+e[13],wz=e[2]*x+e[6]*y+e[10]*z+e[14];
+ for(const {normal:n,constant:k} of frustum.planes){
+  const extent=a*Math.abs(n.x*e[0]+n.y*e[1]+n.z*e[2])+b*Math.abs(n.x*e[4]+n.y*e[5]+n.z*e[6])+c*Math.abs(n.x*e[8]+n.y*e[9]+n.z*e[10]);
+  const distance=n.x*wx+n.y*wy+n.z*wz+k;
+  // Float32 world/projection arithmetic can differ at the viewport edge.
+  // Include transformed component magnitudes, even when they cancel.
+  const magnitude=Math.abs(wx)+Math.abs(wy)+Math.abs(wz)+Math.abs(k)+
+   (Math.abs(e[0])+Math.abs(e[1])+Math.abs(e[2]))*(Math.abs(x)+a)+
+   (Math.abs(e[4])+Math.abs(e[5])+Math.abs(e[6]))*(Math.abs(y)+b)+
+   (Math.abs(e[8])+Math.abs(e[9])+Math.abs(e[10]))*(Math.abs(z)+c)+
+   Math.abs(e[12])+Math.abs(e[13])+Math.abs(e[14])+extent+1;
+  if(Number.isFinite(distance)&&Number.isFinite(magnitude)&&distance+extent < -magnitude*1e-5)return false;
+ }
+ return true;
+}
+export function artworkDepthMayDraw(root,depth,frustum){
+ if(!depth||!frustum)return true;
+ root.updateWorldMatrix(true,false);
+ for(const part of [depth.front,depth.back,depth.side]){
+  if(!part?.visible)continue;
+  part.updateWorldMatrix(part.parent!==root,false);
+  if(artworkPartMayDraw(part,frustum))return true;
+ }
+ return false;
+}
