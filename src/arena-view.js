@@ -442,9 +442,10 @@ export class TempleArena{
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
    image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
    image.liveRegion=()=>!image.removed&&root.visible&&!!this.artworkCamera&&artworkDepthInRegion(root,depth,this.artworkResidencyAnchor?.()||this.artworkCamera.position,Math.min(this.artworkCamera.far,75));
-   // Initially opt in only native static JPEG maps with the original 1x
-   // sampler and simple exact depth geometry. All other media stay unchanged.
-   if(root.userData.record?.mime==='image/jpeg'&&supportsNativeMipTail(this.renderer,image.texture)){
+   // Already-validated static original images with the unchanged 1x sampler.
+   // Animated media, nonintegral mip footprints and anisotropic maps retain
+   // the original path. Alpha depth geometry is preserved exactly.
+   if(supportsNativeMipTail(this.renderer,image.texture)){
     const dim=originalArtworkDimensions(image.texture),level=dim&&exactImplicitMipLevel(dim.width,dim.height);
     if(level){image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
      image.liveMipDemand=()=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&nativeMipDemand(depth,residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,level);}

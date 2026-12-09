@@ -183,3 +183,29 @@ export function installNativeMipMaterial(material,gradient){
  material.customProgramCacheKey=()=> 'temple-art-adjust-v1-mip-tail';
  material.needsUpdate=true;
 }
+
+// Certify the exact GPU copy implementation on this renderer, using a tiny
+// synthetic sRGB texture including all four channels. Never depend on an
+// engine-name heuristic. The original readback path remains the fallback.
+const nativeCopySupport=new WeakMap();
+export function clearNativeMipCopyProbe(renderer){nativeCopySupport.delete(renderer);}
+export function canCopyNativeMip(renderer){
+ if(nativeCopySupport.has(renderer))return nativeCopySupport.get(renderer);
+ const gl=renderer.getContext();let original,tail,ok=false;
+ try{
+  if(!renderer.capabilities?.isWebGL2||gl.isContextLost()||gl.getError()!==gl.NO_ERROR)return false;
+  const bytes=new Uint8Array(16*16*4);for(let i=0;i<bytes.length;i++)bytes[i]=(i*73+Math.floor(i/7)*19)&255;
+  original=new THREE.DataTexture(bytes,16,16,THREE.RGBAFormat,THREE.UnsignedByteType);
+  original.colorSpace=THREE.SRGBColorSpace;original.generateMipmaps=true;original.minFilter=THREE.LinearMipmapLinearFilter;original.magFilter=THREE.LinearFilter;original.needsUpdate=true;renderer.initTexture(original);
+  tail=createNativeMipTail(renderer,original,16,16,2,{gpuCopy:true});
+  if(!tail)return false;
+  const a=captureNativeMipPages(gl,renderer.properties.get(original).__webglTexture,16,16,2),b=captureNativeMipPages(gl,renderer.properties.get(tail.texture).__webglTexture,4,4,0);
+  ok=a.levels.length===b.levels.length&&a.levels.every((l,i)=>l.pages.every((p,j)=>{const x=unpackMipPage(p.encoded),y=unpackMipPage(b.levels[i].pages[j].encoded);return x.length===y.length&&x.every((v,k)=>v===y[k]);}));
+  return ok;
+ }catch{return false;}
+ finally{tail?.texture.dispose();original?.dispose();nativeCopySupport.set(renderer,ok);globalThis.templeIphoneDiag?.mark('image-native-mip-copy-probe',Number(ok));}
+}
+export function copyNativeMipTail(renderer,original,width,height,level){
+ if(canCopyNativeMip(renderer)){const tail=createNativeMipTail(renderer,original,width,height,level,{gpuCopy:true});if(tail)return tail;nativeCopySupport.set(renderer,false);}
+ return createNativeMipTail(renderer,original,width,height,level);
+}

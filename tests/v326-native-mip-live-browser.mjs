@@ -10,15 +10,16 @@ try{
  await page.route('**/v326-live-test',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><body></body>'}));
  await page.goto(site+'/v326-live-test');
  const report=await page.evaluate(async()=>{
-  const T=await import('three'),{createNativeMipTail,captureNativeMipPages,unpackMipPage,exactImplicitMipLevel}=await import('/src/artwork-native-mip-pages.js');
+  const T=await import('three'),{createNativeMipTail,captureNativeMipPages,unpackMipPage,exactImplicitMipLevel,canCopyNativeMip}=await import('/src/artwork-native-mip-pages.js');
   const {nativeMipDemand}=await import('/src/artwork-mip-demand.js');
   const {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance}=await import('/src/artwork-surface.js');
   const renderer=new T.WebGLRenderer({antialias:false,alpha:true,premultipliedAlpha:false});renderer.setSize(390,844,false);
   const target=new T.WebGLRenderTarget(390,844),camera=new T.PerspectiveCamera(55,390/844,.1,200),scene=new T.Scene();
+  if(!canCopyNativeMip(renderer))throw Error('Exact GPU copy capability probe failed on test renderer');
   const cases=[],compare=(a,b)=>{let unequal=0,max=0;for(let i=0;i<a.length;i++){const d=Math.abs(a[i]-b[i]);if(d)unequal++;max=Math.max(max,d);}return {unequal,max};};
   for(const [w,h] of [[2048,2048],[3072,2048],[3074,2050],[3073,2049]]){
    const pixels=new Uint8Array(w*h*4);
-   for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;pixels[i]=(x*19+y*5)&255;pixels[i+1]=(x^y)&255;pixels[i+2]=(x*7+y*13)&255;pixels[i+3]=255;}
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;pixels[i]=(x*19+y*5)&255;pixels[i+1]=(x^y)&255;pixels[i+2]=(x*7+y*13)&255;pixels[i+3]=((x>>5)+(y>>5))%3===0?0:255;}
    const original=new T.DataTexture(pixels,w,h,T.RGBAFormat,T.UnsignedByteType);
    original.colorSpace=T.SRGBColorSpace;original.generateMipmaps=true;original.minFilter=T.LinearMipmapLinearFilter;original.magFilter=T.LinearFilter;original.needsUpdate=true;renderer.initTexture(original);
    const originalError=renderer.getContext().getError();if(originalError!==0)throw Error('Original texture upload GL error '+originalError);
@@ -30,8 +31,8 @@ try{
    let directCopy=null;const direct=createNativeMipTail(renderer,original,w,h,level,{gpuCopy:true});
    if(direct){const c=captureNativeMipPages(gl,renderer.properties.get(direct.texture).__webglTexture,direct.width,direct.height,0,128);directCopy=0;for(let l=0;l<a.levels.length;l++)for(let p=0;p<a.levels[l].pages.length;p++)directCopy+=compare(unpackMipPage(a.levels[l].pages[p].encoded),unpackMipPage(c.levels[l].pages[p].encoded)).unequal;direct.texture.dispose();}
    const root=new T.Group(),width=3*w/h,height=3;
-   root.userData.record={type:'image',mime:'image/jpeg'};root.add(new T.Mesh(new T.PlaneGeometry(width,height),createFlatArtworkMaterial(original)));
-   addArtworkDepth(root,original,width,height);applyArtworkAppearance(root,{depth:.1,brightness:1.13,contrast:.93,saturation:1.2,tint:'#d5d5ef'});
+   root.userData.record={type:'image',mime:'image/png'};root.add(new T.Mesh(new T.PlaneGeometry(width,height),createFlatArtworkMaterial(original)));
+   const maskCanvas=document.createElement('canvas');maskCanvas.width=w;maskCanvas.height=h;maskCanvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer),w,h),0,0);addArtworkDepth(root,original,width,height,maskCanvas);maskCanvas.width=maskCanvas.height=0;applyArtworkAppearance(root,{depth:.1,brightness:1.13,contrast:.93,saturation:1.2,tint:'#d5d5ef'});
    scene.add(root);const d=root.userData.depthParts,materials=[d.front.material,d.back.material,d.side.material];
    const view=()=>{camera.updateMatrixWorld(true);const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);return {matrix,frustum:new T.Frustum().setFromProjectionMatrix(matrix)};};
    const draw=(map,useTail)=>{for(const m of materials)m.map=map;renderer.setRenderTarget(target);renderer.setClearColor(0,0);renderer.clear();renderer.render(scene,camera);const error=gl.getError();if(error!==gl.NO_ERROR)throw Error('Actual artwork draw GL error '+error+' tail '+useTail);const p=new Uint8Array(390*844*4);renderer.readRenderTargetPixels(target,0,0,390,844,p);return p;};
@@ -51,7 +52,7 @@ try{
   renderer.setRenderTarget(null);target.dispose();renderer.dispose();return cases;
  });
  console.log('V326_LIVE_MIP_PARITY '+JSON.stringify({engine,report,faults}));assert.deepEqual(faults,[]);
- for(const r of report){assert.equal(r.rawMismatch,0);assert.equal(r.glError,0);assert.equal(r.detached.unequal,0);assert.ok(r.views.slice(0,3).every(v=>v.allowed===!!r.exactLevel&&v.nonzero),'only exact implicit mip dimensions may use retained tails');assert.equal(r.views.at(-1).allowed,false,'close view must use original');for(const v of r.views)assert.equal(v.unequal,0,'actual authored artwork shader must be pixel identical');}
+ for(const r of report){assert.equal(r.rawMismatch,0);assert.equal(r.directCopy,0);assert.equal(r.glError,0);assert.equal(r.detached.unequal,0);assert.ok(r.views.slice(0,3).every(v=>v.allowed===!!r.exactLevel&&v.nonzero),'only exact implicit mip dimensions may use retained tails');assert.equal(r.views.at(-1).allowed,false,'close view must use original');for(const v of r.views)assert.equal(v.unequal,0,'actual authored artwork shader must be pixel identical');}
  const ownership=await page.evaluate(async()=>{
   const T=await import('three'),{LargeArtworkUploads}=await import('/src/artwork-image-residency.js');
   const {prepareNativeMipGallery,loadCustomArtwork,artworkImageResidency,disposeArtworkRoot}=await import('/src/artwork-surface.js');

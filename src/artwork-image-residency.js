@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {VISIBLE_ARTWORK_PRIORITY} from './native-artwork-load-queue.js';
-import {createNativeMipTail,nativeMipTailSize,supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
+import {copyNativeMipTail,clearNativeMipCopyProbe,nativeMipTailSize,supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {staticLargeJPEG,staticJPEGKind} from './shared/static-artwork-jpeg.js';
 import {packColdLabelPixels,unpackColdLabelPixels,useStablePaintPixels} from './paint-texture-source.js';
 // Native decoding remains authoritative. Plain 8-bit PNG and unprofiled
@@ -204,7 +204,7 @@ export class LargeArtworkUploads{
   const bytes=this.mipReserve(member,state);if(!bytes||!this.ready(member)||this.lost)return;
   // Stay inside the same admission envelope. No new headroom is invented.
   if(this.budgetSnapshot().bytes+bytes>this.lastLimit)return;
-  const start=this.clock(),level=exactImplicitMipLevel(state.width,state.height),tail=createNativeMipTail(this.renderer,member.texture,state.width,state.height,level);
+  const start=this.clock(),level=exactImplicitMipLevel(state.width,state.height),tail=copyNativeMipTail(this.renderer,member.texture,state.width,state.height,level);
   if(!tail){member.nativeMipFailed=true;return;}
   // Charge the allocation immediately, even while its fence is pending.
   tail.generation=generation;tail.confirmed=false;member.nativeMipTail=tail;this.nativeMipBytes+=tail.bytes;this.regionFitUntil=0;
@@ -308,9 +308,9 @@ export class LargeArtworkUploads{
  async beforeDecode(width=0,height=0){const known=Number.isSafeInteger(width)&&Number.isSafeInteger(height)&&width>0&&height>0&&Number.isSafeInteger(width*height*4);if(known)this.makeRoom(null,0,false,width*height*4);else this.makeRoom(null,48*1024*1024,false);return this.waitForRetirements();}
  pressureSnapshot(){return [this.budgetSnapshot().bytes,this.budgetBytes,this.pressureEvictions,this.pressureBytes,this.pressureDeferrals,this.pressureOverages,this.recentEvictions,this.retirementFences,Math.round(this.retirementWaitMs),this.restoreHits,this.restoreMisses];}
  end(){this.observing=false;}
- invalidate(lost){for(const m of this.members){this.dropMipTail(m);m.nativeMipFailed=false;}this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
- async upload(member,{speculative=false}={}){
-  if(!largeArtworkMember(member)||member.removed)return false;
+ invalidate(lost){clearNativeMipCopyProbe(this.renderer);for(const m of this.members){this.dropMipTail(m);m.nativeMipFailed=false;}this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
+ async upload(member,{speculative=false,stillNeeded=null}={}){
+  if(!largeArtworkMember(member)||member.removed||stillNeeded&&!stillNeeded())return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
   const diag=globalThis.templeIphoneDiag,started=diag?this.clock():0;
   // A certified resident texture is already valid; another fence does no work.
@@ -318,9 +318,9 @@ export class LargeArtworkUploads{
   if(!this.ready(member)){const full=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),tail=this.mipReserve(member,state),decode=source.data?0:state.width*state.height*4;if(!this.makeRoom(member,full+tail,speculative,decode)&&(!tail||!this.makeRoom(member,full,speculative,decode)))return false;}
   const unpin=pinOriginalImageSource(source);
   const admitted=diag?this.clock():0;
-  let decodeMs=0,retireMs=0,uploadMs=0;
+  let decodeMs=0,retireMs=0,uploadMs=0,abandoned=false;
   try{
-   if(!this.ready(member)){this.restoreMisses++;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;const decodeStart=diag?this.clock():0;await ensureOriginalImageSource(source,{reserved:true});const decodedAt=diag?this.clock():0;decodeMs=decodedAt-decodeStart;if(member.removed||generation!==this.generation||this.lost)return false;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;const uploadStart=diag?this.clock():0;retireMs=decodeStart-admitted+uploadStart-decodedAt;
+   if(!this.ready(member)){this.restoreMisses++;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;if(stillNeeded&&!stillNeeded())return false;const decodeStart=diag?this.clock():0;await ensureOriginalImageSource(source,{reserved:true});const decodedAt=diag?this.clock():0;decodeMs=decodedAt-decodeStart;if(member.removed||generation!==this.generation||this.lost)return false;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;if(stillNeeded&&!stillNeeded()){abandoned=true;return false;}const uploadStart=diag?this.clock():0;retireMs=decodeStart-admitted+uploadStart-decodedAt;
     globalThis.templeIphoneDiag?.mark('image-native-upload-start',state.width,state.height);this.begin();try{this.renderer.initTexture(member.texture);}finally{this.end();}globalThis.templeIphoneDiag?.mark('image-native-upload-submitted',state.width,state.height);uploadMs=diag?this.clock()-uploadStart:0;
     if(!this.ready(member)||!this.uploadHealthy()){state.unsafe=true;throw Error('JPEG texture upload unconfirmed');}
    }
@@ -329,7 +329,7 @@ export class LargeArtworkUploads{
    diag?.mark('image-restore-stage-ms',member.texture.id,Number(speculative),admitted-started,retireMs,decodeMs,uploadMs,this.clock()-fenceStarted,this.clock()-started,state.width,state.height);
    await this.prepareMipTail(member,state,generation);if(generation!==this.generation||member.removed||this.lost)return false;
    member.dormant=false;this.used(member);member.observedGeneration=this.generation;member.observedVersion=member.texture.version;if(!state.unsafe&&state.revision===revision){this.pending.delete(source);this.confirmed.set(source,revision);}return true;
-  }catch(error){state.counters.failures++;throw error;}finally{unpin();}
+  }catch(error){state.counters.failures++;throw error;}finally{unpin();if(abandoned&&!this.lost&&!THREE.Cache.enabled&&!state.released&&!state.unsafe&&!state.pins&&!state.decode&&state.members.size===1&&!this.ready(member)&&source.data){const pixels=source.data;source.data=null;disposeNativeImage(pixels);member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;state.revision++;this.confirmed.delete(source);this.pending.delete(source);globalThis.templeIphoneDiag?.mark('image-stale-restore-discarded',state.width,state.height);}}
  }
  // Called within the existing serial installation/wake lane, after the
  // original full-resolution GL upload and completion fence. No new fence.
@@ -387,7 +387,7 @@ export class LargeArtworkUploads{
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation,queuedAt=globalThis.templeIphoneDiag?this.clock():0;
    const livePriority=()=>{if(member.removed||generation!==this.generation||this.lost||!needed()||this.mipUsable(member))return 0;const rank=this.visibility(member);return rank>=2?VISIBLE_ARTWORK_PRIORITY:rank;};
-   const job=queue.enqueue(member,async(_wait,dispatch)=>{const current=livePriority();globalThis.templeIphoneDiag?.mark('image-restore-queue-ms',member.texture.id,this.clock()-queuedAt,current);if(!current)return;const speculative=current<VISIBLE_ARTWORK_PRIORITY;if(speculative&&dispatch?.nativeWait)return;if(!await this.upload(member,{speculative})){if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0,livePriority);
+   const job=queue.enqueue(member,async(_wait,dispatch)=>{const current=livePriority();globalThis.templeIphoneDiag?.mark('image-restore-queue-ms',member.texture.id,this.clock()-queuedAt,current);if(!current)return;const speculative=current<VISIBLE_ARTWORK_PRIORITY;if(speculative&&dispatch?.nativeWait)return;let cancelled=false;const stillNeeded=()=>{const valid=livePriority()>=(speculative?1:VISIBLE_ARTWORK_PRIORITY);if(!valid)cancelled=true;return valid;};if(!await this.upload(member,{speculative,stillNeeded})){if(cancelled)return;if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0,livePriority);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member,priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);
   return false;
