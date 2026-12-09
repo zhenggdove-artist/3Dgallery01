@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {spawnSync} from 'node:child_process';
-import {packStaticPixels,unpackStaticPixels,archiveStaticTexture,restoreStaticTexture,staticTextureSavedBytes,staticTextureArchiveBytes,forgetStaticTexture,archiveUploadedAttribute,staticAttributeArchiveInfo,trackImmutableAttributeUploads} from '../src/static-texture-archive.js';
+import {packStaticPixels,unpackStaticPixels,archiveStaticTexture,restoreStaticTexture,staticTextureSavedBytes,staticTextureArchiveBytes,forgetStaticTexture,archiveUploadedAttribute,staticAttributeArchiveInfo,trackImmutableAttributeUploads,archiveLazyStaticTexture,hasLazyStaticTexture,lazyStaticTextureSavedBytes} from '../src/static-texture-archive.js';
 import {estimateExternalArtworkBytes} from '../src/artwork-peak-budget.js';
 function fixture(){
  const pixels=new Uint8Array(512*256*4);for(let i=0;i<pixels.length;i++)pixels[i]=(i>>>5)%251;
@@ -80,4 +80,26 @@ test('V323 original attribute backing becomes collectible while compressed archi
  `;
  const result=spawnSync(process.execPath,['--expose-gc','--input-type=module','-e',program],{encoding:'utf8',timeout:20000});
  assert.equal(result.status,0,result.stderr||String(result.error||''));
+});
+
+test('V325 label backing is byte exact, no GPU work until upload, and reconstructible after each upload',()=>{
+ const {pixels,texture,renderer}=fixture(),expected=pixels.slice();
+ const saved=archiveLazyStaticTexture(texture);
+ assert.ok(saved>pixels.byteLength/2);assert.ok(hasLazyStaticTexture(texture));
+ const stored=staticTextureArchiveBytes(texture.source);assert.equal(stored,pixels.byteLength-saved);
+ assert.equal(renderer.properties.get(texture).__webglTexture,undefined);
+ assert.deepEqual(texture.image.data,expected);
+ assert.equal(staticTextureArchiveBytes(texture.source),stored+pixels.byteLength);
+ renderer.initTexture(texture);texture.onUpdate(texture);
+ assert.equal(lazyStaticTextureSavedBytes(texture),saved);
+ assert.equal(staticTextureArchiveBytes(texture.source),stored);
+ texture.dispose();assert.deepEqual(texture.image.data,expected);
+ texture.onUpdate(texture);assert.equal(staticTextureArchiveBytes(texture.source),stored);
+ forgetStaticTexture(texture);assert.equal(texture.image.data,null);assert.equal(staticTextureArchiveBytes(texture.source),null);
+});
+test('V325 explicit pixel replacement exits immutable archive without stale restoration',()=>{
+ const {pixels,texture}=fixture();assert.ok(archiveLazyStaticTexture(texture)>0);
+ const replacement=new Uint8Array(pixels.length).fill(173);
+ texture.image.data=replacement;assert.equal(hasLazyStaticTexture(texture),false);
+ assert.equal(texture.image.data,replacement);assert.equal(staticTextureArchiveBytes(texture.source),null);
 });

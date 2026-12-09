@@ -44,7 +44,7 @@ try{
    let http=0;await context.route('**/api/art-media/v306-ci-*',route=>{const i=Number(new URL(route.request().url()).pathname.split('-').at(-1));http++;return route.fulfill({body:blobs[i],contentType:'image/jpeg',headers:{'Access-Control-Allow-Origin':'*'}});});
    await page.goto(site+'/?renderDiag=1',{waitUntil:'domcontentloaded',timeout:120000});
    try{await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,null,{timeout:240000});}catch(error){console.log('V306_STARTUP_FAILURE '+JSON.stringify(await page.evaluate(()=>({release:document.getElementById('entry-version')?.textContent,startup:window.templeStartupDiagnostics,loading:document.querySelector('#loading')?.textContent?.slice(0,1000),timings:window.templeLoadTimings,config:window.TEMPLE_CONFIG?.backendUrl,resources:performance.getEntriesByType('resource').slice(-15).map(r=>({name:r.name,duration:r.duration,responseStatus:r.responseStatus}))}))),JSON.stringify(faults));throw error;}
-   assert.match(await page.locator('#entry-version').textContent(),candidate?/V324/:/V305/,'test must boot the intended real release');
+   assert.match(await page.locator('#entry-version').textContent(),candidate?/V325/:/V305/,'test must boot the intended real release');
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' ready');
    const name='JPEGCI'+(++sequence);await page.locator('#guest-form').waitFor({state:'visible',timeout:30000});await page.locator('#guest-name').fill(name);await page.locator('#guest-enter').click();
    await page.waitForFunction(()=>templeTest.controller()?.enabled&&window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&JSON.parse(window.render_game_to_text()).connected,null,{timeout:180000});
@@ -64,7 +64,8 @@ try{
     await a.warmArtworkTextures(rows.map(r=>a.artworks.get(r.id)));
     if(a.largeArtworkUploads)a.largeArtworkUploads.maintain();
    });
-   await page.waitForFunction(candidate=>!candidate||v306Test.stats().largeJPEG.gpuAndBlobOnly===12,candidate,{timeout:90000});
+   try{await page.waitForFunction(candidate=>!candidate||v306Test.stats().largeJPEG.gpuAndBlobOnly===12,candidate,{timeout:90000});}
+   catch(error){console.log('V325_FULL_RESIDENCY_FAILURE '+JSON.stringify(await page.evaluate(()=>({stats:v306Test.stats(),budget:templeTest.arena.largeArtworkUploads?.pressureSnapshot(),regionLimit:templeTest.arena.largeArtworkUploads?.lastLimit,regionFit:templeTest.arena.largeArtworkUploads?.regionFit,regionalEvictions:templeTest.arena.largeArtworkUploads?.regionalEvictions}))));throw error;}
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' gallery-warm');
    const initial=await page.evaluate(()=>({stats:v306Test.stats(),buffer:[templeTest.renderer.domElement.width,templeTest.renderer.domElement.height],quality:JSON.parse(render_game_to_text()).render.graphicsQuality}));
    const route=async(name,x,z)=>page.evaluate(async({x,z})=>{

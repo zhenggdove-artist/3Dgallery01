@@ -1,5 +1,6 @@
 import {cachedArtworkResponse,acquireCachedArtworkVideoURL,acquireArtworkAsset,releaseArtworkAssets} from './artwork-media-cache.js';
-import {snapshotLabelTexture,packColdLabelPixels,unpackColdLabelPixels} from './paint-texture-source.js';
+import {snapshotLabelTexture,packColdLabelPixels,unpackColdLabelPixels,useStablePaintPixels} from './paint-texture-source.js';
+import {archiveLazyStaticTexture,hasLazyStaticTexture,forgetStaticTexture} from './static-texture-archive.js';
 import {updateResidency} from './render-residency.js';
 import {loadArtworkRender} from './artwork-render-texture.js';
 import {nativeImageHeader} from './artwork-peak-budget.js';
@@ -193,7 +194,7 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
  }
  if(prior){
   coldTitleStates.delete(prior);prior.removeFromParent();
-  prior.traverse(node=>{const tex=node.material?.map;const image=tex?.image;tex?.dispose();if(tex?.isCanvasTexture&&image){image.width=image.height=0;}else if(tex?.isDataTexture&&image){image.data=null;}node.material?.dispose();});
+  prior.traverse(node=>{const tex=node.material?.map;const image=tex?.image;if(tex)forgetStaticTexture(tex);tex?.dispose();if(tex?.isCanvasTexture&&image){image.width=image.height=0;}else if(tex?.isDataTexture&&image){image.data=null;}node.material?.dispose();});
   delete root.userData.titlePlate;
  }
  root.userData.titlePlateSignature=signature;root.userData.titlePlatePixelsSignature=pixelsSignature;
@@ -234,6 +235,9 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
  const textTexture=snapshotLabelTexture(THREE,textCanvas);
  textTexture.colorSpace=THREE.SRGBColorSpace;
  textTexture.minFilter=THREE.LinearFilter;textTexture.generateMipmaps=false;
+ // Store the exact generated lettering without a persistent raw RGBA backing.
+ // Only Apple-touch DataTextures use this path; all authored settings remain.
+ if(useStablePaintPixels())try{archiveLazyStaticTexture(textTexture);}catch(error){console.warn('Artwork label archive unavailable',error);}
  const textSprite=new THREE.Sprite(new THREE.SpriteMaterial({
   map:textTexture,transparent:true,depthTest:false,depthWrite:false,toneMapped:false
  }));
@@ -264,24 +268,25 @@ export function addArtworkTitlePlate(root,title,background='#000000',options={})
 }
 
 function wakeArtworkTitlePixels(plate){
- const state=coldTitleStates.get(plate);if(!state?.packed)return;
+ const state=coldTitleStates.get(plate);if(state?.lazy&&state.dormant){state.texture.needsUpdate=true;state.dormant=false;state.farSince=null;return;}
+ if(!state?.packed)return;
  state.texture.image.data=unpackColdLabelPixels(state.packed,state.bytes);state.texture.needsUpdate=true;state.packed=null;state.dormant=false;state.farSince=null;
 }
 export function updateArtworkTitleResidency(root,now,manager){
  const plate=root?.userData?.titlePlate,texture=plate?.userData.textSprite?.material?.map;
  if(!texture?.isDataTexture)return;
  let state=coldTitleStates.get(plate);
- if(!state){if(plate.visible||!texture.image?.data)return;state={texture,bytes:texture.image.data.byteLength,packed:null,dormant:false,farSince:null,unpackedNever:false};coldTitleStates.set(plate,state);}
+ if(!state){const lazy=hasLazyStaticTexture(texture);if(plate.visible||!lazy&&!texture.image?.data)return;state={texture,lazy,bytes:lazy?texture.image.width*texture.image.height*4:texture.image.data.byteLength,packed:null,dormant:false,farSince:null,unpackedNever:false};coldTitleStates.set(plate,state);}
  if(state.unpackedNever)return;
  const far=!plate.visible&&!root.userData.editing;
  if(!far){manager?.cancelSceneRetirement?.(state);wakeArtworkTitlePixels(plate);state.farSince=null;return;}
- const actions=state.actions??={retire:()=>{const packed=packColdLabelPixels(texture.image.data);if(!packed){state.unpackedNever=true;return;}texture.dispose();state.packed=packed;texture.image.data=null;},wake:()=>wakeArtworkTitlePixels(plate),live:()=>root.userData.titlePlate===plate&&!plate.visible&&!root.userData.editing};
+ const actions=state.actions??={retire:()=>{if(state.lazy&&hasLazyStaticTexture(texture)){texture.dispose();return;}state.lazy=false;const packed=packColdLabelPixels(texture.image.data);if(!packed){state.unpackedNever=true;return;}texture.dispose();state.packed=packed;texture.image.data=null;},wake:()=>wakeArtworkTitlePixels(plate),live:()=>root.userData.titlePlate===plate&&!plate.visible&&!root.userData.editing};
  updateResidency(state,true,now,actions.retire,actions.wake,true,manager,'artworkLabel',actions.live);
 }
 export function releaseArtworkTitlePixels(root){
  const plate=root?.userData?.titlePlate;if(!plate)return;
  coldTitleStates.delete(plate);
- plate.traverse(o=>{const t=o.material?.map;if(t?.isCanvasTexture&&t.image){t.image.width=t.image.height=0;}else if(t?.isDataTexture&&t.image){t.image.data=null;}});
+ plate.traverse(o=>{const t=o.material?.map;if(t)forgetStaticTexture(t);if(t?.isCanvasTexture&&t.image){t.image.width=t.image.height=0;}else if(t?.isDataTexture&&t.image){t.image.data=null;}});
 }
 
 export function disposeArtworkRoot(root){
