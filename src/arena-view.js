@@ -2,7 +2,7 @@ import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue,STATIC_INSTALL_PRIORITY} from './native-artwork-load-queue.js';
-import {createMipDemandSnapshot,createRegionalMipSnapshot,nativeMipDemand,artworkDepthMayDraw} from './artwork-mip-demand.js';
+import {createMipDemandSnapshot,createRegionalMipSnapshot,nativeMipDemand,classifyArtworkDepth} from './artwork-mip-demand.js';
 import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
@@ -448,12 +448,12 @@ export class TempleArena{
   async attachPreparedGallery(records,base,layouts){if(!this.preparedNativeMips?.size)return;await this.loadCustomArtworks(records,base,{preparedOnly:true,layouts});globalThis.templeIphoneDiag?.mark('gallery-prepared-attached',...this.galleryLifecycleDiagnostics());}
   bindArtworkBudget(root,image=artworkImageResidency.get(root),depth=root.userData.depthParts){
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
-   image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)&&artworkDepthMayDraw(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
+   image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return classifyArtworkDepth(root,depth,v.frustum)===2?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
    image.liveRegion=()=>!image.removed&&root.visible&&!!this.artworkCamera&&artworkDepthInRegion(root,depth,this.artworkResidencyAnchor?.()||this.artworkCamera.position,Math.min(this.artworkCamera.far,75));
    // The old needed() and liveVisibility() callbacks repeated the same
    // current-view test at each async boundary. Preserve the exact rejection
    // for a sphere-only hit, and compute the restore rank once instead.
-   image.liveRestoreRank=()=>{if(artworkImageResidency.get(root)!==image||!root.visible||!this.artworkCamera)return 0;if(root.userData.editing)return 2;const view=residencyView(this.artworkCamera,75);if(artworkDepthVisible(root,depth,view.frustum))return artworkDepthMayDraw(root,depth,view.frustum)?2:0;return this.largeArtworkUploads.inRegion(image)||artworkDepthVisible(root,depth,view.artworkGuardFrustum)?1:0;};
+   image.liveRestoreRank=()=>{if(artworkImageResidency.get(root)!==image||!root.visible||!this.artworkCamera)return 0;if(root.userData.editing)return 2;const view=residencyView(this.artworkCamera,75);const classification=classifyArtworkDepth(root,depth,view.frustum);if(classification)return classification===2?2:0;return this.largeArtworkUploads.inRegion(image)||artworkDepthVisible(root,depth,view.artworkGuardFrustum)?1:0;};
    const worldPosition=new THREE.Vector3();image.liveRegionalDistance=()=>{const anchor=this.artworkResidencyAnchor?.()||this.artworkCamera?.position;return anchor?root.getWorldPosition(worldPosition).distanceTo(anchor):0;};
    // Already-validated static original images with the unchanged 1x sampler.
    // Animated media, nonintegral mip footprints and anisotropic maps retain
@@ -864,8 +864,8 @@ export class TempleArena{
      // Never wake an original map when its retained native tail suffices.
      const needs=uploads.needsVisibility(image),hasTail=!!image.nativeMipTail?.confirmed;
      if(!needs&&!hasTail)continue;
-     const sphereVisible=root.visible&&p&&artworkDepthVisible(root,p,view.frustum);
-     const visible=sphereVisible&&artworkDepthMayDraw(root,p,view.frustum);
+     const classification=root.visible&&p?classifyArtworkDepth(root,p,view.frustum):0;
+     const sphereVisible=classification!==0,visible=classification===2;
      // An empty projection must not block the world or cause an implicit
      // full texture upload. Suppress only these parts during the world draw;
      // restore authored visibility immediately afterwards.

@@ -177,10 +177,10 @@ export function createRegionalMipSnapshot(depth,iw,ih,level,anisotropy=1){
 // entire oriented box is outside. Prove separation against an actual camera
 // plane, using an outward precision guard; uncertain geometry fails open.
 // Only the unchanged flat artwork shader is eligible, never deformed meshes.
-export function artworkPartMayDraw(part,frustum){
+export function artworkPartMayDraw(part,frustum,sphereHit=undefined){
  if(!part?.visible||part.material?.visible===false)return false;
  if(part.frustumCulled===false||!frustum?.planes)return true;
- if(!frustum.intersectsObject(part))return false;
+ if(!(sphereHit??frustum.intersectsObject(part)))return false;
  const g=part.geometry,m=part.material;
  if(!part.isMesh||part.isSkinnedMesh||part.isInstancedMesh||!m?.isMeshBasicMaterial||!m.userData?.flatArtwork||g?.morphAttributes?.position?.length||!g?.attributes?.position)return true;
  if(!g.boundingBox)g.computeBoundingBox();
@@ -212,4 +212,21 @@ export function artworkDepthMayDraw(root,depth,frustum){
   if(artworkPartMayDraw(part,frustum))return true;
  }
  return false;
+}
+
+// One synchronous classification; no stale frame cache.
+// 0 = no sphere hit; 1 = sphere-only hit (no draw); 2 = possible draw.
+export function classifyArtworkDepth(root,depth,frustum){
+ if(!depth||!frustum)return 0;
+ root.updateWorldMatrix(true,false);
+ let sphere=false,draw=false;
+ for(let i=0;i<3;i++){
+  const part=i===0?depth.front:i===1?depth.back:depth.side;
+  if(!part?.visible)continue;
+  part.updateWorldMatrix(part.parent!==root,false);
+  const hit=frustum.intersectsObject(part);sphere||=hit;
+  if(!draw)draw=artworkPartMayDraw(part,frustum,hit);
+  if(sphere&&draw)return 2;
+ }
+ return sphere?1:0;
 }

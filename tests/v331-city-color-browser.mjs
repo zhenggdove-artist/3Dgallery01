@@ -11,7 +11,7 @@ try{
   const T=await import('three'),{batchGeometry}=await import('/src/outer-city.js'),{CITY_LOTS}=await import('/src/shared/city-layout.js'),{installFacadeCracks}=await import('/src/city-ruins-vfx.js'),{installCityColorPalette}=await import('/src/city-color-palette.js');
   const renderer=new T.WebGLRenderer({antialias:false,alpha:false,preserveDrawingBuffer:true});renderer.setSize(320,240,false);const gl=renderer.getContext();
   const scene=new T.Scene();scene.background=new T.Color('#191939');scene.fog=new T.Fog('#191939',20,120);scene.add(new T.HemisphereLight('#ffeedd','#202030',2));const light=new T.DirectionalLight(0xffffff,1.5);light.position.set(3,8,5);scene.add(light);
-  const lots=CITY_LOTS.slice(0,6),before=batchGeometry(lots,true),after=batchGeometry(lots,true),a=installFacadeCracks(before),b=installFacadeCracks(after);
+  const lots=CITY_LOTS.slice(0,6),before=batchGeometry(lots,true),after=batchGeometry(lots,true,true),a=installFacadeCracks(before),b=installFacadeCracks(after);
   for(const lot of lots){a.set(lot.index,57,100);b.set(lot.index,57,100);a.pulse(lot.index,.3);b.pulse(lot.index,.3);}
   const packed=installCityColorPalette(after,renderer);if(!packed)throw Error('Exact palette not installed on candidate');
   const camera=new T.PerspectiveCamera(48,4/3,.1,150),target=new T.WebGLRenderTarget(320,240),rows=[];
