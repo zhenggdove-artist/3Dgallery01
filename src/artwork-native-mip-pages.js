@@ -1,6 +1,7 @@
-// V325 experimental exact native mip-page archive. Not imported by the live
-// renderer: hardware sampling parity and safe demand bounds must be verified
-// before any artwork material can use this path. No resampling or lossy codec.
+// Native hardware-generated mip pages. The live path retains exact original
+// mip levels on the same world renderer, using the original implicit sampler.
+// No resampling, lossy codec, extra rendering context or retained CPU pyramid.
+import * as THREE from 'three';
 import {deflateSync,inflateSync} from '../vendor/three/examples/jsm/libs/fflate.module.js';
 export function mipPageLayout(width,height,firstLevel=0,pageSize=128){
  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||
@@ -86,4 +87,125 @@ export function restoreNativeMipTail(gl,archive){
   return texture;
  }catch(error){gl.deleteTexture(texture);throw error;}
  finally{gl.bindTexture(gl.TEXTURE_2D,old);gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,buffer);params.forEach((p,i)=>gl.pixelStorei(p,values[i]));}
+}
+
+// Eligibility is intentionally narrow: the original sampler's anisotropy,
+// wrapping, color management, UV transform and format must be preserved.
+export function supportsNativeMipTail(renderer,t){
+ return renderer?.capabilities?.isWebGL2===true&&t?.isTexture&&!t.isVideoTexture&&!t.isCompressedTexture&&
+ t.format===THREE.RGBAFormat&&t.type===THREE.UnsignedByteType&&t.colorSpace===THREE.SRGBColorSpace&&
+ t.generateMipmaps&&t.minFilter===THREE.LinearMipmapLinearFilter&&t.magFilter===THREE.LinearFilter&&
+ t.wrapS===THREE.ClampToEdgeWrapping&&t.wrapT===THREE.ClampToEdgeWrapping&&t.anisotropy===1&&
+ t.offset.x===0&&t.offset.y===0&&t.repeat.x===1&&t.repeat.y===1&&t.rotation===0&&t.matrixAutoUpdate;
+}
+// Implicit sampling must retain the original normalized texel footprint.
+// When the first retained mip has rounded dimensions, WebKit's explicit
+// gradient correction is not bit-identical (observed 1-LSB differences).
+// Never ship that experimental path. Select only exactly divisible levels.
+export function exactImplicitMipLevel(width,height){
+ if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<4||height<4)return 0;
+ if(width%4===0&&height%4===0)return 2;
+ return width%2===0&&height%2===0?1:0;
+}
+export function nativeMipTailSize(width,height,level=2){
+ let w=width,h=height;
+ for(let i=0;i<level;i++){w=Math.max(1,Math.floor(w/2));h=Math.max(1,Math.floor(h/2));}
+ let bytes=0,x=w,y=h;
+ for(;;){bytes+=x*y*4;if(x===1&&y===1)break;x=Math.max(1,Math.floor(x/2));y=Math.max(1,Math.floor(y/2));}
+ return {width:w,height:h,bytes,level};
+}
+// Three owns the destination GL handle and disposal. FramebufferTexture
+// allocates the actual mip chain, without an extra native image or mipmap
+// regeneration. Copy original encoded sRGB bytes exactly, in <=256 KiB
+// staging bands. A GL error discards the candidate; the original stays live.
+export function createNativeMipTail(renderer,original,width,height,level=2,{gpuCopy=false}={}){
+ if(!supportsNativeMipTail(renderer,original)||width>renderer.capabilities.maxTextureSize||height>renderer.capabilities.maxTextureSize)return null;
+ const gl=renderer.getContext(),source=renderer.properties.get(original).__webglTexture;
+ if(!source||gl.isContextLost())return null;
+ const initialError=gl.getError();if(initialError!==gl.NO_ERROR){console.warn('Native mip tail skipped: original GL error',initialError);return null;}
+ const size=nativeMipTailSize(width,height,level),texture=new THREE.FramebufferTexture(size.width,size.height);
+ texture.colorSpace=original.colorSpace;texture.minFilter=original.minFilter;texture.magFilter=original.magFilter;
+ texture.wrapS=original.wrapS;texture.wrapT=original.wrapT;texture.anisotropy=original.anisotropy;
+ texture.flipY=false;texture.generateMipmaps=false;
+ const framebuffer=gl.createFramebuffer();if(!framebuffer){texture.dispose();return null;}
+ let success=false,oldFramebuffer,oldTexture,oldPack,oldUnpack,params=[],values=[],bound=false;
+ try{
+  renderer.initTexture(texture);
+  const dest=renderer.properties.get(texture).__webglTexture;
+  const allocationError=gl.getError();if(!dest||allocationError!==gl.NO_ERROR)throw Error('Native tail allocation failed: '+allocationError);
+  oldFramebuffer=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);oldTexture=gl.getParameter(gl.TEXTURE_BINDING_2D);
+  oldPack=gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);oldUnpack=gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING);
+  params=[gl.PACK_ALIGNMENT,gl.PACK_ROW_LENGTH,gl.PACK_SKIP_PIXELS,gl.PACK_SKIP_ROWS,gl.UNPACK_ALIGNMENT,gl.UNPACK_ROW_LENGTH,gl.UNPACK_SKIP_PIXELS,gl.UNPACK_SKIP_ROWS,gl.UNPACK_FLIP_Y_WEBGL,gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,gl.UNPACK_COLORSPACE_CONVERSION_WEBGL];
+  values=params.map(p=>gl.getParameter(p));bound=true;
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,framebuffer);gl.bindTexture(gl.TEXTURE_2D,dest);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,null);
+  [1,0,0,0,1,0,0,0,false,false,gl.NONE].forEach((v,i)=>gl.pixelStorei(params[i],v));
+  let w=size.width,h=size.height,l=0;
+  const scratch=gpuCopy?null:new Uint8Array(Math.min(256*1024,w*h*4));
+  for(;;){
+   gl.framebufferTexture2D(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,source,l+level);
+   const status=gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER);if(status!==gl.FRAMEBUFFER_COMPLETE)throw Error('Native mip framebuffer incomplete: '+status+' at level '+(l+level));
+   if(gpuCopy)gl.copyTexSubImage2D(gl.TEXTURE_2D,l,0,0,0,0,w,h);
+   else {const band=Math.max(1,Math.floor(scratch.length/(w*4)));
+   for(let y=0;y<h;y+=band){
+    const rows=Math.min(band,h-y),data=scratch.subarray(0,w*rows*4);
+    if(data.length!==w*rows*4)throw Error('Mip band too wide');
+    gl.readPixels(0,y,w,rows,gl.RGBA,gl.UNSIGNED_BYTE,data);
+    gl.texSubImage2D(gl.TEXTURE_2D,l,0,y,w,rows,gl.RGBA,gl.UNSIGNED_BYTE,data);
+   }}
+   const copyError=gl.getError();if(copyError!==gl.NO_ERROR||gl.isContextLost())throw Error('Native tail copy failed: '+copyError+' at level '+l);
+   if(w===1&&h===1)break;w=Math.max(1,Math.floor(w/2));h=Math.max(1,Math.floor(h/2));l++;
+  }
+  success=true;
+  return {...size,texture,gradientX:width/(size.width*2**level),gradientY:height/(size.height*2**level)};
+ }catch(error){console.warn('Native mip tail unavailable',error);globalThis.templeIphoneDiag?.mark('image-native-mip-tail-failed',width,height,level);return null;}
+ finally{
+  if(bound){gl.bindFramebuffer(gl.READ_FRAMEBUFFER,oldFramebuffer);gl.bindTexture(gl.TEXTURE_2D,oldTexture);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,oldPack);gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,oldUnpack);params.forEach((p,i)=>gl.pixelStorei(p,values[i]));}
+  gl.deleteFramebuffer(framebuffer);if(!success)texture.dispose();
+ }
+}
+// Research-only explicit-gradient path; NOT installed in the live renderer.
+// Preserve the original map shader for L0. For a certified native mip tail,
+// compensate NPOT level dimensions in both derivatives. The UV, sRGB sample,
+// alpha test, artwork adjustment, fog and material parameters are unchanged.
+export function installNativeMipMaterial(material,gradient){
+ if(!material?.userData?.flatArtwork||material.userData.nativeMipGradient)return;
+ material.userData.nativeMipGradient=gradient;
+ const old=material.onBeforeCompile;
+ material.onBeforeCompile=function(shader,...args){
+  old?.call(this,shader,...args);
+  shader.uniforms.artNativeMipGradient=gradient;
+  shader.fragmentShader='uniform vec3 artNativeMipGradient;\n'+shader.fragmentShader;
+  const original=THREE.ShaderChunk.map_fragment;
+  const map=original.replace('texture2D( map, vMapUv )','( artNativeMipGradient.z > 0.5 ? textureGrad( map, vMapUv, dFdx( vMapUv ) * artNativeMipGradient.xy, dFdy( vMapUv ) * artNativeMipGradient.xy ) : texture2D( map, vMapUv ) )');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',map);
+ };
+ material.customProgramCacheKey=()=> 'temple-art-adjust-v1-mip-tail';
+ material.needsUpdate=true;
+}
+
+// Certify the exact GPU copy implementation on this renderer, using a tiny
+// synthetic sRGB texture including all four channels. Never depend on an
+// engine-name heuristic. The original readback path remains the fallback.
+const nativeCopySupport=new WeakMap();
+export function clearNativeMipCopyProbe(renderer){nativeCopySupport.delete(renderer);}
+export function canCopyNativeMip(renderer){
+ if(nativeCopySupport.has(renderer))return nativeCopySupport.get(renderer);
+ const gl=renderer.getContext();let original,tail,ok=false;
+ try{
+  if(!renderer.capabilities?.isWebGL2||gl.isContextLost()||gl.getError()!==gl.NO_ERROR)return false;
+  const bytes=new Uint8Array(16*16*4);for(let i=0;i<bytes.length;i++)bytes[i]=(i*73+Math.floor(i/7)*19)&255;
+  original=new THREE.DataTexture(bytes,16,16,THREE.RGBAFormat,THREE.UnsignedByteType);
+  original.colorSpace=THREE.SRGBColorSpace;original.generateMipmaps=true;original.minFilter=THREE.LinearMipmapLinearFilter;original.magFilter=THREE.LinearFilter;original.needsUpdate=true;renderer.initTexture(original);
+  tail=createNativeMipTail(renderer,original,16,16,2,{gpuCopy:true});
+  if(!tail)return false;
+  const a=captureNativeMipPages(gl,renderer.properties.get(original).__webglTexture,16,16,2),b=captureNativeMipPages(gl,renderer.properties.get(tail.texture).__webglTexture,4,4,0);
+  ok=a.levels.length===b.levels.length&&a.levels.every((l,i)=>l.pages.every((p,j)=>{const x=unpackMipPage(p.encoded),y=unpackMipPage(b.levels[i].pages[j].encoded);return x.length===y.length&&x.every((v,k)=>v===y[k]);}));
+  return ok;
+ }catch{return false;}
+ finally{tail?.texture.dispose();original?.dispose();nativeCopySupport.set(renderer,ok);globalThis.templeIphoneDiag?.mark('image-native-mip-copy-probe',Number(ok));}
+}
+export function copyNativeMipTail(renderer,original,width,height,level){
+ if(canCopyNativeMip(renderer)){const tail=createNativeMipTail(renderer,original,width,height,level,{gpuCopy:true});if(tail)return tail;nativeCopySupport.set(renderer,false);}
+ return createNativeMipTail(renderer,original,width,height,level);
 }

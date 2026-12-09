@@ -385,3 +385,16 @@ test('V324 regional prefetch checks total originals and native staging against t
  assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.pressureEvictions,0);
  for(const source of [f.source,b.source])releaseOriginalImageSource(source);
 });
+
+test('V326 a stale restore abandons decoded staging before GPU upload without retry penalty',async()=>{
+ const f=await fixture(),a=f.add();
+ assert.equal(f.uploads.parkUnseen(a),true);
+ const old=T.TextureLoader.prototype.loadAsync;let finish,needed=true,disposed=0;
+ try{
+  T.TextureLoader.prototype.loadAsync=()=>new Promise(resolve=>finish=()=>resolve(new T.Texture({width:2048,height:2048,removeAttribute(){disposed++;}})));
+  const job=f.uploads.upload(a,{stillNeeded:()=>needed});await new Promise(r=>setImmediate(r));assert.equal(typeof finish,'function');needed=false;finish();
+  assert.equal(await job,false);assert.equal(f.uploads.ready(a),false);assert.equal(f.source.data,null);assert.equal(disposed,1);
+  needed=true;T.TextureLoader.prototype.loadAsync=async()=>new T.Texture({width:2048,height:2048,removeAttribute(){}});
+  assert.equal(await f.uploads.upload(a,{stillNeeded:()=>needed}),true);assert.equal(f.uploads.ready(a),true);
+ }finally{T.TextureLoader.prototype.loadAsync=old;releaseOriginalImageSource(f.source);}
+});

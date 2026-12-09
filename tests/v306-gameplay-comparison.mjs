@@ -22,7 +22,8 @@ const server=createServer((req,res)=>{
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(4173,'127.0.0.1',resolve);});
 const site='http://127.0.0.1:'+server.address().port;
 const browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({channel:'chrome',headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--disable-dev-shm-usage','--enable-webgl','--enable-unsafe-swiftshader']});
-const dims=[[3530,2527],[3695,2688],[2631,2616],...Array.from({length:9},()=>[1025,1025])];
+const nativeTailRoute=process.argv.includes('--native-tail-route');
+const dims=nativeTailRoute?[[3528,2524],[3692,2688],[2628,2616],...Array.from({length:9},()=>[1028,1028])]:[[3530,2527],[3695,2688],[2631,2616],...Array.from({length:9},()=>[1025,1025])];
 const makeAssets=async()=>{
  const page=await browser.newPage();try{
   await page.route('**/v306-assets',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}));await page.goto(site+'/v306-assets');
@@ -42,30 +43,58 @@ try{
    page.on('pageerror',e=>faults.push(e.message));page.on('crash',()=>crashes.push('crash'));
    await context.addInitScript(()=>{Object.defineProperty(navigator,'platform',{value:'MacIntel'});Object.defineProperty(navigator,'maxTouchPoints',{value:5});localStorage.setItem('temple-backend-url','http://127.0.0.1:8787');});
    let http=0;await context.route('**/api/art-media/v306-ci-*',route=>{const i=Number(new URL(route.request().url()).pathname.split('-').at(-1));http++;return route.fulfill({body:blobs[i],contentType:'image/jpeg',headers:{'Access-Control-Allow-Origin':'*'}});});
+   const fixtures=Array.from({length:12},(_,i)=>({id:'v306-ci-root-'+i,title:'CI JPEG '+i,mediaId:'v306-ci-'+i,type:'image',mime:'image/jpeg',position:nativeTailRoute?[50*Math.sin(i*Math.PI/6),2,50*Math.cos(i*Math.PI/6)]:[(i%4-1.5)*4,2,-5-Math.floor(i/4)*4]}));
+   const fixtureLayouts=nativeTailRoute?Object.fromEntries(fixtures.map((r,i)=>[r.id,{position:r.position,rotation:[0,i*Math.PI/6+Math.PI,0],scale:[1,1,1]}])):{};
+   await context.route(url=>url.pathname==='/api/gallery-media-manifest',route=>route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({preparationV299:true,artworks:fixtures,layouts:fixtureLayouts})}));
    await page.goto(site+'/?renderDiag=1',{waitUntil:'domcontentloaded',timeout:120000});
    try{await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,null,{timeout:240000});}catch(error){console.log('V306_STARTUP_FAILURE '+JSON.stringify(await page.evaluate(()=>({release:document.getElementById('entry-version')?.textContent,startup:window.templeStartupDiagnostics,loading:document.querySelector('#loading')?.textContent?.slice(0,1000),timings:window.templeLoadTimings,config:window.TEMPLE_CONFIG?.backendUrl,resources:performance.getEntriesByType('resource').slice(-15).map(r=>({name:r.name,duration:r.duration,responseStatus:r.responseStatus}))}))),JSON.stringify(faults));throw error;}
-   assert.match(await page.locator('#entry-version').textContent(),candidate?/V325/:/V305/,'test must boot the intended real release');
+   assert.match(await page.locator('#entry-version').textContent(),candidate?/V326/:/V305/,'test must boot the intended real release');
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' ready');
+   await page.evaluate(({rows,layouts})=>{const a=templeTest.arena,load=a.loadCustomArtworks.bind(a);a.loadCustomArtworks=(records,base,options)=>load([...(records||[]).filter(r=>!r.id.startsWith('v306-ci-root-')),...rows],base,{...options,layouts:{...(options?.layouts||a.world?.artworkLayout||{}),...layouts}});},{rows:fixtures,layouts:fixtureLayouts});
    const name='JPEGCI'+(++sequence);await page.locator('#guest-form').waitFor({state:'visible',timeout:30000});await page.locator('#guest-name').fill(name);await page.locator('#guest-enter').click();
    await page.waitForFunction(()=>templeTest.controller()?.enabled&&window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&JSON.parse(window.render_game_to_text()).connected,null,{timeout:180000});
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' entered');
-   await page.evaluate(async()=>{
+   await page.evaluate(async({rows,nativeTailRoute})=>{
     const t=templeTest,c=t.controller(),a=t.arena;
     // Keep authoritative Worker traffic and the live frame loop. Inject only
     // synthetic gallery rows into the actual client installation method.
-    const rows=Array.from({length:12},(_,i)=>({id:'v306-ci-root-'+i,title:'CI JPEG '+i,mediaId:'v306-ci-'+i,type:'image',mime:'image/jpeg',position:[(i%4-1.5)*4,2,-5-Math.floor(i/4)*4]}));
-    const load=a.loadCustomArtworks.bind(a);a.loadCustomArtworks=(records,base,options)=>load([...(records||[]).filter(r=>!r.id.startsWith('v306-ci-root-')),...rows],base,options);
-    c.cameraLocked=true;t.camera.position.set(0,3,12);t.camera.lookAt(0,2,-7);t.camera.updateMatrixWorld(true);
+    c.cameraLocked=true;t.camera.position.set(0,3,nativeTailRoute?0:12);t.camera.lookAt(0,2,-7);t.camera.updateMatrixWorld(true);
     await a.loadCustomArtworks([],t.network.base);
     const {artworkImageResidency}=await import('/src/artwork-surface.js');
-    window.v306Test={rows,stats:()=>a.originalImageDiagnostics(),textures:rows.map(r=>artworkImageResidency.get(a.artworks.get(r.id)))};
+    const {originalImageResidencyStats}=await import('/src/artwork-image-residency.js');
+    const fixtureRoots=()=>rows.map(r=>a.artworks.get(r.id)).filter(Boolean);
+    window.v306Test={rows,stats:()=>originalImageResidencyStats(fixtureRoots(),artworkImageResidency),allStats:()=>a.originalImageDiagnostics(),textures:fixtureRoots().map(r=>artworkImageResidency.get(r))};
     // Use the normal warm path to certify every fixture source, including
     // offscreen ones, before the two matched timed routes.
-    await a.warmArtworkTextures(rows.map(r=>a.artworks.get(r.id)));
+    if(!nativeTailRoute)await a.warmArtworkTextures(rows.map(r=>a.artworks.get(r.id)));
     if(a.largeArtworkUploads)a.largeArtworkUploads.maintain();
-   });
+   },{rows:fixtures,nativeTailRoute});
+   if(nativeTailRoute){
+    const result=await page.evaluate(async()=>{
+     const t=templeTest,d=templeRenderDiagnostics,cam=t.camera,uploads=t.arena.largeArtworkUploads;
+     const submitted=async()=>{const prior=d.runtime().lastSuccessfulSubmissionAt,deadline=performance.now()+20000;while(d.runtime().lastSuccessfulSubmissionAt===prior){if(performance.now()>deadline)throw Error('World submission stalled');await new Promise(requestAnimationFrame);}};
+     const start=v306Test.stats().largeJPEG,prewarm=window.templeLoadTimings.nativeMipPrewarm;
+     const samples=[],selected=[];
+     for(let i=0;i<48;i++){
+      const index=i%12,r=v306Test.rows[index],m=v306Test.textures[index];
+      cam.position.set(0,3,0);cam.lookAt(...r.position);cam.updateMatrixWorld(true);
+      const before=d.runtime().lastSuccessfulSubmissionAt;await submitted();
+      samples.push(d.runtime().lastSuccessfulSubmissionAt-before);
+      selected.push(!!m?.nativeMipTail?.confirmed&&m.nativeMipSelected===m.nativeMipTail.texture);
+     }
+     const final=v306Test.stats().largeJPEG;samples.sort((a,b)=>a-b);
+     return {prewarm,start,final,selected:selected.filter(Boolean).length,views:selected.length,p95:samples[Math.ceil(samples.length*.95)-1],max:samples.at(-1),contextLosses:d.contextLosses,renderFaults:d.renderFaults,glError:t.renderer.getContext().getError(),quality:JSON.parse(render_game_to_text()).render.graphicsQuality,globalBudget:uploads.budgetSnapshot().bytes};
+    });
+    console.log('V326_NATIVE_WORLD_ROUTE '+JSON.stringify({engine,result,http,faults,crashes}));
+    assert.deepEqual(faults,[]);assert.deepEqual(crashes,[]);assert.equal(http,12);assert.equal(result.contextLosses,0);assert.equal(result.renderFaults,0);assert.equal(result.glError,0);
+    assert.equal(result.prewarm.prepared,12);assert.equal(result.start.nativeMipTails,12);assert.equal(result.final.nativeMipTails,12);
+    assert.equal(result.selected,result.views,'every targeted far artwork must use the retained exact tail');
+    assert.equal(result.final.uploads,result.start.uploads,'no repeated original upload during fixed-position rotations');
+    assert.equal(result.final.decodes,result.start.decodes,'no repeated original decode during fixed-position rotations');
+    await page.evaluate(()=>templeTest.network.close());return result;
+   }
    try{await page.waitForFunction(candidate=>!candidate||v306Test.stats().largeJPEG.gpuAndBlobOnly===12,candidate,{timeout:90000});}
-   catch(error){console.log('V325_FULL_RESIDENCY_FAILURE '+JSON.stringify(await page.evaluate(()=>({stats:v306Test.stats(),budget:templeTest.arena.largeArtworkUploads?.pressureSnapshot(),regionLimit:templeTest.arena.largeArtworkUploads?.lastLimit,regionFit:templeTest.arena.largeArtworkUploads?.regionFit,regionalEvictions:templeTest.arena.largeArtworkUploads?.regionalEvictions}))));/* Continue measuring the real overloaded route. The original strict residency assertion below still fails this run. */}
+   catch(error){console.log('V325_FULL_RESIDENCY_FAILURE '+JSON.stringify(await page.evaluate(()=>({stats:v306Test.stats(),allStats:v306Test.allStats(),budget:templeTest.arena.largeArtworkUploads?.pressureSnapshot(),regionLimit:templeTest.arena.largeArtworkUploads?.lastLimit,regionFit:templeTest.arena.largeArtworkUploads?.regionFit,regionalEvictions:templeTest.arena.largeArtworkUploads?.regionalEvictions}))));/* Continue measuring the real overloaded route. The original strict residency assertion below still fails this run. */}
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' gallery-warm');
    const initial=await page.evaluate(()=>({stats:v306Test.stats(),buffer:[templeTest.renderer.domElement.width,templeTest.renderer.domElement.height],quality:JSON.parse(render_game_to_text()).render.graphicsQuality}));
    const route=async(name,x,z)=>page.evaluate(async({x,z})=>{
@@ -99,8 +128,10 @@ try{
    await page.evaluate(()=>templeTest.network.close());return {initial,final,centre,periphery,combat,http};
   }finally{await context.close();}
  };
+ if(nativeTailRoute){await run(true);}else{
  const base=await run(false),next=await run(true);assert.deepEqual(next.initial.buffer,base.initial.buffer);assert.equal(next.initial.quality,base.initial.quality);
  const worse=(a,b)=>['centre','periphery'].some(k=>b[k].p95>a[k].p95*1.25&&b[k].p95-a[k].p95>10);
  let reversed=null;if(worse(base,next)){const c=await run(true),b=await run(false);reversed={base:b,next:c};assert.equal(worse(b,c),false,'repeatable game submission p95 regression');}
  console.log('V306_GAMEPLAY='+JSON.stringify({engine,base,next,reversed}));
+ }
 }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

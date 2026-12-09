@@ -2,6 +2,8 @@ import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue} from './native-artwork-load-queue.js';
+import {nativeMipDemand} from './artwork-mip-demand.js';
+import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
 import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
@@ -18,7 +20,7 @@ import {cityGroundHeight,cityBlocked,structureSignSpecs,signWorldPosition} from 
 import {DisplayPlatforms} from './display-platforms.js';
 import {artworkPosition,artworkLanding,artworkRenderFlight} from './shared/artwork-flight.js';
 import {artworkDefinitions,artworkPickupReach,ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
-import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,loadBuiltinNativeTexture,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency} from './artwork-surface.js';
+import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,loadBuiltinNativeTexture,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency,prepareNativeMipGallery,prunePreparedNativeMips} from './artwork-surface.js';
 import {retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,originalArtworkDimensions,LargeArtworkUploads,largeArtworkMember,ensureOriginalImageSource} from './artwork-image-residency.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
@@ -321,8 +323,9 @@ export class TempleArena{
     shell.userData.direction=hashText(event.id)%2?1:-1;
     this.scene.add(shell);this.collapsingShells.push(shell);
   }
+  prepareNativeMipGallery(records,base,onProgress){return prepareNativeMipGallery(this,records,base,onProgress);}
   async loadCustomArtworks(records,base,{background=false,onlyId=null,layouts=this.world?.artworkLayout,preparing=false,onProgress=()=>{}}={}){
-   this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedArtworkMedia??=new Map();
+   this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedArtworkMedia??=new Map();prunePreparedNativeMips(this,records);
    const live=new Set((records||[]).map(record=>record.id));
    this.expectedCustomIds=live;const previousMedia=this.expectedCustomMedia;this.expectedCustomMedia=new Map((records||[]).map(r=>[r.id,r.mediaId]));
    if(previousMedia)for(const id of this.customLoads.keys())if(previousMedia.get(id)!==this.expectedCustomMedia.get(id))this.customLoads.delete(id);
@@ -390,7 +393,7 @@ export class TempleArena{
       else if(video&&this.artworkCamera&&this.renderer.compileAsync){try{if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       const image=artworkImageResidency.get(root),depth=root.userData.depthParts;
       this.bindArtworkBudget(root,image,depth);
-      if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)){try{const generation=this.largeArtworkUploads.generation;const dimensions=originalArtworkDimensions(image.texture);globalThis.templeIphoneDiag?.mark('image-gpu-upload-start',dimensions?.width||0,dimensions?.height||0,this.renderer.info.memory.textures);const uploaded=await this.largeArtworkUploads.upload(image);globalThis.templeIphoneDiag?.mark('image-gpu-upload-ready',Number(uploaded),this.renderer.info.memory.textures);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('Artwork installation upload unconfirmed');if(uploaded)this.largeArtworkUploads.releaseConfirmed(image);}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
+      if(largeArtworkMember(image)&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)&&!this.largeArtworkUploads.useNativeMip(image)){try{const generation=this.largeArtworkUploads.generation;const dimensions=originalArtworkDimensions(image.texture);globalThis.templeIphoneDiag?.mark('image-gpu-upload-start',dimensions?.width||0,dimensions?.height||0,this.renderer.info.memory.textures);const uploaded=await this.largeArtworkUploads.upload(image);globalThis.templeIphoneDiag?.mark('image-gpu-upload-ready',Number(uploaded),this.renderer.info.memory.textures);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('Artwork installation upload unconfirmed');if(uploaded)this.largeArtworkUploads.releaseConfirmed(image);}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
       if(!current()){disposeArtworkRoot(root);return;}
       // Keep nearby guarded images ready for a turn, but do not retain the
       // decoded pixels of never-submitted artwork outside that wider guard.
@@ -402,7 +405,7 @@ export class TempleArena{
        const regional=uploads.inRegion(image)&&uploads.regionalFits();
        // A denied guard upload must not leave full decoded pixels parked in
        // RAM. Try only no-eviction admission, then keep the original Blob.
-       if(!uploads.ready(image)&&!artworkDepthVisible(root,depth,view.frustum)){
+       if(!image.nativeMipTail?.confirmed&&!uploads.ready(image)&&!artworkDepthVisible(root,depth,view.frustum)){
         try{
          if((guarded||regional)&&await uploads.upload(image,{speculative:true}))uploads.releaseConfirmed(image);
          else if(!artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum))uploads.parkUnseen(image);
@@ -439,6 +442,14 @@ export class TempleArena{
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
    image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
    image.liveRegion=()=>!image.removed&&root.visible&&!!this.artworkCamera&&artworkDepthInRegion(root,depth,this.artworkResidencyAnchor?.()||this.artworkCamera.position,Math.min(this.artworkCamera.far,75));
+   // Already-validated static original images with the unchanged 1x sampler.
+   // Animated media, nonintegral mip footprints and anisotropic maps retain
+   // the original path. Alpha depth geometry is preserved exactly.
+   if(supportsNativeMipTail(this.renderer,image.texture)){
+    const dim=originalArtworkDimensions(image.texture),level=dim&&exactImplicitMipLevel(dim.width,dim.height);
+    if(level){image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
+     image.liveMipDemand=()=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&nativeMipDemand(depth,residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,level);}
+   }
    // Actual camera draw, not every visibility test. Retain any authored
    // hook, and do not count offscreen shader warmups as camera use.
    for(const part of [depth.front,depth.back,depth.side]){const previous=part.onBeforeRender;part.onBeforeRender=(renderer,scene,camera,...args)=>{previous?.call(part,renderer,scene,camera,...args);if(camera===this.artworkCamera&&!image.removed)image.largeOwner.used(image);};}
@@ -829,9 +840,19 @@ export class TempleArena{
      const uploads=this.largeArtworkUploads,queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
      if(far&&uploads.inRegion(image))far=false;
      uploads.observeCold(image,far,now,manager,queue,()=>artworkImageResidency.get(root)===image&&!root.userData.editing&&!uploads.inRegion(image)&&artworkDepthFar(root,p,residencyView(this.artworkCamera,75)));
-     if(uploads.needsVisibility(image)&&root.visible&&p){
+     // Choose the exact sampled mip chain before any world submission.
+     // Never wake an original map when its retained native tail suffices.
+     const needs=uploads.needsVisibility(image),hasTail=!!image.nativeMipTail?.confirmed;
+     if(!needs&&!hasTail)continue;
+     const visible=root.visible&&p&&artworkDepthVisible(root,p,view.frustum);
+     if(image.nativeMipMaterials&&visible&&uploads.useNativeMip(image))continue;
+     if(image.nativeMipMaterials&&visible)uploads.selectMip(image,false);
+     // A retained tail already covers certified minification. Do not let an
+     // offscreen prediction restore a full original merely because of yaw.
+     if(image.nativeMipTail&&!visible)continue;
+     if(needs&&root.visible&&p){
       const needed=image.visibilityNeeded??=()=>artworkImageResidency.get(root)===image&&root.visible&&(root.userData.editing||uploads.inRegion(image)||artworkDepthVisible(root,p,residencyView(this.artworkCamera,75).artworkGuardFrustum));
-      if(artworkDepthVisible(root,p,view.frustum)){if(!uploads.observe(image,true,queue,{needed,priority:2}))ready=false;}
+      if(visible){if(!uploads.observe(image,true,queue,{needed,priority:2}))ready=false;}
       else if(!far&&view.artworkGuardFrustum&&artworkDepthVisible(root,p,view.artworkGuardFrustum))uploads.observe(image,true,queue,{needed,priority:1});
       else if(!regionalQueued&&!image.restoreJob&&uploads.inRegion(image)&&uploads.regionalFits()&&!queue.active&&!queue.waiting&&!queue.pending.length){
        // At most one additional neighbourhood job on the already existing

@@ -6,7 +6,7 @@ for(let i=0;i<60;i++){try{if((await fetch(site)).ok)break;}catch{}await new Prom
 const browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({channel:'chrome',headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--enable-webgl']});
 try{
  const page=await browser.newPage();
- await page.route('**/v325-mip-test',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><canvas width="128" height="64"></canvas>'}));
+ await page.route('**/v325-mip-test',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><canvas width="128" height="64"></canvas>'}));
  await page.goto(site+'/v325-mip-test');
  const label=await page.evaluate(async()=>{
   const T=await import('/vendor/three/build/three.module.js');

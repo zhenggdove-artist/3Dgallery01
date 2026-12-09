@@ -3,6 +3,7 @@ import {renderAssetURL} from './shared/artwork-render-format.js';
 const CACHE_NAME='ggtemple-artwork-media-v1';
 const mediaURL=(base,id)=>base.replace(/\/$/,'')+'/api/art-media/'+encodeURIComponent(id);
 async function openCache(storage=globalThis.caches){try{return await storage?.open(CACHE_NAME)||null;}catch{return null;}}
+export async function cachedArtworkOnly(url){const cache=await openCache();try{const hit=await cache?.match(url);return hit?.status===200?hit:null;}catch{return null;}}
 export async function cachedArtworkResponse(url,options={}){
  const cache=await openCache();let hit;
  if(cache)try{hit=await cache.match(url);}catch{}

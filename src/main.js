@@ -379,10 +379,10 @@ async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.9
  // Retry only this startup stage, never rebuild the already warmed game.
  for(;;){
   try{
-   let manifest,lastFailure;
+   let manifest,lastFailure;const prepareMetadata=!encodedOnly||!!arena.largeArtworkUploads;
    for(let attempt=0;attempt<3;attempt++){
     ui.setLoading(progress,attempt?`Connecting to gallery · Retry ${attempt}/2…`:'Fetching gallery artwork list…');
-    try{manifest=await network.request(encodedOnly?'/api/gallery-media-manifest':'/api/gallery-media-manifest?prepare=1',{auth:false,timeoutMs:15000});if(!Array.isArray(manifest.artworks)||(!encodedOnly&&(manifest.preparationV299!==true||!manifest.layouts)))throw Error('Gallery manifest unavailable');lastFailure=null;break;}
+    try{manifest=await network.request(prepareMetadata?'/api/gallery-media-manifest?prepare=1':'/api/gallery-media-manifest',{auth:false,timeoutMs:15000});if(!Array.isArray(manifest.artworks)||(prepareMetadata&&(manifest.preparationV299!==true||!manifest.layouts)))throw Error('Gallery manifest unavailable');lastFailure=null;break;}
     catch(error){lastFailure=error;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));}
    }
    if(lastFailure)throw lastFailure;
@@ -400,6 +400,7 @@ async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.9
    if(result.failed)throw Error(`Artworks downloaded ${result.cached}/${result.total} · Downloading 0 · Failed ${result.failed}${detail?' · '+detail:''}`);
    // Apple/mobile must not keep the entire decoded gallery resident while
    // Google's popup and account handoff allocate browser resources.
+   if(encodedOnly&&arena.largeArtworkUploads&&!arena.artworkRenderEnabled){timings.nativeMipPrewarm=await arena.prepareNativeMipGallery(manifest.artworks,network.base,(done,total)=>ui.setLoading(end,`Preparing native artwork textures ${done}/${total}`));}
    if(encodedOnly){retry.hidden=true;return;}
    // Desktop retains the V299 render-preparation path. Built-in images are
    // already prepared by boot on all platforms.
