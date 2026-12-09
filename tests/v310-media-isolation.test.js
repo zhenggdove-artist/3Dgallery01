@@ -16,8 +16,10 @@ test('mode switches do not erase published original or derivative cache entries'
  for(const compressed of [false,true,false])assert.deepEqual(await prepareGalleryMedia(records,base,()=>{},storage,fetcher,{compressed}),{total:1,cached:1,failed:0});
  assert.equal(entries.has(original),true);assert.equal(entries.has(variant),true);assert.equal(entries.has(old),false);
 });
-test('native video decoder and image allocations use the same established mobile lane',()=>{
+test('native video pixel and image allocations use the same lane, with explicit media wait boundaries',()=>{
  const arena=readFileSync(new URL('../src/arena-view.js',import.meta.url),'utf8'),upload=readFileSync(new URL('../src/artwork-upload.js',import.meta.url),'utf8');
- assert.match(arena,/if\(preparing\|\|touch\|\|useStablePaintPixels\(\)\)\{[\s\S]*?queue\.enqueue\(record\.id,async\(\)=>install\(await load\(\)\),!background\)/);
+ assert.match(arena,/if\(preparing\|\|touch\|\|useStablePaintPixels\(\)\)\{[\s\S]*?queue\.enqueue\(record\.id,async waitForMedia=>install\(await load\(waitForMedia\)\),!background\)/);
+ const surface=readFileSync(new URL('../src/artwork-surface.js',import.meta.url),'utf8');
+ assert.match(surface,/const v=await waitForMedia\(async\(\)=>\{[\s\S]*?loadArtworkVideo[\s\S]*?\}\);root\.userData\.video=v;[\s\S]*?texture=await createArtworkVideo\(root,v\)/);
  assert.doesNotMatch(arena,/backgroundVideoLane|videoAllocationQueue/);assert.doesNotMatch(upload,/compileArtworkRender\(/);
 });
