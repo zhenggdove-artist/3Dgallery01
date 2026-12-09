@@ -450,6 +450,10 @@ export class TempleArena{
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
    image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)&&artworkDepthMayDraw(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
    image.liveRegion=()=>!image.removed&&root.visible&&!!this.artworkCamera&&artworkDepthInRegion(root,depth,this.artworkResidencyAnchor?.()||this.artworkCamera.position,Math.min(this.artworkCamera.far,75));
+   // The old needed() and liveVisibility() callbacks repeated the same
+   // current-view test at each async boundary. Preserve the exact rejection
+   // for a sphere-only hit, and compute the restore rank once instead.
+   image.liveRestoreRank=()=>{if(artworkImageResidency.get(root)!==image||!root.visible||!this.artworkCamera)return 0;if(root.userData.editing)return 2;const view=residencyView(this.artworkCamera,75);if(artworkDepthVisible(root,depth,view.frustum))return artworkDepthMayDraw(root,depth,view.frustum)?2:0;return this.largeArtworkUploads.inRegion(image)||artworkDepthVisible(root,depth,view.artworkGuardFrustum)?1:0;};
    const worldPosition=new THREE.Vector3();image.liveRegionalDistance=()=>{const anchor=this.artworkResidencyAnchor?.()||this.artworkCamera?.position;return anchor?root.getWorldPosition(worldPosition).distanceTo(anchor):0;};
    // Already-validated static original images with the unchanged 1x sampler.
    // Animated media, nonintegral mip footprints and anisotropic maps retain
@@ -866,15 +870,15 @@ export class TempleArena{
      // full texture upload. Suppress only these parts during the world draw;
      // restore authored visibility immediately afterwards.
      if(sphereVisible&&!visible){for(const part of [p.front,p.back,p.side])if(part?.visible)clipped.push(part);continue;}
-     if(image.nativeMipMaterials&&visible&&uploads.useNativeMip(image))continue;
-     if(image.nativeMipMaterials&&visible)uploads.selectMip(image,false);
+     const mipChecked=!!(image.nativeMipMaterials&&visible);
+     if(mipChecked&&uploads.useNativeMip(image))continue;
      // A retained tail already covers certified minification. Do not let an
      // offscreen prediction restore a full original merely because of yaw.
      if(image.nativeMipTail&&!visible){if(needs&&!image.restoreJob&&!queue.active&&!queue.waiting&&!queue.pending.length&&uploads.inRegion(image)&&!uploads.regionalTailCandidate(image))(regionalCandidates??=[]).push(image);continue;}
      if(needs&&root.visible&&p){
-      const needed=image.visibilityNeeded??=()=>{if(artworkImageResidency.get(root)!==image||!root.visible)return false;if(root.userData.editing)return true;const current=residencyView(this.artworkCamera,75);if(artworkDepthVisible(root,p,current.frustum))return artworkDepthMayDraw(root,p,current.frustum);return uploads.inRegion(image)||artworkDepthVisible(root,p,current.artworkGuardFrustum);};
-      if(visible){if(!uploads.observe(image,true,queue,{needed,priority:2})){ready=false;uploads.recordGateMember(image);}}
-      else if(!far&&view.artworkGuardFrustum&&artworkDepthVisible(root,p,view.artworkGuardFrustum))uploads.observe(image,true,queue,{needed,priority:1});
+      const liveRank=image.liveRestoreRank;
+      if(visible){if(!uploads.observe(image,true,queue,{liveRank,priority:2,mipChecked})){ready=false;uploads.recordGateMember(image);}}
+      else if(!far&&view.artworkGuardFrustum&&artworkDepthVisible(root,p,view.artworkGuardFrustum))uploads.observe(image,true,queue,{liveRank,priority:1});
       else if(!image.restoreJob&&!queue.active&&!queue.waiting&&!queue.pending.length&&uploads.inRegion(image))(regionalCandidates??=[]).push(image);
       // A partial stable neighbourhood is admitted below, after all urgent
       // visible work has been observed. Never let speculation jump ahead.
