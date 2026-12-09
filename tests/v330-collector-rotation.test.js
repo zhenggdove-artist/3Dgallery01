@@ -9,7 +9,7 @@ import {NativeArtworkLoadQueue} from '../src/native-artwork-load-queue.js';
 test('collector speech uses new camera pose before renderer updates matrices',()=>{
  const view=new CollectorView(new T.Scene(),{});
  view.root=new T.Group();view.root.userData.chatHeadY=2.8;
- view.ring={material:{},rotation:{}};view.gun={};view.muzzle={};view.labelLanguage=uiLanguage();
+ view.ring={material:{},rotation:{}};view.gun={};view.muzzle={};view.labelLanguage=uiLanguage();view.label={material:{}};
  view.speech={style:{},hidden:true,remove(){}};view.speechUntil=performance.now()+3000;
  const camera=new T.PerspectiveCamera(60,1,.1,200);camera.position.set(0,7,20);camera.lookAt(0,7,40);camera.updateMatrixWorld(true);
  camera.lookAt(0,7,0);
@@ -32,4 +32,15 @@ test('optional artwork mip deferral uses existing lane, waits for urgent work, n
  await new Promise(resolve=>setImmediate(resolve));assert.equal(copies,1);assert.equal(uploads.deferredTails.size,0);
  assert.equal(uploads.resumeDeferredTail(queue),false);
  uploads.deferredTails.add(member);member.removed=true;assert.equal(uploads.resumeDeferredTail(queue),false);assert.equal(copies,1);
+});
+
+test('collector remains active and retries a failed canvas label without replacing an existing sprite',()=>{
+ const view=new CollectorView(new T.Scene(),{});
+ view.root=new T.Group();view.root.userData.chatHeadY=2.8;
+ view.ring={material:{},rotation:{}};view.gun={};view.muzzle={};
+ const old=Object.getOwnPropertyDescriptor(globalThis,'document');
+ let attempts=0;
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement(){return {width:0,height:0,getContext(){attempts++;return attempts===1?null:{clearRect(){},strokeText(){},fillText(){}};}};}}});
+ try{view.update(0);assert.equal(view.root.visible,true);assert.equal(attempts,1);assert.equal(view.label,undefined);view.update(0);assert.equal(attempts,1);view.labelRetryAt=0;view.update(0);assert.equal(view.label.isSprite,true);assert.equal(view.label.position.y,3.15);assert.equal(attempts,2);}
+ finally{if(old)Object.defineProperty(globalThis,'document',old);else delete globalThis.document;}
 });
