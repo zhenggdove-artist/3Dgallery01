@@ -2,7 +2,7 @@ import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue,STATIC_INSTALL_PRIORITY} from './native-artwork-load-queue.js';
-import {createMipDemandSnapshot,createRegionalMipSnapshot,nativeMipDemand} from './artwork-mip-demand.js';
+import {createMipDemandSnapshot,createRegionalMipSnapshot,nativeMipDemand,artworkDepthMayDraw} from './artwork-mip-demand.js';
 import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
@@ -831,7 +831,7 @@ export class TempleArena{
    this.displayPlatforms?.sync();
   }
   updateImageResidency(view,now,manager=null){
-   let ready=true,regionalCandidates=null;this.largeArtworkUploads?.beginGatePass();
+   let ready=true,regionalCandidates=null;const clipped=this.artworkClippedParts??=[];clipped.length=0;this.largeArtworkUploads?.beginGatePass();
    for(const root of this.artworks.values()){
     updateArtworkTitleResidency(root,now,manager);
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
@@ -860,14 +860,19 @@ export class TempleArena{
      // Never wake an original map when its retained native tail suffices.
      const needs=uploads.needsVisibility(image),hasTail=!!image.nativeMipTail?.confirmed;
      if(!needs&&!hasTail)continue;
-     const visible=root.visible&&p&&artworkDepthVisible(root,p,view.frustum);
+     const sphereVisible=root.visible&&p&&artworkDepthVisible(root,p,view.frustum);
+     const visible=sphereVisible&&artworkDepthMayDraw(root,p,view.frustum);
+     // An empty projection must not block the world or cause an implicit
+     // full texture upload. Suppress only these parts during the world draw;
+     // restore authored visibility immediately afterwards.
+     if(sphereVisible&&!visible){for(const part of [p.front,p.back,p.side])if(part?.visible)clipped.push(part);continue;}
      if(image.nativeMipMaterials&&visible&&uploads.useNativeMip(image))continue;
      if(image.nativeMipMaterials&&visible)uploads.selectMip(image,false);
      // A retained tail already covers certified minification. Do not let an
      // offscreen prediction restore a full original merely because of yaw.
      if(image.nativeMipTail&&!visible){if(needs&&!image.restoreJob&&!queue.active&&!queue.waiting&&!queue.pending.length&&uploads.inRegion(image)&&!uploads.regionalTailCandidate(image))(regionalCandidates??=[]).push(image);continue;}
      if(needs&&root.visible&&p){
-      const needed=image.visibilityNeeded??=()=>artworkImageResidency.get(root)===image&&root.visible&&(root.userData.editing||uploads.inRegion(image)||artworkDepthVisible(root,p,residencyView(this.artworkCamera,75).artworkGuardFrustum));
+      const needed=image.visibilityNeeded??=()=>{if(artworkImageResidency.get(root)!==image||!root.visible)return false;if(root.userData.editing)return true;const current=residencyView(this.artworkCamera,75);if(artworkDepthVisible(root,p,current.frustum))return artworkDepthMayDraw(root,p,current.frustum);return uploads.inRegion(image)||artworkDepthVisible(root,p,current.artworkGuardFrustum);};
       if(visible){if(!uploads.observe(image,true,queue,{needed,priority:2})){ready=false;uploads.recordGateMember(image);}}
       else if(!far&&view.artworkGuardFrustum&&artworkDepthVisible(root,p,view.artworkGuardFrustum))uploads.observe(image,true,queue,{needed,priority:1});
       else if(!image.restoreJob&&!queue.active&&!queue.waiting&&!queue.pending.length&&uploads.inRegion(image))(regionalCandidates??=[]).push(image);
@@ -888,6 +893,12 @@ export class TempleArena{
     const candidate=uploads.regionalCandidate(queue,regionalCandidates);if(candidate){uploads.observe(candidate,true,queue,{needed:()=>!candidate.removed&&uploads.inRegion(candidate),priority:1});globalThis.templeIphoneDiag?.rare('image-regional-partial-warm',candidate.texture.id,uploads.lastLimit);}
    }
    return ready;
+  }
+  withClippedArtworkDraws(render){
+   const parts=this.artworkClippedParts;
+   if(!parts?.length)return render();
+   for(const part of parts)part.visible=false;
+   try{return render();}finally{for(const part of parts)part.visible=true;parts.length=0;}
   }
   retireIdleMediaScratch(now,manager){return retireVideoWorkerScratch(now,manager);}
   videoScratchDiagnostics(){return videoScratchDiagnostics();}
