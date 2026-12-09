@@ -166,6 +166,7 @@ export class TempleRoom extends DurableObject{
       if(path==='/api/shop-assets'&&request.method==='GET')return withCors(request,json({removedShopAssets:this.readWorld().removedShopAssets||{}}),this.env);
       if(path==='/api/join'&&request.method==='POST')return withCors(request,await this.join(request),this.env);
        if(path==='/api/gm/music'&&['GET','HEAD'].includes(request.method))return withCors(request,this.gmMusicResponse(request,url),this.env);
+      if(path.startsWith('/api/art-bake/')&&['GET','HEAD'].includes(request.method))return withCors(request,getArtworkRender(this.sql,path.slice(14),request,true),this.env);
       if(path.startsWith('/api/art-render/')&&['GET','HEAD'].includes(request.method))return withCors(request,getArtworkRender(this.sql,path.slice(16),request),this.env);
       if(path.startsWith('/api/art-media/')&&['GET','HEAD'].includes(request.method))return withCors(request,getArtMedia(this.sql,path.slice(15),request),this.env);
       if(path.startsWith('/api/media/')&&request.method==='GET'){
@@ -185,6 +186,7 @@ export class TempleRoom extends DurableObject{
       if(path==='/api/wing-pay/checkout'&&request.method==='POST')return withCors(request,await wingCheckoutApi(this,request,session),this.env);
       if(path==='/api/wing-pay/order'&&request.method==='GET')return withCors(request,wingOrderStatus(this,request,session),this.env);
       if(path==='/api/gm/artwork-health'&&request.method==='GET'){if(this.world().profiles?.[session.profile_key]?.admin!==true)return withCors(request,json({error:'GM only'},403),this.env);return withCors(request,json(artMediaHealth(this.sql)),this.env);}
+      if(path.startsWith('/api/art-bake/')&&request.method==='POST')return withCors(request,await uploadArtworkRender(request,session,this,path.slice(14),true),this.env);
       if(path.startsWith('/api/art-render/')&&request.method==='POST')return withCors(request,await uploadArtworkRender(request,session,this,path.slice(16)),this.env);
       if(path==='/api/art-media'&&request.method==='POST')return withCors(request,await uploadArtMedia(request,session,this),this.env);
       if(path.startsWith('/api/space-paint-raster/')&&request.method==='GET'){

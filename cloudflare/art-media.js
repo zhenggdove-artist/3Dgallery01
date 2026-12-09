@@ -1,6 +1,7 @@
 import {GIF_MAX_BYTES,validateArtworkGif} from '../src/shared/artwork-gif.js';
 import {validateArtworkBytes} from '../src/shared/artwork-media-format.js';
 import {RENDER_TYPES,RENDER_MAX,inspectRenderAsset} from '../src/shared/artwork-render-format.js';
+import {BAKE_MAX,inspectArtworkBake} from '../src/shared/artwork-bake-format.js';
 const MAX=32*1024*1024,CHUNK=512*1024,RENDER_QUOTA=256*1024*1024;
 export function initializeArtMedia(sql){sql.exec('CREATE TABLE IF NOT EXISTS art_media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_chunks (id TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id,part))');sql.exec('CREATE TABLE IF NOT EXISTS art_media_blobs (hash TEXT PRIMARY KEY, storage_id TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL)');sql.exec('CREATE TABLE IF NOT EXISTS art_media_links (id TEXT PRIMARY KEY, hash TEXT NOT NULL)');sql.exec('CREATE INDEX IF NOT EXISTS art_media_links_hash ON art_media_links(hash)');sql.exec('CREATE TABLE IF NOT EXISTS art_render_v1 (key TEXT PRIMARY KEY,size INTEGER NOT NULL,created_at INTEGER NOT NULL,sha256 TEXT)');if(!sql.exec('PRAGMA table_info(art_render_v1)').toArray().some(c=>c.name==='sha256'))sql.exec('ALTER TABLE art_render_v1 ADD COLUMN sha256 TEXT');}
 // Each upload keeps its own owner and media ID. Only immutable bytes are shared.
@@ -71,42 +72,45 @@ export function artworkRenderExists(sql,id){return artworkRenderInfo(sql,id).ren
 function deleteArtworkRenderIfLast(sql,id){
  const parent=renderParent(sql,id);if(!parent)return;
  if(parent.hash&&sql.exec('SELECT m.id FROM art_media m JOIN art_media_links l ON m.id=l.id WHERE m.owner=? AND l.hash=? AND m.id!=? LIMIT 1',parent.owner,parent.hash,id).toArray().length)return;
- sql.exec('DELETE FROM art_render_v1 WHERE key=?',parent.key);sql.exec('DELETE FROM art_media_chunks WHERE id=?','render-v1:'+parent.key);
+ for(const key of [parent.key,'native-bake-v1:'+parent.key]){sql.exec('DELETE FROM art_render_v1 WHERE key=?',key);sql.exec('DELETE FROM art_media_chunks WHERE id=?','render-v1:'+key);}
 }
-export function getArtworkRender(sql,id,request){
- const parent=renderParent(sql,id),meta=parent&&sql.exec('SELECT size FROM art_render_v1 WHERE key=?',parent.key).toArray()[0];
+export function getArtworkRender(sql,id,request,bake=false){
+ const parent=renderParent(sql,id),key=parent&&(bake?'native-bake-v1:'+parent.key:parent.key),meta=key&&sql.exec('SELECT size FROM art_render_v1 WHERE key=?',key).toArray()[0];
  if(!meta)return new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
  const headers={'Content-Type':'application/octet-stream','Cache-Control':'public,max-age=31536000,immutable','X-Content-Type-Options':'nosniff','Content-Length':String(meta.size)};
  if(request.method==='HEAD')return new Response(null,{headers});
  let part=0;
  const stream=new ReadableStream({pull(controller){
-  const row=sql.exec('SELECT data FROM art_media_chunks WHERE id=? AND part=?','render-v1:'+parent.key,part++).toArray()[0];
+  const row=sql.exec('SELECT data FROM art_media_chunks WHERE id=? AND part=?','render-v1:'+key,part++).toArray()[0];
   if(!row){controller.error(Error('Render asset chunk missing'));return;}
   controller.enqueue(new Uint8Array(row.data));if(part*CHUNK>=meta.size)controller.close();
  }});
  if(typeof FixedLengthStream==='function'){const fixed=new FixedLengthStream(meta.size);void stream.pipeTo(fixed.writable).catch(()=>{});return new Response(fixed.readable,{headers});}
  return new Response(stream,{headers});
 }
-export async function uploadArtworkRender(request,session,room,id){
+export async function uploadArtworkRender(request,session,room,id,bake=false){
  const parent=renderParent(room.sql,id),admin=room.world().profiles?.[session.profile_key]?.admin===true;
  if(!parent)return Response.json({error:'Original image missing'},{status:404});
  if(parent.owner!==session.profile_key&&!admin)return Response.json({error:'Original owner or GM only'},{status:403});
- if(artworkRenderExists(room.sql,id))return Response.json({ok:true,reused:true});
+ const key=bake?'native-bake-v1:'+parent.key:parent.key;
+ const exists=()=>!!room.sql.exec('SELECT size FROM art_render_v1 WHERE key=?',key).toArray()[0];
+ if(bake&&!/^(image\/(jpeg|png|webp)):[a-f0-9]{64}$/.test(parent.hash||''))return Response.json({error:'Original has no verified source hash'}, {status:409});
+ if(exists())return Response.json({ok:true,reused:true});
  if(!room.consumeRate('art-render:'+session.profile_key,admin?120:12,60000))return Response.json({error:'Render upload limit reached'},{status:429});
  const reader=request.body?.getReader();if(!reader)return Response.json({error:'Empty render asset'},{status:400});
  let size=0;const chunks=[];
- for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>RENDER_MAX){await reader.cancel();return Response.json({error:'Render asset too large'},{status:413});}chunks.push(value);}
+ for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>(bake?BAKE_MAX:RENDER_MAX)){await reader.cancel();return Response.json({error:'Render asset too large'},{status:413});}chunks.push(value);}
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}chunks.length=0;
- try{inspectRenderAsset(bytes);}catch(error){return Response.json({error:error.message},{status:400});}
+ try{if(bake)inspectArtworkBake(bytes,parent.hash.slice(parent.hash.lastIndexOf(':')+1));else inspectRenderAsset(bytes);}catch(error){return Response.json({error:error.message},{status:400});}
  const digest=await crypto.subtle.digest('SHA-256',bytes),sha256=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
  let result=200;
  room.ctx.storage.transactionSync(()=>{
   const current=renderParent(room.sql,id);if(!current||current.key!==parent.key){result=404;return;}
-  if(artworkRenderExists(room.sql,id))return;
+  if(exists())return;
   const used=Number(room.sql.exec('SELECT COALESCE(SUM(size),0) AS n FROM art_render_v1').toArray()[0].n);
   if(used+size>RENDER_QUOTA){result=413;return;}
-  for(let i=0;i<size;i+=CHUNK)room.sql.exec('INSERT INTO art_media_chunks VALUES(?,?,?)','render-v1:'+parent.key,i/CHUNK,bytes.slice(i,i+CHUNK));
-  room.sql.exec('INSERT INTO art_render_v1 (key,size,created_at,sha256) VALUES(?,?,?,?)',parent.key,size,Date.now(),sha256);
+  for(let i=0;i<size;i+=CHUNK)room.sql.exec('INSERT INTO art_media_chunks VALUES(?,?,?)','render-v1:'+key,i/CHUNK,bytes.slice(i,i+CHUNK));
+  room.sql.exec('INSERT INTO art_render_v1 (key,size,created_at,sha256) VALUES(?,?,?,?)',key,size,Date.now(),sha256);
  });
- return Response.json({ok:result===200,...(result===200?artworkRenderInfo(room.sql,id):{})},{status:result});
+ return Response.json({ok:result===200,...(result===200?(bake?{bakeV1:true}:artworkRenderInfo(room.sql,id)):{})},{status:result});
 }
