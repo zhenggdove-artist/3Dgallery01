@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {VISIBLE_ARTWORK_PRIORITY} from './native-artwork-load-queue.js';
-import {makeArtworkProxy} from './artwork-lod.js';
+import {makeArtworkProxy,compactArtworkLOD} from './artwork-lod.js';
 import {copyNativeMipTail,clearNativeMipCopyProbe,nativeMipTailSize,supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {staticLargeJPEG,staticJPEGKind} from './shared/static-artwork-jpeg.js';
 import {packColdLabelPixels,unpackColdLabelPixels,useStablePaintPixels} from './paint-texture-source.js';
@@ -83,7 +83,7 @@ export async function isStaticArtworkImage(blob,mime){
  return false;
 }
 export async function prepareOriginalImageSource(source,blob,mime,owner=null,lod=null){
- const image=source.data,w=lod?.width??image.width,h=lod?.height??image.height;
+ const image=source.data,w=lod?.width??image.width,h=lod?.height??image.height;if(lod)lod=compactArtworkLOD(lod);
  let eligible=false;
  const inspect=mime==='image/png'?isPlainOpaquePNG:mime==='image/jpeg'?isPlainOpaqueJPEG:mime==='image/webp'?isPlainOpaqueWebP:null;
  if(!lod&&!THREE.Cache.enabled&&w*h<=MAX_PIXELS&&inspect&&blob.size<=2*1024*1024){
@@ -233,22 +233,23 @@ export class LargeArtworkUploads{
   this.renderer.initTexture(t.texture);if(!this.uploadHealthy()||!await this.wait(this.renderer)||this.lost||member.removed||generation!==this.generation)return false;
   t.confirmed=true;t.generation=generation;this.selectMip(member,true);return true;
  }
- updateLOD(member,queue){
+ updateLOD(member,queue,visible=true){
   if(!member.lod)return false;
   const t=member.nativeMipTail;
   if(!t?.confirmed||t.generation!==this.generation||!this.renderer.properties.get(t.texture).__webglTexture){
-   if(!member.restoreJob&&!this.lost){const job=queue.enqueue(member,()=>this.restoreLODProxy(member),VISIBLE_ARTWORK_PRIORITY);member.restoreJob=job;job.catch(()=>{}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});}return false;
+   if(!visible)return true;
+   if(!member.restoreJob&&!this.lost&&performance.now()>=(member.proxyRetryAt||0)){const job=queue.enqueue(member,()=>this.restoreLODProxy(member),VISIBLE_ARTWORK_PRIORITY);member.restoreJob=job;job.then(ok=>{if(!ok)member.proxyRetryAt=performance.now()+1000;},()=>{member.proxyRetryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});}return false;
   }
   const near=!!member.liveLODNear?.();
   const full=near&&this.ready(member)&&member.lodFullGeneration===this.generation&&!member.restoreJob;
   this.selectMip(member,!full);
-  if(near&&!full){
+  if(near&&!full&&visible&&!member.restoreJob){
    this.observe(member,true,queue,{liveRank:()=>member.removed||!member.liveLODNear?.()?0:2,priority:2,mipChecked:true});
-  }else if(!near&&this.ready(member)&&!member.restoreJob){
+  }else if(!near&&this.ready(member)&&!member.restoreJob&&performance.now()>=(member.lodDemoteRetryAt||0)){
    // Distance transition only; never evict a shared original still needed
    // by another near owner. The retained proxy already covers every draw.
    const handle=this.renderer.properties.get(member.texture).__webglTexture,entry=this.budgetSnapshot().handles.get(handle);
-   if(entry&&this.evictHandle(entry,null,true))globalThis.templeIphoneDiag?.mark('image-lod-demoted',member.texture.id);
+   if(entry&&this.evictHandle(entry,null,true))globalThis.templeIphoneDiag?.mark('image-lod-demoted',member.texture.id);else member.lodDemoteRetryAt=performance.now()+500;
   }
   return true;
  }
