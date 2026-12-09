@@ -2,6 +2,7 @@ import {translateUi,uiLanguage} from './ui-language.js';
 import * as THREE from 'three';
 import {COLLECTOR_RADIUS} from './shared/collector.js';
 import {attachOutfit} from './reletter/outfit-model.js';
+import {snapshotLabelTexture} from './paint-texture-source.js';
 
 // Visual enlargement only: the server's Collector trade/defence radius is unchanged.
 const COLLECTOR_VISUAL_SCALE=2;
@@ -37,7 +38,8 @@ function collectorLabel(){
  ctx.strokeText(caption,160,44);
  ctx.fillStyle='#a74cff';ctx.shadowColor='#7f33de';ctx.shadowBlur=11;
  ctx.fillText(caption,160,44);
- const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+ // Preserve authored pixels and sampler; Apple touch must not depend on a live Canvas2D backing store.
+ const texture=snapshotLabelTexture(THREE,canvas);texture.colorSpace=THREE.SRGBColorSpace;
  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));
  sprite.scale.set(2.85*1.5,.75*1.5,1);sprite.renderOrder=20;return sprite;
 }
@@ -178,6 +180,9 @@ export class CollectorView{
    if(!this.root?.visible||now>=this.speechUntil){
     this.speech.remove();this.speech=null;
    }else if(camera){
+    // Logic runs before world submission, so lookAt/position may have changed
+    // without refreshing matrixWorldInverse. Project against the current pose.
+    camera.updateWorldMatrix(true,false);
     this.speechPosition.set(
      this.root.position.x,
      this.root.position.y+Math.max(3.4,(this.root.userData.chatHeadY||2.8)*COLLECTOR_VISUAL_SCALE+1.25),
@@ -201,7 +206,7 @@ export class CollectorView{
    }else tracer.mesh.material.opacity=.92*Math.max(0,(tracer.until-now)/230);
   }
   if(!this.root?.visible)return;
-  if(this.labelLanguage!==uiLanguage()){const old=this.label,next=collectorLabel();next.position.copy(old.position);this.root.add(next);old.removeFromParent();old.material.map.dispose();old.material.dispose();this.label=next;this.labelLanguage=uiLanguage();}
+  if(this.labelLanguage!==uiLanguage()){const old=this.label,next=collectorLabel();next.position.copy(old.position);this.root.add(next);old.removeFromParent();const texture=old.material.map,image=texture.image;texture.dispose();if(texture.isCanvasTexture&&image)image.width=image.height=0;else if(texture.isDataTexture&&image)image.data=null;old.material.dispose();this.label=next;this.labelLanguage=uiLanguage();}
   // High-frequency flicker over a slow neon pulse; no animation allocations.
   if(this.label)this.label.material.opacity=Math.min(1,Math.max(.3,
    .69+.23*Math.sin(time*5.2)+.11*Math.sin(time*29)*Math.sin(time*8.1)));
