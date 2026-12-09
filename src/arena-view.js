@@ -3,7 +3,7 @@ import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue,STATIC_INSTALL_PRIORITY} from './native-artwork-load-queue.js';
 import {createMipDemandSnapshot,createRegionalMipSnapshot,nativeMipDemand,classifyArtworkDepth} from './artwork-mip-demand.js';
-import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
+import {supportsNativeMipTail,exactImplicitMipLevel,nativeArtworkMipLevel,installNativeMipMaterial} from './artwork-native-mip-pages.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
 import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
@@ -97,7 +97,7 @@ export function artworkDepthInRegion(root,depth,anchor,distance){
 }
 export class TempleArena{
   constructor(scene,renderer){
-    this.scene=scene;this.renderer=renderer;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,overflowWorkingSetBytes:96*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members),verifiedSavings:()=>this.outerCity?.signPixelSavings()||0,verifiedBufferSavings:()=>(this.outerCity?.wallAttributeSavings()||0)+(this.islandEnemies?.immutableAttributeSavings()||0)}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
+    this.scene=scene;this.renderer=renderer;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,overflowWorkingSetBytes:96*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members),verifiedSavings:()=>this.outerCity?.signPixelSavings()||0,verifiedBufferSavings:()=>(this.outerCity?.wallAttributeSavings()||0)+(this.islandEnemies?.immutableAttributeSavings()||0)}):null;if(this.largeArtworkUploads)this.largeArtworkUploads.npotResearch=globalThis.__TEMPLE_CI_NPOT_RESEARCH__===true;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
     this.heartDrops=new Map();this.artworks=new Map();this.localArtworkFlights=new Map();this.coinMesh=null;this.dropMesh=null;this.dropIds=[];this.dropCoinFlights=[];this.coinFlights=new Map();this.pickupPreviews=new PickupPreviewLedger(entry=>this.cancelPickupPreview(entry));this.structureGroup=new THREE.Group();this.structureGroup.name='Persistent structures';scene.add(this.structureGroup);this.plantGroup=new THREE.Group();this.plantGroup.name='Permanent message plants';scene.add(this.plantGroup);
     this.mixers=[];this.lightPool=[];this.lastLightUpdate=0;this.stairs=[];this.shared={};this.monster=null;this.monsterMixer=null;this.throwClones=[];this.buildPreview=null;this.debrisBursts=[];this.collapsingShells=[];this.destroyedEffects=new Set();this.structureHitTimes=new Map();this.seenStructureHits=new Set();this.presentation=new ReletterPresentation(scene);this.grass=null;this.defaultLayout={};this.adventure=new AdventureView(scene,id=>this.pickupPreviews.has('pickup-drop',id));this.islandEnemies=new IslandEnemies(scene);
   }
@@ -459,8 +459,9 @@ export class TempleArena{
    // Animated media, nonintegral mip footprints and anisotropic maps retain
    // the original path. Alpha depth geometry is preserved exactly.
    if(supportsNativeMipTail(this.renderer,image.texture)){
-    const dim=originalArtworkDimensions(image.texture),level=dim&&exactImplicitMipLevel(dim.width,dim.height);
+    const dim=originalArtworkDimensions(image.texture),level=dim&&nativeArtworkMipLevel(dim.width,dim.height,this.largeArtworkUploads.npotResearch);
     if(level){image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
+     if(!exactImplicitMipLevel(dim.width,dim.height)){image.nativeMipGradient={value:new THREE.Vector3(1,1,0)};for(const mat of image.nativeMipMaterials)installNativeMipMaterial(mat,image.nativeMipGradient);}
      const demands=[null,...Array.from({length:level},(_,i)=>createMipDemandSnapshot(depth,dim.width,dim.height,i+1,image.texture.anisotropy))];
      image.liveMipDemand=(l=image.nativeMipTail?.level||level)=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&!!demands[l]?.(residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height);
      image.liveMipRejection=()=>{const report={};if(this.artworkCamera)nativeMipDemand(depth,residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,image.nativeMipTail?.level||level,image.texture.anisotropy,report);return report;};

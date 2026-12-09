@@ -328,6 +328,9 @@ jobs:
       - if: always()
         name: V326 exact native mip world rotations (independent, no change to NPOT stress assertions)
         run: node tests/v306-gameplay-comparison.mjs ${{ matrix.engine }} --native-tail-route
+      - if: always()
+        name: V336 candidate NPOT rotation route (never enabled in production)
+        run: node tests/v306-gameplay-comparison.mjs ${{ matrix.engine }} --npot-tail-candidate
       - if: failure()
         run: |
           cat /tmp/temple-v306-worker.log || true
@@ -368,3 +371,6 @@ jobs:
         run: node tests/v331-city-color-browser.mjs ${{ matrix.engine }}
       - name: V335 offline bake worker native decoder parity (not enabled live)
         run: node tests/v335-artwork-bake-browser.mjs ${{ matrix.engine }}
+      - if: always()
+        name: V336 strict NPOT original-implicit visual acceptance
+        run: node tests/v328-npot-sampler-browser.mjs ${{ matrix.engine }} --strict-npot
