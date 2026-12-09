@@ -25,3 +25,20 @@ test('V329 vector certificate preserves affine result and captures rotated UV fo
  assert.equal(triangleMipLowerBound([0,0,1,0,0,100,0,1,1600,0,0,100,1,0,1600]),16);
  assert.ok(Math.abs(triangleMipLowerBound([0,0,1,0,0,100,0,1,1600*c,1600*c,0,100,1,-1600*c,1600*c])-16)<1e-10);
 });
+
+test('V329 offscreen vertices no longer force an unnecessarily fine mip when viewport footprint proves safety',()=>{
+ // q increases from 1 to 10 towards a remote vertex at x=1000. The
+ // perspective derivative in the visible viewport is much larger.
+ const v=[0,0,1,0,0,1000,0,10,16000,0,0,100,1,0,1600];
+ assert.ok(triangleMipLowerBound(v,2,100,100)>triangleMipLowerBound(v));
+ // Do not loosen the actual projected footprint for a triangle entirely
+ // inside the guarded viewport.
+ const inside=[10,10,1,0,0,80,10,1,1120,0,10,80,1,0,1120];
+ assert.equal(triangleMipLowerBound(inside,2,100,100),triangleMipLowerBound(inside));
+});
+
+test('V329 island cache keeps the exact model and animations but does not retain unused loader parser',async()=>{
+ const {retainIslandAsset}=await import('../src/reletter/island-actors.js');
+ const scene=new T.Group(),animations=[new T.AnimationClip('Idle',1,[])],asset={scene,animations,parser:{cache:new ArrayBuffer(1024)},scenes:[scene,new T.Group()]};
+ const retained=retainIslandAsset(asset);assert.equal(retained.scene,scene);assert.equal(retained.animations,animations);assert.equal('parser' in retained,false);assert.equal('scenes' in retained,false);
+});

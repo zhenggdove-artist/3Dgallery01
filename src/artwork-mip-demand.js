@@ -12,7 +12,7 @@ function segmentNorm(x,y,dx,dy,lo,hi){
  const d=dx*dx+dy*dy,t=d>0?Math.max(lo,Math.min(hi,-(x*dx+y*dy)/d)):lo;
  return Math.hypot(x+t*dx,y+t*dy);
 }
-export function triangleMipLowerBound(v,guard=2){
+export function triangleMipLowerBound(v,guard=2,width=Infinity,height=Infinity){
  // Interleaved projected x, y, reciprocal clip w, u*width/w, v*height/w.
  const [x0,y0,q0,u0,v0,x1,y1,q1,u1,v1,x2,y2,q2,u2,v2]=v;
  const ax=x1-x0,ay=y1-y0,bx=x2-x0,by=y2-y0,det=ax*by-ay*bx;
@@ -20,11 +20,23 @@ export function triangleMipLowerBound(v,guard=2){
  const qx=((q1-q0)*by-(q2-q0)*ay)/det,qy=(ax*(q2-q0)-bx*(q1-q0))/det;
  const ux=((u1-u0)*by-(u2-u0)*ay)/det,uy=(ax*(u2-u0)-bx*(u1-u0))/det;
  const vx=((v1-v0)*by-(v2-v0)*ay)/det,vy=(ax*(v2-v0)-bx*(v1-v0))/det;
- const qpad=guard*(Math.abs(qx)+Math.abs(qy)),maxQ=Math.max(q0,q1,q2)+qpad;
- if(Math.min(q0,q1,q2)-qpad<=0||!Number.isFinite(maxQ))return 0;
+ const qpad=guard*(Math.abs(qx)+Math.abs(qy));
+ let maxQ=Math.max(q0,q1,q2)+qpad,minQ=Math.min(q0,q1,q2)-qpad;
+ let loX=Math.min(0,ax,bx)-guard,hiX=Math.max(0,ax,bx)+guard,loY=Math.min(0,ay,by)-guard,hiY=Math.max(0,ay,by)+guard;
+ // A derivative helper lane can extend past the edge of the viewport, but
+ // not to an arbitrarily distant offscreen vertex. Intersect two conservative
+ // envelopes, retaining an additional guard for rasterization precision.
+ if(Number.isFinite(width)&&Number.isFinite(height)){
+  loX=Math.max(loX,-2*guard-x0);hiX=Math.min(hiX,width+2*guard-x0);
+  loY=Math.max(loY,-2*guard-y0);hiY=Math.min(hiY,height+2*guard-y0);
+  if(loX>hiX||loY>hiY)return 0;
+  maxQ=Math.min(maxQ,q0+Math.max(qx*loX,qx*hiX)+Math.max(qy*loY,qy*hiY));
+  minQ=Math.max(minQ,q0+Math.min(qx*loX,qx*hiX)+Math.min(qy*loY,qy*hiY));
+ }
+ if(minQ<=0||!Number.isFinite(maxQ))return 0;
  const uxY=ux*qy-uy*qx,vxY=vx*qy-vy*qx;
- const dx=segmentNorm(ux*q0-u0*qx,vx*q0-v0*qx,uxY,vxY,Math.min(0,ay,by)-guard,Math.max(0,ay,by)+guard);
- const dy=segmentNorm(uy*q0-u0*qy,vy*q0-v0*qy,-uxY,-vxY,Math.min(0,ax,bx)-guard,Math.max(0,ax,bx)+guard);
+ const dx=segmentNorm(ux*q0-u0*qx,vx*q0-v0*qx,uxY,vxY,loY,hiY);
+ const dy=segmentNorm(uy*q0-u0*qy,vy*q0-v0*qy,-uxY,-vxY,loX,hiX);
  const bound=Math.max(dx,dy)/(maxQ*maxQ);
  return Number.isFinite(bound)?bound:0;
 }
@@ -70,7 +82,7 @@ export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,i
     const front=det*Math.sign(detWorld)>0;if(side===T.FrontSide?!front:front)continue;
    }
    tested=true;
-   const bound=triangleMipLowerBound(corners);if(bound<required)return reject(4,partIndex,bound);
+   const bound=triangleMipLowerBound(corners,2,screenWidth,screenHeight);if(bound<required)return reject(4,partIndex,bound);
   }
  }
  if(report)Object.assign(report,{reason:tested?0:5,part:-1,bound:0});return tested;
