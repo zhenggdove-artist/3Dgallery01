@@ -1,5 +1,6 @@
 import {readArtworkPrefix} from './artwork-prepared-preview.js';
 import {prepareEncodedArtworkOnce} from './artwork-upload-task.js';
+import {publishArtworkBake} from './artwork-bake.js';
 import {deduplicateGLB} from './shared/artwork-media-format.js';
 import {loadArtworkVideo} from './artwork-surface.js';
 import * as THREE from 'three';
@@ -62,7 +63,9 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024}={}){
  const expected=new Uint8Array(await blob.slice(0,32).arrayBuffer()),sample=await readArtworkPrefix(verify,expected.length);
  if(sample.length<expected.length||!expected.every((v,i)=>sample[i]===v))throw Error('Backend artwork bytes failed readback verification');
  if((verify.headers.get('Content-Type')||'').split(';')[0]!==media.type)throw Error('Backend returned the wrong media format');
- // V310: upload validation/storage stays identical to V308. The explicit
- // desktop GM migration compiles derivatives outside the normal upload path.
+ // The original is already safely stored. Desktop-only bounded baking;
+ // mobile/unsupported devices retain the original without another decoder.
+ // A failed candidate must never reject a valid artwork upload.
+ if(media.sha256&&['image/jpeg','image/png','image/webp'].includes(blob.type)){const baked=await publishArtworkBake(network,media.id,blob,media.sha256);globalThis.templeIphoneDiag?.mark('artwork-offline-bake',Number(baked));}
  return {title,mediaId:media.id,mediaType:media.type,mediaSize:media.size};
 }

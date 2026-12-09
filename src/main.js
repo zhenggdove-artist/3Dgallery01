@@ -1,8 +1,7 @@
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {installGeometryCapture} from './geometry-capture.js';
-import {prepareGalleryMedia,artworkRenderAliases} from './artwork-media-cache.js';
-import {artworkCompressionRequested,supportsArtworkRender,retireIdleArtworkRenderLoader} from './artwork-render-texture.js';
-import {migrateArtworkRenders} from './artwork-render-compiler.js';
+import {prepareGalleryMedia} from './artwork-media-cache.js';
+import {migrateArtworkBakes} from './artwork-bake.js';
 import {installManagedShaderCompilation} from './managed-shader-compilation.js';
 import {applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphicsQuality} from './graphics-quality.js';
 import {bindPlayerSocial} from './player-social.js';
@@ -387,20 +386,19 @@ async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.9
    }
    if(lastFailure)throw lastFailure;
    let detail='';
-   arena.artworkRenderEnabled=artworkCompressionRequested(location.search)&&supportsArtworkRender(renderer);
-   arena.renderAssetAvailability=new Map(manifest.artworks.map(a=>[a.mediaId,a.renderV1===true]));
-   iphoneDiag?.mark('gallery-render-mode',Number(arena.artworkRenderEnabled),manifest.artworks.length,manifest.artworks.filter(a=>a.renderV1===true).length);
-   arena.renderAssetHashes=new Map(manifest.artworks.filter(a=>/^[a-f0-9]{64}$/.test(a.renderHash||'')).map(a=>[a.mediaId,a.renderHash]));
-   arena.renderAssetAliases=artworkRenderAliases(manifest.artworks);
+   // One live native renderer. Legacy KTX2 is retained only as research;
+   // offline baked candidates are not sampled until independently certified.
+   arena.artworkRenderEnabled=false;
+   iphoneDiag?.mark('gallery-render-mode',0,manifest.artworks.length,0);
    const result=await prepareGalleryMedia(manifest.artworks,network.base,(done,total,active,failed,error)=>{
     progress=Math.max(progress,start+(end-start)*done/Math.max(1,total));detail=error||detail;
     ui.setLoading(progress,`Artworks downloaded ${done}/${total} · Downloading ${active}${failed?' · Failed '+failed:''}`);
-   },undefined,undefined,{compressed:arena.artworkRenderEnabled});
+   });
    timings.galleryMedia=result;
    if(result.failed)throw Error(`Artworks downloaded ${result.cached}/${result.total} · Downloading 0 · Failed ${result.failed}${detail?' · '+detail:''}`);
    // Apple/mobile must not keep the entire decoded gallery resident while
    // Google's popup and account handoff allocate browser resources.
-   if(encodedOnly&&arena.largeArtworkUploads&&!arena.artworkRenderEnabled){timings.nativeMipPrewarm=await arena.prepareNativeMipGallery(manifest.artworks,network.base,(done,total)=>ui.setLoading(end,`Preparing native artwork textures ${done}/${total}`));}
+   if(encodedOnly&&arena.largeArtworkUploads){timings.nativeMipPrewarm=await arena.prepareNativeMipGallery(manifest.artworks,network.base,(done,total)=>ui.setLoading(end,`Preparing native artwork textures ${done}/${total}`));}
    if(encodedOnly){retry.hidden=true;return;}
    // Desktop retains the V299 render-preparation path. Built-in images are
    // already prepared by boot on all platforms.
@@ -1599,8 +1597,8 @@ window.templeCompileExistingArtworks=()=>{
  if(!joined||!roomSceneReady||!gmEditingEnabled(self?.profile)||coarse)throw Error('Desktop GM session required');
  if(renderMigration)return renderMigration;
  renderMigrationStatus('Checking saved artwork assets…',true);
- const status=p=>'Compressed '+p.completed+' · Existing '+p.skipped+' · Original retained '+p.failed+' · Total '+p.total;
- renderMigration=migrateArtworkRenders(network,world.customArtworks,p=>renderMigrationStatus(status(p),true)).then(p=>{renderMigrationStatus(status(p)+' · Re-enter to use new assets',false);return p;},error=>{renderMigrationStatus(String(error.message||error),false);throw error;}).finally(()=>{renderMigration=null;});return renderMigration;
+ const status=p=>'Baked candidates '+p.completed+' · Existing '+p.skipped+' · Original retained '+p.failed+' · Total '+p.total;
+ renderMigration=migrateArtworkBakes(network,world.customArtworks,p=>renderMigrationStatus(status(p),true)).then(p=>{renderMigrationStatus(status(p)+' · Native rendering retained until parity certification',false);return p;},error=>{renderMigrationStatus(String(error.message||error),false);throw error;}).finally(()=>{renderMigration=null;});return renderMigration;
 };
 ui.addEventListener('gm-compile-artwork-renders',()=>{try{window.templeCompileExistingArtworks().catch(error=>ui.toast(error.message));}catch(error){ui.toast(error.message);}});
 const gpuFrames=new GPUFrameQueue(renderer.getContext(),coarse,2,()=>performance.now(),{onStall:requestGpuRecovery});
@@ -1691,7 +1689,7 @@ function runRenderMaintenanceWork(deadline){
  }
  if(renderMemory.poolScan)renderMemory.advancePoolScan(ample&&deadline.timeRemaining()>=2?64:16);
  if(ample&&deadline.timeRemaining()>=4&&gpuFrames.pending.length<gpuFrames.limit&&(detailRequested||now-lastNativeSweepAt>=5000)){
-  lastNativeSweepAt=now;arena.releaseIdleModelDecoder();if(arena.artworkRenderEnabled)retireIdleArtworkRenderLoader(renderer,now);arena.retireUnusedBuildTextures(renderMemory);
+  lastNativeSweepAt=now;arena.releaseIdleModelDecoder();arena.retireUnusedBuildTextures(renderMemory);
   if(detailRequested){renderMemory.sweepPools(vfx.idlePoolGroups().concat(statusVisuals.idlePoolGroups()),now,scene,true,Infinity);detailRequested=false;}
  }
  if(ample&&deadline.timeRemaining()>=2&&gpuFrames.pending.length<gpuFrames.limit){renderMemory.advanceAccounting();if(profileRender&&deadline.timeRemaining()>=2)recordRenderHealth(now);}

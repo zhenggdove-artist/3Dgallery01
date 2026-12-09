@@ -366,3 +366,5 @@ jobs:
         run: node tests/v331-virtual-page-browser.mjs ${{ matrix.engine }}
       - name: V331 city exact color dictionary framebuffer parity
         run: node tests/v331-city-color-browser.mjs ${{ matrix.engine }}
+      - name: V335 offline bake worker native decoder parity (not enabled live)
+        run: node tests/v335-artwork-bake-browser.mjs ${{ matrix.engine }}
