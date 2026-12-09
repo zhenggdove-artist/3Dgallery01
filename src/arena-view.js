@@ -2,6 +2,8 @@ import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue} from './native-artwork-load-queue.js';
+import {nativeMipDemand} from './artwork-mip-demand.js';
+import {installNativeMipMaterial,supportsNativeMipTail} from './artwork-native-mip-pages.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
 import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
@@ -439,6 +441,13 @@ export class TempleArena{
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
    image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible)return 0;const v=residencyView(this.artworkCamera,75);return artworkDepthVisible(root,depth,v.frustum)?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
    image.liveRegion=()=>!image.removed&&root.visible&&!!this.artworkCamera&&artworkDepthInRegion(root,depth,this.artworkResidencyAnchor?.()||this.artworkCamera.position,Math.min(this.artworkCamera.far,75));
+   // Initially opt in only native static JPEG maps with the original 1x
+   // sampler and simple exact depth geometry. All other media stay unchanged.
+   if(root.userData.record?.mime==='image/jpeg'&&supportsNativeMipTail(this.renderer,image.texture)){
+    const dim=originalArtworkDimensions(image.texture),gradient={value:new THREE.Vector3(1,1,0)};
+    if(dim){image.nativeMipGradient=gradient;image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];for(const material of image.nativeMipMaterials)installNativeMipMaterial(material,gradient);
+     image.liveMipDemand=()=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&nativeMipDemand(depth,residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,2);}
+   }
    // Actual camera draw, not every visibility test. Retain any authored
    // hook, and do not count offscreen shader warmups as camera use.
    for(const part of [depth.front,depth.back,depth.side]){const previous=part.onBeforeRender;part.onBeforeRender=(renderer,scene,camera,...args)=>{previous?.call(part,renderer,scene,camera,...args);if(camera===this.artworkCamera&&!image.removed)image.largeOwner.used(image);};}
@@ -829,6 +838,10 @@ export class TempleArena{
      const uploads=this.largeArtworkUploads,queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
      if(far&&uploads.inRegion(image))far=false;
      uploads.observeCold(image,far,now,manager,queue,()=>artworkImageResidency.get(root)===image&&!root.userData.editing&&!uploads.inRegion(image)&&artworkDepthFar(root,p,residencyView(this.artworkCamera,75)));
+     // Choose the exact sampled mip chain before any world submission.
+     // Never wake an original map when its retained native tail suffices.
+     if(image.nativeMipMaterials&&root.visible&&p&&artworkDepthVisible(root,p,view.frustum)&&uploads.useNativeMip(image))continue;
+     if(image.nativeMipMaterials)uploads.selectMip(image,false);
      if(uploads.needsVisibility(image)&&root.visible&&p){
       const needed=image.visibilityNeeded??=()=>artworkImageResidency.get(root)===image&&root.visible&&(root.userData.editing||uploads.inRegion(image)||artworkDepthVisible(root,p,residencyView(this.artworkCamera,75).artworkGuardFrustum));
       if(artworkDepthVisible(root,p,view.frustum)){if(!uploads.observe(image,true,queue,{needed,priority:2}))ready=false;}

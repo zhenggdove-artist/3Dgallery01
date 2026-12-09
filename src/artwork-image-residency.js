@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {VISIBLE_ARTWORK_PRIORITY} from './native-artwork-load-queue.js';
+import {createNativeMipTail,nativeMipTailSize,supportsNativeMipTail} from './artwork-native-mip-pages.js';
 import {staticLargeJPEG,staticJPEGKind} from './shared/static-artwork-jpeg.js';
 import {packColdLabelPixels,unpackColdLabelPixels,useStablePaintPixels} from './paint-texture-source.js';
 // Native decoding remains authoritative. Plain 8-bit PNG and unprofiled
@@ -102,7 +103,7 @@ export function registerOriginalImageMember(member,owner=undefined){
 }
 export function removeOriginalImageMember(member){
  if(!member)return;const state=sources.get(member.texture.source);if(!state)return;
- state.members.delete(member);state.owner?.members.delete(member);if(state.owner)state.owner.regionFitUntil=0;state.revision++;member.removed=true;
+ state.owner?.dropMipTail(member);state.members.delete(member);state.owner?.members.delete(member);if(state.owner)state.owner.regionFitUntil=0;state.revision++;member.removed=true;
  if(member.texture.onUpdate===member.uploadHook)member.texture.onUpdate=member.originalUpdate;
  if(state.owner&&state.members.size&&state.members.values().next().value.texture.source.data)state.owner.pending.add(member.texture.source);
 }
@@ -133,7 +134,7 @@ export async function ensureOriginalImageSource(source,{reserved=false}={}){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;}
+ constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
@@ -167,6 +168,42 @@ export class LargeArtworkUploads{
  // A turn may change the urgent rank, but not which neighbourhood owns a map.
  inRegion(member){try{return !!member.liveRegion?.();}catch{return false;}}
  visibility(member){try{return Math.max(member.liveVisibility?.()??2,this.inRegion(member)?1:0);}catch{return 2;}}
+ // Full-level eviction must respect current sampling demand, not just
+ // frustum visibility. A validated tail can stand in for full levels only
+ // when the current projection cannot sample any omitted mip.
+ mipUsable(member){const t=member.nativeMipTail;return !!t&&!this.lost&&t.generation===this.generation&&!!this.renderer.properties.get(t.texture).__webglTexture&&!!member.liveMipDemand?.();}
+ fullVisibility(member){const rank=this.visibility(member);return rank===2&&this.mipUsable(member)?1:rank;}
+ selectMip(member,useTail){
+  const t=useTail&&member.nativeMipTail,texture=t?t.texture:member.texture;
+  if(member.nativeMipSelected===texture)return;
+  member.nativeMipSelected=texture;
+  member.nativeMipGradient?.value.set(t?t.gradientX:1,t?t.gradientY:1,t?1:0);
+  for(const material of member.nativeMipMaterials||[])material.map=texture;
+ }
+ useNativeMip(member){
+  if(this.mipUsable(member)){if(member.nativeMipSelected!==member.nativeMipTail.texture){this.nativeMipHits++;globalThis.templeIphoneDiag?.mark('image-native-mip-hit',member.texture.id,this.nativeMipHits,this.nativeMipBytes);}this.selectMip(member,true);return true;}
+  this.selectMip(member,false);return false;
+ }
+ dropMipTail(member){
+  this.selectMip(member,false);
+  const t=member.nativeMipTail;if(!t)return;member.nativeMipTail=null;
+  this.nativeMipBytes=Math.max(0,this.nativeMipBytes-t.bytes);t.texture.dispose();this.regionFitUntil=0;
+ }
+ mipReserve(member,state){
+  if(!member.nativeMipMaterials||member.nativeMipTail||member.nativeMipFailed||!supportsNativeMipTail(this.renderer,member.texture))return 0;
+  const size=nativeMipTailSize(state.width,state.height);
+  return this.nativeMipBytes+size.bytes<=this.nativeMipCap?size.bytes:0;
+ }
+ async prepareMipTail(member,state,generation){
+  const bytes=this.mipReserve(member,state);if(!bytes||!this.ready(member)||this.lost)return;
+  // Stay inside the same admission envelope. No new headroom is invented.
+  if(this.budgetSnapshot().bytes+bytes>this.lastLimit)return;
+  const start=this.clock(),tail=createNativeMipTail(this.renderer,member.texture,state.width,state.height);
+  if(!tail){member.nativeMipFailed=true;return;}
+  if(!await this.wait(this.renderer)||this.lost||generation!==this.generation||member.removed||state.released){tail.texture.dispose();return;}
+  tail.generation=generation;member.nativeMipTail=tail;this.nativeMipBytes+=tail.bytes;this.regionFitUntil=0;
+  globalThis.templeIphoneDiag?.mark('image-native-mip-ready',member.texture.id,tail.bytes,this.nativeMipBytes,this.clock()-start);
+ }
  // Only expand speculative warming to the entire neighbourhood when its
  // conservative original-pixel demand AND one native staging allocation fit
  // the last verified admission envelope. The actual upload still rechecks
@@ -179,8 +216,8 @@ export class LargeArtworkUploads{
   for(const m of this.members){
    if(m.removed||!this.inRegion(m)||seen.has(m.texture))continue;
    const state=sources.get(m.texture.source);if(!state||state.released)continue;
-   seen.add(m.texture);bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
-   if(!this.ready(m))maxDecode=Math.max(maxDecode,state.width*state.height*4);
+   seen.add(m.texture);bytes+=m.nativeMipTail?.bytes??rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
+   if(!m.nativeMipTail&&!this.ready(m))maxDecode=Math.max(maxDecode,state.width*state.height*4);
   }
   const overflow=this.lastExternal+this.lastNative>=this.peakBudgetBytes;
   const credit=overflow?Math.min(Math.floor(Math.max(0,Number(this.verifiedSavings())||0)/2),32*1024*1024):Infinity;
@@ -192,15 +229,15 @@ export class LargeArtworkUploads{
  budgetSnapshot(){
   const handles=new Map();let bytes=0;
   for(const m of this.members){if(m.removed||this.lost)continue;const s=sources.get(m.texture.source);if(!s)continue;const handle=this.renderer.properties.get(m.texture).__webglTexture;if(!handle)continue;let e=handles.get(handle);if(!e){e={members:[],bytes:rgba8TextureBytes(s.width,s.height,m.texture.generateMipmaps)};handles.set(handle,e);bytes+=e.bytes;}e.members.push(m);}
-  return {bytes,handles};
+  return {bytes:bytes+this.nativeMipBytes,handles};
  }
  // Dispose a complete unneeded GPU handle only if every sharing member is
  // reconstructible and outside the live camera. GL deletion is ordered by
  // WebGL; existing upload fences remain authoritative for new pixels.
  evictHandle(entry,target,allowGuard=false){
-  if(this.lost||THREE.Cache.enabled||entry.members.some(m=>{const s=sources.get(m.texture.source);return m===target||m.removed||!m.liveVisibility||this.visibility(m)>(allowGuard?1:0)||!s||s.released||s.unsafe||s.pins||s.decode||m.restoreJob||!this.ready(m);}))return false;
+  if(this.lost||THREE.Cache.enabled||entry.members.some(m=>{const s=sources.get(m.texture.source);return m===target||m.removed||!m.liveVisibility||this.fullVisibility(m)>(allowGuard?1:0)||!s||s.released||s.unsafe||s.pins||s.decode||m.restoreJob||!this.ready(m);}))return false;
   const affected=new Set(),textures=new Set();
-  for(const m of entry.members){const s=sources.get(m.texture.source);if(!textures.has(m.texture)){textures.add(m.texture);m.texture.dispose();}m.dormant=true;m.gpuGeneration=-1;m.observedGeneration=-1;s.revision++;affected.add(m.texture.source);}
+  for(const m of entry.members){const s=sources.get(m.texture.source);if(this.mipUsable(m))this.selectMip(m,true);if(!textures.has(m.texture)){textures.add(m.texture);m.texture.dispose();}m.dormant=true;m.gpuGeneration=-1;m.observedGeneration=-1;s.revision++;affected.add(m.texture.source);}
   for(const source of affected){const s=sources.get(source);this.confirmed.delete(source);this.pending.delete(source);if(source.data&&[...s.members].every(m=>m.removed||m.dormant)){const image=source.data;source.data=null;disposeNativeImage(image);}else if(source.data)this.pending.add(source);}
   this.noteRetirement();this.pressureEvictions++;this.pressureBytes+=entry.bytes;if(entry.members.some(m=>this.recent(m)))this.recentEvictions++;
   globalThis.templeIphoneDiag?.mark('image-gpu-pressure-retired',entry.bytes,entry.members.length,this.pressureEvictions,entry.members[0]?.texture.id??-1);
@@ -239,7 +276,7 @@ export class LargeArtworkUploads{
   // resident texture, even one which is currently behind the camera.
   if(speculative){this.pressureDeferrals++;return false;}
   const now=this.clock();
-  const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.visibility(m))),regional:e.members.some(m=>this.inRegion(m)),recent:e.members.some(m=>this.recent(m,now)),last:Math.max(...e.members.map(m=>m.lastUsedAt??-Infinity))})).filter(x=>x.rank<2)
+  const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.fullVisibility(m))),regional:e.members.some(m=>this.inRegion(m)),recent:e.members.some(m=>this.recent(m,now)),last:Math.max(...e.members.map(m=>m.lastUsedAt??-Infinity))})).filter(x=>x.rank<2)
    .sort((a,b)=>Number(a.regional)-Number(b.regional)||Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
   for(const {e,rank,recent,regional} of candidates){
    if(projected<=limit)break;
@@ -263,14 +300,14 @@ export class LargeArtworkUploads{
  async beforeDecode(width=0,height=0){const known=Number.isSafeInteger(width)&&Number.isSafeInteger(height)&&width>0&&height>0&&Number.isSafeInteger(width*height*4);if(known)this.makeRoom(null,0,false,width*height*4);else this.makeRoom(null,48*1024*1024,false);return this.waitForRetirements();}
  pressureSnapshot(){return [this.budgetSnapshot().bytes,this.budgetBytes,this.pressureEvictions,this.pressureBytes,this.pressureDeferrals,this.pressureOverages,this.recentEvictions,this.retirementFences,Math.round(this.retirementWaitMs),this.restoreHits,this.restoreMisses];}
  end(){this.observing=false;}
- invalidate(lost){this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
+ invalidate(lost){for(const m of this.members){this.dropMipTail(m);m.nativeMipFailed=false;}this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
  async upload(member,{speculative=false}={}){
   if(!largeArtworkMember(member)||member.removed)return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
   const diag=globalThis.templeIphoneDiag,started=diag?this.clock():0;
   // A certified resident texture is already valid; another fence does no work.
   if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision)){this.restoreHits++;return true;}
-  if(!this.ready(member)&&!this.makeRoom(member,rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),speculative,source.data?0:state.width*state.height*4))return false;
+  if(!this.ready(member)){const full=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),tail=this.mipReserve(member,state),decode=source.data?0:state.width*state.height*4;if(!this.makeRoom(member,full+tail,speculative,decode)&&(!tail||!this.makeRoom(member,full,speculative,decode)))return false;}
   const unpin=pinOriginalImageSource(source);
   const admitted=diag?this.clock():0;
   let decodeMs=0,retireMs=0,uploadMs=0;
@@ -282,6 +319,7 @@ export class LargeArtworkUploads{
    const revision=state.revision,fenceStarted=diag?this.clock():0;
    if(!await this.wait(this.renderer)||generation!==this.generation||member.removed||state.released||!this.ready(member))return false;
    diag?.mark('image-restore-stage-ms',member.texture.id,Number(speculative),admitted-started,retireMs,decodeMs,uploadMs,this.clock()-fenceStarted,this.clock()-started,state.width,state.height);
+   await this.prepareMipTail(member,state,generation);if(generation!==this.generation||member.removed||this.lost)return false;
    member.dormant=false;this.used(member);member.observedGeneration=this.generation;member.observedVersion=member.texture.version;if(!state.unsafe&&state.revision===revision){this.pending.delete(source);this.confirmed.set(source,revision);}return true;
   }catch(error){state.counters.failures++;throw error;}finally{unpin();}
  }
@@ -334,6 +372,7 @@ export class LargeArtworkUploads{
  // Existing visibility traversal supplies only actual visible owners.
  observe(member,visible,queue,{needed=()=>true,priority=2}={}){
   if(!largeArtworkMember(member)||!visible)return true;
+  if(this.useNativeMip(member))return true;
   const source=member.texture.source,state=sources.get(source);
   if(this.ready(member)){member.dormant=false;if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
   if(source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
@@ -433,7 +472,7 @@ export function restoreOriginalImageSource(source){
 }
 export function wakeOriginalArtworkImage(member){restoreOriginalImageSource(member.texture.source);member.texture.needsUpdate=true;}
 export function releaseOriginalImageSource(source){
- const state=sources.get(source);if(!state)return;sources.delete(source);state.released=true;if(state.owner)for(const m of state.members)state.owner.members.delete(m);state.owner?.pending.delete(source);state.owner?.confirmed.delete(source);state.blob=null;
+ const state=sources.get(source);if(!state)return;sources.delete(source);state.released=true;if(state.owner)for(const m of state.members){state.owner.dropMipTail(m);state.owner.members.delete(m);}state.owner?.pending.delete(source);state.owner?.confirmed.delete(source);state.blob=null;
  const data=source.data;source.data=null;state.archive=null;state.members.clear();
  if(data&&!THREE.Cache.enabled){if(typeof HTMLCanvasElement!=='undefined'&&data instanceof HTMLCanvasElement)data.width=data.height=0;else if(typeof ImageBitmap!=='undefined'&&data instanceof ImageBitmap)data.close();else data.removeAttribute?.('src');}
 }
@@ -441,7 +480,7 @@ export function originalArtworkDimensions(texture){const state=sources.get(textu
 // RGBA8 storage estimate, not a device-reported VRAM measurement. Count actual ready GPU handles, not JS owners.
 export function rgba8TextureBytes(width,height,mips){let w=width,h=height,bytes=0;while(w>0&&h>0){bytes+=w*h*4;if(!mips||(w===1&&h===1))break;w=Math.max(1,Math.floor(w/2));h=Math.max(1,Math.floor(h/2));}return bytes;}
 export function originalImageResidencyStats(roots,owners){
- const seen=new Set(),compressedSeen=new Set(),gpuHandles=new Set(),stats={compressed:{sources:0,owners:0,mipBytes:0},uniqueSources:0,owners:0,eligible:0,cold:0,estimatedDecodedBytes:0,packedBytes:0,largeJPEG:{sources:0,estimatedNativeBytes:0,gpuAndBlobOnly:0,blobBytes:0,estimatedResidentRGBA8Bytes:0,residentGPUHandles:0,decodeInFlight:0,uploads:0,decodes:0,cancels:0,failures:0}};
- for(const root of roots){const member=owners.get(root);if(!member)continue;if(member.texture.isCompressedTexture){stats.compressed.owners++;if(!compressedSeen.has(member.texture.source)){compressedSeen.add(member.texture.source);stats.compressed.sources++;for(const mip of member.texture.mipmaps)stats.compressed.mipBytes+=mip.data?.byteLength||0;}continue;}const source=member.texture.source,state=sources.get(source);if(!state)continue;stats.owners++;if(seen.has(source))continue;seen.add(source);stats.uniqueSources++;if(state.eligible)stats.eligible++;if(state.archive){stats.cold++;stats.packedBytes+=state.packedBytes;}else if(source.data)stats.estimatedDecodedBytes+=state.width*state.height*4;if(state.owner){const j=stats.largeJPEG;j.sources++;j.blobBytes+=state.blob?.size||0;if(state.decode)j.decodeInFlight++;for(const m of state.members){if(!state.owner.ready(m))continue;const handle=state.owner.renderer.properties.get(m.texture).__webglTexture;if(gpuHandles.has(handle))continue;gpuHandles.add(handle);j.residentGPUHandles++;j.estimatedResidentRGBA8Bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);}if(source.data)j.estimatedNativeBytes+=state.width*state.height*4;else if([...state.members].every(m=>state.owner.ready(m)))j.gpuAndBlobOnly++;for(const k of ['uploads','decodes','cancels','failures'])j[k]+=state.counters[k];}}
+ const seen=new Set(),compressedSeen=new Set(),gpuHandles=new Set(),stats={compressed:{sources:0,owners:0,mipBytes:0},uniqueSources:0,owners:0,eligible:0,cold:0,estimatedDecodedBytes:0,packedBytes:0,largeJPEG:{sources:0,estimatedNativeBytes:0,gpuAndBlobOnly:0,blobBytes:0,estimatedResidentRGBA8Bytes:0,residentGPUHandles:0,decodeInFlight:0,uploads:0,decodes:0,cancels:0,failures:0,nativeMipTails:0,nativeMipBytes:0}};
+ for(const root of roots){const member=owners.get(root);if(!member)continue;if(member.texture.isCompressedTexture){stats.compressed.owners++;if(!compressedSeen.has(member.texture.source)){compressedSeen.add(member.texture.source);stats.compressed.sources++;for(const mip of member.texture.mipmaps)stats.compressed.mipBytes+=mip.data?.byteLength||0;}continue;}const source=member.texture.source,state=sources.get(source);if(!state)continue;stats.owners++;if(seen.has(source))continue;seen.add(source);stats.uniqueSources++;if(state.eligible)stats.eligible++;if(state.archive){stats.cold++;stats.packedBytes+=state.packedBytes;}else if(source.data)stats.estimatedDecodedBytes+=state.width*state.height*4;if(state.owner){const j=stats.largeJPEG;j.sources++;j.blobBytes+=state.blob?.size||0;if(state.decode)j.decodeInFlight++;for(const m of state.members){if(m.nativeMipTail){j.nativeMipTails++;j.nativeMipBytes+=m.nativeMipTail.bytes;}if(!state.owner.ready(m))continue;const handle=state.owner.renderer.properties.get(m.texture).__webglTexture;if(gpuHandles.has(handle))continue;gpuHandles.add(handle);j.residentGPUHandles++;j.estimatedResidentRGBA8Bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);}if(source.data)j.estimatedNativeBytes+=state.width*state.height*4;else if([...state.members].every(m=>state.owner.ready(m)))j.gpuAndBlobOnly++;for(const k of ['uploads','decodes','cancels','failures'])j[k]+=state.counters[k];}}
  return stats;
 }

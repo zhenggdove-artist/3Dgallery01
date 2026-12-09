@@ -34,7 +34,7 @@ export async function nativeImageHeader(blob){
 // This is a lower-bound resource estimate, not physical iOS memory or a device limit.
 // No scene traversal runs per frame; only admission of native artwork allocations.
 export function estimateExternalArtworkBytes(scene,renderer,members){
- const managed=new Set([...members].filter(m=>!m.removed).map(m=>m.texture.source));
+ const managed=new Set();for(const m of members)if(!m.removed){managed.add(m.texture.source);if(m.nativeMipTail)managed.add(m.nativeMipTail.texture.source);}
  const buffers=new Set(),native=new Set(),handles=new Set(),textures=new Set(),geometries=new Set(),materials=new Set();
  const diag=globalThis.templeIphoneDiag,started=diag?performance.now():0;
  const owners=diag&&started-(ownerSampleTimes.get(scene)??-Infinity)>=2000?new Float64Array(11):null;
