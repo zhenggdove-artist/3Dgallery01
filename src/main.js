@@ -1165,7 +1165,7 @@ function createLocalPlayer(data){
    statusVisuals.clear(localRoot);
    arena.removePlayer(localRoot);
   }
-  localRoot=arena.createPlayer(data.self.color,data.self.profile?.admin,data.self.name);scene.add(localRoot);roots.set(data.self.key,localRoot);controller=new PlayerController({camera,arena,canvas,root:localRoot,role:data.role,seat:data.seat,mobileStick:document.getElementById('mobile-stick')});controller.cameraInputBlocked=()=>!!gun.mode||wallPainter.active;controller.setRole(data.role);controller.setEnabled(true);controller.onJump=()=>audio.play('jump',1.2);
+  localRoot=arena.createPlayer(data.self.color,data.self.profile?.admin,data.self.name);scene.add(localRoot);roots.set(data.self.key,localRoot);controller=new PlayerController({camera,arena,canvas,root:localRoot,role:data.role,seat:data.seat,mobileStick:document.getElementById('mobile-stick')});controller.cameraInputBlocked=()=>!!gun.mode||wallPainter.active;arena.artworkResidencyAnchor=()=>controller?.role==='fighter'&&!controller.cameraLocked?localRoot?.position:camera.position;controller.setRole(data.role);controller.setEnabled(true);controller.onJump=()=>audio.play('jump',1.2);
 }
 
 function syncPlayers(){
