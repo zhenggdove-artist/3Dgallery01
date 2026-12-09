@@ -44,3 +44,25 @@ test('collector remains active and retries a failed canvas label without replaci
  try{view.update(0);assert.equal(view.root.visible,true);assert.equal(attempts,1);assert.equal(view.label,undefined);view.update(0);assert.equal(attempts,1);view.labelRetryAt=0;view.update(0);assert.equal(view.label.isSprite,true);assert.equal(view.label.position.y,3.15);assert.equal(attempts,2);}
  finally{if(old)Object.defineProperty(globalThis,'document',old);else delete globalThis.document;}
 });
+
+test('immutable island attribute candidates are unique and do not include positions, indices or dynamic data',async()=>{
+ const {islandImmutableAttributes}=await import('../src/island-enemies.js');
+ const g=new T.BufferGeometry(),position=new T.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3);
+ const normal=new T.Float32BufferAttribute([0,0,1,0,0,1,0,0,1],3),uv=new T.Float32BufferAttribute([0,0,1,0,0,1],2).setUsage(T.DynamicDrawUsage);
+ g.setAttribute('position',position);g.setAttribute('normal',normal);g.setAttribute('uv',uv);g.setIndex([0,1,2]);
+ const a=new T.Group(),b=new T.Group();a.add(new T.Mesh(g));b.add(new T.Mesh(g));
+ assert.deepEqual(islandImmutableAttributes([a,b]),[normal]);
+});
+test('island filtered clips keep exact track data without allocating a second copy',async()=>{
+ const {sharedIslandClips}=await import('../src/reletter/island-actors.js');
+ const t=new T.VectorKeyframeTrack('arm.position',[0,1],[0,0,0,1,2,3]),hips=new T.VectorKeyframeTrack('hips.position',[0,1],[0,0,0,1,0,0]);
+ const original=new T.AnimationClip('Walk',1,[t,hips],T.NormalAnimationBlendMode),asset={animations:[original]};
+ const [filtered]=sharedIslandClips(asset);
+ assert.equal(filtered.tracks.length,1);assert.equal(filtered.tracks[0],t);assert.equal(filtered.tracks[0].values,t.values);
+ assert.equal(filtered.duration,original.duration);assert.equal(filtered.blendMode,original.blendMode);assert.equal(original.tracks.length,2);
+ assert.equal(sharedIslandClips(asset)[0],filtered);
+ const one=new T.Object3D(),two=new T.Object3D();
+ const a=new T.Object3D(),b=new T.Object3D();a.name=b.name='arm';one.add(a);two.add(b);
+ const m1=new T.AnimationMixer(one),m2=new T.AnimationMixer(two);m1.clipAction(filtered).play();m2.clipAction(filtered).play();m1.update(.25);m2.update(.75);
+ assert.deepEqual(a.position.toArray(),[.25,.5,.75]);assert.deepEqual(b.position.toArray(),[.75,1.5,2.25]);assert.deepEqual(Array.from(t.values),[0,0,0,1,2,3]);
+});
