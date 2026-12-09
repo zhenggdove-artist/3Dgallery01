@@ -23,6 +23,7 @@ function collectorLabel(){
  const caption=translateUi('Collector');
  const canvas=document.createElement('canvas');canvas.width=320;canvas.height=84;
  const ctx=canvas.getContext('2d');
+ if(!ctx||ctx.isContextLost?.()){canvas.width=canvas.height=0;return null;}
  // Transparent canvas: the word floats above the model with no plaque.
  ctx.clearRect(0,0,320,84);
  ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 52px sans-serif';
@@ -40,6 +41,10 @@ function collectorLabel(){
  ctx.fillText(caption,160,44);
  // Preserve authored pixels and sampler; Apple touch must not depend on a live Canvas2D backing store.
  const texture=snapshotLabelTexture(THREE,canvas);texture.colorSpace=THREE.SRGBColorSpace;
+ // Do not install a blank snapshot after a lost native backing store.
+ if(ctx.isContextLost?.()||texture.isDataTexture&&!texture.image.data.some((v,i)=>i%4===3&&v!==0)){
+  texture.dispose();canvas.width=canvas.height=0;return null;
+ }
  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));
  sprite.scale.set(2.85*1.5,.75*1.5,1);sprite.renderOrder=20;return sprite;
 }
@@ -100,15 +105,14 @@ export class CollectorView{
   ring.scale.setScalar(1/COLLECTOR_VISUAL_SCALE); // exact original interaction ring radius
   root.add(ring);
   const label=collectorLabel();
-  label.position.y=Math.max(2.35,root.userData.chatHeadY+.35);
-  root.add(label);
+  if(label){label.position.y=Math.max(2.35,root.userData.chatHeadY+.35);root.add(label);}
   const {pistol,muzzle}=createCollectorPistol();
   root.add(pistol);
   root.userData.model.traverse(o=>{
    if(o.isBone&&/(?:^|mixamorig)RightHand$/i.test(o.name))this.gunBone=o;
   });
   this.scene.add(root);root.visible=false;
-  this.root=root;this.ring=ring;this.gun=pistol;this.muzzle=muzzle;this.label=label;this.labelLanguage=uiLanguage();
+  this.root=root;this.ring=ring;this.gun=pistol;this.muzzle=muzzle;this.label=label;this.labelLanguage=label?uiLanguage():null;this.labelRetryAt=0;
   root.userData.mixer.templeCollectorRoot=root;
  }
  showShot(shot){
@@ -206,7 +210,15 @@ export class CollectorView{
    }else tracer.mesh.material.opacity=.92*Math.max(0,(tracer.until-now)/230);
   }
   if(!this.root?.visible)return;
-  if(this.labelLanguage!==uiLanguage()){const old=this.label,next=collectorLabel();next.position.copy(old.position);this.root.add(next);old.removeFromParent();const texture=old.material.map,image=texture.image;texture.dispose();if(texture.isCanvasTexture&&image)image.width=image.height=0;else if(texture.isDataTexture&&image)image.data=null;old.material.dispose();this.label=next;this.labelLanguage=uiLanguage();}
+  if((!this.label||this.labelLanguage!==uiLanguage())&&now>=(this.labelRetryAt||0)){
+   const old=this.label,next=collectorLabel();
+   if(next){
+    if(old)next.position.copy(old.position);else next.position.y=Math.max(2.35,this.root.userData.chatHeadY+.35);
+    this.root.add(next);
+    if(old){old.removeFromParent();const texture=old.material.map,image=texture.image;texture.dispose();if(texture.isCanvasTexture&&image)image.width=image.height=0;else if(texture.isDataTexture&&image)image.data=null;old.material.dispose();}
+    this.label=next;this.labelLanguage=uiLanguage();this.labelRetryAt=0;
+   }else this.labelRetryAt=now+500;
+  }
   // High-frequency flicker over a slow neon pulse; no animation allocations.
   if(this.label)this.label.material.opacity=Math.min(1,Math.max(.3,
    .69+.23*Math.sin(time*5.2)+.11*Math.sin(time*29)*Math.sin(time*8.1)));
