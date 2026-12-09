@@ -10,6 +10,7 @@ import {paintAtlasBands,useStablePaintPixels} from './paint-texture-source.js';
 import {CityFireField} from './city-fire-field.js';
 import {CitySplinterField} from './city-splinter-field.js';
 import {CityVisibleIndices} from './city-visible-indices.js';
+import {archiveStaticTexture,restoreStaticTexture,forgetStaticTexture,staticTextureSavedBytes} from './static-texture-archive.js';
 
 // All 432 lots remain present on mobile. Simplification changes only geometry
 // detail, never collision or position; a single batched mesh draws the district.
@@ -511,6 +512,10 @@ export class OuterCity{
   this.flies.name='Buzzing dumpster flies';this.root.add(this.flies);
   this.update(0,0);
  }
+ // The generated sign atlas is immutable and used only by the world renderer.
+ async archiveSignPixels(renderer,wait){if(!useStablePaintPixels())return 0;return archiveStaticTexture(this.signs.material.map,renderer,wait);}
+ restoreSignPixels(){return restoreStaticTexture(this.signs.material.map);}
+ signPixelSavings(){return staticTextureSavedBytes(this.signs.material.map);}
  async warmEffects(renderer,camera){
   // Warm the actual world target permutation (including the existing lights
   // and fog). These templates are normally detached and skipped at boot.
@@ -1227,6 +1232,7 @@ export class OuterCity{
   this.fixturePrefabs.clear();
   this.plumeResources.flame.dispose();this.plumeResources.smoke.dispose();this.facade.texture.dispose();
   for(const effect of this.chunks.values())this.disposePreparedChunks(effect);this.chunks.clear();
+  forgetStaticTexture(this.signs.material.map);
   this.root.traverse(o=>{o.geometry?.dispose();if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material]){m.map?.dispose();if(m!==this.rubbleMaterial)m.dispose();}});
   this.rubbleMaterial?.dispose();this.cube.dispose();this.root.removeFromParent();
  }
