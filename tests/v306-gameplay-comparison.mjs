@@ -48,14 +48,15 @@ try{
    await context.route(url=>url.pathname==='/api/gallery-media-manifest',route=>route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({preparationV299:true,artworks:fixtures,layouts:fixtureLayouts})}));
    await page.goto(site+'/?renderDiag=1',{waitUntil:'domcontentloaded',timeout:120000});
    try{await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,null,{timeout:240000});}catch(error){console.log('V306_STARTUP_FAILURE '+JSON.stringify(await page.evaluate(()=>({release:document.getElementById('entry-version')?.textContent,startup:window.templeStartupDiagnostics,loading:document.querySelector('#loading')?.textContent?.slice(0,1000),timings:window.templeLoadTimings,config:window.TEMPLE_CONFIG?.backendUrl,resources:performance.getEntriesByType('resource').slice(-15).map(r=>({name:r.name,duration:r.duration,responseStatus:r.responseStatus}))}))),JSON.stringify(faults));throw error;}
-   assert.match(await page.locator('#entry-version').textContent(),candidate?/V335/:/V305/,'test must boot the intended real release');
+   assert.match(await page.locator('#entry-version').textContent(),candidate?/V337/:/V305/,'test must boot the intended real release');
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' ready');
    await page.evaluate(({rows,layouts})=>{const a=templeTest.arena,load=a.loadCustomArtworks.bind(a);a.loadCustomArtworks=(records,base,options)=>load([...(records||[]).filter(r=>!r.id.startsWith('v306-ci-root-')),...rows],base,{...options,layouts:{...(options?.layouts||a.world?.artworkLayout||{}),...layouts}});},{rows:fixtures,layouts:fixtureLayouts});
    const name='JPEGCI'+(++sequence);await page.locator('#guest-form').waitFor({state:'visible',timeout:30000});await page.locator('#guest-name').fill(name);await page.locator('#guest-enter').click();
    await page.waitForFunction(()=>templeTest.controller()?.enabled&&window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&JSON.parse(window.render_game_to_text()).connected&&JSON.parse(window.render_game_to_text()).mode==='play',null,{timeout:180000});
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' entered');
    const lifecycleAtEntry=nativeTailRoute?await page.evaluate(()=>({prepared:templeTest.arena.preparedNativeMips?.size||0,installed:[...templeTest.arena.artworks.keys()].filter(id=>id.startsWith('v306-ci-root-')).length,usage:templeTest.arena.galleryMipUsageDiagnostics()})):null;
-   if(nativeTailRoute){console.log('V327_ENTRY_LIFECYCLE '+JSON.stringify(lifecycleAtEntry));assert.equal(lifecycleAtEntry.prepared,0,'prepared assets cannot remain detached at first entry');assert.equal(lifecycleAtEntry.installed,12,'all prewarmed fixtures attach before entry');assert.ok(lifecycleAtEntry.usage[0]>=12,'all 12 fixture tails plus any eligible built-in tails must be attached');}
+   if(nativeTailRoute){console.log('V327_ENTRY_LIFECYCLE '+JSON.stringify(lifecycleAtEntry));assert.equal(lifecycleAtEntry.prepared,0,'prepared assets cannot remain detached at first entry');}
+   // All twelve proxies must be ready before timed rotations.
    await page.evaluate(async({rows,nativeTailRoute})=>{
     const t=templeTest,c=t.controller(),a=t.arena;
     // Keep authoritative Worker traffic and the live frame loop. Inject only
@@ -89,10 +90,11 @@ try{
     });
     console.log('V326_NATIVE_WORLD_ROUTE '+JSON.stringify({engine,result,http,faults,crashes}));
     assert.deepEqual(faults,[]);assert.deepEqual(crashes,[]);assert.equal(http,12);assert.equal(result.contextLosses,0);assert.equal(result.renderFaults,0);assert.equal(result.glError,0);
-    assert.equal(result.prewarm.prepared,12);assert.equal(result.start.nativeMipTails,12);assert.equal(result.final.nativeMipTails,12);
-    assert.equal(result.selected,result.views,'every targeted far artwork must use the retained exact tail');
+    assert.equal(result.start.nativeMipTails,12);assert.equal(result.final.nativeMipTails,12);
+    assert.equal(result.selected,result.views,'every targeted far artwork must use its retained LOD proxy');
     assert.equal(result.final.uploads,result.start.uploads,'no repeated original upload during fixed-position rotations');
     assert.equal(result.final.decodes,result.start.decodes,'no repeated original decode during fixed-position rotations');
+    const nearLOD=await page.evaluate(async()=>{const t=templeTest,cam=t.camera,m=v306Test.textures[11],r=v306Test.rows[11],u=t.arena.largeArtworkUploads;const until=async f=>{const deadline=performance.now()+30000;while(!f()){if(performance.now()>deadline)throw Error('V337 near/far LOD timeout');await new Promise(requestAnimationFrame);}};cam.position.set(r.position[0],r.position[1],r.position[2]+2);cam.lookAt(...r.position);cam.updateMatrixWorld(true);await until(()=>u.ready(m)&&m.nativeMipSelected===m.texture&&!m.restoreJob);const full=u.ready(m)&&m.nativeMipSelected===m.texture;cam.position.set(0,3,0);cam.lookAt(...r.position);cam.updateMatrixWorld(true);await until(()=>m.nativeMipSelected===m.nativeMipTail.texture&&!u.ready(m));return {full,demoted:true,glError:t.renderer.getContext().getError()};});console.log('V337_NEAR_LOD '+JSON.stringify({engine,nearLOD}));assert.equal(nearLOD.full,true);assert.equal(nearLOD.demoted,true);assert.equal(nearLOD.glError,0);
     const lifecycle=await page.evaluate(async()=>{
      const t=templeTest,a=t.arena,base=t.network.base;
      const video={id:'v327-stalled-video',title:'Slow video fixture',mediaId:'v327-stalled-video',type:'video',mime:'video/mp4',position:[0,2,-50]},still={id:'v327-late-still',title:'Late still fixture',mediaId:v306Test.rows[0].mediaId,type:'image',mime:'image/jpeg',position:[-200,2,-200]};
@@ -122,7 +124,7 @@ try{
     assert.equal(lifecycle.installedBeforeVideoReady,true);assert.equal(lifecycle.resumed,true);assert.equal(lifecycle.staticInstalled,true);
     await page.evaluate(()=>templeTest.network.close());return result;
    }
-   try{await page.waitForFunction(candidate=>!candidate||v306Test.stats().largeJPEG.gpuAndBlobOnly===12,candidate,{timeout:90000});}
+   try{await page.waitForFunction(candidate=>!candidate||(v306Test.textures.length===12&&v306Test.textures.every(m=>m?.lod&&m.nativeMipTail?.confirmed&&!m.restoreJob)&&!templeTest.arena.nativeArtworkQueue?.active),candidate,{timeout:90000});}
    catch(error){console.log('V325_FULL_RESIDENCY_FAILURE '+JSON.stringify(await page.evaluate(()=>({stats:v306Test.stats(),allStats:v306Test.allStats(),budget:templeTest.arena.largeArtworkUploads?.pressureSnapshot(),regionLimit:templeTest.arena.largeArtworkUploads?.lastLimit,regionFit:templeTest.arena.largeArtworkUploads?.regionFit,regionalEvictions:templeTest.arena.largeArtworkUploads?.regionalEvictions}))));/* Continue measuring the real overloaded route. The original strict residency assertion below still fails this run. */}
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' gallery-warm');
    const initial=await page.evaluate(()=>({stats:v306Test.stats(),buffer:[templeTest.renderer.domElement.width,templeTest.renderer.domElement.height],quality:JSON.parse(render_game_to_text()).render.graphicsQuality}));
@@ -134,7 +136,7 @@ try{
     for(let i=0;i<20;i++){cam.lookAt((i%2?1:-1)*7,2,-7);cam.updateMatrixWorld(true);const start=d.runtime().lastSuccessfulSubmissionAt;await submitted();samples.push(d.runtime().lastSuccessfulSubmissionAt-start);}
     samples.sort((a,b)=>a-b);return {p95:samples[Math.ceil(samples.length*.95)-1],over50:samples.filter(x=>x>50).length,count:samples.length};
    },{name,x,z});
-   const centre=await route('centre',0,12),periphery=await route('periphery',20,28);
+   const centre=await route('centre',0,12),periphery=await route('periphery',20,28),afterTurns=await page.evaluate(()=>v306Test.stats());
    // Restore the production camera controller; exercise actual movement and BAG.
    const before=await page.evaluate(()=>{const c=templeTest.controller();c.cameraLocked=false;c.updateCamera(1,true);document.activeElement?.blur?.();return c.root.position.toArray();});
    // The controller consumes KeyboardEvent.code ('KeyW'), not the character
@@ -151,9 +153,9 @@ try{
     return {iceActive,fireActive};
    });
    const final=await page.evaluate(()=>({stats:v306Test.stats(),runtime:templeRenderDiagnostics.runtime(),renderFaults:templeRenderDiagnostics.renderFaults,contextLosses:templeRenderDiagnostics.contextLosses,glError:templeTest.renderer.getContext().getError()}));
-   console.log('V306_GAME_RESULT '+JSON.stringify({candidate,initial,final,centre,periphery,combat,http,faults,crashes}));
+   console.log('V306_GAME_RESULT '+JSON.stringify({candidate,initial,final,afterTurns,centre,periphery,combat,http,faults,crashes}));
    assert.deepEqual(faults,[]);assert.deepEqual(crashes,[]);assert.equal(final.renderFaults,0);assert.equal(final.contextLosses,0);assert.equal(final.glError,0);assert.ok(combat.iceActive&&combat.fireActive,JSON.stringify(combat));assert.equal(http,12,'one HTTP request per unique fixture media');
-   if(candidate){assert.equal(initial.stats.largeJPEG.gpuAndBlobOnly,12);assert.equal(initial.stats.largeJPEG.estimatedNativeBytes,0);assert.equal(final.stats.largeJPEG.uploads,initial.stats.largeJPEG.uploads);assert.equal(final.stats.largeJPEG.decodes,initial.stats.largeJPEG.decodes);}
+   if(candidate){assert.equal(initial.stats.largeJPEG.nativeMipTails,12);assert.equal(initial.stats.largeJPEG.estimatedNativeBytes,0);assert.equal(afterTurns.largeJPEG.uploads,initial.stats.largeJPEG.uploads,'far fixed-position rotations must not upload full images');assert.equal(afterTurns.largeJPEG.decodes,initial.stats.largeJPEG.decodes,'far fixed-position rotations must not decode full images');}
    await page.evaluate(()=>templeTest.network.close());return {initial,final,centre,periphery,combat,http};
   }finally{await context.close();}
  };

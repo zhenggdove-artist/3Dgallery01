@@ -96,43 +96,27 @@ try{
   try{
    await cache.put(fixtureURL,await fetch(fixtureURL));await cache.put(pngURL,await fetch(pngURL));
    const prewarm=await prepareNativeMipGallery(arena,[record,png],location.origin);
-   const p=arena.preparedNativeMips.get(png.mediaId);if(!p)throw Error('PNG mip prewarm missing');
-   const alphaMaskExact=p.mask?.length===expectedMask.length&&p.mask.every((v,i)=>v===expectedMask[i]);
    pngRoot=await loadCustomArtwork(arena,png,location.origin);const pm=artworkImageResidency.get(pngRoot);
-   const alphaAdopted=pm.nativeMipTail?.confirmed&&pm.texture.source.data===null&&!arena.preparedNativeMips.has(png.mediaId);
+   const {originalArtworkLOD}=await import('/src/artwork-image-residency.js'),lod=originalArtworkLOD(pm.texture);
+   const alphaMaskExact=lod.mask.length===expectedMask.length&&lod.mask.every((v,i)=>v===expectedMask[i]);
+   const alphaAdopted=pm.lod&&pm.nativeMipTail?.confirmed&&pm.texture.source.data===null;
    const positions=[],uv=[],width=3*1536/1296,height=3;
    forEachMaskEdge(128,(x,y)=>x>=0&&y>=0&&x<128&&y<128&&!!(expectedMask[(y*128+x)>>3]&(1<<((y*128+x)&7))),(x1,y1,x2,y2)=>{const a=[(x1/128-.5)*width,(.5-y1/128)*height],b=[(x2/128-.5)*width,(.5-y2/128)*height];for(const [p,z] of [[a,-.5],[b,-.5],[b,.5],[a,-.5],[b,.5],[a,.5]]){positions.push(p[0],p[1],z);uv.push(p[0]/width+.5,p[1]/height+.5);}});
    const geometry=pngRoot.userData.depthParts.side.geometry,expectedPositions=new Float32Array(positions),expectedUV=new Float32Array(uv);
    const alphaGeometryExact=geometry.attributes.position.array.length===expectedPositions.length&&geometry.attributes.position.array.every((v,i)=>v===expectedPositions[i])&&geometry.attributes.uv.array.length===expectedUV.length&&geometry.attributes.uv.array.every((v,i)=>v===expectedUV[i]);
    disposeArtworkRoot(pngRoot);pngRoot=null;
-   const prepared=arena.preparedNativeMips.get(record.mediaId),before=uploads.budgetSnapshot();
-   if(!prepared)throw Error('Native JPEG prewarm was not adopted into the loading cache');
-   const oldSource=prepared.member.texture.source;
-   const retainedBefore=uploads.nativeMipBytes,prewarmSourceReleased=oldSource.data===null;
-   root=await loadCustomArtwork(arena,record,location.origin);
-   const image=artworkImageResidency.get(root),depth=root.userData.depthParts;
-   image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
-   const camera=new T.PerspectiveCamera(55,390/844,.1,200);
-   image.liveVisibility=()=>2;image.liveRegion=()=>true;
-   image.liveMipDemand=(level=2)=>{camera.updateMatrixWorld(true);const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);return nativeMipDemand(depth,{matrix,frustum:new T.Frustum().setFromProjectionMatrix(matrix)},390,844,1536,1296,level);};
-   camera.position.z=60;const far=uploads.useNativeMip(image);
-   const noFull=uploads.budgetSnapshot().handles.size===0,adopted=arena.preparedNativeMips.size===0&&image.texture.source===oldSource&&image.nativeMipTail?.confirmed&&uploads.nativeMipBytes===retainedBefore;
-   camera.position.z=2;const nearRejected=!uploads.useNativeMip(image);
-   // Find an actual camera projection which needs L1 but not L0. Restore
-   // the original once; the adaptive tail must then cover this projection.
-   let promotionZ=0;for(let z=3;z<60;z+=.25){camera.position.z=z;if(image.liveMipDemand(1)&&!image.liveMipDemand(2)){promotionZ=z;break;}}
-   if(!promotionZ)throw Error('No L1-only projection in adaptive fixture');
-   camera.position.z=promotionZ;const previousTail=image.nativeMipTail,restored=await uploads.upload(image);uploads.releaseConfirmed(image);
-   const promoted=image.nativeMipTail?.level===1&&image.nativeMipTail?.confirmed&&image.nativeMipTail!==previousTail&&uploads.nativeMipBytes===image.nativeMipTail.bytes;
-   const promotionUsable=uploads.useNativeMip(image);
-   camera.position.z=60;const reused=uploads.useNativeMip(image),handle=renderer.properties.get(image.texture).__webglTexture,entry=uploads.budgetSnapshot().handles.get(handle),evicted=uploads.evictHandle(entry,null,true);
-   const remained=uploads.useNativeMip(image)&&!uploads.ready(image)&&image.texture.source.data===null;
-   camera.position.z=promotionZ;const retainedFiner=uploads.useNativeMip(image)&&!uploads.ready(image)&&image.nativeMipTail.level===1;
-   camera.position.z=2;const nearStillRejected=!uploads.useNativeMip(image);
+   root=await loadCustomArtwork(arena,record,location.origin);const image=artworkImageResidency.get(root);
+   let near=false;image.liveLODNear=()=>near;image.liveVisibility=()=>near?2:0;image.liveRegion=()=>near;
+   const noFull=uploads.budgetSnapshot().handles.size===0&&image.texture.source.data===null,far=uploads.useNativeMip(image),proxy=image.nativeMipTail.texture;
+   near=true;const pendingStillProxy=!uploads.useNativeMip(image)&&image.nativeMipSelected===proxy;
+   const {NativeArtworkLoadQueue}=await import('/src/native-artwork-load-queue.js'),queue=new NativeArtworkLoadQueue();
+   const pendingNonblocking=uploads.updateLOD(image,queue);await image.restoreJob;await new Promise(requestAnimationFrame);uploads.updateLOD(image,queue);
+   const restored=uploads.ready(image)&&image.nativeMipSelected===image.texture&&image.texture.source.data===null;
+   near=false;const demoted=uploads.updateLOD(image,queue)&&image.nativeMipSelected===proxy&&!uploads.ready(image);
    disposeArtworkRoot(root);root=null;
-   return {prewarm,alphaMaskExact,alphaAdopted,alphaGeometryExact,beforeFullHandles:before.handles.size,prewarmSourceReleased,far,noFull,adopted,nearRejected,restored,promoted,promotionUsable,retainedFiner,nearStillRejected,reused,evicted,remained,requests,remainingTailBytes:uploads.nativeMipBytes};
+   return {prewarm,alphaMaskExact,alphaAdopted,alphaGeometryExact,noFull,far,pendingStillProxy,pendingNonblocking,restored,demoted,requests,remainingTailBytes:uploads.nativeMipBytes};
   }finally{if(root)disposeArtworkRoot(root);if(pngRoot)disposeArtworkRoot(pngRoot);await cache.delete(fixtureURL);await cache.delete(pngURL);globalThis.fetch=oldFetch;renderer.dispose();}
  });
- console.log('V326_LIVE_MIP_OWNERSHIP '+JSON.stringify({engine,ownership}));assert.equal(ownership.prewarm.prepared,2);assert.equal(ownership.beforeFullHandles,0);assert.equal(ownership.requests,2);assert.equal(ownership.remainingTailBytes,0);
- for(const key of ['alphaMaskExact','alphaAdopted','alphaGeometryExact','prewarmSourceReleased','far','noFull','adopted','nearRejected','restored','promoted','promotionUsable','retainedFiner','nearStillRejected','reused','evicted','remained'])assert.equal(ownership[key],true,key);
+ console.log('V326_LIVE_MIP_OWNERSHIP '+JSON.stringify({engine,ownership}));assert.equal(ownership.prewarm.prepared,0);assert.equal(ownership.requests,2);assert.equal(ownership.remainingTailBytes,0);
+ for(const key of ['alphaMaskExact','alphaAdopted','alphaGeometryExact','far','noFull','pendingStillProxy','pendingNonblocking','restored','demoted'])assert.equal(ownership[key],true,key);
 }finally{await browser.close();}

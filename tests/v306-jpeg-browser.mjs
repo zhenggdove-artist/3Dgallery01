@@ -70,14 +70,14 @@ try{
     window.fetch=async(input,init)=>String(input).includes('/api/art-media/native-')?new Response(blob,{headers:{'Content-Type':blob.type}}):originalFetch(input,init);
     root=await loadCustomArtwork({world:{}},record,location.origin);scene.add(root);const baseline=draw();disposeArtworkRoot(root);root=null;
     const uploads=new LargeArtworkUploads(renderer,{wait});root=await loadCustomArtwork({world:{},largeArtworkUploads:uploads},record,location.origin);
-    const member=artworkImageResidency.get(root),source=member.texture.source,version=source.version;
+    const member=artworkImageResidency.get(root),source=member.texture.source,version=source.version;member.liveLODNear=()=>true;
     if(!await uploads.upload(member)||!uploads.releaseConfirmed(member)||source.data!==null)throw Error('V313 native release not certified '+mime);
-    scene.add(root);const released=draw();
+    uploads.useNativeMip(member);scene.add(root);const released=draw();
     // Force a legal cold retirement without altering texture settings, then
     // exercise the real native reconstruction and original GPU upload path.
     member.texture.dispose();member.dormant=false;
     if(!await uploads.upload(member)||!uploads.releaseConfirmed(member)||source.data!==null)throw Error('V313 native restore not certified '+mime);
-    const restored=draw();let changed=0;for(let i=0;i<baseline.length;i++)if(baseline[i]!==released[i]||baseline[i]!==restored[i])changed++;
+    uploads.useNativeMip(member);const restored=draw();let changed=0;for(let i=0;i<baseline.length;i++)if(baseline[i]!==released[i]||baseline[i]!==restored[i])changed++;
     if(changed||source.version!==version)throw Error('Native image parity failed '+mime+' pixels '+changed);
     nativeParity.push({mime,changed,nativeBytes:0,width:1536,height:1024});
    }finally{window.fetch=originalFetch;if(root)disposeArtworkRoot(root);renderer.dispose();renderer.forceContextLoss();}
@@ -99,7 +99,7 @@ try{
    const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(128,96,false);document.body.append(renderer.domElement);
    decodePeak=0;nativeDecodes=0;const scene=new T.Scene(),camera=new T.PerspectiveCamera(55,128/96,.1,100);camera.position.set(0,1,9);camera.lookAt(0,1,0);
    scene.add(new T.AmbientLight(0xffffff,2));const uploads=candidate?new LargeArtworkUploads(renderer,{wait}):null,arena={world:{},largeArtworkUploads:uploads},roots=[];
-   const load=async(i,id)=>{const root=await loadCustomArtwork(arena,{id,title:'fixture '+id,mediaId:'fixture-'+i,type:'image',mime:blobs[i].type,position:[(i%3-1)*3,1,0]},location.origin);roots.push(root);scene.add(root);if(candidate&&i<12){const m=artworkImageResidency.get(root);if(!await uploads.upload(m))throw Error('upload fence failed');uploads.maintain();}return root;};
+   const load=async(i,id)=>{const root=await loadCustomArtwork(arena,{id,title:'fixture '+id,mediaId:'fixture-'+i,type:'image',mime:blobs[i].type,position:[(i%3-1)*3,1,0]},location.origin);roots.push(root);scene.add(root);if(candidate&&i<12){const m=artworkImageResidency.get(root);m.liveLODNear=()=>true;if(!await uploads.upload(m))throw Error('upload fence failed');uploads.maintain();uploads.useNativeMip(m);}return root;};
    const stats=()=>originalImageResidencyStats(roots,artworkImageResidency);
    const submit=()=>{uploads?.begin();try{renderer.render(scene,camera);}finally{uploads?.end();}uploads?.afterSubmission();};
    const draw=()=>{submit();const data=new Uint8Array(128*96*4);renderer.getContext().readPixels(0,0,128,96,renderer.getContext().RGBA,renderer.getContext().UNSIGNED_BYTE,data);return data;};
@@ -116,7 +116,7 @@ try{
     const gl=renderer.getContext(),ext=gl.getExtension('WEBGL_lose_context');if(!ext)throw Error('WEBGL_lose_context unavailable');
     const lost=new Promise(r=>renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();uploads.invalidate(true);r();},{once:true}));
     ext.loseContext();await lost;const ready=new Promise(r=>renderer.domElement.addEventListener('webglcontextrestored',()=>{uploads.invalidate(false);r();},{once:true}));await new Promise(r=>setTimeout(r,100));ext.restoreContext();await ready;
-    const req=requests;for(const root of roots){if(root.userData.record.mime!=='image/jpeg')continue;if(!await uploads.upload(artworkImageResidency.get(root)))throw Error('restore upload failed');uploads.maintain();}restoreRequests=requests-req;restored=draw();
+    const req=requests;for(const root of roots){if(root.userData.record.mime!=='image/jpeg')continue;const m=artworkImageResidency.get(root);if(m.lod&&!await uploads.restoreLODProxy(m))throw Error('proxy restore failed');if(!await uploads.upload(m))throw Error('restore upload failed');uploads.maintain();uploads.useNativeMip(m);}restoreRequests=requests-req;restored=draw();
    }
    for(let i=3;i<12;i++){const root=await load(i,'a'+i);root.position.set((i%4-1.5)*4,1,Math.floor(i/4)*-4);}
    if(candidate){if(uploads.flight)await uploads.flight;uploads.maintain();}

@@ -1,7 +1,7 @@
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {installGeometryCapture} from './geometry-capture.js';
 import {prepareGalleryMedia} from './artwork-media-cache.js';
-import {migrateArtworkBakes} from './artwork-bake.js';
+import {migrateArtworkLODs} from './artwork-lod.js';
 import {installManagedShaderCompilation} from './managed-shader-compilation.js';
 import {applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphicsQuality} from './graphics-quality.js';
 import {bindPlayerSocial} from './player-social.js';
@@ -388,7 +388,7 @@ async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.9
    let detail='';
    // One live native renderer. Legacy KTX2 is retained only as research;
    // offline baked candidates are not sampled until independently certified.
-   arena.artworkRenderEnabled=false;
+   arena.artworkRenderEnabled=false;arena.lodAvailability=new Map(manifest.artworks.map(a=>[a.mediaId,a.lodV1===true]));
    iphoneDiag?.mark('gallery-render-mode',0,manifest.artworks.length,0);
    const result=await prepareGalleryMedia(manifest.artworks,network.base,(done,total,active,failed,error)=>{
     progress=Math.max(progress,start+(end-start)*done/Math.max(1,total));detail=error||detail;
@@ -1597,8 +1597,8 @@ window.templeCompileExistingArtworks=()=>{
  if(!joined||!roomSceneReady||!gmEditingEnabled(self?.profile)||coarse)throw Error('Desktop GM session required');
  if(renderMigration)return renderMigration;
  renderMigrationStatus('Checking saved artwork assets…',true);
- const status=p=>'Baked candidates '+p.completed+' · Existing '+p.skipped+' · Original retained '+p.failed+' · Total '+p.total;
- renderMigration=migrateArtworkBakes(network,world.customArtworks,p=>renderMigrationStatus(status(p),true)).then(p=>{renderMigrationStatus(status(p)+' · Native rendering retained until parity certification',false);return p;},error=>{renderMigrationStatus(String(error.message||error),false);throw error;}).finally(()=>{renderMigration=null;});return renderMigration;
+ const status=p=>'LOD proxies '+p.completed+' · Existing '+p.skipped+' · Original retained '+p.failed+' · Total '+p.total;
+ renderMigration=migrateArtworkLODs(network,world.customArtworks,p=>renderMigrationStatus(status(p),true)).then(p=>{renderMigrationStatus(status(p)+' · Re-enter to use saved LOD proxies',false);return p;},error=>{renderMigrationStatus(String(error.message||error),false);throw error;}).finally(()=>{renderMigration=null;});return renderMigration;
 };
 ui.addEventListener('gm-compile-artwork-renders',()=>{try{window.templeCompileExistingArtworks().catch(error=>ui.toast(error.message));}catch(error){ui.toast(error.message);}});
 const gpuFrames=new GPUFrameQueue(renderer.getContext(),coarse,2,()=>performance.now(),{onStall:requestGpuRecovery});
