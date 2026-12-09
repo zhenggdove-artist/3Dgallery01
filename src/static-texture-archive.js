@@ -2,7 +2,7 @@ import {deflateSync,inflateSync} from '../vendor/three/examples/jsm/libs/fflate.
 
 // Explicit opt-in for a single immutable DataTexture owned by the world
 // renderer. Never apply to canvas/video, mutable paint, or shared renderers.
-const archives=new WeakMap(),CHUNK=256*1024;
+const archives=new WeakMap(),lazyArchives=new WeakMap(),CHUNK=256*1024;
 export function packStaticPixels(pixels){
  if(!(pixels instanceof Uint8Array)||!pixels.byteLength)return null;
  const blocks=[];let bytes=0;
@@ -27,7 +27,9 @@ export function unpackStaticPixels(archive){
  if(offset!==data.length)throw Error('Static texture archive incomplete');
  return data;
 }
-export function staticTextureArchiveBytes(source){return archives.get(source)?.archive.bytes??null;}
+export function staticTextureArchiveBytes(source){const lazy=lazyArchives.get(source);return lazy?lazy.archive.bytes+(lazy.decoded?.byteLength||0):archives.get(source)?.archive.bytes??null;}
+export function hasLazyStaticTexture(texture){return lazyArchives.get(texture?.source)?.texture===texture;}
+export function lazyStaticTextureSavedBytes(texture){const s=lazyArchives.get(texture?.source);return s&&s.texture===texture?s.archive.length-s.archive.bytes-(s.decoded?.byteLength||0):0;}
 export function staticTextureSavedBytes(texture){
  const state=archives.get(texture?.source);
  return state&&texture.image===state.image&&state.image.data===null?state.archive.length-state.archive.bytes:0;
@@ -43,6 +45,7 @@ export function restoreStaticTexture(texture){
 }
 // Final owner disposal: do not allocate the raw pixels just to free them.
 export function forgetStaticTexture(texture){
+ const lazy=lazyArchives.get(texture?.source);if(lazy?.texture===texture){lazy.finish(null);return;}
  const state=archives.get(texture?.source);if(!state||state.texture!==texture)return;
  texture.removeEventListener('dispose',state.onDispose);archives.delete(texture.source);
 }
@@ -55,7 +58,7 @@ function installTextureArchive(texture,source,image,archive){
 }
 export async function archiveStaticTexture(texture,renderer,wait){
  const source=texture?.source,image=texture?.image,pixels=image?.data;
- if(!texture?.isDataTexture||!(pixels instanceof Uint8Array)||pixels.byteLength!==image.width*image.height*4||archives.has(source))return 0;
+ if(!texture?.isDataTexture||!(pixels instanceof Uint8Array)||pixels.byteLength!==image.width*image.height*4||archives.has(source)||lazyArchives.has(source))return 0;
  const gl=renderer.getContext(),version=texture.version,sourceVersion=source.version;
  if(gl.isContextLost())return 0;
  const archive=packStaticPixels(pixels);if(!archive)return 0;
@@ -118,4 +121,37 @@ export function trackImmutableAttributeUploads(attributes){
    return saved;
   }finally{for(const state of tracked)if(state.attribute.onUploadCallback===state.hook)state.attribute.onUploadCallback=state.previous;}
  };
+}
+
+// Immutable byte-exact source for labels: store compressed CPU backing before
+// their first draw, materialize only on actual pixel access, then release the
+// transient bytes in Three's normal texture-upload callback. No additional
+// upload, framebuffer, timer, or GPU fence. A future context/renderer can
+// recover the same bytes; disposal and explicit mutation abandon the archive.
+// This is only for explicitly owned immutable RGBA DataTextures.
+export function archiveLazyStaticTexture(texture){
+ const source=texture?.source,image=texture?.image,pixels=image?.data;
+ if(!texture?.isDataTexture||!(pixels instanceof Uint8Array)||pixels.byteLength!==image.width*image.height*4||archives.has(source)||lazyArchives.has(source))return 0;
+ const descriptor=Object.getOwnPropertyDescriptor(image,'data');
+ if(!descriptor?.configurable||!descriptor.writable)return 0;
+ const archive=packStaticPixels(pixels);if(!archive)return 0;
+ return installLazyStaticTexture(texture,source,image,archive,descriptor.enumerable);
+}
+// No raw original or descriptor.value in the persistent lexical scope.
+function installLazyStaticTexture(texture,source,image,archive,enumerable){
+ const previous=texture.onUpdate,state={texture,archive,decoded:null,finish:null};
+ const upload=function(...args){try{previous?.apply(this,args);}finally{state.decoded=null;}};
+ const finish=value=>{
+  Object.defineProperty(image,'data',{value,writable:true,configurable:true,enumerable});
+  if(texture.onUpdate===upload)texture.onUpdate=previous;
+  lazyArchives.delete(source);state.decoded=null;state.archive=null;
+ };
+ state.finish=finish;
+ Object.defineProperty(image,'data',{configurable:true,enumerable,get(){
+  return state.decoded??=unpackStaticPixels(state.archive);
+ },set(value){finish(value);}});
+ texture.onUpdate=upload;lazyArchives.set(source,state);
+ const saved=archive.length-archive.bytes;
+ globalThis.templeIphoneDiag?.mark('static-label-archived',image.width,image.height,archive.length,archive.bytes,saved);
+ return saved;
 }

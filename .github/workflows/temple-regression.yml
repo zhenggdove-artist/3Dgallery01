@@ -329,3 +329,25 @@ jobs:
         run: |
           cat /tmp/temple-v306-worker.log || true
           cat /tmp/temple-v306-static.log || true
+
+  v325-native-mip-pages:
+    name: V325 native mip page parity (${{ matrix.engine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - if: matrix.engine == 'webkit'
+        run: npx playwright install --with-deps webkit
+      - name: Serve test modules
+        run: npm run start > /tmp/temple-v325-static.log 2>&1 &
+      - name: Verify actual native mip bytes and hardware sampling
+        run: node tests/v325-native-mip-browser.mjs ${{ matrix.engine }}

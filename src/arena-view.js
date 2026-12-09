@@ -788,9 +788,9 @@ export class TempleArena{
     // so a first turn does not synchronously upload several full-size maps.
     await new Promise(resolve=>setTimeout(resolve,0));
     if(this.renderer.getContext().isContextLost())break;
-    if(image.dormant){if(!largeArtworkMember(image))wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}if(largeArtworkMember(image)){if(await this.largeArtworkUploads.upload(image))this.largeArtworkUploads.releaseConfirmed(image);}else this.renderer.initTexture(texture);
+    if(image.dormant){if(!largeArtworkMember(image))wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}if(largeArtworkMember(image)){if(!await this.largeArtworkUploads.upload(image))continue;this.largeArtworkUploads.releaseConfirmed(image);}else this.renderer.initTexture(texture);
     // Complete the native upload before staging the next full-size image on WebKit.
-    if(useStablePaintPixels()&&!largeArtworkMember(image))await awaitNativeWarmGpu(this.renderer);
+    if(useStablePaintPixels()&&!largeArtworkMember(image)&&!await awaitNativeWarmGpu(this.renderer))continue;
     uploaded.add(texture);
    }
    return uploaded.size;
