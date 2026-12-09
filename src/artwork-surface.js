@@ -6,7 +6,7 @@ import {loadArtworkRender} from './artwork-render-texture.js';
 import {nativeImageHeader} from './artwork-peak-budget.js';
 import {renderMaskSolid} from './shared/artwork-render-format.js';
 import {prepareOriginalImageSource,registerOriginalImageMember,removeOriginalImageMember,ensureOriginalImageSource,pinOriginalImageSource,releaseOriginalImageSource,largeArtworkMember,originalArtworkDimensions} from './artwork-image-residency.js';
-import {supportsNativeMipTail,nativeMipTailSize,exactImplicitMipLevel,probeNativeAnisotropicMip} from './artwork-native-mip-pages.js';
+import {supportsNativeMipTail,nativeMipTailSize,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {loadGifArtwork,artworkGifOwners,releaseGifArtwork} from './artwork-gif-view.js';
 import {createArtworkVideo,releaseArtworkVideo} from './artwork-video-view.js';
 import * as THREE from 'three';
@@ -188,7 +188,9 @@ export async function prepareNativeMipGallery(arena,records,base,onProgress=()=>
 export async function prepareBuiltinNativeMips(arena,urls,onProgress=()=>{}){
  const u=arena.largeArtworkUploads;if(!u||!arena.renderer.capabilities?.isWebGL2)return {prepared:0,total:0};
  const anisotropy=Math.min(4,arena.renderer.capabilities.getMaxAnisotropy());
- if(anisotropy>1&&probeNativeAnisotropicMip(arena.renderer)!==anisotropy)return {prepared:0,total:urls.length};
+ // Perspective parity is still unresolved for anisotropy > 1. Do not
+ // allocate a second native chain or run a probe in the live game.
+ if(anisotropy>1){globalThis.templeIphoneDiag?.mark('image-builtin-mip-original-sampler',anisotropy,urls.length);return {prepared:0,total:urls.length};}
  const rows=[...new Set(urls)].map(url=>({id:'builtin:'+url,url,key:'builtin-image:'+url,builtin:true,anisotropy}));
  arena.preparedNativeMips??=new Map();const result=await prepareNativeMipEntries(arena,rows,onProgress);
  globalThis.templeIphoneDiag?.mark('image-builtin-mip-prewarm-complete',result.prepared,result.total,u.nativeMipBytes);return result;

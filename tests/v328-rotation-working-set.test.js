@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {createMipDemandSnapshot,regionalMipCandidate,nativeMipDemand} from '../src/artwork-mip-demand.js';
+import {createMipDemandSnapshot,regionalMipCandidate,createRegionalMipSnapshot,nativeMipDemand} from '../src/artwork-mip-demand.js';
 import {sharedIslandClips} from '../src/reletter/island-actors.js';
 import {packRubble,packedRubbleMaterial} from '../src/city-ruins-vfx.js';
 test('V328 exact view cache invalidates on projection, transforms, geometry and resolution',()=>{
@@ -38,4 +38,11 @@ test('V328 indexed city scrap reconstructs exact original triangle attributes',(
  for(let i=0;i<g.index.count;i++)actual.push(...v.fromBufferAttribute(g.attributes.position,g.index.getX(i)).toArray());
  assert.deepEqual(new Float32Array(actual),new Float32Array(expected));
  g.dispose();packed.material.dispose();
+});
+
+test('V328 spatial envelope rejects an otherwise safe mip when any orbit position can approach',()=>{
+ const front=new T.Mesh(new T.PlaneGeometry(3,3)),hidden=new T.Mesh();hidden.visible=false;
+ const depth={front,back:hidden,side:hidden},camera=new T.PerspectiveCamera(55,1,.1,200),center=new T.Vector3(0,0,100),check=createRegionalMipSnapshot(depth,4096,4096,2);
+ for(let i=0;i<20;i++){camera.position.copy(center).add(new T.Vector3(7*Math.sin(i),0,7*Math.cos(i)));camera.lookAt(0,0,0);assert.equal(check(camera,390,390,center,7),true);}
+ assert.equal(check(camera,390,390,center,99),false);
 });

@@ -93,9 +93,9 @@ export function createMipDemandSnapshot(depth,width,height,level,anisotropy=1){
 // Direction-independent planning only: a conservative bound on possible
 // projected pixels per original texel. This is NOT a draw certificate.
 // The exact per-view derivative check remains mandatory for every tail draw.
-export function regionalMipCandidate(depth,camera,w,h,iw,ih,level,anisotropy=1){
+export function regionalMipCandidate(depth,camera,w,h,iw,ih,level,anisotropy=1,anchor=null,radius=0){
  if(!camera?.isPerspectiveCamera||!(w>0&&h>0&&iw>0&&ih>0)||camera.view?.enabled||camera.filmOffset!==0)return false;
- camera.updateWorldMatrix(true,false);const eye=new T.Vector3().setFromMatrixPosition(camera.matrixWorld),projection=camera.projectionMatrix.elements;
+ camera.updateWorldMatrix(true,false);const eye=anchor||new T.Vector3().setFromMatrixPosition(camera.matrixWorld),projection=camera.projectionMatrix.elements;
  const fx=Math.abs(projection[0])*w/2,fy=Math.abs(projection[5])*h/2;
  if(!(fx>0&&fy>0))return false;
  const tanX=(w/2+4)/fx,tanY=(h/2+4)/fy,angular=1+tanX*tanX+tanY*tanY;
@@ -107,7 +107,7 @@ export function regionalMipCandidate(depth,camera,w,h,iw,ih,level,anisotropy=1){
   if(!p||!uv||p.count!==uv.count)return false;
   if(!g.boundingSphere)g.computeBoundingSphere();if(!g.boundingSphere)return false;
   part.updateWorldMatrix(true,false);sphere.copy(g.boundingSphere).applyMatrix4(part.matrixWorld);
-  const nearest=eye.distanceTo(sphere.center)-sphere.radius;
+  const nearest=eye.distanceTo(sphere.center)-sphere.radius-Math.max(0,radius);
   if(!(nearest>Math.max(camera.near*Math.sqrt(angular)*2,0)))return false;
   // Bound the screen derivative along at least one authored UV edge per
   // triangle. Additional safety factor covers derivative lanes; uncertain
@@ -126,4 +126,22 @@ export function regionalMipCandidate(depth,camera,w,h,iw,ih,level,anisotropy=1){
   }
  }
  return tested;
+}
+
+// Reuse a region estimate across yaw changes with identical spatial envelope,
+// projection and geometry. Only used for planning/eviction ranking.
+export function createRegionalMipSnapshot(depth,iw,ih,level,anisotropy=1){
+ const lastEye=new T.Vector3(),lastProjection=new T.Matrix4(),matrices=[new T.Matrix4(),new T.Matrix4(),new T.Matrix4()];
+ let known=false,result=false,lastW=0,lastH=0,lastRadius=0,parts=[];
+ return (camera,w,h,anchor=null,radius=0)=>{
+  if(!camera)return false;camera.updateWorldMatrix(true,false);
+  const eye=anchor||new T.Vector3().setFromMatrixPosition(camera.matrixWorld),current=[depth.front,depth.back,depth.side];
+  let same=known&&lastEye.equals(eye)&&lastProjection.equals(camera.projectionMatrix)&&lastW===w&&lastH===h&&lastRadius===radius;
+  for(let i=0;i<3;i++){const p=current[i];p?.updateWorldMatrix(true,false);const g=p?.geometry,v=g?.attributes?.position,u=g?.attributes?.uv,k=g?.index,old=parts[i];if(!old||old.p!==p||old.visible!==p?.visible||old.g!==g||old.v!==v||old.vv!==v?.version||old.u!==u||old.uv!==u?.version||old.k!==k||old.kv!==k?.version||p&&!matrices[i].equals(p.matrixWorld))same=false;}
+  if(same)return result;
+  result=regionalMipCandidate(depth,camera,w,h,iw,ih,level,anisotropy,eye,radius);
+  lastEye.copy(eye);lastProjection.copy(camera.projectionMatrix);lastW=w;lastH=h;lastRadius=radius;known=true;
+  parts=current.map((p,i)=>{const g=p?.geometry,v=g?.attributes?.position,u=g?.attributes?.uv,k=g?.index;if(p)matrices[i].copy(p.matrixWorld);return {p,visible:p?.visible,g,v,vv:v?.version,u,uv:u?.version,k,kv:k?.version};});
+  return result;
+ };
 }

@@ -96,7 +96,7 @@ export function supportsNativeMipTail(renderer,t,probe=false){
  return renderer?.capabilities?.isWebGL2===true&&t?.isTexture&&!t.isVideoTexture&&!t.isCompressedTexture&&
  t.format===THREE.RGBAFormat&&t.type===THREE.UnsignedByteType&&t.colorSpace===THREE.SRGBColorSpace&&
  t.generateMipmaps&&t.minFilter===THREE.LinearMipmapLinearFilter&&t.magFilter===THREE.LinearFilter&&
- t.wrapS===THREE.ClampToEdgeWrapping&&t.wrapT===THREE.ClampToEdgeWrapping&&(t.anisotropy===1||t.anisotropy===0&&renderer.capabilities.getMaxAnisotropy?.()===0||t.anisotropy>1&&(probe||anisotropicMipSupport.get(renderer)===t.anisotropy))&&
+ t.wrapS===THREE.ClampToEdgeWrapping&&t.wrapT===THREE.ClampToEdgeWrapping&&(t.anisotropy===1||t.anisotropy===0&&renderer.capabilities.getMaxAnisotropy?.()===0||t.anisotropy>1&&probe)&&
  t.offset.x===0&&t.offset.y===0&&t.repeat.x===1&&t.repeat.y===1&&t.rotation===0&&t.matrixAutoUpdate;
 }
 // Implicit sampling must retain the original normalized texel footprint.
@@ -211,8 +211,9 @@ export function copyNativeMipTail(renderer,original,width,height,level){
  return createNativeMipTail(renderer,original,width,height,level);
 }
 
-// Keep the original hardware anisotropy. Require byte-exact device-local
-// raster parity before allowing integral mip-tail copies on this renderer.
+// Research only. Affine parity alone did not certify perspective sampling:
+// Chromium produced 39 unequal channels in the actual artwork render.
+// Never enable the experimental anisotropic route in production.
 export function probeNativeAnisotropicMip(renderer){
  if(anisotropicMipSupport.has(renderer))return anisotropicMipSupport.get(renderer);
  const factor=Math.min(4,renderer.capabilities.getMaxAnisotropy?.()||0);

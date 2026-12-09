@@ -10,7 +10,7 @@ try{
  await page.route('**/v326-live-test',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><body></body>'}));
  await page.goto(site+'/v326-live-test');
  const report=await page.evaluate(async()=>{
-  const T=await import('three'),{createNativeMipTail,captureNativeMipPages,unpackMipPage,exactImplicitMipLevel,canCopyNativeMip,probeNativeAnisotropicMip}=await import('/src/artwork-native-mip-pages.js');
+  const T=await import('three'),{createNativeMipTail,captureNativeMipPages,unpackMipPage,exactImplicitMipLevel,canCopyNativeMip,probeNativeAnisotropicMip,supportsNativeMipTail}=await import('/src/artwork-native-mip-pages.js');
   const {nativeMipDemand}=await import('/src/artwork-mip-demand.js');
   const {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance}=await import('/src/artwork-surface.js');
   const renderer=new T.WebGLRenderer({antialias:false,alpha:true,premultipliedAlpha:false});renderer.setSize(390,844,false);
@@ -25,11 +25,11 @@ try{
    original.colorSpace=T.SRGBColorSpace;original.anisotropy=anisotropy;original.generateMipmaps=true;original.minFilter=T.LinearMipmapLinearFilter;original.magFilter=T.LinearFilter;original.needsUpdate=true;renderer.initTexture(original);
    const originalError=renderer.getContext().getError();if(originalError!==0)throw Error('Original texture upload GL error '+originalError);
    const exactLevel=exactImplicitMipLevel(w,h),level=exactLevel||2;
-   const tail=createNativeMipTail(renderer,original,w,h,level);
+   const tail=createNativeMipTail(renderer,original,w,h,level,{probeAnisotropy:anisotropy>1});
    if(!tail)throw Error('Actual Three native mip tail could not be created');
    const gl=renderer.getContext(),a=captureNativeMipPages(gl,renderer.properties.get(original).__webglTexture,w,h,level,128),b=captureNativeMipPages(gl,renderer.properties.get(tail.texture).__webglTexture,tail.width,tail.height,0,128);
    let rawMismatch=0;for(let l=0;l<a.levels.length;l++)for(let p=0;p<a.levels[l].pages.length;p++)rawMismatch+=compare(unpackMipPage(a.levels[l].pages[p].encoded),unpackMipPage(b.levels[l].pages[p].encoded)).unequal;
-   let directCopy=null;const direct=createNativeMipTail(renderer,original,w,h,level,{gpuCopy:true});
+   let directCopy=null;const direct=createNativeMipTail(renderer,original,w,h,level,{gpuCopy:true,probeAnisotropy:anisotropy>1});
    if(direct){const c=captureNativeMipPages(gl,renderer.properties.get(direct.texture).__webglTexture,direct.width,direct.height,0,128);directCopy=0;for(let l=0;l<a.levels.length;l++)for(let p=0;p<a.levels[l].pages.length;p++)directCopy+=compare(unpackMipPage(a.levels[l].pages[p].encoded),unpackMipPage(c.levels[l].pages[p].encoded)).unequal;direct.texture.dispose();}
    const root=new T.Group(),width=3*w/h,height=3;
    root.userData.record={type:'image',mime:alpha?'image/png':'image/jpeg'};root.add(new T.Mesh(new T.PlaneGeometry(width,height),createFlatArtworkMaterial(original)));
@@ -47,13 +47,13 @@ try{
    // retained native tail must survive independently of the original handle.
    const certified=views.find(v=>v.allowed);camera.position.fromArray(certified?.position||[0,0,60]);camera.lookAt(0,0,0);view();const prior=draw(original,false);if(certified)original.dispose();const after=draw(certified?tail.texture:original,!!certified);
    const detached=compare(prior,after);
-   const glError=gl.getError();cases.push({w,h,alpha,anisotropy,exactLevel,rawMismatch,directCopy,views,detached,glError,tailBytes:tail.bytes});
+   const glError=gl.getError();cases.push({w,h,alpha,anisotropy,liveEligible:supportsNativeMipTail(renderer,original),exactLevel,rawMismatch,directCopy,views,detached,glError,tailBytes:tail.bytes});
    scene.remove(root);for(const m of materials)m.dispose();d.front.geometry.dispose();d.side.geometry.dispose();original.dispose();tail.texture.dispose();
   }
   renderer.setRenderTarget(null);target.dispose();renderer.dispose();return cases;
  });
  console.log('V326_LIVE_MIP_PARITY '+JSON.stringify({engine,report,faults}));assert.deepEqual(faults,[]);
- for(const r of report){assert.equal(r.rawMismatch,0);assert.equal(r.directCopy,0);assert.equal(r.glError,0);assert.equal(r.detached.unequal,0);assert.ok(r.views.every(v=>v.nonzero),'all views must actually render the artwork');if(!r.alpha)assert.ok(r.views.slice(0,3).every(v=>v.allowed===!!r.exactLevel),'opaque exact dimensions must use retained tails');else assert.ok(r.views.slice(0,3).some(v=>v.allowed),'alpha silhouettes must use retained tails on certified views; edge-on uncertainty must retain original');assert.equal(r.views.at(-1).allowed,false,'close view must use original');for(const v of r.views)assert.equal(v.unequal,0,'actual authored artwork shader must be pixel identical');}
+ for(const r of report){if(r.anisotropy>1){assert.equal(r.liveEligible,false,'anisotropic experiment must not enter the live path');console.log('V328_ANISOTROPIC_EXPERIMENT '+JSON.stringify({engine,...r}));continue;}assert.equal(r.rawMismatch,0);assert.equal(r.directCopy,0);assert.equal(r.glError,0);assert.equal(r.detached.unequal,0);assert.ok(r.views.every(v=>v.nonzero),'all views must actually render the artwork');if(!r.alpha)assert.ok(r.views.slice(0,3).every(v=>v.allowed===!!r.exactLevel),'opaque exact dimensions must use retained tails');else assert.ok(r.views.slice(0,3).some(v=>v.allowed),'alpha silhouettes must use retained tails on certified views; edge-on uncertainty must retain original');assert.equal(r.views.at(-1).allowed,false,'close view must use original');for(const v of r.views)assert.equal(v.unequal,0,'actual authored artwork shader must be pixel identical');}
  const ownership=await page.evaluate(async()=>{
   const T=await import('three'),{LargeArtworkUploads}=await import('/src/artwork-image-residency.js');
   const {prepareNativeMipGallery,loadCustomArtwork,artworkImageResidency,disposeArtworkRoot,nativeArtworkAlphaMask,forEachMaskEdge}=await import('/src/artwork-surface.js');

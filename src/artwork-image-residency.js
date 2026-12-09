@@ -141,6 +141,8 @@ export class LargeArtworkUploads{
  beginGatePass(){if(!globalThis.templeIphoneDiag)return;const previous=this.lastGateMembers;this.lastGateMembers=this.gateMembers;this.gateMembers=previous;previous.clear();}
  recordGateMember(member){if(!globalThis.templeIphoneDiag)return;this.gateMembers.add(member);if(!this.lastGateMembers.has(member)){const s=sources.get(member.texture.source);globalThis.templeIphoneDiag?.mark('image-gate-member',member.texture.id,s?.width||0,s?.height||0,Number(!!member.nativeMipTail?.confirmed),this.gateMembers.size);}}
  recent(member,now=this.clock()){return member.lastUsedAt!==undefined&&now-member.lastUsedAt<this.recentMs;}
+ regionalTailCandidate(member){if(!member.nativeMipTail?.confirmed)return false;try{return !!member.liveRegionalMipDemand?.();}catch{return false;}}
+ regionalFullDistance(member){try{return Math.max(0,member.liveRegionalDistance?.()||0);}catch{return 0;}}
  noteRetirement(){this.retirementSerial++;}
  // GPU completion orders old commands before the next decode/upload. This
  // is not a claim that physical driver memory has already been reclaimed.
@@ -226,7 +228,7 @@ export class LargeArtworkUploads{
   for(const m of this.members){
    if(m.removed||!this.inRegion(m)||seen.has(m.texture))continue;
    const state=sources.get(m.texture.source);if(!state||state.released)continue;
-   seen.add(m.texture);if(m.nativeMipTail?.confirmed){bytes+=m.nativeMipTail.bytes;/* Planning never treats the current yaw as proof of all-direction fit. */ if(m.liveRegionalMipDemand?.()&&(!m.liveVisibility||m.liveVisibility()<2||this.mipUsable(m)))continue;}bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
+   seen.add(m.texture);if(m.nativeMipTail?.confirmed){bytes+=m.nativeMipTail.bytes;/* Planning never treats the current yaw as proof of all-direction fit. */ if(this.regionalTailCandidate(m)&&(!m.liveVisibility||m.liveVisibility()<2||this.mipUsable(m)))continue;}bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
    if(!this.ready(m))maxDecode=Math.max(maxDecode,state.width*state.height*4);
   }
   const overflow=this.lastExternal+this.lastNative>=this.peakBudgetBytes;
@@ -287,7 +289,8 @@ export class LargeArtworkUploads{
   if(speculative){this.pressureDeferrals++;return false;}
   const now=this.clock();
   const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.fullVisibility(m))),regional:e.members.some(m=>this.inRegion(m)),recent:e.members.some(m=>this.recent(m,now)),last:Math.max(...e.members.map(m=>m.lastUsedAt??-Infinity))})).filter(x=>x.rank<2)
-   .sort((a,b)=>Number(a.regional)-Number(b.regional)||Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
+   .map(x=>({...x,tail:x.e.members.every(m=>this.regionalTailCandidate(m)),distance:Math.min(...x.e.members.map(m=>this.regionalFullDistance(m)))}))
+   .sort((a,b)=>Number(a.regional)-Number(b.regional)||Number(b.tail)-Number(a.tail)||(a.regional&&b.regional?b.distance-a.distance:0)||Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
   for(const {e,rank,recent,regional} of candidates){
    if(projected<=limit)break;
    // Generic pre-decode reservations must never evict the recent working
