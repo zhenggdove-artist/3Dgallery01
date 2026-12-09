@@ -17,9 +17,9 @@ try{
   const target=new T.WebGLRenderTarget(390,844),camera=new T.PerspectiveCamera(55,390/844,.1,200),scene=new T.Scene();
   if(!canCopyNativeMip(renderer))throw Error('Exact GPU copy capability probe failed on test renderer');
   const cases=[],compare=(a,b)=>{let unequal=0,max=0;for(let i=0;i<a.length;i++){const d=Math.abs(a[i]-b[i]);if(d)unequal++;max=Math.max(max,d);}return {unequal,max};};
-  for(const [w,h] of [[2048,2048],[3072,2048],[3074,2050],[3073,2049]]){
+  for(const [w,h,alpha=false] of [[2048,2048],[3072,2048],[3074,2050],[3073,2049],[2048,2048,true],[3074,2050,true]]){
    const pixels=new Uint8Array(w*h*4);
-   for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;pixels[i]=(x*19+y*5)&255;pixels[i+1]=(x^y)&255;pixels[i+2]=(x*7+y*13)&255;pixels[i+3]=((x>>5)+(y>>5))%3===0?0:255;}
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;pixels[i]=(x*19+y*5)&255;pixels[i+1]=(x^y)&255;pixels[i+2]=(x*7+y*13)&255;pixels[i+3]=alpha&&((x>>5)+(y>>5))%3===0?0:255;}
    const original=new T.DataTexture(pixels,w,h,T.RGBAFormat,T.UnsignedByteType);
    original.colorSpace=T.SRGBColorSpace;original.generateMipmaps=true;original.minFilter=T.LinearMipmapLinearFilter;original.magFilter=T.LinearFilter;original.needsUpdate=true;renderer.initTexture(original);
    const originalError=renderer.getContext().getError();if(originalError!==0)throw Error('Original texture upload GL error '+originalError);
@@ -31,8 +31,8 @@ try{
    let directCopy=null;const direct=createNativeMipTail(renderer,original,w,h,level,{gpuCopy:true});
    if(direct){const c=captureNativeMipPages(gl,renderer.properties.get(direct.texture).__webglTexture,direct.width,direct.height,0,128);directCopy=0;for(let l=0;l<a.levels.length;l++)for(let p=0;p<a.levels[l].pages.length;p++)directCopy+=compare(unpackMipPage(a.levels[l].pages[p].encoded),unpackMipPage(c.levels[l].pages[p].encoded)).unequal;direct.texture.dispose();}
    const root=new T.Group(),width=3*w/h,height=3;
-   root.userData.record={type:'image',mime:'image/png'};root.add(new T.Mesh(new T.PlaneGeometry(width,height),createFlatArtworkMaterial(original)));
-   const maskCanvas=document.createElement('canvas');maskCanvas.width=w;maskCanvas.height=h;maskCanvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer),w,h),0,0);addArtworkDepth(root,original,width,height,maskCanvas);maskCanvas.width=maskCanvas.height=0;applyArtworkAppearance(root,{depth:.1,brightness:1.13,contrast:.93,saturation:1.2,tint:'#d5d5ef'});
+   root.userData.record={type:'image',mime:alpha?'image/png':'image/jpeg'};root.add(new T.Mesh(new T.PlaneGeometry(width,height),createFlatArtworkMaterial(original)));
+   if(alpha){const maskCanvas=document.createElement('canvas');maskCanvas.width=w;maskCanvas.height=h;maskCanvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer),w,h),0,0);addArtworkDepth(root,original,width,height,maskCanvas);maskCanvas.width=maskCanvas.height=0;}else addArtworkDepth(root,original,width,height);applyArtworkAppearance(root,{depth:.1,brightness:1.13,contrast:.93,saturation:1.2,tint:'#d5d5ef'});
    scene.add(root);const d=root.userData.depthParts,materials=[d.front.material,d.back.material,d.side.material];
    const view=()=>{camera.updateMatrixWorld(true);const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);return {matrix,frustum:new T.Frustum().setFromProjectionMatrix(matrix)};};
    const draw=(map,useTail)=>{for(const m of materials)m.map=map;renderer.setRenderTarget(target);renderer.setClearColor(0,0);renderer.clear();renderer.render(scene,camera);const error=gl.getError();if(error!==gl.NO_ERROR)throw Error('Actual artwork draw GL error '+error+' tail '+useTail);const p=new Uint8Array(390*844*4);renderer.readRenderTargetPixels(target,0,0,390,844,p);return p;};
@@ -44,18 +44,18 @@ try{
    }
    // Exercise actual removal and recreation of full-level storage. The
    // retained native tail must survive independently of the original handle.
-   camera.position.set(0,0,60);camera.lookAt(0,0,0);view();const prior=draw(original,false);if(exactLevel)original.dispose();const after=draw(exactLevel?tail.texture:original,!!exactLevel);
+   const certified=views.find(v=>v.allowed);camera.position.fromArray(certified?.position||[0,0,60]);camera.lookAt(0,0,0);view();const prior=draw(original,false);if(certified)original.dispose();const after=draw(certified?tail.texture:original,!!certified);
    const detached=compare(prior,after);
-   const glError=gl.getError();cases.push({w,h,exactLevel,rawMismatch,directCopy,views,detached,glError,tailBytes:tail.bytes});
+   const glError=gl.getError();cases.push({w,h,alpha,exactLevel,rawMismatch,directCopy,views,detached,glError,tailBytes:tail.bytes});
    scene.remove(root);for(const m of materials)m.dispose();d.front.geometry.dispose();d.side.geometry.dispose();original.dispose();tail.texture.dispose();
   }
   renderer.setRenderTarget(null);target.dispose();renderer.dispose();return cases;
  });
  console.log('V326_LIVE_MIP_PARITY '+JSON.stringify({engine,report,faults}));assert.deepEqual(faults,[]);
- for(const r of report){assert.equal(r.rawMismatch,0);assert.equal(r.directCopy,0);assert.equal(r.glError,0);assert.equal(r.detached.unequal,0);assert.ok(r.views.slice(0,3).every(v=>v.allowed===!!r.exactLevel&&v.nonzero),'only exact implicit mip dimensions may use retained tails');assert.equal(r.views.at(-1).allowed,false,'close view must use original');for(const v of r.views)assert.equal(v.unequal,0,'actual authored artwork shader must be pixel identical');}
+ for(const r of report){assert.equal(r.rawMismatch,0);assert.equal(r.directCopy,0);assert.equal(r.glError,0);assert.equal(r.detached.unequal,0);assert.ok(r.views.every(v=>v.nonzero),'all views must actually render the artwork');if(!r.alpha)assert.ok(r.views.slice(0,3).every(v=>v.allowed===!!r.exactLevel),'opaque exact dimensions must use retained tails');else assert.ok(r.views.slice(0,3).some(v=>v.allowed),'alpha silhouettes must use retained tails on certified views; edge-on uncertainty must retain original');assert.equal(r.views.at(-1).allowed,false,'close view must use original');for(const v of r.views)assert.equal(v.unequal,0,'actual authored artwork shader must be pixel identical');}
  const ownership=await page.evaluate(async()=>{
   const T=await import('three'),{LargeArtworkUploads}=await import('/src/artwork-image-residency.js');
-  const {prepareNativeMipGallery,loadCustomArtwork,artworkImageResidency,disposeArtworkRoot}=await import('/src/artwork-surface.js');
+  const {prepareNativeMipGallery,loadCustomArtwork,artworkImageResidency,disposeArtworkRoot,nativeArtworkAlphaMask,forEachMaskEdge}=await import('/src/artwork-surface.js');
   const {nativeMipDemand}=await import('/src/artwork-mip-demand.js');
   Object.defineProperty(navigator,'platform',{value:'MacIntel',configurable:true});Object.defineProperty(navigator,'maxTouchPoints',{value:5,configurable:true});
   const renderer=new T.WebGLRenderer({antialias:false});renderer.setSize(390,844,false);
@@ -64,14 +64,22 @@ try{
   const arena={renderer,largeArtworkUploads:uploads,artworkRenderEnabled:false,world:null};
   const canvas=document.createElement('canvas');canvas.width=1536;canvas.height=1296;
   const ctx=canvas.getContext('2d');ctx.fillStyle='#a5a8dd';ctx.fillRect(0,0,1536,1296);ctx.fillStyle='#f8823b';ctx.fillRect(87,73,1060,820);
-  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.92));canvas.width=canvas.height=0;
-  const record={id:'v326-live-fixture',mediaId:'v326-native-prewarm-fixture',title:'Native fixture',type:'image',mime:'image/jpeg',position:[0,0,0]};
+  ctx.clearRect(230,180,511,417);const expectedMask=nativeArtworkAlphaMask(canvas);
+  const pngBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));const jpegBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.92));canvas.width=canvas.height=0;
+  const record={id:'v326-live-fixture',mediaId:'v326-native-prewarm-fixture',title:'Native fixture',type:'image',mime:'image/jpeg',position:[0,0,0]},png={...record,id:'v326-png-fixture',mediaId:'v326-native-prewarm-png',mime:'image/png'};
   const oldFetch=globalThis.fetch;let requests=0;
-  globalThis.fetch=(url,options)=>{if(String(url).endsWith('/api/art-media/'+record.mediaId)){requests++;return Promise.resolve(new Response(blob,{headers:{'Content-Type':'image/jpeg'}}));}return oldFetch(url,options);};
-  let root;const cache=await caches.open('ggtemple-artwork-media-v1'),fixtureURL=location.origin+'/api/art-media/'+record.mediaId;
+  globalThis.fetch=(url,options)=>{if(String(url).endsWith('/api/art-media/'+record.mediaId)){requests++;return Promise.resolve(new Response(jpegBlob,{headers:{'Content-Type':'image/jpeg'}}));}if(String(url).endsWith('/api/art-media/'+png.mediaId)){requests++;return Promise.resolve(new Response(pngBlob,{headers:{'Content-Type':'image/png'}}));}return oldFetch(url,options);};
+  let root,pngRoot;const cache=await caches.open('ggtemple-artwork-media-v1'),fixtureURL=location.origin+'/api/art-media/'+record.mediaId,pngURL=location.origin+'/api/art-media/'+png.mediaId;
   try{
-   await cache.put(fixtureURL,await fetch(fixtureURL));
-   const prewarm=await prepareNativeMipGallery(arena,[record],location.origin);
+   await cache.put(fixtureURL,await fetch(fixtureURL));await cache.put(pngURL,await fetch(pngURL));
+   const prewarm=await prepareNativeMipGallery(arena,[record,png],location.origin);
+   const p=arena.preparedNativeMips.get(png.mediaId);if(!p)throw Error('PNG mip prewarm missing');
+   const alphaMaskExact=p.mask?.length===expectedMask.length&&p.mask.every((v,i)=>v===expectedMask[i]);
+   pngRoot=await loadCustomArtwork(arena,png,location.origin);const pm=artworkImageResidency.get(pngRoot);
+   const alphaAdopted=pm.nativeMipTail?.confirmed&&pm.texture.source.data===null&&!arena.preparedNativeMips.has(png.mediaId);
+   let segments=0;forEachMaskEdge(128,(x,y)=>x>=0&&y>=0&&x<128&&y<128&&!!(expectedMask[(y*128+x)>>3]&(1<<((y*128+x)&7))),()=>segments++);
+   const alphaGeometryExact=pngRoot.userData.depthParts.side.geometry.attributes.position.count===segments*6;
+   disposeArtworkRoot(pngRoot);pngRoot=null;
    const prepared=arena.preparedNativeMips.get(record.mediaId),before=uploads.budgetSnapshot();
    if(!prepared)throw Error('Native JPEG prewarm was not adopted into the loading cache');
    const oldSource=prepared.member.texture.source;
@@ -88,9 +96,9 @@ try{
    camera.position.z=60;const reused=uploads.useNativeMip(image),handle=renderer.properties.get(image.texture).__webglTexture,entry=uploads.budgetSnapshot().handles.get(handle),evicted=uploads.evictHandle(entry,null,true);
    const remained=uploads.useNativeMip(image)&&!uploads.ready(image)&&image.texture.source.data===null;
    disposeArtworkRoot(root);root=null;
-   return {prewarm,beforeFullHandles:before.handles.size,prewarmSourceReleased,far,noFull,adopted,nearRejected,restored,reused,evicted,remained,requests,remainingTailBytes:uploads.nativeMipBytes};
-  }finally{if(root)disposeArtworkRoot(root);await cache.delete(fixtureURL);globalThis.fetch=oldFetch;renderer.dispose();}
+   return {prewarm,alphaMaskExact,alphaAdopted,alphaGeometryExact,beforeFullHandles:before.handles.size,prewarmSourceReleased,far,noFull,adopted,nearRejected,restored,reused,evicted,remained,requests,remainingTailBytes:uploads.nativeMipBytes};
+  }finally{if(root)disposeArtworkRoot(root);if(pngRoot)disposeArtworkRoot(pngRoot);await cache.delete(fixtureURL);await cache.delete(pngURL);globalThis.fetch=oldFetch;renderer.dispose();}
  });
- console.log('V326_LIVE_MIP_OWNERSHIP '+JSON.stringify({engine,ownership}));assert.equal(ownership.prewarm.prepared,1);assert.equal(ownership.beforeFullHandles,0);assert.equal(ownership.requests,1);assert.equal(ownership.remainingTailBytes,0);
- for(const key of ['prewarmSourceReleased','far','noFull','adopted','nearRejected','restored','reused','evicted','remained'])assert.equal(ownership[key],true,key);
+ console.log('V326_LIVE_MIP_OWNERSHIP '+JSON.stringify({engine,ownership}));assert.equal(ownership.prewarm.prepared,2);assert.equal(ownership.beforeFullHandles,0);assert.equal(ownership.requests,2);assert.equal(ownership.remainingTailBytes,0);
+ for(const key of ['alphaMaskExact','alphaAdopted','alphaGeometryExact','prewarmSourceReleased','far','noFull','adopted','nearRejected','restored','reused','evicted','remained'])assert.equal(ownership[key],true,key);
 }finally{await browser.close();}
