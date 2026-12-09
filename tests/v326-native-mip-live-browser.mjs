@@ -27,6 +27,8 @@ try{
    if(!tail)throw Error('Actual Three native mip tail could not be created');
    const gl=renderer.getContext(),a=captureNativeMipPages(gl,renderer.properties.get(original).__webglTexture,w,h,level,128),b=captureNativeMipPages(gl,renderer.properties.get(tail.texture).__webglTexture,tail.width,tail.height,0,128);
    let rawMismatch=0;for(let l=0;l<a.levels.length;l++)for(let p=0;p<a.levels[l].pages.length;p++)rawMismatch+=compare(unpackMipPage(a.levels[l].pages[p].encoded),unpackMipPage(b.levels[l].pages[p].encoded)).unequal;
+   let directCopy=null;const direct=createNativeMipTail(renderer,original,w,h,level,{gpuCopy:true});
+   if(direct){const c=captureNativeMipPages(gl,renderer.properties.get(direct.texture).__webglTexture,direct.width,direct.height,0,128);directCopy=0;for(let l=0;l<a.levels.length;l++)for(let p=0;p<a.levels[l].pages.length;p++)directCopy+=compare(unpackMipPage(a.levels[l].pages[p].encoded),unpackMipPage(c.levels[l].pages[p].encoded)).unequal;direct.texture.dispose();}
    const root=new T.Group(),width=3*w/h,height=3;
    root.userData.record={type:'image',mime:'image/jpeg'};root.add(new T.Mesh(new T.PlaneGeometry(width,height),createFlatArtworkMaterial(original)));
    addArtworkDepth(root,original,width,height);applyArtworkAppearance(root,{depth:.1,brightness:1.13,contrast:.93,saturation:1.2,tint:'#d5d5ef'});
@@ -43,7 +45,7 @@ try{
    // retained native tail must survive independently of the original handle.
    camera.position.set(0,0,60);camera.lookAt(0,0,0);view();const prior=draw(original,false);if(exactLevel)original.dispose();const after=draw(exactLevel?tail.texture:original,!!exactLevel);
    const detached=compare(prior,after);
-   const glError=gl.getError();cases.push({w,h,exactLevel,rawMismatch,views,detached,glError,tailBytes:tail.bytes});
+   const glError=gl.getError();cases.push({w,h,exactLevel,rawMismatch,directCopy,views,detached,glError,tailBytes:tail.bytes});
    scene.remove(root);for(const m of materials)m.dispose();d.front.geometry.dispose();d.side.geometry.dispose();original.dispose();tail.texture.dispose();
   }
   renderer.setRenderTarget(null);target.dispose();renderer.dispose();return cases;

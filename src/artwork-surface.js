@@ -1,4 +1,4 @@
-import {cachedArtworkResponse,acquireCachedArtworkVideoURL,acquireArtworkAsset,releaseArtworkAssets} from './artwork-media-cache.js';
+import {cachedArtworkResponse,acquireCachedArtworkVideoURL,acquireArtworkAsset,releaseArtworkAssets,cachedArtworkOnly} from './artwork-media-cache.js';
 import {snapshotLabelTexture,packColdLabelPixels,unpackColdLabelPixels,useStablePaintPixels} from './paint-texture-source.js';
 import {archiveLazyStaticTexture,hasLazyStaticTexture,forgetStaticTexture} from './static-texture-archive.js';
 import {updateResidency} from './render-residency.js';
@@ -181,7 +181,7 @@ export async function prepareNativeMipGallery(arena,records,base,onProgress=()=>
   const lease={},url=base+'/api/art-media/'+encodeURIComponent(id);let texture,member,keep=false;
   try{
    const source=await acquireArtworkAsset(lease,'image:'+url,async signal=>{
-    const cached=await globalThis.caches?.open('ggtemple-artwork-media-v1').then(c=>c.match(url)).catch(()=>null);
+    const cached=await cachedArtworkOnly(url);
     if(cached?.status!==200)throw Error('Native mip prewarm requires complete cached original');
     const blob=await cached.blob(),size=await nativeImageHeader(blob);
     const level=size&&exactImplicitMipLevel(size.width,size.height);

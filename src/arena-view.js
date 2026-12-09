@@ -845,7 +845,7 @@ export class TempleArena{
      if(!needs&&!hasTail)continue;
      const visible=root.visible&&p&&artworkDepthVisible(root,p,view.frustum);
      if(image.nativeMipMaterials&&visible&&uploads.useNativeMip(image))continue;
-     if(image.nativeMipMaterials)uploads.selectMip(image,false);
+     if(image.nativeMipMaterials&&visible)uploads.selectMip(image,false);
      // A retained tail already covers certified minification. Do not let an
      // offscreen prediction restore a full original merely because of yaw.
      if(image.nativeMipTail&&!visible)continue;
