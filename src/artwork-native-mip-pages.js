@@ -91,11 +91,12 @@ export function restoreNativeMipTail(gl,archive){
 
 // Eligibility is intentionally narrow: the original sampler's anisotropy,
 // wrapping, color management, UV transform and format must be preserved.
-export function supportsNativeMipTail(renderer,t){
+const anisotropicMipSupport=new WeakMap();
+export function supportsNativeMipTail(renderer,t,probe=false){
  return renderer?.capabilities?.isWebGL2===true&&t?.isTexture&&!t.isVideoTexture&&!t.isCompressedTexture&&
  t.format===THREE.RGBAFormat&&t.type===THREE.UnsignedByteType&&t.colorSpace===THREE.SRGBColorSpace&&
  t.generateMipmaps&&t.minFilter===THREE.LinearMipmapLinearFilter&&t.magFilter===THREE.LinearFilter&&
- t.wrapS===THREE.ClampToEdgeWrapping&&t.wrapT===THREE.ClampToEdgeWrapping&&t.anisotropy===1&&
+ t.wrapS===THREE.ClampToEdgeWrapping&&t.wrapT===THREE.ClampToEdgeWrapping&&(t.anisotropy===1||t.anisotropy===0&&renderer.capabilities.getMaxAnisotropy?.()===0||t.anisotropy>1&&probe)&&
  t.offset.x===0&&t.offset.y===0&&t.repeat.x===1&&t.repeat.y===1&&t.rotation===0&&t.matrixAutoUpdate;
 }
 // Implicit sampling must retain the original normalized texel footprint.
@@ -118,8 +119,8 @@ export function nativeMipTailSize(width,height,level=2){
 // allocates the actual mip chain, without an extra native image or mipmap
 // regeneration. Copy original encoded sRGB bytes exactly, in <=256 KiB
 // staging bands. A GL error discards the candidate; the original stays live.
-export function createNativeMipTail(renderer,original,width,height,level=2,{gpuCopy=false}={}){
- if(!supportsNativeMipTail(renderer,original)||width>renderer.capabilities.maxTextureSize||height>renderer.capabilities.maxTextureSize)return null;
+export function createNativeMipTail(renderer,original,width,height,level=2,{gpuCopy=false,probeAnisotropy=false}={}){
+ if(!supportsNativeMipTail(renderer,original,probeAnisotropy)||width>renderer.capabilities.maxTextureSize||height>renderer.capabilities.maxTextureSize)return null;
  const gl=renderer.getContext(),source=renderer.properties.get(original).__webglTexture;
  if(!source||gl.isContextLost())return null;
  const initialError=gl.getError();if(initialError!==gl.NO_ERROR){console.warn('Native mip tail skipped: original GL error',initialError);return null;}
@@ -188,7 +189,7 @@ export function installNativeMipMaterial(material,gradient){
 // synthetic sRGB texture including all four channels. Never depend on an
 // engine-name heuristic. The original readback path remains the fallback.
 const nativeCopySupport=new WeakMap();
-export function clearNativeMipCopyProbe(renderer){nativeCopySupport.delete(renderer);}
+export function clearNativeMipCopyProbe(renderer){nativeCopySupport.delete(renderer);anisotropicMipSupport.delete(renderer);}
 export function canCopyNativeMip(renderer){
  if(nativeCopySupport.has(renderer))return nativeCopySupport.get(renderer);
  const gl=renderer.getContext();let original,tail,ok=false;
@@ -208,4 +209,34 @@ export function canCopyNativeMip(renderer){
 export function copyNativeMipTail(renderer,original,width,height,level){
  if(canCopyNativeMip(renderer)){const tail=createNativeMipTail(renderer,original,width,height,level,{gpuCopy:true});if(tail)return tail;nativeCopySupport.set(renderer,false);}
  return createNativeMipTail(renderer,original,width,height,level);
+}
+
+// Research only. Affine parity alone did not certify perspective sampling:
+// Chromium produced 39 unequal channels in the actual artwork render.
+// Never enable the experimental anisotropic route in production.
+export function probeNativeAnisotropicMip(renderer){
+ if(anisotropicMipSupport.has(renderer))return anisotropicMipSupport.get(renderer);
+ const factor=Math.min(4,renderer.capabilities.getMaxAnisotropy?.()||0);
+ if(factor<=1)return factor;
+ const gl=renderer.getContext();if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)return 0;
+ let original,tail,target,geometry,material,result=0;const previous=renderer.getRenderTarget();
+ try{
+  const size=512,pixels=new Uint8Array(size*size*4);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){const i=(y*size+x)*4;pixels[i]=(x*73+y*19+(x>>4)*29)&255;pixels[i+1]=(x^y)&255;pixels[i+2]=(x*13+y*31)&255;pixels[i+3]=(x*7+y*11)&255;}
+  original=new THREE.DataTexture(pixels,size,size,THREE.RGBAFormat,THREE.UnsignedByteType);
+  original.colorSpace=THREE.SRGBColorSpace;original.generateMipmaps=true;original.minFilter=THREE.LinearMipmapLinearFilter;original.magFilter=THREE.LinearFilter;original.anisotropy=factor;original.needsUpdate=true;renderer.initTexture(original);
+  tail=createNativeMipTail(renderer,original,size,size,2,{gpuCopy:canCopyNativeMip(renderer),probeAnisotropy:true});if(!tail)return 0;
+  target=new THREE.WebGLRenderTarget(32,32,{depthBuffer:false});geometry=new THREE.PlaneGeometry(2,2);
+  material=new THREE.ShaderMaterial({uniforms:{map:{value:original},axes:{value:new THREE.Vector4()}},vertexShader:'varying vec2 probeUv; void main(){probeUv=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:'varying vec2 probeUv; uniform sampler2D map; uniform vec4 axes; void main(){vec2 p=probeUv-.5;gl_FragColor=texture2D(map,vec2(.5)+vec2(dot(axes.xy,p),dot(axes.zw,p)));}',depthTest:false,depthWrite:false,toneMapped:false});
+  const scene=new THREE.Scene(),camera=new THREE.OrthographicCamera(-1,1,1,-1,.1,10),mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;scene.add(mesh);
+  const a=new Uint8Array(4096),b=new Uint8Array(4096);renderer.setRenderTarget(target);
+  const draw=(texture,out)=>{material.uniforms.map.value=texture;renderer.render(scene,camera);renderer.readRenderTargetPixels(target,0,0,32,32,out);};
+  for(const scale of [2.15,2.83,4.25])for(const ratio of [1,2,4])for(const angle of [0,.31,1.13]){
+   const c=Math.cos(angle),s=Math.sin(angle),u=scale,v=scale*ratio;
+   material.uniforms.axes.value.set(u*c,-v*s,u*s,v*c);draw(original,a);draw(tail.texture,b);
+   if(!a.some(x=>x!==0)||!a.every((x,i)=>x===b[i])||gl.getError()!==gl.NO_ERROR||gl.isContextLost())return 0;
+  }
+  result=factor;return result;
+ }catch(error){console.warn('Native anisotropic mip probe unavailable',error);return 0;}
+ finally{renderer.setRenderTarget(previous);material?.dispose();geometry?.dispose();target?.dispose();tail?.texture.dispose();original?.dispose();anisotropicMipSupport.set(renderer,result);globalThis.templeIphoneDiag?.mark('image-native-mip-anisotropy-probe',factor,result);}
 }

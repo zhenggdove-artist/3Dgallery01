@@ -134,11 +134,15 @@ export async function ensureOriginalImageSource(source,{reserved=false}={}){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;}
+ constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
+ beginGatePass(){if(!globalThis.templeIphoneDiag)return;const previous=this.lastGateMembers;this.lastGateMembers=this.gateMembers;this.gateMembers=previous;previous.clear();}
+ recordGateMember(member){if(!globalThis.templeIphoneDiag)return;this.gateMembers.add(member);if(!this.lastGateMembers.has(member)){const s=sources.get(member.texture.source);globalThis.templeIphoneDiag?.mark('image-gate-member',member.texture.id,s?.width||0,s?.height||0,Number(!!member.nativeMipTail?.confirmed),this.gateMembers.size);}}
  recent(member,now=this.clock()){return member.lastUsedAt!==undefined&&now-member.lastUsedAt<this.recentMs;}
+ regionalTailCandidate(member){if(!member.nativeMipTail?.confirmed)return false;try{return !!member.liveRegionalMipDemand?.();}catch{return false;}}
+ regionalFullDistance(member){try{return Math.max(0,member.liveRegionalDistance?.()||0);}catch{return 0;}}
  noteRetirement(){this.retirementSerial++;}
  // GPU completion orders old commands before the next decode/upload. This
  // is not a claim that physical driver memory has already been reclaimed.
@@ -217,14 +221,14 @@ export class LargeArtworkUploads{
  // the last verified admission envelope. The actual upload still rechecks
  // makeRoom; this bounded cache never grants memory or blocks visible demand.
  regionalFits(){
-  const now=this.clock();
-  if(now<this.regionFitUntil)return this.regionFit;
-  this.regionFitUntil=now+1000;
+  // Only called when the native lane is idle; a time-only cache would reuse
+  // the previous position or yaw's capacity decision after movement.
+  this.regionFitUntil=0;
   const seen=new Set();let bytes=0,maxDecode=0;
   for(const m of this.members){
    if(m.removed||!this.inRegion(m)||seen.has(m.texture))continue;
    const state=sources.get(m.texture.source);if(!state||state.released)continue;
-   seen.add(m.texture);if(m.nativeMipTail?.confirmed){bytes+=m.nativeMipTail.bytes;if(this.mipUsable(m))continue;}bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
+   seen.add(m.texture);if(m.nativeMipTail?.confirmed){bytes+=m.nativeMipTail.bytes;/* Planning never treats the current yaw as proof of all-direction fit. */ if(this.regionalTailCandidate(m)&&(!m.liveVisibility||m.liveVisibility()<2||this.mipUsable(m)))continue;}bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
    if(!this.ready(m))maxDecode=Math.max(maxDecode,state.width*state.height*4);
   }
   const overflow=this.lastExternal+this.lastNative>=this.peakBudgetBytes;
@@ -285,7 +289,8 @@ export class LargeArtworkUploads{
   if(speculative){this.pressureDeferrals++;return false;}
   const now=this.clock();
   const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.fullVisibility(m))),regional:e.members.some(m=>this.inRegion(m)),recent:e.members.some(m=>this.recent(m,now)),last:Math.max(...e.members.map(m=>m.lastUsedAt??-Infinity))})).filter(x=>x.rank<2)
-   .sort((a,b)=>Number(a.regional)-Number(b.regional)||Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
+   .map(x=>({...x,tail:x.e.members.every(m=>this.regionalTailCandidate(m)),distance:Math.min(...x.e.members.map(m=>this.regionalFullDistance(m)))}))
+   .sort((a,b)=>Number(a.regional)-Number(b.regional)||Number(b.tail)-Number(a.tail)||(a.regional&&b.regional?b.distance-a.distance:0)||Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
   for(const {e,rank,recent,regional} of candidates){
    if(projected<=limit)break;
    // Generic pre-decode reservations must never evict the recent working

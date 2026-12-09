@@ -34,7 +34,7 @@ test('the city pose upload has fixed size, independent of vertex count or number
 test('packed debris preserves all triangles and their original appearance inputs in one mesh',()=>{
  const lot=CITY_LOTS[0],r=buildBrokenStructure(lot,18,.6,.9,.2,lot.color),mat=packedRubbleMaterial();let triangles=0;
  r.traverse(o=>{if(o.isMesh)triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;});
- const baked=packRubble(r,mat),g=baked.geometry;assert.equal(g.attributes.position.count/3,triangles);
+ const baked=packRubble(r,mat),g=baked.geometry;assert.equal((g.index?.count||g.attributes.position.count)/3,triangles);
  assert.equal(g.attributes.rubbleLocal.count,g.attributes.position.count);assert.ok(g.attributes.rubbleSurface.array.some(v=>v>1));
  let meshes=0;r.traverse(o=>{if(o.isMesh)meshes++;});assert.equal(meshes,1);
  assert.ok(new THREE.Box3().setFromObject(r).getSize(new THREE.Vector3()).length()>0);g.dispose();mat.dispose();
