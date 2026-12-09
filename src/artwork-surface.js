@@ -202,6 +202,7 @@ export async function prepareNativeMipGallery(arena,records,base,onProgress=()=>
   }
   if(!await u.waitForRetirements())break;
  }
+ await u.waitForRetirements();
  globalThis.templeIphoneDiag?.mark('image-native-mip-prewarm-complete',prepared,rows.length,u.nativeMipBytes);
  return {prepared,total:rows.length};
 }

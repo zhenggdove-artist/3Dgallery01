@@ -21,7 +21,7 @@ try{
    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;pixels[i]=(x*19+y*5)&255;pixels[i+1]=(x^y)&255;pixels[i+2]=(x*7+y*13)&255;pixels[i+3]=255;}
    const original=new T.DataTexture(pixels,w,h,T.RGBAFormat,T.UnsignedByteType);
    original.colorSpace=T.SRGBColorSpace;original.generateMipmaps=true;original.minFilter=T.LinearMipmapLinearFilter;original.magFilter=T.LinearFilter;original.needsUpdate=true;renderer.initTexture(original);
-   console.log('V326 original upload',w,h,renderer.getContext().getError());
+   const originalError=renderer.getContext().getError();if(originalError!==0)throw Error('Original texture upload GL error '+originalError);
    const tail=createNativeMipTail(renderer,original,w,h,2);
    if(!tail)throw Error('Actual Three native mip tail could not be created');
    const gl=renderer.getContext(),a=captureNativeMipPages(gl,renderer.properties.get(original).__webglTexture,w,h,2,128),b=captureNativeMipPages(gl,renderer.properties.get(tail.texture).__webglTexture,tail.width,tail.height,0,128);
@@ -50,4 +50,43 @@ try{
  });
  console.log('V326_LIVE_MIP_PARITY '+JSON.stringify({engine,report,faults}));assert.deepEqual(faults,[]);
  for(const r of report){assert.equal(r.rawMismatch,0);assert.equal(r.glError,0);assert.equal(r.detached.unequal,0);assert.ok(r.views.slice(0,3).every(v=>v.allowed&&v.nonzero),'far views must actually use native mip tails');assert.equal(r.views.at(-1).allowed,false,'close view must use original');for(const v of r.views)assert.equal(v.unequal,0,'actual authored artwork shader must be pixel identical');}
+ const ownership=await page.evaluate(async()=>{
+  const T=await import('three'),{LargeArtworkUploads}=await import('/src/artwork-image-residency.js');
+  const {prepareNativeMipGallery,loadCustomArtwork,artworkImageResidency,disposeArtworkRoot}=await import('/src/artwork-surface.js');
+  const {installNativeMipMaterial}=await import('/src/artwork-native-mip-pages.js'),{nativeMipDemand}=await import('/src/artwork-mip-demand.js');
+  Object.defineProperty(navigator,'platform',{value:'MacIntel',configurable:true});Object.defineProperty(navigator,'maxTouchPoints',{value:5,configurable:true});
+  const renderer=new T.WebGLRenderer({antialias:false});renderer.setSize(390,844,false);
+  const wait=async()=>{renderer.getContext().finish();return !renderer.getContext().isContextLost();};
+  const uploads=new LargeArtworkUploads(renderer,{wait,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024});
+  const arena={renderer,largeArtworkUploads:uploads,artworkRenderEnabled:false,world:null};
+  const canvas=document.createElement('canvas');canvas.width=1537;canvas.height=1297;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#a5a8dd';ctx.fillRect(0,0,1537,1297);ctx.fillStyle='#f8823b';ctx.fillRect(87,73,1060,820);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.92));canvas.width=canvas.height=0;
+  const record={id:'v326-live-fixture',mediaId:'v326-native-prewarm-fixture',title:'Native fixture',type:'image',mime:'image/jpeg',position:[0,0,0]};
+  const oldFetch=globalThis.fetch;let requests=0;
+  globalThis.fetch=(url,options)=>{if(String(url).endsWith('/api/art-media/'+record.mediaId)){requests++;return Promise.resolve(new Response(blob,{headers:{'Content-Type':'image/jpeg'}}));}return oldFetch(url,options);};
+  let root;
+  try{
+   const prewarm=await prepareNativeMipGallery(arena,[record],location.origin);
+   const prepared=arena.preparedNativeMips.get(record.mediaId),before=uploads.budgetSnapshot();
+   if(!prepared)throw Error('Native JPEG prewarm was not adopted into the loading cache');
+   const oldSource=prepared.member.texture.source;
+   const retainedBefore=uploads.nativeMipBytes,prewarmSourceReleased=oldSource.data===null;
+   root=await loadCustomArtwork(arena,record,location.origin);
+   const image=artworkImageResidency.get(root),depth=root.userData.depthParts,gradient={value:new T.Vector3(1,1,0)};
+   image.nativeMipGradient=gradient;image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];for(const m of image.nativeMipMaterials)installNativeMipMaterial(m,gradient);
+   const camera=new T.PerspectiveCamera(55,390/844,.1,200);
+   image.liveVisibility=()=>2;image.liveRegion=()=>true;
+   image.liveMipDemand=()=>{camera.updateMatrixWorld(true);const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);return nativeMipDemand(depth,{matrix,frustum:new T.Frustum().setFromProjectionMatrix(matrix)},390,844,1537,1297,2);};
+   camera.position.z=60;const far=uploads.useNativeMip(image);
+   const noFull=uploads.budgetSnapshot().handles.size===0,adopted=arena.preparedNativeMips.size===0&&image.texture.source===oldSource&&image.nativeMipTail?.confirmed&&uploads.nativeMipBytes===retainedBefore;
+   camera.position.z=2;const nearRejected=!uploads.useNativeMip(image);const restored=await uploads.upload(image);uploads.releaseConfirmed(image);
+   camera.position.z=60;const reused=uploads.useNativeMip(image),handle=renderer.properties.get(image.texture).__webglTexture,entry=uploads.budgetSnapshot().handles.get(handle),evicted=uploads.evictHandle(entry,null,true);
+   const remained=uploads.useNativeMip(image)&&!uploads.ready(image)&&image.texture.source.data===null;
+   disposeArtworkRoot(root);root=null;
+   return {prewarm,beforeFullHandles:before.handles.size,prewarmSourceReleased,far,noFull,adopted,nearRejected,restored,reused,evicted,remained,requests,remainingTailBytes:uploads.nativeMipBytes};
+  }finally{if(root)disposeArtworkRoot(root);globalThis.fetch=oldFetch;renderer.dispose();}
+ });
+ console.log('V326_LIVE_MIP_OWNERSHIP '+JSON.stringify({engine,ownership}));assert.equal(ownership.prewarm.prepared,1);assert.equal(ownership.beforeFullHandles,0);assert.equal(ownership.requests,1);assert.equal(ownership.remainingTailBytes,0);
+ for(const key of ['prewarmSourceReleased','far','noFull','adopted','nearRejected','restored','reused','evicted','remained'])assert.equal(ownership[key],true,key);
 }finally{await browser.close();}

@@ -187,7 +187,7 @@ export class LargeArtworkUploads{
  dropMipTail(member){
   this.selectMip(member,false);
   const t=member.nativeMipTail;if(!t)return;member.nativeMipTail=null;
-  this.nativeMipBytes=Math.max(0,this.nativeMipBytes-t.bytes);t.texture.dispose();this.regionFitUntil=0;
+  this.nativeMipBytes=Math.max(0,this.nativeMipBytes-t.bytes);const handle=this.renderer.properties.get(t.texture).__webglTexture;t.texture.dispose();if(handle&&!this.lost)this.noteRetirement();this.regionFitUntil=0;
  }
  retirePreparedFull(member){
   const source=member.texture.source,state=sources.get(source);
