@@ -94,7 +94,7 @@ export async function prepareOriginalImageSource(source,blob,mime,owner=null){
 export function registerOriginalImageMember(member,owner=undefined){
  const state=sources.get(member.texture.source);if(!state)return;state.members.add(member);state.revision++;
  if(!state.owner)return;
- if(owner!==undefined&&owner!==state.owner){state.unsafe=true;return;}member.largeOwner=state.owner;state.owner.members.add(member);
+ if(owner!==undefined&&owner!==state.owner){state.unsafe=true;return;}member.largeOwner=state.owner;state.owner.members.add(member);state.owner.regionFitUntil=0;
  const texture=member.texture,previous=texture.onUpdate;
  member.originalUpdate=previous;
  member.uploadHook=function(...args){try{previous?.apply(this,args);}finally{if(!state.released){if(state.owner.observing){state.revision++;state.counters.uploads++;member.observedGeneration=state.owner.generation;member.observedVersion=texture.version;state.owner.pending.add(texture.source);}else{state.unsafe=true;}}}};
@@ -102,7 +102,7 @@ export function registerOriginalImageMember(member,owner=undefined){
 }
 export function removeOriginalImageMember(member){
  if(!member)return;const state=sources.get(member.texture.source);if(!state)return;
- state.members.delete(member);state.owner?.members.delete(member);state.revision++;member.removed=true;
+ state.members.delete(member);state.owner?.members.delete(member);if(state.owner)state.owner.regionFitUntil=0;state.revision++;member.removed=true;
  if(member.texture.onUpdate===member.uploadHook)member.texture.onUpdate=member.originalUpdate;
  if(state.owner&&state.members.size&&state.members.values().next().value.texture.source.data)state.owner.pending.add(member.texture.source);
 }
@@ -133,7 +133,7 @@ export async function ensureOriginalImageSource(source,{reserved=false}={}){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;}
+ constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
@@ -163,9 +163,32 @@ export class LargeArtworkUploads{
   return !this.lost&&!this.renderer.getContext().isContextLost()&&!!p.__webglTexture&&p.__version===t.version&&sp.__version===t.source.version;
  }
  begin(){this.observing=true;}
- // 2: actually visible or editing; 1: predictive guard; 0: safely off-camera.
- // Owners without a live classification are conservatively protected.
- visibility(member){try{return member.liveVisibility?.()??2;}catch{return 2;}}
+ // Actual draw priority is separate from stable, position-based retention.
+ // A turn may change the urgent rank, but not which neighbourhood owns a map.
+ inRegion(member){try{return !!member.liveRegion?.();}catch{return false;}}
+ visibility(member){try{return Math.max(member.liveVisibility?.()??2,this.inRegion(member)?1:0);}catch{return 2;}}
+ // Only expand speculative warming to the entire neighbourhood when its
+ // conservative original-pixel demand AND one native staging allocation fit
+ // the last verified admission envelope. The actual upload still rechecks
+ // makeRoom; this bounded cache never grants memory or blocks visible demand.
+ regionalFits(){
+  const now=this.clock();
+  if(now<this.regionFitUntil)return this.regionFit;
+  this.regionFitUntil=now+1000;
+  const seen=new Set();let bytes=0,maxDecode=0;
+  for(const m of this.members){
+   if(m.removed||!this.inRegion(m)||seen.has(m.texture))continue;
+   const state=sources.get(m.texture.source);if(!state||state.released)continue;
+   seen.add(m.texture);bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
+   if(!this.ready(m))maxDecode=Math.max(maxDecode,state.width*state.height*4);
+  }
+  const overflow=this.lastExternal+this.lastNative>=this.peakBudgetBytes;
+  const credit=overflow?Math.min(Math.floor(Math.max(0,Number(this.verifiedSavings())||0)/2),32*1024*1024):Infinity;
+  const limit=Math.min(this.lastLimit||0,this.budgetBytes);
+  this.regionFit=bytes>0&&limit>0&&bytes+maxDecode<=limit&&(!overflow||this.lastNative+maxDecode<=credit);
+  globalThis.templeIphoneDiag?.rare('image-regional-working-set',bytes,maxDecode,limit,Number(this.regionFit),this.regionalEvictions);
+  return this.regionFit;
+ }
  budgetSnapshot(){
   const handles=new Map();let bytes=0;
   for(const m of this.members){if(m.removed||this.lost)continue;const s=sources.get(m.texture.source);if(!s)continue;const handle=this.renderer.properties.get(m.texture).__webglTexture;if(!handle)continue;let e=handles.get(handle);if(!e){e={members:[],bytes:rgba8TextureBytes(s.width,s.height,m.texture.generateMipmaps)};handles.set(handle,e);bytes+=e.bytes;}e.members.push(m);}
@@ -203,6 +226,7 @@ export class LargeArtworkUploads{
   // immutable vertex bytes can fund a small additional resident working set.
   const residentCredit=Math.min(Math.floor(bufferSavings/2),16*1024*1024);
   const limit=Math.min(this.budgetBytes,baselineOverflow?this.overflowWorkingSetBytes+residentCredit:Math.max(0,this.peakBudgetBytes-external-native-decodeReserve));
+  if(this.lastLimit!==limit){this.lastLimit=limit;this.regionFitUntil=0;}
   if(baselineOverflow)globalThis.templeIphoneDiag?.rare('image-peak-baseline-overflow',external,native,this.peakBudgetBytes,limit);
   this.lastExternal=external;this.lastNative=native;this.lastReserve=reserve+decodeReserve;this.lastPeak=projected+external+native+decodeReserve;
   globalThis.templeIphoneDiag?.mark('image-peak-admission',snapshot.bytes,external,native,reserve,decodeReserve,this.peakBudgetBytes,Number(speculative));
@@ -215,15 +239,20 @@ export class LargeArtworkUploads{
   // resident texture, even one which is currently behind the camera.
   if(speculative){this.pressureDeferrals++;return false;}
   const now=this.clock();
-  const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.visibility(m))),recent:e.members.some(m=>this.recent(m,now)),last:Math.max(...e.members.map(m=>m.lastUsedAt??-Infinity))})).filter(x=>x.rank<2)
-   .sort((a,b)=>Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
-  for(const {e,rank,recent} of candidates){
+  const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.visibility(m))),regional:e.members.some(m=>this.inRegion(m)),recent:e.members.some(m=>this.recent(m,now)),last:Math.max(...e.members.map(m=>m.lastUsedAt??-Infinity))})).filter(x=>x.rank<2)
+   .sort((a,b)=>Number(a.regional)-Number(b.regional)||Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
+  for(const {e,rank,recent,regional} of candidates){
    if(projected<=limit)break;
    // Generic pre-decode reservations must never evict the recent working
    // set or predictive guard. Actual visible demand may use the oldest
    // remaining off-camera resource only if no safer candidate fits.
-   if(!target&&(rank!==0||recent))continue;
-   if(this.evictHandle(e,target,rank===1))projected-=e.bytes;
+   if(!target&&(regional||rank!==0||recent))continue;
+   if(this.evictHandle(e,target,rank===1)){
+    projected-=e.bytes;
+    // An oversubscribed region is reported, not disguised as a safe fit.
+    // Visible originals retain the existing last-resort admission contract.
+    if(regional){this.regionalEvictions++;this.regionFitUntil=0;globalThis.templeIphoneDiag?.mark('image-regional-pressure-retired',e.bytes,this.regionalEvictions);}
+   }
   }
   if(projected<=limit)return true;
   // A mandatory visible texture must never be refused, even if the complete
@@ -234,7 +263,7 @@ export class LargeArtworkUploads{
  async beforeDecode(width=0,height=0){const known=Number.isSafeInteger(width)&&Number.isSafeInteger(height)&&width>0&&height>0&&Number.isSafeInteger(width*height*4);if(known)this.makeRoom(null,0,false,width*height*4);else this.makeRoom(null,48*1024*1024,false);return this.waitForRetirements();}
  pressureSnapshot(){return [this.budgetSnapshot().bytes,this.budgetBytes,this.pressureEvictions,this.pressureBytes,this.pressureDeferrals,this.pressureOverages,this.recentEvictions,this.retirementFences,Math.round(this.retirementWaitMs),this.restoreHits,this.restoreMisses];}
  end(){this.observing=false;}
- invalidate(lost){this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
+ invalidate(lost){this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
  async upload(member,{speculative=false}={}){
   if(!largeArtworkMember(member)||member.removed)return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
