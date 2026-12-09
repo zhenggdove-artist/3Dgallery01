@@ -357,6 +357,11 @@ export class LargeArtworkUploads{
   const diag=globalThis.templeIphoneDiag,started=this.clock();
   // A certified resident texture is already valid; another fence does no work.
   if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision)){this.restoreHits++;return true;}
+  // Existing GPU deletions may still be in flight. Do not evict additional
+  // residents for a camera demand that becomes stale while awaiting them.
+  if(!this.ready(member)&&this.retirementConfirmed!==this.retirementSerial){
+   if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost||stillNeeded&&!stillNeeded())return false;
+  }
   if(!this.ready(member)){
    const full=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),decode=source.data?0:state.width*state.height*4;
    // An optional tail must never force eviction of another original during
