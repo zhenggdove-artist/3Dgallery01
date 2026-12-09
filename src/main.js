@@ -400,7 +400,10 @@ async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.9
    if(result.failed)throw Error(`Artworks downloaded ${result.cached}/${result.total} · Downloading 0 · Failed ${result.failed}${detail?' · '+detail:''}`);
    // Apple/mobile must not keep the entire decoded gallery resident while
    // Google's popup and account handoff allocate browser resources.
-   if(encodedOnly){retry.hidden=true;return;}
+   if(encodedOnly){
+    if(arena.largeArtworkUploads&&!arena.artworkRenderEnabled){timings.nativeMipPrewarm=await arena.prepareNativeMipGallery(manifest.artworks,network.base,(done,total)=>ui.setLoading(end,`Preparing native artwork textures ${done}/${total}`));}
+    retry.hidden=true;return;
+   }
    // Desktop retains the V299 render-preparation path. Built-in images are
    // already prepared by boot on all platforms.
    const previous=arena.world;arena.world={customArtworks:manifest.artworks,artworkLayout:manifest.layouts};

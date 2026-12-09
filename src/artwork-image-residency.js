@@ -189,6 +189,12 @@ export class LargeArtworkUploads{
   const t=member.nativeMipTail;if(!t)return;member.nativeMipTail=null;
   this.nativeMipBytes=Math.max(0,this.nativeMipBytes-t.bytes);t.texture.dispose();this.regionFitUntil=0;
  }
+ retirePreparedFull(member){
+  const source=member.texture.source,state=sources.get(source);
+  if(!member.nativeMipTail?.confirmed||!this.ready(member)||!state||source.data||state.pins||state.unsafe)return false;
+  member.texture.dispose();member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;state.revision++;this.pending.delete(source);this.confirmed.delete(source);this.noteRetirement();
+  globalThis.templeIphoneDiag?.mark('image-native-mip-prewarm-full-retired',member.texture.id,member.nativeMipTail.bytes);return true;
+ }
  mipReserve(member,state){
   if(!member.nativeMipMaterials||member.nativeMipTail||member.nativeMipFailed||!supportsNativeMipTail(this.renderer,member.texture))return 0;
   const size=nativeMipTailSize(state.width,state.height);
