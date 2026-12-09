@@ -32,19 +32,28 @@ export async function nativeImageHeader(blob){
 // No scene traversal runs per frame; only admission of native artwork allocations.
 export function estimateExternalArtworkBytes(scene,renderer,members){
  const managed=new Set([...members].filter(m=>!m.removed).map(m=>m.texture.source));
- const buffers=new Set(),native=new Set(),handles=new Set(),textures=new Set();let bytes=0;
- const attr=a=>{const b=a?.array?.buffer||a?.data?.array?.buffer;if(b&&!buffers.has(b)){buffers.add(b);bytes+=b.byteLength;}};
+ const buffers=new Set(),native=new Set(),handles=new Set(),textures=new Set(),geometries=new Set(),materials=new Set();
+ const diag=globalThis.templeIphoneDiag,started=diag?performance.now():0;
+ let geometryBytes=0,nativeBytes=0,gpuBytes=0,videoBytes=0,compressedBytes=0;
+ const attr=a=>{const b=a?.array?.buffer||a?.data?.array?.buffer;if(b&&!buffers.has(b)){buffers.add(b);geometryBytes+=b.byteLength;}};
  const texture=t=>{
   if(!t?.isTexture||textures.has(t)||managed.has(t.source))return;textures.add(t);
   const image=t.image,w=image?.videoWidth||image?.width,h=image?.videoHeight||image?.height;
   if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return;
   const compressed=t.isCompressedTexture,storage=compressed?t.mipmaps.reduce((n,m)=>n+(m.data?.byteLength||0),0):rgba8TextureBytes(w,h,t.generateMipmaps);
-  if(!native.has(t.source)){native.add(t.source);bytes+=compressed?storage:w*h*4;}
-  const handle=renderer.properties.get(t).__webglTexture;if(handle&&!handles.has(handle)){handles.add(handle);bytes+=storage;}
+  let counted=0;
+  if(!native.has(t.source)){native.add(t.source);const size=compressed?storage:w*h*4;nativeBytes+=size;counted+=size;}
+  const handle=renderer.properties.get(t).__webglTexture;if(handle&&!handles.has(handle)){handles.add(handle);gpuBytes+=storage;counted+=storage;}
+  if(t.isVideoTexture||image?.videoWidth)videoBytes+=counted;
+  if(compressed)compressedBytes+=counted;
  };
- scene.traverse(o=>{const g=o.geometry;if(g){attr(g.index);for(const a of Object.values(g.attributes||{}))attr(a);for(const list of Object.values(g.morphAttributes||{}))for(const a of list)attr(a);}
+ scene.traverse(o=>{
+  const g=o.geometry;if(g&&!geometries.has(g)){geometries.add(g);attr(g.index);for(const a of Object.values(g.attributes||{}))attr(a);for(const list of Object.values(g.morphAttributes||{}))for(const a of list)attr(a);}
   attr(o.instanceMatrix);attr(o.instanceColor);texture(o.skeleton?.boneTexture);
-  for(const mat of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const value of Object.values(mat))texture(value);
+  for(const mat of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(materials.has(mat))continue;materials.add(mat);for(const value of Object.values(mat))texture(value);}
  });
- return bytes;
+ // Video/compressed bytes are subsets, not extra allocations. The estimates
+ // remain scene-visible lower bounds, not iOS process measurements.
+ diag?.rare('external-resource-breakdown',geometryBytes,nativeBytes,gpuBytes,videoBytes,compressedBytes,geometries.size,materials.size,textures.size,handles.size,performance.now()-started);
+ return geometryBytes+nativeBytes+gpuBytes;
 }
