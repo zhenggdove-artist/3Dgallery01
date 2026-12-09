@@ -57,6 +57,7 @@ try{
  });
  console.log('V328_NPOT_PERSPECTIVE_RESEARCH '+JSON.stringify({engine,report,faults}));
  assert.deepEqual(faults,[]);for(const r of report){assert.equal(r.liveEligible,false);assert.ok(r.views.length>=2);for(const v of r.views){assert.equal(v.control.unequal,0,'instrumented reference must match the original production shader');assert.equal(v.nonzero,true);}}
+ if(process.argv.includes('--strict-npot'))for(const r of report)for(const v of r.views)assert.equal(v.samples['explicit-gradient'].unequal,0,JSON.stringify({w:r.w,h:r.h,pose:v.p,samples:v.samples}));
  // Candidate mismatches are measured, not ignored or treated as production
  // acceptance. All NPOT routes remain disabled until strict parity is proven.
 }finally{await browser.close();}

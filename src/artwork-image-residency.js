@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {VISIBLE_ARTWORK_PRIORITY} from './native-artwork-load-queue.js';
-import {copyNativeMipTail,clearNativeMipCopyProbe,nativeMipTailSize,supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
+import {copyNativeMipTail,clearNativeMipCopyProbe,nativeMipTailSize,supportsNativeMipTail,nativeArtworkMipLevel} from './artwork-native-mip-pages.js';
 import {staticLargeJPEG,staticJPEGKind} from './shared/static-artwork-jpeg.js';
 import {packColdLabelPixels,unpackColdLabelPixels,useStablePaintPixels} from './paint-texture-source.js';
 // Native decoding remains authoritative. Plain 8-bit PNG and unprofiled
@@ -134,7 +134,7 @@ export async function ensureOriginalImageSource(source,{reserved=false}={}){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();this.deferredTails=new Set();}
+ constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.npotResearch=false;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();this.deferredTails=new Set();}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
@@ -179,6 +179,7 @@ export class LargeArtworkUploads{
  fullVisibility(member,regional){const rank=this.visibility(member,regional);return rank===2&&this.mipUsable(member)?1:rank;}
  selectMip(member,useTail){
   const t=useTail&&member.nativeMipTail,texture=t?t.texture:member.texture;
+  if(member.nativeMipGradient){const g=member.nativeMipGradient.value;g.set(t?t.gradientX:1,t?t.gradientY:1,t?1:0);}
   if(member.nativeMipSelected===texture)return;
   member.nativeMipSelected=texture;
   for(const material of member.nativeMipMaterials||[])material.map=texture;
@@ -201,7 +202,7 @@ export class LargeArtworkUploads{
  }
  mipTargetLevel(member,state){
   if(!member.nativeMipMaterials||!supportsNativeMipTail(this.renderer,member.texture))return 0;
-  const current=member.nativeMipTail?.level||0,max=exactImplicitMipLevel(state.width,state.height);
+  const current=member.nativeMipTail?.level||0,max=nativeArtworkMipLevel(state.width,state.height,this.npotResearch);
   if(!max)return 0;
   if(!current)return member.nativeMipFailed?0:max;
   if(current>1&&!member.nativeMipPromotionFailed&&(member.finerMipRequested||member.liveMipDemand?.(1)&&!member.liveMipDemand?.(current)))return 1;

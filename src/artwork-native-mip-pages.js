@@ -79,6 +79,13 @@ export function exactImplicitMipLevel(width,height){
  if(width%4===0&&height%4===0)return 2;
  return width%2===0&&height%2===0?1:0;
 }
+// Isolated V336 experiment: preserve original mip texels, compensate rounded
+// NPOT dimensions in hardware gradients. Production never opts in.
+export function nativeArtworkMipLevel(width,height,research=false){
+ const exact=exactImplicitMipLevel(width,height);
+ if(exact||!research||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||Math.min(width,height)<4)return exact;
+ return Math.min(width,height)>=2048?2:1;
+}
 export function nativeMipTailSize(width,height,level=2){
  let w=width,h=height;
  for(let i=0;i<level;i++){w=Math.max(1,Math.floor(w/2));h=Math.max(1,Math.floor(h/2));}

@@ -5,7 +5,7 @@ import {updateResidency} from './render-residency.js';
 import {nativeImageHeader} from './artwork-peak-budget.js';
 import {renderMaskSolid} from './shared/artwork-render-format.js';
 import {prepareOriginalImageSource,registerOriginalImageMember,removeOriginalImageMember,ensureOriginalImageSource,pinOriginalImageSource,releaseOriginalImageSource,largeArtworkMember,originalArtworkDimensions,isStaticArtworkImage} from './artwork-image-residency.js';
-import {supportsNativeMipTail,nativeMipTailSize,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
+import {supportsNativeMipTail,nativeMipTailSize,nativeArtworkMipLevel} from './artwork-native-mip-pages.js';
 import {loadGifArtwork,artworkGifOwners,releaseGifArtwork} from './artwork-gif-view.js';
 import {createArtworkVideo,releaseArtworkVideo} from './artwork-video-view.js';
 import * as THREE from 'three';
@@ -214,7 +214,7 @@ async function prepareNativeMipEntries(arena,rows,onProgress){
     let blob;if(record.builtin){blob=await artworkResponse(url,signal,'blob');mime=blob.type;}else{const cached=await cachedArtworkOnly(url);if(cached?.status!==200){reason=1;throw Error('Native mip prewarm requires complete cached original');}blob=await cached.blob();}
     if(!staticNativeMime(mime)){reason=7;throw Error('Native mip prewarm requires static image');}
     const size=await nativeImageHeader(blob);
-    width=size?.width||0;height=size?.height||0;const level=size&&exactImplicitMipLevel(width,height);
+    width=size?.width||0;height=size?.height||0;const level=size&&nativeArtworkMipLevel(width,height,u.npotResearch);
     reason=!size?2:!level?3:width*height<=1024*1024?4:u.nativeMipBytes+nativeMipTailSize(width,height,level).bytes>u.nativeMipCap?5:0;
     if(reason)throw Error('Native mip prewarm not applicable');
     return decodeNativeArtworkSource(arena,blob,mime);
