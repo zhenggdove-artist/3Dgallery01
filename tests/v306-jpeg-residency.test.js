@@ -444,3 +444,40 @@ test('V331 near-overflow eviction floor protects only existing bytes, not specul
  assert.equal(f.uploads.makeRoom(null,4*1024*1024,true,0),false);
  releaseOriginalImageSource(f.source);
 });
+
+
+test('V332 optional tail admission reuses one fresh scan and preserves full-only peak decision',async()=>{
+ const f=await fixture(),a=f.add(),M=1024*1024;let scans=0;
+ f.uploads.budgetBytes=192*M;f.uploads.peakBudgetBytes=64*M;
+ f.uploads.externalBytes=()=>{scans++;return 30*M;};
+ assert.equal(f.uploads.makeRoom(a,25*M,true,0,16*M),true);
+ assert.equal(scans,1);assert.equal(f.uploads.lastReserve,16*M);
+ assert.equal(f.uploads.makeRoom(a,25*M,true,0,20*M),false);
+ assert.equal(scans,2);assert.equal(f.uploads.pressureEvictions,0);
+ releaseOriginalImageSource(f.source);
+});
+test('V332 dynamic restore completes and releases decoded pixels before optional mip copy',async()=>{
+ const f=await fixture(),a=f.add(),q=new NativeArtworkLoadQueue();
+ f.uploads.budgetBytes=192*1024*1024;a.liveVisibility=()=>2;
+ let copies=0,checks=0,rankReads=0;
+ f.uploads.useNativeMip=()=>{checks++;return false;};
+ f.uploads.mipReserve=()=>16;
+ f.uploads.prepareMipTail=async()=>{copies++;};
+ assert.equal(f.uploads.observe(a,true,q,{liveRank:()=>{rankReads++;return 2;},mipChecked:true}),false);
+ await a.restoreJob;
+ assert.ok(rankReads>0);assert.equal(checks,0);
+ assert.equal(f.uploads.ready(a),true);assert.equal(f.source.data,null);
+ assert.equal(copies,0);assert.equal(f.uploads.deferredTails.has(a),true);
+ assert.equal(f.uploads.resumeDeferredTail(q),true);
+ await new Promise(r=>setImmediate(r));assert.equal(copies,1);
+ releaseOriginalImageSource(f.source);
+});
+test('V332 generic decode reservation never evaluates tail or distance for protected regional owners',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;a.liveRegion=()=>true;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);f.uploads.budgetBytes=1;
+ let extra=0;a.liveRegionalDistance=()=>{extra++;return 0;};
+ f.uploads.regionalTailCandidate=()=>{extra++;return false;};
+ assert.equal(f.uploads.makeRoom(null,0,false,0),true);
+ assert.equal(extra,0);assert.equal(f.uploads.ready(a),true);
+ assert.equal(f.uploads.pressureEvictions,0);releaseOriginalImageSource(f.source);
+});
