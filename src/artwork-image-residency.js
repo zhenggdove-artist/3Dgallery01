@@ -257,15 +257,15 @@ export class LargeArtworkUploads{
  // Local admission: an oversized neighbourhood no longer prevents every
  // fitting speculative member. This precheck grants no allocation and the
  // serial upload must still run the complete makeRoom admission.
- regionalCandidate(queue){
-  if(this.lost||queue.active||queue.waiting||queue.pending.length||!this.lastLimit)return null;
+ regionalCandidate(queue,candidates=this.members){
+  if(this.lost||queue.active||queue.waiting||queue.pending.length||!this.lastLimit||candidates.length===0)return null;
   const now=this.clock(),snapshot=this.budgetSnapshot(),native=this.nativeBytes(),overflow=this.lastExternal+native>=this.peakBudgetBytes;
   const credit=overflow?Math.min(Math.floor(Math.max(0,Number(this.verifiedSavings())||0)/2),32*1024*1024):Infinity;
   let best=null,bestScore=-Infinity;
-  for(const m of this.members){
+  for(const m of candidates){
    if(m.removed||m.restoreJob||now<(m.speculativeRetryAt||0)||this.ready(m)||!m.liveVisibility||!this.inRegion(m)||this.regionalTailCandidate(m))continue;
    const state=sources.get(m.texture.source);if(!state||state.released||state.unsafe||state.decode)continue;
-   const decode=state.width*state.height*4*(state.members.size&&m.texture.source.data?0:1),full=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps),reserve=full+this.mipReserve(m,state);
+   const decode=m.texture.source.data?0:state.width*state.height*4,full=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps),reserve=full+this.mipReserve(m,state);
    // The current estimate is only a cheap reject. Actual admission rechecks
    // scene resources and retirement, and speculative work never evicts.
    if(snapshot.bytes+reserve>this.lastLimit||overflow&&(native+decode>credit||snapshot.bytes+reserve+native+decode>this.lastLimit)||!overflow&&this.lastExternal+native+decode+snapshot.bytes+reserve>this.peakBudgetBytes)continue;
