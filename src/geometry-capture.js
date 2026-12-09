@@ -1,3 +1,4 @@
+import {staticAttributeArchiveInfo} from './static-texture-archive.js';
 import {renderOwnerKind} from './shared-render-resources.js';
 // Codes are fixed and contain no user data: 1 artwork, 2 effect,
 // 3 wearable, 4 city, 5 grass, 6 enemy, 7 plant, 8 pickup,
@@ -19,7 +20,7 @@ export function geometryCategory(object){
 }
 function estimatedBytes(g){
  const seen=new Set();let total=0;
- const add=a=>{const b=a?.array?.buffer||a?.data?.array?.buffer;if(b&&!seen.has(b)){seen.add(b);total+=b.byteLength;}};
+ const add=a=>{const archived=staticAttributeArchiveInfo(a);if(archived){if(!seen.has(a)){seen.add(a);total+=archived.rawBytes;}return;}const b=a?.array?.buffer||a?.data?.array?.buffer;if(b&&!seen.has(b)){seen.add(b);total+=b.byteLength;}};
  add(g.index);for(const a of Object.values(g.attributes||{}))add(a);
  return total;
 }

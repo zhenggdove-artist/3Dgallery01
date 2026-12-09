@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {packStaticPixels,unpackStaticPixels,archiveStaticTexture,restoreStaticTexture,staticTextureSavedBytes,staticTextureArchiveBytes,forgetStaticTexture} from '../src/static-texture-archive.js';
+import {packStaticPixels,unpackStaticPixels,archiveStaticTexture,restoreStaticTexture,staticTextureSavedBytes,staticTextureArchiveBytes,forgetStaticTexture,archiveUploadedAttribute,staticAttributeArchiveInfo,trackImmutableAttributeUploads} from '../src/static-texture-archive.js';
 import {estimateExternalArtworkBytes} from '../src/artwork-peak-budget.js';
 function fixture(){
  const pixels=new Uint8Array(512*256*4);for(let i=0;i<pixels.length;i++)pixels[i]=(i>>>5)%251;
@@ -31,4 +31,30 @@ test('V320 failed fence or loss during fence retains the full native source',asy
 test('V320 disposal while still owned restores source; final owner forget frees archive without decoding',async()=>{
  const a=fixture();await archiveStaticTexture(a.texture,a.renderer,async()=>true);a.texture.dispose();assert.deepEqual(a.texture.image.data,a.pixels);
  const b=fixture();await archiveStaticTexture(b.texture,b.renderer,async()=>true);forgetStaticTexture(b.texture);b.texture.dispose();assert.equal(b.texture.image.data,null);assert.equal(staticTextureArchiveBytes(b.texture.source),null);
+});
+
+test('V322 certified wall archive preserves exact Float32 bytes, count and lazy CPU access',async()=>{
+ const {renderer}=fixture(),g=new T.BufferGeometry(),raw=new Float32Array(3*65536);
+ for(let i=0;i<raw.length;i++)raw[i]=[.03125,-0,Math.fround(.1234567)][i%3];
+ const a=new T.BufferAttribute(raw,3);g.setAttribute('color',a);
+ const finish=trackImmutableAttributeUploads([a]);a.onUploadCallback();
+ const saved=await finish(renderer,async()=>true),info=staticAttributeArchiveInfo(a);
+ assert.ok(saved>0);assert.equal(saved,raw.byteLength-info.bytes);assert.equal(a.count,65536);
+ const scene=new T.Scene();scene.add(new T.Mesh(g,new T.MeshBasicMaterial()));
+ assert.equal(estimateExternalArtworkBytes(scene,renderer,new Set()),info.bytes);
+ assert.ok(staticAttributeArchiveInfo(a),'accounting must not decode');
+ assert.deepEqual(new Uint8Array(a.array.buffer),new Uint8Array(raw.buffer));
+ assert.equal(staticAttributeArchiveInfo(a),null);assert.equal(a.count,65536);
+});
+test('V322 never archive unsubmitted or failed-fence vertex data',async()=>{
+ const {renderer}=fixture(),a=new T.BufferAttribute(new Float32Array(3*65536),3),original=a.array;
+ let finish=trackImmutableAttributeUploads([a]);assert.equal(await finish(renderer,async()=>true),0);
+ finish=trackImmutableAttributeUploads([a]);a.onUploadCallback();assert.equal(await finish(renderer,async()=>false),0);
+ assert.equal(a.array,original);assert.equal(staticAttributeArchiveInfo(a),null);
+});
+test('V322 mutation replaces an archived array without silently restoring stale data',()=>{
+ const a=new T.BufferAttribute(new Float32Array(3*65536),3);
+ assert.ok(archiveUploadedAttribute(a)>0);
+ const replacement=new Float32Array(a.count*3).fill(.5);a.array=replacement;
+ assert.equal(a.array,replacement);assert.equal(staticAttributeArchiveInfo(a),null);
 });
