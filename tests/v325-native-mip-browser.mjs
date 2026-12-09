@@ -8,6 +8,30 @@ try{
  const page=await browser.newPage();
  await page.route('**/v325-mip-test',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><canvas width="128" height="64"></canvas>'}));
  await page.goto(site+'/v325-mip-test');
+ const label=await page.evaluate(async()=>{
+  const T=await import('/vendor/three/build/three.module.js');
+  const {snapshotLabelTexture}=await import('/src/paint-texture-source.js');
+  const {archiveLazyStaticTexture,staticTextureArchiveBytes}=await import('/src/static-texture-archive.js');
+  const source=document.createElement('canvas');source.width=1024;source.height=320;
+  const ctx=source.getContext('2d');ctx.font='bold 44px sans-serif';ctx.textAlign='center';ctx.fillStyle='#b8a7dd';ctx.fillText('V325 Native RGBA parity',512,160);ctx.fillStyle='rgba(231,83,19,.61)';ctx.fillText('Alpha / Artwork',512,220);
+  const reference=snapshotLabelTexture(T,source,true);
+  const lazy=new T.DataTexture(reference.image.data.slice(),1024,320,T.RGBAFormat,T.UnsignedByteType);
+  for(const tex of [reference,lazy]){tex.colorSpace=T.SRGBColorSpace;tex.flipY=false;tex.generateMipmaps=false;tex.minFilter=T.LinearFilter;tex.magFilter=T.LinearFilter;tex.needsUpdate=true;}
+  const saved=archiveLazyStaticTexture(lazy);
+  const stored=staticTextureArchiveBytes(lazy.source);
+  const renderer=new T.WebGLRenderer({antialias:false,alpha:true});renderer.setSize(256,80,false);
+  const target=new T.WebGLRenderTarget(256,80),scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,10);
+  camera.position.z=2;const sprite=new T.Sprite(new T.SpriteMaterial({transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));sprite.scale.set(2,2,1);scene.add(sprite);
+  const draw=tex=>{sprite.material.map=tex;sprite.material.needsUpdate=true;renderer.setRenderTarget(target);renderer.setClearColor(0,0);renderer.clear();renderer.render(scene,camera);const pixels=new Uint8Array(256*80*4);renderer.readRenderTargetPixels(target,0,0,256,80,pixels);return pixels;};
+  const original=draw(reference),first=draw(lazy),afterFirst=staticTextureArchiveBytes(lazy.source);
+  lazy.dispose();lazy.needsUpdate=true;const second=draw(lazy),afterRecovery=staticTextureArchiveBytes(lazy.source);
+  const mismatch=(a,b)=>a.reduce((n,v,i)=>n+Number(v!==b[i]),0);
+  const result={saved,stored,afterFirst,afterRecovery,firstMismatch:mismatch(original,first),recoveryMismatch:mismatch(original,second),nonzero:original.some(v=>v!==0),glError:renderer.getContext().getError()};
+  reference.dispose();lazy.dispose();sprite.material.dispose();target.dispose();renderer.dispose();
+  return result;
+ });
+ console.log('V325_LABEL_GPU_PARITY '+JSON.stringify({engine,label}));
+ assert.ok(label.saved>0&&label.nonzero);assert.equal(label.firstMismatch,0);assert.equal(label.recoveryMismatch,0);assert.equal(label.stored,label.afterFirst);assert.equal(label.stored,label.afterRecovery);assert.equal(label.glError,0);
  const result=await page.evaluate(async()=>{
   const {captureNativeMipPages,restoreNativeMipTail}=await import('/src/artwork-native-mip-pages.js');
   const gl=document.querySelector('canvas').getContext('webgl2',{antialias:false,preserveDrawingBuffer:true,alpha:true,premultipliedAlpha:false});
