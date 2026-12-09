@@ -73,6 +73,32 @@ try{
  });
  console.log('V330_NATIVE_RGB_RESEARCH '+JSON.stringify({engine,report}));
  assert.ok(report.length>=3);for(const r of report)if(!r.unsupported)assert.equal(r.referenceNonzero,true);
+ // Exercise the new clip certificate against actual hardware rasterization,
+ // including partial viewport intersections and moving/rotated artwork.
+ await page.route('**/v330-clip-test',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script><body></body>'}));
+ await page.goto(site+'/v330-clip-test');
+ const clip=await page.evaluate(async()=>{
+  const T=await import('three'),{artworkDepthMayDraw}=await import('/src/artwork-mip-demand.js');
+  const renderer=new T.WebGLRenderer({antialias:false,alpha:true});renderer.setSize(160,160,false);
+  const target=new T.WebGLRenderTarget(160,160),scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,100),root=new T.Group();
+  camera.position.z=10;camera.updateMatrixWorld(true);scene.add(root);
+  const material=new T.MeshBasicMaterial({color:'#f66bff',side:T.DoubleSide,toneMapped:false});material.userData.flatArtwork=true;
+  const part=new T.Mesh(new T.PlaneGeometry(.2,20),material);root.add(part);
+  const draw=()=>{renderer.setRenderTarget(target);renderer.setClearColor(0,0);renderer.clear();renderer.render(scene,camera);const p=new Uint8Array(160*160*4);renderer.readRenderTargetPixels(target,0,0,160,160,p);return p;};
+  let rejected=0,visible=0,unequal=0,oldSphereHits=0;
+  const poses=[[3,0,0,0],[.95,0,0,0],[-3,0,0,0],[0,0,.15,0],[3,.2,.02,.08],[-3,.2,-.03,-.07],[0,0,.5,0],[1.12,0,0,0],[.9,0,0,.1]];
+  try{for(const [x,y,rz,ry] of poses){
+   root.position.set(x,y,0);root.rotation.set(0,ry,rz);root.updateMatrixWorld(true);
+   const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+   const ref=draw(),may=artworkDepthMayDraw(root,{front:part},frustum);
+   if(!may){rejected++;if(frustum.intersectsObject(part))oldSphereHits++;}else visible++;
+   part.visible=may;const out=draw();part.visible=true;
+   for(let i=0;i<ref.length;i++)unequal+=Number(ref[i]!==out[i]);
+  }return {rejected,visible,oldSphereHits,unequal,glError:renderer.getContext().getError()};}
+  finally{renderer.setRenderTarget(null);target.dispose();part.geometry.dispose();material.dispose();renderer.dispose();}
+ });
+ console.log('V330_ARTWORK_CLIP_PARITY '+JSON.stringify({engine,clip}));
+ assert.ok(clip.oldSphereHits>0&&clip.visible>0);assert.equal(clip.unequal,0);assert.equal(clip.glError,0);
  // Mismatch/unsupported results deliberately fail closed: no production use.
  // A zero mismatch alone is NOT sufficient to claim a smaller GPU allocation.
 }finally{await browser.close();}
