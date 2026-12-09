@@ -25,3 +25,18 @@ test('all platforms stage encoded originals only before authentication',()=>{
  const join=main.slice(main.indexOf("ui.addEventListener('join'"),main.indexOf('function acceptWorldView'));
  const boot=main.slice(main.indexOf('async function prepareInitialGallery'),main.indexOf('async function completeFirebaseLogin'));assert.match(boot,/await prepareGalleryMedia/);assert.match(boot,/if\(encodedOnly\)\{retry.hidden=true;return;\}/);assert.match(boot,/if\(lowPeak\)await prepareInitialGallery\(timings,\{encodedOnly:true,start:0,end:\.20\}\)/);assert.match(boot,/await arena\.prepareEntryImages/);assert.doesNotMatch(join,/prepareEntryImages|joinGalleryProgress/);assert.match(boot,/await arena\.loadCustomArtworks\([^;]*?preparing:true/);assert.match(boot,/if\(!lowPeak\)await prepareInitialGallery\(timings,\{encodedOnly:true\}\);[\s\S]*?assetsReady=true;ui\.ready\(\)/);assert.doesNotMatch(join,/prepareGalleryMedia|prepareInitialGallery/);assert.doesNotMatch(join,/Account verified\. Preparing gallery/);assert.doesNotMatch(join,/await arena\.loadCustomArtworks/);assert.match(main,/background:true/);assert.match(arena,/if\(background\)return/);assert.match(arena,/customVideoLanes/);
 });
+
+test('V323 first-frame playback completion resolves without a second media event',async()=>{
+ const previous=globalThis.document,v=mockVideo();globalThis.document={createElement:()=>v};
+ try{let done;v.play=()=>new Promise(r=>done=r);const pending=loadArtworkVideo('/video','Frame');
+ v.videoWidth=1920;v.videoHeight=1080;v.readyState=1;v.onloadedmetadata();
+ v.readyState=2;done();assert.equal(await pending,v);assert.equal(v.ontimeupdate,null);assert.equal(v.onseeked,null);
+ }finally{globalThis.document=previous;}
+});
+test('V323 frame callback handles missing loadeddata and is cancelled on abort',async()=>{
+ const previous=globalThis.document;try{
+ let v=mockVideo(),frame,cancelled;v.requestVideoFrameCallback=cb=>{frame=cb;return 17;};v.cancelVideoFrameCallback=id=>{cancelled=id;};globalThis.document={createElement:()=>v};
+ let pending=loadArtworkVideo('/video','Frame');v.videoWidth=1280;v.videoHeight=720;v.readyState=1;v.onloadedmetadata();await Promise.resolve();v.readyState=2;frame();assert.equal(await pending,v);assert.equal(cancelled,undefined);
+ const controller=new AbortController();v.readyState=1;pending=loadArtworkVideo('/video','Frame',controller.signal);v.onloadedmetadata();controller.abort();await assert.rejects(pending);assert.equal(cancelled,17);
+ }finally{globalThis.document=previous;}
+});
