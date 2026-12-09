@@ -313,3 +313,16 @@ test('V321 denied guard can park decoded source without allocating a GL texture'
  assert.equal(await f.uploads.upload(a,{speculative:true}),false);assert.ok(f.source.data);
  assert.equal(f.uploads.parkUnseen(a),true);assert.equal(f.source.data,null);assert.equal(f.uploads.ready(a),false);assert.equal(f.uploads.restoreMisses,0);releaseOriginalImageSource(f.source);
 });
+
+test('V322 only new vertex savings fund capped resident credit, not atlas savings',async()=>{
+ const f=await fixture();f.uploads.budgetBytes=192*1024*1024;f.uploads.peakBudgetBytes=384*1024*1024;f.uploads.overflowWorkingSetBytes=96*1024*1024;f.uploads.externalBytes=()=>585*1024*1024;f.uploads.verifiedSavings=()=>44*1024*1024;
+ assert.equal(f.uploads.makeRoom(null,104*1024*1024,true,0),false);
+ f.uploads.verifiedBufferSavings=()=>24*1024*1024;
+ assert.equal(f.uploads.makeRoom(null,104*1024*1024,true,0),true);
+ assert.equal(f.uploads.makeRoom(null,109*1024*1024,true,0),false);
+ f.uploads.verifiedBufferSavings=()=>100*1024*1024;
+ assert.equal(f.uploads.makeRoom(null,113*1024*1024,true,0),false);
+ f.uploads.verifiedBufferSavings=()=>0;
+ assert.equal(f.uploads.makeRoom(null,104*1024*1024,true,0),false);
+ releaseOriginalImageSource(f.source);
+});
