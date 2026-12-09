@@ -227,3 +227,41 @@ test('V318 external scene estimate deduplicates shared geometry and excludes man
  assert.equal(estimateExternalArtworkBytes(scene,renderer,new Set()),36+32+44);
  assert.equal(estimateExternalArtworkBytes(scene,renderer,new Set([{texture}])),36);
 });
+
+test('V319 visible image bypasses slow media wait; ordinary work and native commit remain serial',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let media,restore;
+ const a=q.enqueue('video',async wait=>{order.push('media-wait');await wait(()=>new Promise(r=>media=r));order.push('video-pixels');});
+ await new Promise(r=>setImmediate(r));
+ const cold=q.enqueue('cold',()=>order.push('cold'));
+ const guard=q.enqueue('guard',()=>order.push('guard'),1);
+ const visible=q.enqueue('visible',()=>{order.push('restore');return new Promise(r=>restore=r);},3);
+ await new Promise(r=>setImmediate(r));assert.deepEqual(order,['media-wait','restore']);
+ media();await new Promise(r=>setImmediate(r));assert.deepEqual(order,['media-wait','restore']);
+ restore();await Promise.all([a,cold,guard,visible]);
+ assert.deepEqual(order,['media-wait','restore','video-pixels','guard','cold']);assert.equal(q.active,false);assert.equal(q.waiting,null);
+});
+test('V319 promoted visible restore bypasses wait and media rejection releases the lane',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let fail;
+ const media=q.enqueue('video',wait=>wait(()=>new Promise((_,reject)=>fail=reject)));
+ const rejected=assert.rejects(media,/cancelled/);
+ await new Promise(r=>setImmediate(r));
+ const restore=q.enqueue('map',()=>order.push('restore'),1);q.prioritize('map',3);
+ await restore;assert.deepEqual(order,['restore']);
+ const cold=q.enqueue('cold',()=>order.push('cold'));fail(Error('cancelled'));await rejected;await cold;
+ assert.deepEqual(order,['restore','cold']);assert.equal(q.active,false);assert.equal(q.waiting,null);
+});
+test('V319 exhausted external baseline keeps a bounded real working set without speculative growth',async()=>{
+ const f=await fixture(),a=f.add();let facing=0;a.liveVisibility=()=>facing===0?2:0;
+ f.uploads.budgetBytes=192*1024*1024;f.uploads.peakBudgetBytes=384*1024*1024;f.uploads.overflowWorkingSetBytes=96*1024*1024;f.uploads.externalBytes=()=>585*1024*1024;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const b=await extraSource(f.uploads,()=>facing===1?2:1);
+ assert.equal(await f.uploads.upload(b.member,{speculative:true}),false);assert.equal(f.uploads.ready(a),true);
+ facing=1;assert.equal(await f.uploads.upload(b.member),true);f.uploads.releaseConfirmed(b.member);
+ await f.uploads.beforeDecode(4000,4000);
+ const q=new NativeArtworkLoadQueue();
+ for(let i=0;i<20;i++){facing=i%2;const m=facing?b.member:a;f.uploads.used(m);assert.equal(f.uploads.observe(m,true,q),true);}
+ assert.equal(f.uploads.pressureEvictions,0);assert.equal(f.uploads.restoreMisses,2);
+ assert.ok(f.uploads.lastExternal>f.uploads.peakBudgetBytes);
+ f.uploads.overflowWorkingSetBytes=24*1024*1024;facing=1;assert.equal(f.uploads.makeRoom(b.member),true);assert.equal(f.uploads.ready(a),false);assert.equal(f.uploads.ready(b.member),true);
+ releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);
+});

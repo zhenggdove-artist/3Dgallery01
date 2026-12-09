@@ -88,7 +88,7 @@ export function artworkDepthFar(root,p,view,rootReady=false){
 }
 export class TempleArena{
   constructor(scene,renderer){
-    this.scene=scene;this.renderer=renderer;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members)}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
+    this.scene=scene;this.renderer=renderer;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,overflowWorkingSetBytes:96*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members)}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
     this.heartDrops=new Map();this.artworks=new Map();this.localArtworkFlights=new Map();this.coinMesh=null;this.dropMesh=null;this.dropIds=[];this.dropCoinFlights=[];this.coinFlights=new Map();this.pickupPreviews=new PickupPreviewLedger(entry=>this.cancelPickupPreview(entry));this.structureGroup=new THREE.Group();this.structureGroup.name='Persistent structures';scene.add(this.structureGroup);this.plantGroup=new THREE.Group();this.plantGroup.name='Permanent message plants';scene.add(this.plantGroup);
     this.mixers=[];this.lightPool=[];this.lastLightUpdate=0;this.stairs=[];this.shared={};this.monster=null;this.monsterMixer=null;this.throwClones=[];this.buildPreview=null;this.debrisBursts=[];this.collapsingShells=[];this.destroyedEffects=new Set();this.structureHitTimes=new Map();this.seenStructureHits=new Set();this.presentation=new ReletterPresentation(scene);this.grass=null;this.defaultLayout={};this.adventure=new AdventureView(scene,id=>this.pickupPreviews.has('pickup-drop',id));this.islandEnemies=new IslandEnemies(scene);
   }
@@ -364,13 +364,13 @@ export class TempleArena{
       return;
      }
      const current=()=>this.expectedCustomMedia?.get(record.id)===record.mediaId;
-     const load=async()=>{if(!current())return null;if(this.largeArtworkUploads&&(record.type!=='image'||record.mime==='image/gif')&&!await this.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');if(!current())return null;const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
-      try{return await loadCustomArtwork(this,record,base,abort.signal);}catch(error){
+     const load=async(waitForMedia)=>{if(!current())return null;if(this.largeArtworkUploads&&record.type!=='model'&&(record.type!=='image'||record.mime==='image/gif')&&!await this.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');if(!current())return null;const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-load':'art-media-load',this.customLoads.size,this.artworks.size);const abort=new AbortController();abort.mediaId=record.mediaId;this.customGifAborts.set(record.id,abort);try{
+      try{return await loadCustomArtwork(this,record,base,abort.signal,waitForMedia);}catch(error){
        if(!video||abort.signal.aborted||!this.expectedCustomIds?.has(record.id)||error.code!=='ART_VIDEO_TIMEOUT')throw error;
        // One bounded retry for a slow first frame; no polling or retry storm.
         diag?.rare('art-video-timeout',this.customLoads.size,this.artworks.size);
         diag?.rare('art-video-retry-start',this.customLoads.size,this.artworks.size);
-       try{const result=await loadCustomArtwork(this,record,base,abort.signal);diag?.rare('art-video-retry-result',1);return result;}catch(retryError){diag?.rare('art-video-retry-result',abort.signal.aborted?2:retryError.code==='ART_VIDEO_TIMEOUT'?3:0);throw retryError;}
+       try{const result=await loadCustomArtwork(this,record,base,abort.signal,waitForMedia);diag?.rare('art-video-retry-result',1);return result;}catch(retryError){diag?.rare('art-video-retry-result',abort.signal.aborted?2:retryError.code==='ART_VIDEO_TIMEOUT'?3:0);throw retryError;}
       }
      }catch(error){if(abort?.signal.aborted||!this.expectedCustomIds?.has(record.id))return null;throw error;}finally{if(this.customGifAborts.get(record.id)===abort)this.customGifAborts.delete(record.id);}};
      const install=async root=>{
@@ -400,7 +400,7 @@ export class TempleArena{
       // Avoid overlapping high-resolution image, model and video native
       // allocations. The queue includes installation and shader warmup.
       const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
-      pending=queue.enqueue(record.id,async()=>install(await load()),!background);
+      pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),!background);
      }else{
       const lanes=video?(this.customVideoLanes??=Array.from({length:touch?1:2},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:touch?2:4},()=>Promise.resolve()));
       const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
