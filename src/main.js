@@ -1105,7 +1105,7 @@ function applyDistanceFog(distance,color=activeFogColor){
 }
 const savedTerrain=()=>terrainStyle(world?.environment);
 function applyTerrain(style){
- if(!arena.grass)return;const key=JSON.stringify(style);if(key===appliedTerrainKey)return;appliedTerrainKey=key;
+ arena.artworkRenderDistance=style.artworkRenderDistance;if(!arena.grass)return;const key=JSON.stringify(style);if(key===appliedTerrainKey)return;appliedTerrainKey=key;
  arena.grass.setTerrainStyle({terrain:style});applyDistanceFog(style.fogDistance,style.fogColor);
  const ground=scene.userData.terrainGround?.material;
  if(ground){ground.color.set(style.floorColor);if(style.floorColor===TERRAIN_DEFAULTS.floorColor)ground.emissive.set('#0c302b');else ground.emissive.set(style.floorColor).multiplyScalar(.18);}

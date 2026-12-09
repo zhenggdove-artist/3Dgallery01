@@ -13,9 +13,11 @@ export function buildArtworkLOD(image){
 }
 export function packArtworkLOD(bake,hash){return encodeArtworkLOD(bake.width,bake.height,hash,bake.mask,bake.pixels);}
 export function localArtworkLOD(image){const b=buildArtworkLOD(image);return b?inspectArtworkLOD(packArtworkLOD(b,'0'.repeat(64))):null;}
+// Copy smaller levels rather than retaining views of the full archive.
+export function compactArtworkLOD(lod){if(!lod)return null;const mask=lod.mask.slice(),levels=lod.levels.filter(p=>p.size<=128).map(p=>({...p,data:p.data.slice()}));return {...lod,mask,levels,bytes:48+mask.length+levels.reduce((n,p)=>n+p.data.length,0)};}
 export function makeArtworkProxy(lod,original,maxBytes=Infinity){
  for(let i=lod.levels.length-1;i>=0;i--){
-  const p=lod.levels[i],raw=p.length,gpu=Math.ceil(raw*4/3)+16,bytes=lod.bytes+raw+gpu;if(bytes>maxBytes)continue;
+  const p=lod.levels[i];if(p.size>128)continue;const raw=p.length,gpu=Math.ceil(raw*4/3)+16,bytes=lod.bytes+raw+gpu;if(bytes>maxBytes)continue;
   // Canvas bytes are top-down; reverse rows explicitly for typed WebGL data.
   const data=new Uint8Array(raw),stride=p.width*4;for(let y=0;y<p.height;y++)data.set(p.data.subarray(y*stride,(y+1)*stride),(p.height-1-y)*stride);
   const texture=new THREE.DataTexture(data,p.width,p.height,THREE.RGBAFormat,THREE.UnsignedByteType);
@@ -26,7 +28,7 @@ export function makeArtworkProxy(lod,original,maxBytes=Infinity){
 }
 // Direction-independent promotion with hysteresis. Full original if editing
 // or actually near the authored surface; yaw is not an input.
-export function artworkLODNear(distance,near,editing=false){return editing||Number.isFinite(distance)&&distance<=(near?10:7);}
+export function artworkLODNear(distance,near,editing=false){return editing||Number.isFinite(distance)&&distance<=(near?6:4);}
 async function boundedFetch(url,options={},read=null){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);const parent=options.signal,abort=()=>controller.abort(parent?.reason);if(parent?.aborted)abort();else parent?.addEventListener('abort',abort,{once:true});try{const r=await fetch(url,{...options,signal:controller.signal});return read?await read(r):r;}finally{clearTimeout(timer);parent?.removeEventListener('abort',abort);}}
 export async function fetchArtworkLOD(url,blob,signal){
  try{return await boundedFetch(url,{signal},async r=>{if(!r.ok||Number(r.headers.get('Content-Length'))>LOD_MAX)return null;const b=new Uint8Array(await r.arrayBuffer());if(b.length>LOD_MAX)return null;const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');return inspectArtworkLOD(b,hash);});}catch{return null;}
