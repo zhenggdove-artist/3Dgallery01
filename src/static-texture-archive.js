@@ -62,3 +62,49 @@ export async function archiveStaticTexture(texture,renderer,wait){
  globalThis.templeIphoneDiag?.mark('static-atlas-archived',image.width,image.height,archive.length,archive.bytes,saved);
  return saved;
 }
+
+// Explicitly selected immutable, non-position/non-index city attributes.
+// Three r160 reads array only on actual upload or CPU access. A lazy getter
+// restores the exact typed array for either case (including context loss).
+const attributeArchives=new WeakMap();
+export function staticAttributeArchiveInfo(attribute){return attributeArchives.get(attribute)??null;}
+export function archiveUploadedAttribute(attribute){
+ if(!attribute?.isBufferAttribute||attribute.isInterleavedBufferAttribute||attributeArchives.has(attribute))return 0;
+ const array=attribute.array;
+ if(!(array instanceof Float32Array)||array.byteLength<256*1024||array.byteOffset!==0||array.byteLength!==array.buffer.byteLength)return 0;
+ const descriptor=Object.getOwnPropertyDescriptor(attribute,'array');
+ if(!descriptor?.configurable||!descriptor.writable)return 0;
+ const archive=packStaticPixels(new Uint8Array(array.buffer));if(!archive)return 0;
+ const state={bytes:archive.bytes,rawBytes:archive.length};
+ function restore(value,replace=false){
+  const restored=replace?value:new Float32Array(unpackStaticPixels(archive).buffer);
+  Object.defineProperty(attribute,'array',{...descriptor,value:restored});
+  attributeArchives.delete(attribute);
+  return restored;
+ }
+ Object.defineProperty(attribute,'array',{configurable:true,enumerable:descriptor.enumerable,get(){return restore();},set(value){restore(value,true);}});
+ attributeArchives.set(attribute,state);
+ return state.rawBytes-state.bytes;
+}
+// Arm before the existing boot warm draw. Never assume compileAsync uploads
+// buffers, never archive an attribute which did not actually reach WebGL.
+export function trackImmutableAttributeUploads(attributes){
+ const tracked=attributes.map(attribute=>{
+  const previous=attribute.onUploadCallback,version=attribute.version;
+  const state={attribute,previous,version,uploaded:false};
+  state.hook=function(...args){previous?.apply(this,args);if(attribute.version===version)state.uploaded=true;};
+  attribute.onUploadCallback=state.hook;return state;
+ });
+ return async (renderer,wait)=>{
+  try{
+   const gl=renderer.getContext();
+   if(!tracked.some(x=>x.uploaded)||gl.isContextLost()||gl.getError()!==gl.NO_ERROR||!await wait(renderer)||gl.isContextLost())return 0;
+   let saved=0;
+   for(const state of tracked)if(state.uploaded&&state.attribute.version===state.version){
+    const bytes=archiveUploadedAttribute(state.attribute);saved+=bytes;
+    if(bytes)globalThis.templeIphoneDiag?.mark('static-city-buffer-archived',bytes,state.attribute.count,state.attribute.itemSize);
+   }
+   return saved;
+  }finally{for(const state of tracked)if(state.attribute.onUploadCallback===state.hook)state.attribute.onUploadCallback=state.previous;}
+ };
+}
