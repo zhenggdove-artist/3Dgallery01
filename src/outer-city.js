@@ -171,7 +171,9 @@ function batchGeometry(lots,mobile){
  geo.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
  geo.setAttribute('normal',new THREE.Float32BufferAttribute(normal,3));
  geo.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
- geo.setAttribute('cityLotId',new THREE.Float32BufferAttribute(lotIds,1));
+ // Signed lot IDs are integral (-1 sentinel, 0..431). Non-normalized SHORT
+ // converts exactly to the existing float shader attribute; no pixel change.
+ geo.setAttribute('cityLotId',new THREE.Int16BufferAttribute(lotIds,1));
  geo.setAttribute('cityLocal',new THREE.Float32BufferAttribute(localPoints,3));
  geo.setAttribute('cityTile',new THREE.Float32BufferAttribute(tilePoints,3));
  geo.setIndex(indices);geo.computeBoundingSphere();
@@ -231,7 +233,7 @@ function buildShopSigns(lots,stablePixels=false){
   }
   ranges.set(lot.index,[begin,p.length/3]);
  }
- const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setAttribute('cityLotId',new THREE.Float32BufferAttribute(lotIds,1));geo.setAttribute('roofSignLight',new THREE.Float32BufferAttribute(roofLights,3));geo.setIndex(ids);geo.computeVertexNormals();
+ const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setAttribute('cityLotId',new THREE.Int16BufferAttribute(lotIds,1));geo.setAttribute('roofSignLight',new THREE.Float32BufferAttribute(roofLights,3));geo.setIndex(ids);geo.computeVertexNormals();
  const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:atlas.map,side:THREE.DoubleSide}));mesh.name='Unique bilingual shop sign atlas';mesh.userData.lotRanges=ranges;mesh.userData.partRanges=partRanges;return mesh;
 }
 function buildWallGraffiti(lots){
@@ -258,7 +260,7 @@ function buildWallGraffiti(lots){
  }
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  geo.setAttribute('cityLotId',new THREE.Float32BufferAttribute(lotIds,1));
+  geo.setAttribute('cityLotId',new THREE.Int16BufferAttribute(lotIds,1));
   geo.setIndex(indices);geo.computeVertexNormals();
  const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}));
  mesh.name='Batched hand-sprayed bilingual wall graffiti and vandalism';mesh.userData.lotRanges=ranges;return mesh;
