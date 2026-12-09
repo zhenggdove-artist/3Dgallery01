@@ -356,3 +356,5 @@ jobs:
         run: node tests/v325-native-mip-browser.mjs ${{ matrix.engine }}
       - name: Verify V326 actual Three artwork mip residency and world pixels
         run: node tests/v326-native-mip-live-browser.mjs ${{ matrix.engine }}
+      - name: Research NPOT implicit sampling alternatives (not enabled in production)
+        run: node tests/v328-npot-sampler-browser.mjs ${{ matrix.engine }}
