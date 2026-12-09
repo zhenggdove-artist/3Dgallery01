@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {VISIBLE_ARTWORK_PRIORITY} from './native-artwork-load-queue.js';
-import {createNativeMipTail,nativeMipTailSize,supportsNativeMipTail} from './artwork-native-mip-pages.js';
+import {createNativeMipTail,nativeMipTailSize,supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {staticLargeJPEG,staticJPEGKind} from './shared/static-artwork-jpeg.js';
 import {packColdLabelPixels,unpackColdLabelPixels,useStablePaintPixels} from './paint-texture-source.js';
 // Native decoding remains authoritative. Plain 8-bit PNG and unprofiled
@@ -177,7 +177,6 @@ export class LargeArtworkUploads{
   const t=useTail&&member.nativeMipTail,texture=t?t.texture:member.texture;
   if(member.nativeMipSelected===texture)return;
   member.nativeMipSelected=texture;
-  member.nativeMipGradient?.value.set(t?t.gradientX:1,t?t.gradientY:1,t?1:0);
   for(const material of member.nativeMipMaterials||[])material.map=texture;
  }
  useNativeMip(member){
@@ -191,20 +190,21 @@ export class LargeArtworkUploads{
  }
  retirePreparedFull(member){
   const source=member.texture.source,state=sources.get(source);
-  if(!member.nativeMipTail?.confirmed||!this.ready(member)||!state||source.data||state.pins||state.unsafe)return false;
+  if(!member.nativeMipTail?.confirmed||!this.ready(member)||!state||source.data||state.pins||state.unsafe||state.members.size!==1)return false;
   member.texture.dispose();member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;state.revision++;this.pending.delete(source);this.confirmed.delete(source);this.noteRetirement();
   globalThis.templeIphoneDiag?.mark('image-native-mip-prewarm-full-retired',member.texture.id,member.nativeMipTail.bytes);return true;
  }
  mipReserve(member,state){
   if(!member.nativeMipMaterials||member.nativeMipTail||member.nativeMipFailed||!supportsNativeMipTail(this.renderer,member.texture))return 0;
-  const size=nativeMipTailSize(state.width,state.height);
+  const level=exactImplicitMipLevel(state.width,state.height);if(!level)return 0;
+  const size=nativeMipTailSize(state.width,state.height,level);
   return this.nativeMipBytes+size.bytes<=this.nativeMipCap?size.bytes:0;
  }
  async prepareMipTail(member,state,generation){
   const bytes=this.mipReserve(member,state);if(!bytes||!this.ready(member)||this.lost)return;
   // Stay inside the same admission envelope. No new headroom is invented.
   if(this.budgetSnapshot().bytes+bytes>this.lastLimit)return;
-  const start=this.clock(),tail=createNativeMipTail(this.renderer,member.texture,state.width,state.height);
+  const start=this.clock(),level=exactImplicitMipLevel(state.width,state.height),tail=createNativeMipTail(this.renderer,member.texture,state.width,state.height,level);
   if(!tail){member.nativeMipFailed=true;return;}
   // Charge the allocation immediately, even while its fence is pending.
   tail.generation=generation;tail.confirmed=false;member.nativeMipTail=tail;this.nativeMipBytes+=tail.bytes;this.regionFitUntil=0;
@@ -386,7 +386,7 @@ export class LargeArtworkUploads{
   if(source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation,queuedAt=globalThis.templeIphoneDiag?this.clock():0;
-   const livePriority=()=>{if(member.removed||generation!==this.generation||this.lost||!needed())return 0;const rank=this.visibility(member);return rank>=2?VISIBLE_ARTWORK_PRIORITY:rank;};
+   const livePriority=()=>{if(member.removed||generation!==this.generation||this.lost||!needed()||this.mipUsable(member))return 0;const rank=this.visibility(member);return rank>=2?VISIBLE_ARTWORK_PRIORITY:rank;};
    const job=queue.enqueue(member,async(_wait,dispatch)=>{const current=livePriority();globalThis.templeIphoneDiag?.mark('image-restore-queue-ms',member.texture.id,this.clock()-queuedAt,current);if(!current)return;const speculative=current<VISIBLE_ARTWORK_PRIORITY;if(speculative&&dispatch?.nativeWait)return;if(!await this.upload(member,{speculative})){if(speculative){member.speculativeRetryAt=performance.now()+500;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0,livePriority);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member,priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);

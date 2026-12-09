@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {triangleMipLowerBound,nativeMipDemand} from '../src/artwork-mip-demand.js';
-import {nativeMipTailSize} from '../src/artwork-native-mip-pages.js';
+import {nativeMipTailSize,exactImplicitMipLevel} from '../src/artwork-native-mip-pages.js';
 test('V326 derivative certificate handles affine, perspective and degenerate triangles',()=>{
  assert.equal(triangleMipLowerBound([0,0,1,0,0,100,0,1,1600,0,0,100,1,0,1600]),16);
  assert.equal(triangleMipLowerBound([0,0,1,0,0,100,0,1,400,0,0,100,1,0,400]),4);
@@ -21,3 +21,5 @@ test('V326 uses actual projection and viewport, rejects close and enlarged art',
 test('V326 tail storage contains every remaining exact NPOT mip level',()=>{
  const t=nativeMipTailSize(3947,2219,2);assert.deepEqual([t.width,t.height,t.level],[986,554,2]);assert.ok(t.bytes<3947*2219*4/10);
 });
+
+test('V326 only exact integral native mip footprints may use original implicit sampler',()=>{assert.equal(exactImplicitMipLevel(2048,2048),2);assert.equal(exactImplicitMipLevel(3074,2050),1);assert.equal(exactImplicitMipLevel(3073,2049),0);assert.equal(exactImplicitMipLevel(2048,1357),0);});

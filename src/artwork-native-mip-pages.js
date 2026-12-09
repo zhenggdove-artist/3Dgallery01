@@ -1,5 +1,5 @@
-// Native hardware-generated mip pages. Live V326 uses a bounded transient
-// readback to retain exact original mip levels on the same world renderer.
+// Native hardware-generated mip pages. The live path retains exact original
+// mip levels on the same world renderer, using the original implicit sampler.
 // No resampling, lossy codec, extra rendering context or retained CPU pyramid.
 import * as THREE from 'three';
 import {deflateSync,inflateSync} from '../vendor/three/examples/jsm/libs/fflate.module.js';
@@ -98,6 +98,15 @@ export function supportsNativeMipTail(renderer,t){
  t.wrapS===THREE.ClampToEdgeWrapping&&t.wrapT===THREE.ClampToEdgeWrapping&&t.anisotropy===1&&
  t.offset.x===0&&t.offset.y===0&&t.repeat.x===1&&t.repeat.y===1&&t.rotation===0&&t.matrixAutoUpdate;
 }
+// Implicit sampling must retain the original normalized texel footprint.
+// When the first retained mip has rounded dimensions, WebKit's explicit
+// gradient correction is not bit-identical (observed 1-LSB differences).
+// Never ship that experimental path. Select only exactly divisible levels.
+export function exactImplicitMipLevel(width,height){
+ if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<4||height<4)return 0;
+ if(width%4===0&&height%4===0)return 2;
+ return width%2===0&&height%2===0?1:0;
+}
 export function nativeMipTailSize(width,height,level=2){
  let w=width,h=height;
  for(let i=0;i<level;i++){w=Math.max(1,Math.floor(w/2));h=Math.max(1,Math.floor(h/2));}
@@ -109,7 +118,7 @@ export function nativeMipTailSize(width,height,level=2){
 // allocates the actual mip chain, without an extra native image or mipmap
 // regeneration. Copy original encoded sRGB bytes exactly, in <=256 KiB
 // staging bands. A GL error discards the candidate; the original stays live.
-export function createNativeMipTail(renderer,original,width,height,level=2){
+export function createNativeMipTail(renderer,original,width,height,level=2,{gpuCopy=false}={}){
  if(!supportsNativeMipTail(renderer,original)||width>renderer.capabilities.maxTextureSize||height>renderer.capabilities.maxTextureSize)return null;
  const gl=renderer.getContext(),source=renderer.properties.get(original).__webglTexture;
  if(!source||gl.isContextLost())return null;
@@ -132,17 +141,18 @@ export function createNativeMipTail(renderer,original,width,height,level=2){
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,null);
   [1,0,0,0,1,0,0,0,false,false,gl.NONE].forEach((v,i)=>gl.pixelStorei(params[i],v));
   let w=size.width,h=size.height,l=0;
-  const scratch=new Uint8Array(Math.min(256*1024,w*h*4));
+  const scratch=gpuCopy?null:new Uint8Array(Math.min(256*1024,w*h*4));
   for(;;){
    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,source,l+level);
    const status=gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER);if(status!==gl.FRAMEBUFFER_COMPLETE)throw Error('Native mip framebuffer incomplete: '+status+' at level '+(l+level));
-   const band=Math.max(1,Math.floor(scratch.length/(w*4)));
+   if(gpuCopy)gl.copyTexSubImage2D(gl.TEXTURE_2D,l,0,0,0,0,w,h);
+   else {const band=Math.max(1,Math.floor(scratch.length/(w*4)));
    for(let y=0;y<h;y+=band){
     const rows=Math.min(band,h-y),data=scratch.subarray(0,w*rows*4);
     if(data.length!==w*rows*4)throw Error('Mip band too wide');
     gl.readPixels(0,y,w,rows,gl.RGBA,gl.UNSIGNED_BYTE,data);
     gl.texSubImage2D(gl.TEXTURE_2D,l,0,y,w,rows,gl.RGBA,gl.UNSIGNED_BYTE,data);
-   }
+   }}
    const copyError=gl.getError();if(copyError!==gl.NO_ERROR||gl.isContextLost())throw Error('Native tail copy failed: '+copyError+' at level '+l);
    if(w===1&&h===1)break;w=Math.max(1,Math.floor(w/2));h=Math.max(1,Math.floor(h/2));l++;
   }
@@ -154,6 +164,7 @@ export function createNativeMipTail(renderer,original,width,height,level=2){
   gl.deleteFramebuffer(framebuffer);if(!success)texture.dispose();
  }
 }
+// Research-only explicit-gradient path; NOT installed in the live renderer.
 // Preserve the original map shader for L0. For a certified native mip tail,
 // compensate NPOT level dimensions in both derivatives. The UV, sRGB sample,
 // alpha test, artwork adjustment, fog and material parameters are unchanged.

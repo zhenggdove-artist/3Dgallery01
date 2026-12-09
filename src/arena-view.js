@@ -3,7 +3,7 @@ import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue} from './native-artwork-load-queue.js';
 import {nativeMipDemand} from './artwork-mip-demand.js';
-import {installNativeMipMaterial,supportsNativeMipTail} from './artwork-native-mip-pages.js';
+import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
 import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
@@ -445,9 +445,9 @@ export class TempleArena{
    // Initially opt in only native static JPEG maps with the original 1x
    // sampler and simple exact depth geometry. All other media stay unchanged.
    if(root.userData.record?.mime==='image/jpeg'&&supportsNativeMipTail(this.renderer,image.texture)){
-    const dim=originalArtworkDimensions(image.texture),gradient={value:new THREE.Vector3(1,1,0)};
-    if(dim){image.nativeMipGradient=gradient;image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];for(const material of image.nativeMipMaterials)installNativeMipMaterial(material,gradient);
-     image.liveMipDemand=()=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&nativeMipDemand(depth,residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,2);}
+    const dim=originalArtworkDimensions(image.texture),level=dim&&exactImplicitMipLevel(dim.width,dim.height);
+    if(level){image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
+     image.liveMipDemand=()=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&nativeMipDemand(depth,residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,level);}
    }
    // Actual camera draw, not every visibility test. Retain any authored
    // hook, and do not count offscreen shader warmups as camera use.

@@ -6,7 +6,7 @@ import {loadArtworkRender} from './artwork-render-texture.js';
 import {nativeImageHeader} from './artwork-peak-budget.js';
 import {renderMaskSolid} from './shared/artwork-render-format.js';
 import {prepareOriginalImageSource,registerOriginalImageMember,removeOriginalImageMember,ensureOriginalImageSource,pinOriginalImageSource,releaseOriginalImageSource,largeArtworkMember,originalArtworkDimensions} from './artwork-image-residency.js';
-import {supportsNativeMipTail,nativeMipTailSize} from './artwork-native-mip-pages.js';
+import {supportsNativeMipTail,nativeMipTailSize,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {loadGifArtwork,artworkGifOwners,releaseGifArtwork} from './artwork-gif-view.js';
 import {createArtworkVideo,releaseArtworkVideo} from './artwork-video-view.js';
 import * as THREE from 'three';
@@ -181,8 +181,11 @@ export async function prepareNativeMipGallery(arena,records,base,onProgress=()=>
   const lease={},url=base+'/api/art-media/'+encodeURIComponent(id);let texture,member,keep=false;
   try{
    const source=await acquireArtworkAsset(lease,'image:'+url,async signal=>{
-    const blob=await artworkResponse(url,signal,'blob'),size=await nativeImageHeader(blob);
-    if(!size||size.width*size.height<=1024*1024||u.nativeMipBytes+nativeMipTailSize(size.width,size.height).bytes>u.nativeMipCap)throw Error('Native mip prewarm not applicable');
+    const cached=await globalThis.caches?.open('ggtemple-artwork-media-v1').then(c=>c.match(url)).catch(()=>null);
+    if(cached?.status!==200)throw Error('Native mip prewarm requires complete cached original');
+    const blob=await cached.blob(),size=await nativeImageHeader(blob);
+    const level=size&&exactImplicitMipLevel(size.width,size.height);
+    if(!level||size.width*size.height<=1024*1024||u.nativeMipBytes+nativeMipTailSize(size.width,size.height,level).bytes>u.nativeMipCap)throw Error('Native mip prewarm not applicable');
     return decodeNativeArtworkSource(arena,blob,record.mime);
    },undefined,releaseOriginalImageSource);
    const dim=source.data;
