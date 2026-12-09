@@ -23,3 +23,13 @@ test('V327 video interrupt clears source, callbacks and pending playback',async(
  const old=globalThis.document,v={readyState:0,videoWidth:0,videoHeight:0,pause(){this.paused=true;},removeAttribute(k){delete this[k];},load(){this.reset=true;}};globalThis.document={createElement:()=>v};
  try{const c=new AbortController(),error=Symbol('interrupt'),p=loadArtworkVideo('/video','test',undefined,20000,c.signal);c.abort(error);await assert.rejects(p,e=>e===error);assert.equal(v.src,undefined);assert.equal(v.reset,true);assert.equal(v.onloadedmetadata,null);}finally{globalThis.document=old;}
 });
+
+test('V327 visible restore priority remains above static installation; explicit video priority can be promoted',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let resume;
+ const active=q.enqueue('active',()=>new Promise(r=>resume=r));await tick();
+ const video=q.enqueue('video',()=>order.push('video'),false);
+ const image=q.enqueue('image',()=>order.push('static'),STATIC_INSTALL_PRIORITY,null,null,{staticInstall:true});
+ const visible=q.enqueue('visible',()=>order.push('visible'),3);
+ const ordinary=q.enqueue('ordinary',()=>order.push('ordinary'),false);
+ q.prioritize('video');resume();await Promise.all([active,video,image,visible,ordinary]);assert.deepEqual(order,['visible','static','video','ordinary']);
+});

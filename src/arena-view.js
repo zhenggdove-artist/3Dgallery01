@@ -325,7 +325,7 @@ export class TempleArena{
   }
   prepareNativeMipGallery(records,base,onProgress){return prepareNativeMipGallery(this,records,base,onProgress);}
   async loadCustomArtworks(records,base,{background=false,onlyId=null,layouts=this.world?.artworkLayout,preparing=false,preparedOnly=false,onProgress=()=>{}}={}){
-   this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedArtworkMedia??=new Map();prunePreparedNativeMips(this,records);
+   this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedArtworkMedia??=new Map();prunePreparedNativeMips(this,records,base);
    const live=new Set((records||[]).map(record=>record.id));
    this.expectedCustomIds=live;const previousMedia=this.expectedCustomMedia;this.expectedCustomMedia=new Map((records||[]).map(r=>[r.id,r.mediaId]));
    if(previousMedia)for(const id of this.customLoads.keys())if(previousMedia.get(id)!==this.expectedCustomMedia.get(id))this.customLoads.delete(id);
@@ -341,7 +341,7 @@ export class TempleArena{
    let preparedCount=0;const count=records?.length||0;
    const jobs=(records||[]).map(record=>{
     const video=record.type==='video';
-    if(preparedOnly&&!hasPreparedNativeMip(this,record.mediaId))return;
+    if(preparedOnly&&!hasPreparedNativeMip(this,record.mediaId,base))return;
     if(onlyId&&record.id!==onlyId)return;
     if(background&&this.failedArtworkMedia.get(record.id)?.mediaId===record.mediaId)return;
     if(this.artworks.has(record.id)&&this.artworks.get(record.id).userData.record?.mediaId!==record.mediaId){disposeArtworkRoot(this.artworks.get(record.id));this.artworks.delete(record.id);}
@@ -422,7 +422,7 @@ export class TempleArena{
       // allocations. The queue includes installation and shader warmup.
       const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
       const staticInstall=!video;
-      pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),staticInstall?STATIC_INSTALL_PRIORITY:!background,null,()=>current()?(staticInstall?STATIC_INSTALL_PRIORITY:!background?2:0):0,{staticInstall});
+      pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),staticInstall?STATIC_INSTALL_PRIORITY:!background,null,staticInstall?()=>current()?STATIC_INSTALL_PRIORITY:0:null,{staticInstall});
      }else{
       const lanes=video?(this.customVideoLanes??=Array.from({length:touch?1:2},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:touch?2:4},()=>Promise.resolve()));
       const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
@@ -441,6 +441,7 @@ export class TempleArena{
    else if(preparedOnly)await Promise.allSettled(jobs);
    else await Promise.all(jobs);
   }
+  galleryMipUsageDiagnostics(){let attached=0,selected=0,drawn=0,bytes=0;for(const root of this.artworks.values()){const m=artworkImageResidency.get(root),t=m?.nativeMipTail;if(!t?.confirmed)continue;attached++;bytes+=t.bytes;if(m.nativeMipSelected===t.texture)selected++;if(m.nativeMipDrawn)drawn++;}return [attached,selected,drawn,bytes,this.largeArtworkUploads?.nativeMipHits||0];}
   galleryLifecycleDiagnostics(){const prepared=preparedNativeMipStats(this);let installed=0;for(const [id,media] of this.expectedCustomMedia||[])if(this.artworks.get(id)?.userData.record?.mediaId===media)installed++;const q=this.nativeArtworkQueue;return [this.expectedCustomIds?.size||0,installed,this.customLoads?.size||0,this.failedArtworkMedia?.size||0,prepared.count,prepared.valid,prepared.bytes,this.largeArtworkUploads?.nativeMipBytes||0,q?.pending.length||0,Number(!!q?.waiting)];}
   async attachPreparedGallery(records,base,layouts){if(!this.preparedNativeMips?.size)return;await this.loadCustomArtworks(records,base,{preparedOnly:true,layouts});globalThis.templeIphoneDiag?.mark('gallery-prepared-attached',...this.galleryLifecycleDiagnostics());}
   bindArtworkBudget(root,image=artworkImageResidency.get(root),depth=root.userData.depthParts){
@@ -457,7 +458,7 @@ export class TempleArena{
    }
    // Actual camera draw, not every visibility test. Retain any authored
    // hook, and do not count offscreen shader warmups as camera use.
-   for(const part of [depth.front,depth.back,depth.side]){const previous=part.onBeforeRender;part.onBeforeRender=(renderer,scene,camera,...args)=>{previous?.call(part,renderer,scene,camera,...args);if(camera===this.artworkCamera&&!image.removed)image.largeOwner.used(image);};}
+   for(const part of [depth.front,depth.back,depth.side]){const previous=part.onBeforeRender;part.onBeforeRender=(renderer,scene,camera,...args)=>{previous?.call(part,renderer,scene,camera,...args);if(camera===this.artworkCamera&&!image.removed){image.largeOwner.used(image);if(image.nativeMipTail?.confirmed&&part.material.map===image.nativeMipTail.texture)image.nativeMipDrawn=true;}};}
   }
   async warmCustomArtwork(root){
    const renderer=this.renderer,camera=this.artworkCamera;if(!camera)return;

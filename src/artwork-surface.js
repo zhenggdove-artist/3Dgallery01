@@ -165,13 +165,13 @@ function releasePreparedMip(arena,id){
  arena.preparedNativeMips.delete(id);
  removeOriginalImageMember(entry.member);entry.member.texture.dispose();releaseArtworkAssets(entry.lease);
 }
-export function prunePreparedNativeMips(arena,records){
+export function prunePreparedNativeMips(arena,records,base=null){
  if(!arena.preparedNativeMips?.size)return;
  const live=new Set((records||[]).map(r=>r.mediaId));
- for(const id of arena.preparedNativeMips.keys())if(!live.has(id)||!hasPreparedNativeMip(arena,id))releasePreparedMip(arena,id);
+ for(const id of arena.preparedNativeMips.keys())if(!live.has(id)||!hasPreparedNativeMip(arena,id,base))releasePreparedMip(arena,id);
 }
-export function hasPreparedNativeMip(arena,id){
- const e=arena.preparedNativeMips?.get(id);return !!(e&&preparedMip(arena,id,e.member.texture.source));
+export function hasPreparedNativeMip(arena,id,base=null){
+ const e=arena.preparedNativeMips?.get(id);return !!(e&&(!base||e.url===base+'/api/art-media/'+encodeURIComponent(id))&&preparedMip(arena,id,e.member.texture.source));
 }
 export function preparedNativeMipStats(arena){let bytes=0,valid=0;for(const [id,e] of arena.preparedNativeMips||[]){bytes+=e.member.nativeMipTail?.bytes||0;if(hasPreparedNativeMip(arena,id))valid++;}return {count:arena.preparedNativeMips?.size||0,valid,bytes};}
 function preparedMip(arena,id,source){
@@ -181,7 +181,7 @@ function preparedMip(arena,id,source){
 export async function prepareNativeMipGallery(arena,records,base,onProgress=()=>{}){
  const u=arena.largeArtworkUploads;
  if(!u||arena.renderer.capabilities?.isWebGL2!==true)return {prepared:0,total:0};
- arena.preparedNativeMips??=new Map();prunePreparedNativeMips(arena,records);
+ arena.preparedNativeMips??=new Map();prunePreparedNativeMips(arena,records,base);
  const rows=[...new Map((records||[]).filter(r=>r.type==='image'&&staticNativeMime(r.mime)&&r.mediaId).map(r=>[r.mediaId,r])).values()];
  let prepared=0,done=0;
  for(const record of rows){
@@ -210,7 +210,7 @@ export async function prepareNativeMipGallery(arena,records,base,onProgress=()=>
    if(!await u.upload(member,{speculative:true})){reason=9;continue;}if(!member.nativeMipTail?.confirmed){reason=10;continue;}
    u.releaseConfirmed(member);
    if(!u.retirePreparedFull(member)){reason=11;continue;}
-   arena.preparedNativeMips.set(id,{lease,member,mask});keep=true;prepared++;
+   arena.preparedNativeMips.set(id,{lease,member,mask,url});keep=true;prepared++;
   }catch(error){reason||=12;}
   finally{
    if(!keep){globalThis.templeIphoneDiag?.mark('image-native-mip-prewarm-skip-reason',reason||12,width,height,u.nativeMipBytes,u.lastLimit);const handle=texture&&arena.renderer.properties.get(texture).__webglTexture;if(member)removeOriginalImageMember(member);texture?.dispose();if(handle)u.noteRetirement();releaseArtworkAssets(lease);}
@@ -224,7 +224,7 @@ export async function prepareNativeMipGallery(arena,records,base,onProgress=()=>
 }
 function adoptPreparedMip(arena,root,record){
  const m=artworkImageResidency.get(root),e=m&&preparedMip(arena,record.mediaId,m.texture.source);
- if(!e||!largeArtworkMember(m)||!supportsNativeMipTail(arena.renderer,m.texture))return;
+ if(!e||!largeArtworkMember(m)||!supportsNativeMipTail(arena.renderer,m.texture)){if(arena.preparedNativeMips?.has(record.mediaId)){globalThis.templeIphoneDiag?.mark('image-native-mip-adoption-rejected',Number(!!m),Number(!!e));releasePreparedMip(arena,record.mediaId);}return;}
  m.nativeMipTail=e.member.nativeMipTail;e.member.nativeMipTail=null;arena.largeArtworkUploads.regionFitUntil=0;
  releasePreparedMip(arena,record.mediaId);
  globalThis.templeIphoneDiag?.mark('image-native-mip-prewarm-adopted',m.texture.id,m.nativeMipTail.bytes);

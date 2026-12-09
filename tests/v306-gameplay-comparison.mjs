@@ -54,6 +54,8 @@ try{
    const name='JPEGCI'+(++sequence);await page.locator('#guest-form').waitFor({state:'visible',timeout:30000});await page.locator('#guest-name').fill(name);await page.locator('#guest-enter').click();
    await page.waitForFunction(()=>templeTest.controller()?.enabled&&window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&JSON.parse(window.render_game_to_text()).connected,null,{timeout:180000});
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' entered');
+   const lifecycleAtEntry=nativeTailRoute?await page.evaluate(()=>({prepared:templeTest.arena.preparedNativeMips?.size||0,installed:[...templeTest.arena.artworks.keys()].filter(id=>id.startsWith('v306-ci-root-')).length,usage:templeTest.arena.galleryMipUsageDiagnostics()})):null;
+   if(nativeTailRoute){console.log('V327_ENTRY_LIFECYCLE '+JSON.stringify(lifecycleAtEntry));assert.equal(lifecycleAtEntry.prepared,0,'prepared assets cannot remain detached at first entry');assert.equal(lifecycleAtEntry.installed,12,'all prewarmed fixtures attach before entry');assert.equal(lifecycleAtEntry.usage[0],12);}
    await page.evaluate(async({rows,nativeTailRoute})=>{
     const t=templeTest,c=t.controller(),a=t.arena;
     // Keep authoritative Worker traffic and the live frame loop. Inject only

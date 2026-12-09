@@ -65,7 +65,7 @@ export class NativeArtworkLoadQueue {
    if(!this.canDispatch(job,priority)){
     this.running=null;this.pending.push(job);this.drain();return;
    }
-   if(this.waiting)globalThis.templeIphoneDiag?.mark(priority>=VISIBLE_ARTWORK_PRIORITY?'native-visible-bypass':'native-guard-bypass',this.pending.length);
+   if(this.waiting)globalThis.templeIphoneDiag?.mark(priority>=VISIBLE_ARTWORK_PRIORITY?'native-visible-bypass':job.staticInstall?'native-static-bypass':'native-guard-bypass',this.pending.length);
    return Promise.resolve(job.run((work,options)=>this.waitForMedia(job,work,options),{priority,nativeWait:!!this.waiting&&!this.waiting.transportOnly})).then(value=>finish(true,value),error=>finish(false,error));
   }).catch(error=>finish(false,error));
  }
