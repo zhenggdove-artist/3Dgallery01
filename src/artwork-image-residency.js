@@ -224,7 +224,7 @@ export class LargeArtworkUploads{
   for(const m of this.members){
    if(m.removed||!this.inRegion(m)||seen.has(m.texture))continue;
    const state=sources.get(m.texture.source);if(!state||state.released)continue;
-   seen.add(m.texture);if(m.nativeMipTail?.confirmed){bytes+=m.nativeMipTail.bytes;continue;}bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
+   seen.add(m.texture);if(m.nativeMipTail?.confirmed){bytes+=m.nativeMipTail.bytes;if(this.mipUsable(m))continue;}bytes+=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps);
    if(!this.ready(m))maxDecode=Math.max(maxDecode,state.width*state.height*4);
   }
   const overflow=this.lastExternal+this.lastNative>=this.peakBudgetBytes;

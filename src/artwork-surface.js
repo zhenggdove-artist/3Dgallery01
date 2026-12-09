@@ -111,12 +111,12 @@ export function updateArtworkTitleVisibility(root,viewerPosition,force=false){
  return alpha;
 }
 // Require a decoded first frame, not only metadata: artwork depth samples video pixels.
-export function loadArtworkVideo(url,title,signal,timeoutMs=20000){
+export function loadArtworkVideo(url,title,signal,timeoutMs=20000,interruptSignal=null){
  const v=document.createElement('video');v.crossOrigin='anonymous';v.defaultMuted=true;v.muted=true;v.loop=true;v.playsInline=true;v.preload='auto';
  return new Promise((resolve,reject)=>{
   let done=false,requestedPlay=false,frameRequest=null;
   const finish=error=>{
-   if(done)return;done=true;clearTimeout(timeout);signal?.removeEventListener('abort',abort);
+   if(done)return;done=true;clearTimeout(timeout);signal?.removeEventListener('abort',abort);interruptSignal?.removeEventListener('abort',interrupt);
    v.onloadedmetadata=v.onloadeddata=v.oncanplay=v.onplaying=v.ontimeupdate=v.onseeked=v.onerror=null;
    if(frameRequest!==null){try{v.cancelVideoFrameCallback?.(frameRequest);}catch{}frameRequest=null;}
    if(error){v.pause();v.removeAttribute('src');v.load();reject(error);return;}
@@ -124,6 +124,7 @@ export function loadArtworkVideo(url,title,signal,timeoutMs=20000){
    resolve(v);
   };
   const abort=()=>finish(signal?.reason||Error('Video load cancelled'));
+  const interrupt=()=>finish(interruptSignal.reason);
   const ready=()=>{if(v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0)finish();};
   const timeout=setTimeout(()=>{const error=Error('Video load timed out: '+title);error.code='ART_VIDEO_TIMEOUT';finish(error);},timeoutMs);
   v.onloadeddata=v.oncanplay=v.onplaying=v.ontimeupdate=v.onseeked=ready;
@@ -141,6 +142,8 @@ export function loadArtworkVideo(url,title,signal,timeoutMs=20000){
   v.onerror=()=>finish(Error('Video cannot be decoded: '+title));
   if(signal?.aborted){abort();return;}
   signal?.addEventListener('abort',abort,{once:true});
+  if(interruptSignal?.aborted){interrupt();return;}
+  interruptSignal?.addEventListener('abort',interrupt,{once:true});
   v.src=url;ready();
  });
 }
@@ -162,11 +165,15 @@ function releasePreparedMip(arena,id){
  arena.preparedNativeMips.delete(id);
  removeOriginalImageMember(entry.member);entry.member.texture.dispose();releaseArtworkAssets(entry.lease);
 }
-export function prunePreparedNativeMips(arena,records){
+export function prunePreparedNativeMips(arena,records,base=null){
  if(!arena.preparedNativeMips?.size)return;
  const live=new Set((records||[]).map(r=>r.mediaId));
- for(const id of arena.preparedNativeMips.keys())if(!live.has(id))releasePreparedMip(arena,id);
+ for(const id of arena.preparedNativeMips.keys())if(!live.has(id)||!hasPreparedNativeMip(arena,id,base))releasePreparedMip(arena,id);
 }
+export function hasPreparedNativeMip(arena,id,base=null){
+ const e=arena.preparedNativeMips?.get(id);return !!(e&&(!base||e.url===base+'/api/art-media/'+encodeURIComponent(id))&&preparedMip(arena,id,e.member.texture.source));
+}
+export function preparedNativeMipStats(arena){let bytes=0,valid=0;for(const [id,e] of arena.preparedNativeMips||[]){bytes+=e.member.nativeMipTail?.bytes||0;if(hasPreparedNativeMip(arena,id))valid++;}return {count:arena.preparedNativeMips?.size||0,valid,bytes};}
 function preparedMip(arena,id,source){
  const e=arena.preparedNativeMips?.get(id),u=arena.largeArtworkUploads,t=e?.member.nativeMipTail;
  return e&&e.member.texture.source===source&&t?.confirmed&&t.generation===u?.generation&&!u.lost&&u.renderer.properties.get(t.texture).__webglTexture?e:null;
@@ -174,38 +181,39 @@ function preparedMip(arena,id,source){
 export async function prepareNativeMipGallery(arena,records,base,onProgress=()=>{}){
  const u=arena.largeArtworkUploads;
  if(!u||arena.renderer.capabilities?.isWebGL2!==true)return {prepared:0,total:0};
- arena.preparedNativeMips??=new Map();prunePreparedNativeMips(arena,records);
+ arena.preparedNativeMips??=new Map();prunePreparedNativeMips(arena,records,base);
  const rows=[...new Map((records||[]).filter(r=>r.type==='image'&&staticNativeMime(r.mime)&&r.mediaId).map(r=>[r.mediaId,r])).values()];
  let prepared=0,done=0;
  for(const record of rows){
   if(u.lost||arena.renderer.getContext().isContextLost())break;
   const id=record.mediaId;
   if(arena.preparedNativeMips.has(id)){prepared++;onProgress(++done,rows.length);continue;}
-  const lease={},url=base+'/api/art-media/'+encodeURIComponent(id);let texture,member,keep=false;
+  const lease={},url=base+'/api/art-media/'+encodeURIComponent(id);let texture,member,keep=false,reason=0,width=0,height=0;
   try{
    const source=await acquireArtworkAsset(lease,'image:'+url,async signal=>{
     const cached=await cachedArtworkOnly(url);
-    if(cached?.status!==200)throw Error('Native mip prewarm requires complete cached original');
+    if(cached?.status!==200){reason=1;throw Error('Native mip prewarm requires complete cached original');}
     const blob=await cached.blob(),size=await nativeImageHeader(blob);
-    const level=size&&exactImplicitMipLevel(size.width,size.height);
-    if(!level||size.width*size.height<=1024*1024||u.nativeMipBytes+nativeMipTailSize(size.width,size.height,level).bytes>u.nativeMipCap)throw Error('Native mip prewarm not applicable');
+    width=size?.width||0;height=size?.height||0;const level=size&&exactImplicitMipLevel(width,height);
+    reason=!size?2:!level?3:width*height<=1024*1024?4:u.nativeMipBytes+nativeMipTailSize(width,height,level).bytes>u.nativeMipCap?5:0;
+    if(reason)throw Error('Native mip prewarm not applicable');
     return decodeNativeArtworkSource(arena,blob,record.mime);
    },undefined,releaseOriginalImageSource);
    const dim=source.data;
-   if(!dim)continue;
+   if(!dim){reason=6;continue;}
    texture=new THREE.Texture();texture.colorSpace=THREE.SRGBColorSpace;texture.needsUpdate=true;texture.source=source;
-   if(!supportsNativeMipTail(arena.renderer,texture))continue;
+   if(!supportsNativeMipTail(arena.renderer,texture)){reason=7;continue;}
    member={texture,width:dim.width,height:dim.height,nativeMipMaterials:[],liveVisibility:()=>0,liveRegion:()=>false};
    registerOriginalImageMember(member,u);
-   if(!largeArtworkMember(member))continue;
+   if(!largeArtworkMember(member)){reason=8;continue;}
    const mask=record.mime==='image/jpeg'?null:nativeArtworkAlphaMask(dim);
-   if(!await u.upload(member,{speculative:true})||!member.nativeMipTail?.confirmed)continue;
+   if(!await u.upload(member,{speculative:true})){reason=9;continue;}if(!member.nativeMipTail?.confirmed){reason=10;continue;}
    u.releaseConfirmed(member);
-   if(!u.retirePreparedFull(member))continue;
-   arena.preparedNativeMips.set(id,{lease,member,mask});keep=true;prepared++;
-  }catch(error){globalThis.templeIphoneDiag?.rare('image-native-mip-prewarm-skipped');}
+   if(!u.retirePreparedFull(member)){reason=11;continue;}
+   arena.preparedNativeMips.set(id,{lease,member,mask,url});keep=true;prepared++;
+  }catch(error){reason||=12;}
   finally{
-   if(!keep){const handle=texture&&arena.renderer.properties.get(texture).__webglTexture;if(member)removeOriginalImageMember(member);texture?.dispose();if(handle)u.noteRetirement();releaseArtworkAssets(lease);}
+   if(!keep){globalThis.templeIphoneDiag?.mark('image-native-mip-prewarm-skip-reason',reason||12,width,height,u.nativeMipBytes,u.lastLimit);const handle=texture&&arena.renderer.properties.get(texture).__webglTexture;if(member)removeOriginalImageMember(member);texture?.dispose();if(handle)u.noteRetirement();releaseArtworkAssets(lease);}
    onProgress(++done,rows.length);
   }
   if(!await u.waitForRetirements())break;
@@ -216,8 +224,8 @@ export async function prepareNativeMipGallery(arena,records,base,onProgress=()=>
 }
 function adoptPreparedMip(arena,root,record){
  const m=artworkImageResidency.get(root),e=m&&preparedMip(arena,record.mediaId,m.texture.source);
- if(!e||!largeArtworkMember(m)||!supportsNativeMipTail(arena.renderer,m.texture))return;
- m.nativeMipTail=e.member.nativeMipTail;e.member.nativeMipTail=null;
+ if(!e||!largeArtworkMember(m)||!supportsNativeMipTail(arena.renderer,m.texture)){if(arena.preparedNativeMips?.has(record.mediaId)){globalThis.templeIphoneDiag?.mark('image-native-mip-adoption-rejected',Number(!!m),Number(!!e));releasePreparedMip(arena,record.mediaId);}return;}
+ m.nativeMipTail=e.member.nativeMipTail;e.member.nativeMipTail=null;arena.largeArtworkUploads.regionFitUntil=0;
  releasePreparedMip(arena,record.mediaId);
  globalThis.templeIphoneDiag?.mark('image-native-mip-prewarm-adopted',m.texture.id,m.nativeMipTail.bytes);
 }
@@ -228,7 +236,7 @@ export async function loadBuiltinNativeTexture(root,arena,url){
 }
 export async function loadCustomArtwork(arena,record,base,signal,waitForMedia=work=>work()){const root=new THREE.Group();registerRenderOwner(root,'artwork');root.name='Artwork '+record.title;root.userData={platformId:record.id,record,base:record.position};const url=base+'/api/art-media/'+encodeURIComponent(record.mediaId);
  try{if(record.type==='model'){const encoded=await waitForMedia(()=>artworkResponse(url,signal,'buffer'),{transportOnly:true});if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');if(arena.largeArtworkUploads&&!await arena.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');const gltf=await arena.parseArtworkModel(encoded),model=gltf.scene;model.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(model,true),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),scale=3/Math.max(size.x,size.y,size.z,.001);model.position.copy(center).negate();const holder=new THREE.Group();holder.add(model);holder.scale.setScalar(scale);root.add(holder);root.userData.model=true;if(gltf.animations.length){const mixer=new THREE.AnimationMixer(model);mixer.clipAction(gltf.animations[0]).play();arena.mixers.push(mixer);artworkAnimations.set(root,{arena,mixer,model});}}
- else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){const localURL=await waitForMedia(async()=>{globalThis.templeIphoneDiag?.mark('video-blob-start');const result=await acquireCachedArtworkVideoURL(root,url,signal);globalThis.templeIphoneDiag?.mark('video-blob-ready',Number(!!result));return result;},{transportOnly:true});if(signal?.aborted)throw signal.reason;if(arena.largeArtworkUploads&&!await arena.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');if(signal?.aborted)throw signal.reason;const v=await waitForMedia(async()=>{try{return await loadArtworkVideo(localURL||url,record.title,signal);}catch(error){if(!localURL)throw error;releaseArtworkAssets(root);if(signal?.aborted)throw error;return loadArtworkVideo(url,record.title,signal);}});root.userData.video=v;globalThis.templeIphoneDiag?.mark('video-first-frame-ready',v.videoWidth,v.videoHeight);if(signal?.aborted)throw signal.reason;if(arena.largeArtworkUploads&&!await arena.largeArtworkUploads.beforeDecode(v.videoWidth,v.videoHeight))throw Error('Artwork GPU retirement not confirmed');if(signal?.aborted)throw signal.reason;globalThis.templeIphoneDiag?.mark('video-pixels-start',v.videoWidth,v.videoHeight);texture=await createArtworkVideo(root,v);globalThis.templeIphoneDiag?.mark('video-pixels-ready',v.videoWidth,v.videoHeight);globalThis.templeIphoneDiag?.mark('video-texture-ready',v.videoWidth,v.videoHeight);width=v.videoWidth;height=v.videoHeight;}else{const compiled=await loadArtworkRender(root,arena,record,base,signal);if(compiled){texture=compiled.texture;width=compiled.width;height=compiled.height;root.userData.renderMask=compiled.mask;root.userData.gpuCompressed=true;}else{const source=await acquireArtworkAsset(root,'image:'+url,async sharedSignal=>{const blob=await artworkResponse(url,sharedSignal,'blob');return decodeNativeArtworkSource(arena,blob,record.mime);},signal,releaseOriginalImageSource);const unpin=pinOriginalImageSource(source);try{const prepared=staticNativeMime(record.mime)&&preparedMip(arena,record.mediaId,source);if(prepared?.mask)root.userData.renderMask=prepared.mask;if(!prepared)await ensureOriginalImageSource(source);if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');texture=new THREE.Texture();texture.needsUpdate=true;texture.source=source;const dim=prepared?originalArtworkDimensions(texture):texture.image;width=dim.width;height=dim.height;}finally{unpin();}}}texture.colorSpace=THREE.SRGBColorSpace;const h=3,w=3*width/height,mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),createFlatArtworkMaterial(texture,{alphaTest:.035,side:THREE.DoubleSide}));root.add(mesh);addArtworkDepth(root,texture,w,h,root.userData.video||texture.image,arena.largeArtworkUploads??null);if(staticNativeMime(record.mime))adoptPreparedMip(arena,root,record);}
+ else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){const localURL=await waitForMedia(async()=>{globalThis.templeIphoneDiag?.mark('video-blob-start');const result=await acquireCachedArtworkVideoURL(root,url,signal);globalThis.templeIphoneDiag?.mark('video-blob-ready',Number(!!result));return result;},{transportOnly:true});if(signal?.aborted)throw signal.reason;if(arena.largeArtworkUploads&&!await arena.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');if(signal?.aborted)throw signal.reason;const v=await waitForMedia(async interrupt=>{try{return await loadArtworkVideo(localURL||url,record.title,signal,20000,interrupt);}catch(error){if(!localURL||signal?.aborted||interrupt?.aborted)throw error;return loadArtworkVideo(url,record.title,signal,20000,interrupt);}},{interruptible:true});root.userData.video=v;globalThis.templeIphoneDiag?.mark('video-first-frame-ready',v.videoWidth,v.videoHeight);if(signal?.aborted)throw signal.reason;if(arena.largeArtworkUploads&&!await arena.largeArtworkUploads.beforeDecode(v.videoWidth,v.videoHeight))throw Error('Artwork GPU retirement not confirmed');if(signal?.aborted)throw signal.reason;globalThis.templeIphoneDiag?.mark('video-pixels-start',v.videoWidth,v.videoHeight);texture=await createArtworkVideo(root,v);globalThis.templeIphoneDiag?.mark('video-pixels-ready',v.videoWidth,v.videoHeight);globalThis.templeIphoneDiag?.mark('video-texture-ready',v.videoWidth,v.videoHeight);width=v.videoWidth;height=v.videoHeight;}else{const compiled=await loadArtworkRender(root,arena,record,base,signal);if(compiled){texture=compiled.texture;width=compiled.width;height=compiled.height;root.userData.renderMask=compiled.mask;root.userData.gpuCompressed=true;}else{const source=await acquireArtworkAsset(root,'image:'+url,async sharedSignal=>{const blob=await artworkResponse(url,sharedSignal,'blob');return decodeNativeArtworkSource(arena,blob,record.mime);},signal,releaseOriginalImageSource);const unpin=pinOriginalImageSource(source);try{const prepared=staticNativeMime(record.mime)&&preparedMip(arena,record.mediaId,source);if(prepared?.mask)root.userData.renderMask=prepared.mask;if(!prepared)await ensureOriginalImageSource(source);if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');texture=new THREE.Texture();texture.needsUpdate=true;texture.source=source;const dim=prepared?originalArtworkDimensions(texture):texture.image;width=dim.width;height=dim.height;}finally{unpin();}}}texture.colorSpace=THREE.SRGBColorSpace;const h=3,w=3*width/height,mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),createFlatArtworkMaterial(texture,{alphaTest:.035,side:THREE.DoubleSide}));root.add(mesh);addArtworkDepth(root,texture,w,h,root.userData.video||texture.image,arena.largeArtworkUploads??null);if(staticNativeMime(record.mime))adoptPreparedMip(arena,root,record);}
  const initialLayout=arena.world?.artworkLayout?.[record.id],initialAppearance=initialLayout?.appearance||record.appearance;
  root.userData.titleOverride=initialLayout?.title;root.userData.authorOverride=initialLayout?.author;
  addArtworkTitlePlate(root,initialLayout?.title??record.title,initialAppearance?.labelBackground,initialAppearance);

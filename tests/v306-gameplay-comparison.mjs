@@ -48,12 +48,14 @@ try{
    await context.route(url=>url.pathname==='/api/gallery-media-manifest',route=>route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({preparationV299:true,artworks:fixtures,layouts:fixtureLayouts})}));
    await page.goto(site+'/?renderDiag=1',{waitUntil:'domcontentloaded',timeout:120000});
    try{await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,null,{timeout:240000});}catch(error){console.log('V306_STARTUP_FAILURE '+JSON.stringify(await page.evaluate(()=>({release:document.getElementById('entry-version')?.textContent,startup:window.templeStartupDiagnostics,loading:document.querySelector('#loading')?.textContent?.slice(0,1000),timings:window.templeLoadTimings,config:window.TEMPLE_CONFIG?.backendUrl,resources:performance.getEntriesByType('resource').slice(-15).map(r=>({name:r.name,duration:r.duration,responseStatus:r.responseStatus}))}))),JSON.stringify(faults));throw error;}
-   assert.match(await page.locator('#entry-version').textContent(),candidate?/V326/:/V305/,'test must boot the intended real release');
+   assert.match(await page.locator('#entry-version').textContent(),candidate?/V327/:/V305/,'test must boot the intended real release');
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' ready');
    await page.evaluate(({rows,layouts})=>{const a=templeTest.arena,load=a.loadCustomArtworks.bind(a);a.loadCustomArtworks=(records,base,options)=>load([...(records||[]).filter(r=>!r.id.startsWith('v306-ci-root-')),...rows],base,{...options,layouts:{...(options?.layouts||a.world?.artworkLayout||{}),...layouts}});},{rows:fixtures,layouts:fixtureLayouts});
    const name='JPEGCI'+(++sequence);await page.locator('#guest-form').waitFor({state:'visible',timeout:30000});await page.locator('#guest-name').fill(name);await page.locator('#guest-enter').click();
-   await page.waitForFunction(()=>templeTest.controller()?.enabled&&window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&JSON.parse(window.render_game_to_text()).connected,null,{timeout:180000});
+   await page.waitForFunction(()=>templeTest.controller()?.enabled&&window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&JSON.parse(window.render_game_to_text()).connected&&JSON.parse(window.render_game_to_text()).mode==='play',null,{timeout:180000});
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' entered');
+   const lifecycleAtEntry=nativeTailRoute?await page.evaluate(()=>({prepared:templeTest.arena.preparedNativeMips?.size||0,installed:[...templeTest.arena.artworks.keys()].filter(id=>id.startsWith('v306-ci-root-')).length,usage:templeTest.arena.galleryMipUsageDiagnostics()})):null;
+   if(nativeTailRoute){console.log('V327_ENTRY_LIFECYCLE '+JSON.stringify(lifecycleAtEntry));assert.equal(lifecycleAtEntry.prepared,0,'prepared assets cannot remain detached at first entry');assert.equal(lifecycleAtEntry.installed,12,'all prewarmed fixtures attach before entry');assert.equal(lifecycleAtEntry.usage[0],12);}
    await page.evaluate(async({rows,nativeTailRoute})=>{
     const t=templeTest,c=t.controller(),a=t.arena;
     // Keep authoritative Worker traffic and the live frame loop. Inject only
@@ -91,6 +93,33 @@ try{
     assert.equal(result.selected,result.views,'every targeted far artwork must use the retained exact tail');
     assert.equal(result.final.uploads,result.start.uploads,'no repeated original upload during fixed-position rotations');
     assert.equal(result.final.decodes,result.start.decodes,'no repeated original decode during fixed-position rotations');
+    const lifecycle=await page.evaluate(async()=>{
+     const t=templeTest,a=t.arena,base=t.network.base;
+     const video={id:'v327-stalled-video',title:'Slow video fixture',mediaId:'v327-stalled-video',type:'video',mime:'video/mp4',position:[0,2,-50]},still={id:'v327-late-still',title:'Late still fixture',mediaId:v306Test.rows[0].mediaId,type:'image',mime:'image/jpeg',position:[-200,2,-200]};
+     const cache=await caches.open('ggtemple-artwork-media-v1'),url=base+'/api/art-media/'+video.mediaId;
+     await cache.put(url,new Response(new Uint8Array([0,0,0,0]),{headers:{'Content-Type':'video/mp4'}}));
+     const create=document.createElement.bind(document),attempts=[];let enabled=true;
+     document.createElement=function(tag,...args){const el=create(tag,...args);if(enabled&&String(tag).toLowerCase()==='video'){
+      const state={started:false,reset:false};attempts.push(state);
+      Object.defineProperty(el,'src',{configurable:true,set(){state.started=true;},get(){return '';}});
+      el.load=()=>{state.reset=true;};el.pause=()=>{};
+     }return el;};
+     const until=async(predicate)=>{const deadline=performance.now()+20000;while(!predicate()){if(performance.now()>deadline)throw Error('V327 lifecycle wait timed out');await new Promise(r=>setTimeout(r,20));}};
+     try{
+      // Reuse authoritative rows and add only the synthetic video/still to
+      // the existing test injection. No real video texture is created.
+      await a.loadCustomArtworks([video],base,{background:true});
+      await until(()=>attempts.some(x=>x.started)&&!!a.nativeArtworkQueue.waiting?.controller);
+      const originalAttempt=attempts[0];
+      await a.loadCustomArtworks([video,still],base,{background:true});
+      await until(()=>a.artworks.has(still.id));
+      const installedBeforeVideoReady=!a.artworks.has(video.id)&&originalAttempt.reset;
+      await until(()=>attempts.length>=2&&attempts.at(-1).started);
+      return {installedBeforeVideoReady,resumed:attempts.length>=2,staticInstalled:a.artworks.has(still.id),nativeQueueActive:a.nativeArtworkQueue.active};
+     }finally{enabled=false;document.createElement=create;await a.loadCustomArtworks([],base,{background:true});await cache.delete(url);}
+    });
+    console.log('V327_STALLED_VIDEO_LIFECYCLE '+JSON.stringify({engine,lifecycle}));
+    assert.equal(lifecycle.installedBeforeVideoReady,true);assert.equal(lifecycle.resumed,true);assert.equal(lifecycle.staticInstalled,true);
     await page.evaluate(()=>templeTest.network.close());return result;
    }
    try{await page.waitForFunction(candidate=>!candidate||v306Test.stats().largeJPEG.gpuAndBlobOnly===12,candidate,{timeout:90000});}
