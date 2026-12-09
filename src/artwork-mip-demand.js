@@ -5,11 +5,14 @@ import * as T from 'three';
 // For uncertain clipping, degeneracy, precision, or an unmapped face use L0.
 const transform=new T.Matrix4(),clip=new T.Vector4();
 const corners=new Float64Array(15);
-function componentMin(a,b,c,pad){
- const lo=Math.min(a,b,c)-pad,hi=Math.max(a,b,c)+pad;
- return lo>0?lo:hi<0?-hi:0;
+// The perspective derivative numerator is a vector affine in the
+// orthogonal screen coordinate. Bound the segment's norm instead of
+// taking independent component minima at potentially different points.
+function segmentNorm(x,y,dx,dy,lo,hi){
+ const d=dx*dx+dy*dy,t=d>0?Math.max(lo,Math.min(hi,-(x*dx+y*dy)/d)):lo;
+ return Math.hypot(x+t*dx,y+t*dy);
 }
-export function triangleMipLowerBound(v,guard=2){
+export function triangleMipLowerBound(v,guard=2,width=Infinity,height=Infinity){
  // Interleaved projected x, y, reciprocal clip w, u*width/w, v*height/w.
  const [x0,y0,q0,u0,v0,x1,y1,q1,u1,v1,x2,y2,q2,u2,v2]=v;
  const ax=x1-x0,ay=y1-y0,bx=x2-x0,by=y2-y0,det=ax*by-ay*bx;
@@ -17,33 +20,49 @@ export function triangleMipLowerBound(v,guard=2){
  const qx=((q1-q0)*by-(q2-q0)*ay)/det,qy=(ax*(q2-q0)-bx*(q1-q0))/det;
  const ux=((u1-u0)*by-(u2-u0)*ay)/det,uy=(ax*(u2-u0)-bx*(u1-u0))/det;
  const vx=((v1-v0)*by-(v2-v0)*ay)/det,vy=(ax*(v2-v0)-bx*(v1-v0))/det;
- const qpad=guard*(Math.abs(qx)+Math.abs(qy)),maxQ=Math.max(q0,q1,q2)+qpad;
- if(Math.min(q0,q1,q2)-qpad<=0||!Number.isFinite(maxQ))return 0;
- const uxPad=guard*Math.abs(ux*qy-uy*qx),vxPad=guard*Math.abs(vx*qy-vy*qx);
- const uX=componentMin(ux*q0-u0*qx,ux*q1-u1*qx,ux*q2-u2*qx,uxPad);
- const vX=componentMin(vx*q0-v0*qx,vx*q1-v1*qx,vx*q2-v2*qx,vxPad);
- const uY=componentMin(uy*q0-u0*qy,uy*q1-u1*qy,uy*q2-u2*qy,uxPad);
- const vY=componentMin(vy*q0-v0*qy,vy*q1-v1*qy,vy*q2-v2*qy,vxPad);
- const bound=Math.max(uX,vX,uY,vY)/(maxQ*maxQ);
+ const qpad=guard*(Math.abs(qx)+Math.abs(qy));
+ let maxQ=Math.max(q0,q1,q2)+qpad,minQ=Math.min(q0,q1,q2)-qpad;
+ let loX=Math.min(0,ax,bx)-guard,hiX=Math.max(0,ax,bx)+guard,loY=Math.min(0,ay,by)-guard,hiY=Math.max(0,ay,by)+guard;
+ // A derivative helper lane can extend past the edge of the viewport, but
+ // not to an arbitrarily distant offscreen vertex. Intersect two conservative
+ // envelopes, retaining an additional guard for rasterization precision.
+ if(Number.isFinite(width)&&Number.isFinite(height)){
+  loX=Math.max(loX,-2*guard-x0);hiX=Math.min(hiX,width+2*guard-x0);
+  loY=Math.max(loY,-2*guard-y0);hiY=Math.min(hiY,height+2*guard-y0);
+  if(loX>hiX||loY>hiY)return 0;
+  maxQ=Math.min(maxQ,q0+Math.max(qx*loX,qx*hiX)+Math.max(qy*loY,qy*hiY));
+  minQ=Math.max(minQ,q0+Math.min(qx*loX,qx*hiX)+Math.min(qy*loY,qy*hiY));
+ }
+ if(minQ<=0||!Number.isFinite(maxQ))return 0;
+ const uxY=ux*qy-uy*qx,vxY=vx*qy-vy*qx;
+ const dx=segmentNorm(ux*q0-u0*qx,vx*q0-v0*qx,uxY,vxY,loY,hiY);
+ const dy=segmentNorm(uy*q0-u0*qy,vy*q0-v0*qy,-uxY,-vxY,loX,hiX);
+ const bound=Math.max(dx,dy)/(maxQ*maxQ);
  return Number.isFinite(bound)?bound:0;
 }
 function outside(v,width,height){
  return (v[0]<-2&&v[5]<-2&&v[10]<-2)||(v[0]>width+2&&v[5]>width+2&&v[10]>width+2)||
  (v[1]<-2&&v[6]<-2&&v[11]<-2)||(v[1]>height+2&&v[6]>height+2&&v[11]>height+2);
 }
-export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,imageHeight,level=2,anisotropy=1){
- if(!depth||!view?.matrix||!(screenWidth>0&&screenHeight>0&&imageWidth>0&&imageHeight>0))return false;
+export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,imageHeight,level=2,anisotropy=1,report=null){
+ const reject=(reason,part=-1,bound=0)=>{if(report)Object.assign(report,{reason,part,bound});return false;};
+ if(!depth||!view?.matrix||!(screenWidth>0&&screenHeight>0&&imageWidth>0&&imageHeight>0))return reject(1);
  // Twice the minimum hardware footprint, deliberately conservative for
  // implicit-vs-explicit derivative approximation and float precision.
- const required=2**(level+1)*Math.max(1,anisotropy);let tested=false;
- for(const part of [depth.front,depth.back,depth.side]){
-  if(!part?.visible)continue;
+ const required=2**(level+1)*Math.max(1,anisotropy);let tested=false,considered=false;
+ for(const [partIndex,part] of [depth.front,depth.back,depth.side].entries()){
+  if(!part?.visible||part.material?.visible===false)continue;
   part.updateWorldMatrix(true,false);
   if(view.frustum&&!view.frustum.intersectsObject(part))continue;
   const g=part.geometry,p=g?.attributes?.position,uv=g?.attributes?.uv,index=g?.index;
-  if(!p||!uv||p.count!==uv.count)return false;
+  if(!p||!uv||p.count!==uv.count)return reject(2,partIndex);
   transform.multiplyMatrices(view.matrix,part.matrixWorld);
-  const count=index?index.count:p.count;
+  const side=part.material?.side,detWorld=part.matrixWorld.determinant();
+  // WebKit showed one unequal channel on a mirrored oblique 3994x2032
+  // map even with integral native mip dimensions. Preserve L0 in all
+  // mirrored/degenerate cases rather than weakening parity acceptance.
+  if(!(detWorld>1e-12))return reject(6,partIndex);
+  const count=index?index.count:p.count;considered=true;
   for(let i=0;i+2<count;i+=3){
    let bad=false;
    for(let j=0;j<3;j++){
@@ -54,18 +73,26 @@ export function nativeMipDemand(depth,view,screenWidth,screenHeight,imageWidth,i
     corners[k]=(clip.x*q+1)*screenWidth*.5;corners[k+1]=(clip.y*q+1)*screenHeight*.5;
     corners[k+2]=q;corners[k+3]=uv.getX(n)*imageWidth*q;corners[k+4]=uv.getY(n)*imageHeight*q;
    }
-   if(bad)return false;
+   if(bad)return reject(3,partIndex);
    if(outside(corners,screenWidth,screenHeight))continue;
    const det=(corners[5]-corners[0])*(corners[11]-corners[1])-(corners[6]-corners[1])*(corners[10]-corners[0]);
    // Do not assume a negative scale or backface orientation is harmless.
    // Only exact degeneracy has no rasterized area; uncertain near-edge
    // triangles must use the full texture.
    if(det===0)continue;
+   // Mirrored/degenerate world transforms already fall back. Cull only
+   // well-conditioned triangles with a single, known culling material.
+   if(Math.abs(det)>1e-7&&(side===T.FrontSide||side===T.BackSide)){
+    const front=det>0;if(side===T.FrontSide?!front:front)continue;
+   }
    tested=true;
-   if(triangleMipLowerBound(corners)<required)return false;
+   const bound=triangleMipLowerBound(corners,2,screenWidth,screenHeight);if(bound<required)return reject(4,partIndex,bound);
   }
  }
- return tested;
+ // A sphere may intersect the frustum although every triangle is proven
+ // outside the guarded viewport, degenerate, or culled. A ready tail can
+ // satisfy such a draw without allocating L0 (no fragment samples it).
+ if(report)Object.assign(report,{reason:tested?0:considered?7:5,part:-1,bound:0});return considered;
 }
 
 // Cache exact per-view certificates, including geometry, transforms and
@@ -81,12 +108,12 @@ export function createMipDemandSnapshot(depth,width,height,level,anisotropy=1){
    const part=current[i];if(part)part.updateWorldMatrix(true,false);
    const g=part?.geometry,p=g?.attributes?.position,uv=g?.attributes?.uv,index=g?.index;
    const previous=parts[i];
-   if(!previous||previous.part!==part||previous.visible!==part?.visible||previous.g!==g||previous.p!==p||previous.pv!==p?.version||previous.uv!==uv||previous.uvv!==uv?.version||previous.index!==index||previous.iv!==index?.version||part&&!matrices[i].equals(part.matrixWorld))same=false;
+   if(!previous||previous.part!==part||previous.visible!==part?.visible||previous.material!==part?.material||previous.side!==part?.material?.side||previous.materialVisible!==part?.material?.visible||previous.g!==g||previous.p!==p||previous.pv!==p?.version||previous.uv!==uv||previous.uvv!==uv?.version||previous.index!==index||previous.iv!==index?.version||part&&!matrices[i].equals(part.matrixWorld))same=false;
   }
   if(same)return result;
   result=nativeMipDemand(depth,view,w,h,width,height,level,anisotropy);
   lastMatrix.copy(view.matrix);lastW=w;lastH=h;
-  parts=current.map((part,i)=>{const g=part?.geometry,p=g?.attributes?.position,uv=g?.attributes?.uv,index=g?.index;if(part)matrices[i].copy(part.matrixWorld);return {part,visible:part?.visible,g,p,pv:p?.version,uv,uvv:uv?.version,index,iv:index?.version};});
+  parts=current.map((part,i)=>{const g=part?.geometry,p=g?.attributes?.position,uv=g?.attributes?.uv,index=g?.index;if(part)matrices[i].copy(part.matrixWorld);return {part,visible:part?.visible,material:part?.material,side:part?.material?.side,materialVisible:part?.material?.visible,g,p,pv:p?.version,uv,uvv:uv?.version,index,iv:index?.version};});
   known=true;return result;
  };
 }

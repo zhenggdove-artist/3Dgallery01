@@ -398,3 +398,36 @@ test('V326 a stale restore abandons decoded staging before GPU upload without re
   assert.equal(await f.uploads.upload(a,{stillNeeded:()=>needed}),true);assert.equal(f.uploads.ready(a),true);
  }finally{T.TextureLoader.prototype.loadAsync=old;releaseOriginalImageSource(f.source);}
 });
+
+test('V329 partial region admits a fitting member even when the complete neighbourhood cannot fit',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;a.liveRegion=()=>true;await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const b=await extraSource(f.uploads,()=>1),c=await extraSource(f.uploads,()=>1);
+ b.member.liveRegion=c.member.liveRegion=()=>true;b.member.liveRegionalDistance=()=>4;c.member.liveRegionalDistance=()=>40;
+ f.uploads.budgetBytes=48*1024*1024;f.uploads.lastLimit=f.uploads.budgetBytes;
+ assert.equal(f.uploads.regionalFits(),false);
+ assert.equal(f.uploads.regionalCandidate(new NativeArtworkLoadQueue()),b.member);
+ assert.equal(await f.uploads.upload(b.member,{speculative:true}),true);f.uploads.releaseConfirmed(b.member);
+ assert.equal(f.uploads.regionalCandidate(new NativeArtworkLoadQueue()),null);assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.pressureEvictions,0);
+ for(const s of [f.source,b.source,c.source])releaseOriginalImageSource(s);
+});
+
+test('V329 optional native mip allocation cannot evict another resident original',async()=>{
+ const f=await fixture(),a=f.add();a.liveVisibility=()=>0;
+ await f.uploads.upload(a);f.uploads.releaseConfirmed(a);
+ const b=await extraSource(f.uploads,()=>2);
+ f.uploads.budgetBytes=48*1024*1024;
+ // A real tail would be a further allocation. Stub only the optional
+ // reservation/copy, leaving the actual admission and eviction path live.
+ f.uploads.mipReserve=()=>8*1024*1024;
+ let attempted=false;
+ f.uploads.prepareMipTail=async()=>{attempted=true;assert.ok(f.uploads.budgetSnapshot().bytes+8*1024*1024>f.uploads.lastLimit);};
+ assert.equal(await f.uploads.upload(b.member),true);
+ assert.equal(attempted,true);assert.equal(f.uploads.ready(a),true);assert.equal(f.uploads.pressureEvictions,0);
+ releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);
+});
+test('V329 urgent visible restore overtakes same-pass guard work before native allocation starts',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];
+ const guard=q.enqueue('guard',()=>order.push('guard'),1,null,()=>1);
+ const visible=q.enqueue('visible',()=>order.push('visible'),3);
+ await Promise.all([guard,visible]);assert.deepEqual(order,['visible','guard']);
+});

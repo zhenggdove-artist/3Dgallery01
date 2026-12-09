@@ -67,8 +67,12 @@ export class NativeArtworkLoadQueue {
    const priority=this.effectivePriority(job);
    // Revalidate at the execution boundary as well as queue selection.
    // A downgraded job must not keep the lane acquired as visible demand.
-   if(!this.canDispatch(job,priority)){
-    this.running=null;this.pending.push(job);this.drain();return;
+   // A whole synchronous visibility pass can enqueue an urgent visible
+   // restore after selecting an earlier guard job but before it starts.
+   // Re-arbitrate once at the real execution boundary; never interrupt an
+   // already-running decode/upload or change FIFO ties.
+   if(!this.canDispatch(job,priority)||job.livePriority&&priority<VISIBLE_ARTWORK_PRIORITY&&this.pending.some(next=>{const p=this.effectivePriority(next);return p>=VISIBLE_ARTWORK_PRIORITY&&this.canDispatch(next,p);})){
+    this.running=null;this.pending.unshift(job);this.drain();return;
    }
    if(this.waiting)globalThis.templeIphoneDiag?.mark(priority>=VISIBLE_ARTWORK_PRIORITY?'native-visible-bypass':job.staticInstall?'native-static-bypass':'native-guard-bypass',this.pending.length);
    return Promise.resolve(job.run((work,options)=>this.waitForMedia(job,work,options),{priority,nativeWait:!!this.waiting&&!this.waiting.transportOnly})).then(value=>finish(true,value),error=>finish(false,error));

@@ -18,7 +18,7 @@ try{
   if(!canCopyNativeMip(renderer))throw Error('Exact GPU copy capability probe failed on test renderer');
   const factor=probeNativeAnisotropicMip(renderer);console.log('V328_ANISOTROPY_PROBE '+JSON.stringify({available:renderer.capabilities.getMaxAnisotropy(),factor}));
   const cases=[],compare=(a,b)=>{let unequal=0,max=0;for(let i=0;i<a.length;i++){const d=Math.abs(a[i]-b[i]);if(d)unequal++;max=Math.max(max,d);}return {unequal,max};};
-  for(const [w,h,alpha=false,anisotropy=1] of [[2048,2048],[3072,2048],[3074,2050],[3073,2049],[2048,2048,true],[3074,2050,true],...(factor>1?[[2048,2048,false,factor],[1536,2048,true,factor]]:[])]){
+  for(const [w,h,alpha=false,anisotropy=1] of [[2048,2048],[3072,2048],[3074,2050],[3073,2049],[2048,2048,true],[3074,2050,true],[2048,1358],[2048,1632],[3994,2032],...(factor>1?[[2048,2048,false,factor],[1536,2048,true,factor]]:[])]){
    const pixels=new Uint8Array(w*h*4);
    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;pixels[i]=(x*19+y*5)&255;pixels[i+1]=(x^y)&255;pixels[i+2]=(x*7+y*13)&255;pixels[i+3]=alpha&&((x>>5)+(y>>5))%3===0?0:255;}
    const original=new T.DataTexture(pixels,w,h,T.RGBAFormat,T.UnsignedByteType);
@@ -47,13 +47,29 @@ try{
    // retained native tail must survive independently of the original handle.
    const certified=views.find(v=>v.allowed);camera.position.fromArray(certified?.position||[0,0,60]);camera.lookAt(0,0,0);view();const prior=draw(original,false);if(certified)original.dispose();const after=draw(certified?tail.texture:original,!!certified);
    const detached=compare(prior,after);
-   const glError=gl.getError();cases.push({w,h,alpha,anisotropy,liveEligible:supportsNativeMipTail(renderer,original),exactLevel,rawMismatch,directCopy,views,detached,glError,tailBytes:tail.bytes});
+   // Original dimensions observed in the V328 device gate trace. Verify
+   // newly admissible back-facing/mirrored views and every L1-only sample
+   // without lowering the ordinary pixel-parity assertion.
+   let adaptive=[];
+   if(anisotropy===1&&exactLevel&&[[2048,1358],[2048,1632],[3994,2032]].some(([a,b])=>a===w&&b===h)){
+    // Original was disposed for the detach test; rebuild it with identical data.
+    original.needsUpdate=true;renderer.initTexture(original);
+    const finer=exactLevel===2?createNativeMipTail(renderer,original,w,h,1,{gpuCopy:true}):tail;
+    if(!finer)throw Error('V329 L1 validation allocation failed');
+    for(const mirror of [false,true])for(const pose of [[0,0,25],[13,3,32],[-9,3,-25],[0,0,-30],[0,0,12],[2,0,3]]){
+     root.scale.x=mirror?-1:1;camera.position.fromArray(pose);camera.lookAt(0,0,0);
+     const allowed=nativeMipDemand(d,view(),390,844,w,h,1),coarse=nativeMipDemand(d,view(),390,844,w,h,exactLevel),full=draw(original,false),candidate=allowed?draw(finer.texture,true):full;
+     adaptive.push({mirror,pose,allowed,coarse,...compare(full,candidate)});
+    }
+    if(finer!==tail)finer.texture.dispose();root.scale.x=1;
+   }
+   const glError=gl.getError();cases.push({w,h,alpha,anisotropy,liveEligible:supportsNativeMipTail(renderer,original),exactLevel,rawMismatch,directCopy,views,detached,adaptive,glError,tailBytes:tail.bytes});
    scene.remove(root);for(const m of materials)m.dispose();d.front.geometry.dispose();d.side.geometry.dispose();original.dispose();tail.texture.dispose();
   }
   renderer.setRenderTarget(null);target.dispose();renderer.dispose();return cases;
  });
  console.log('V326_LIVE_MIP_PARITY '+JSON.stringify({engine,report,faults}));assert.deepEqual(faults,[]);
- for(const r of report){if(r.anisotropy>1){assert.equal(r.liveEligible,false,'anisotropic experiment must not enter the live path');console.log('V328_ANISOTROPIC_EXPERIMENT '+JSON.stringify({engine,...r}));continue;}assert.equal(r.rawMismatch,0);assert.equal(r.directCopy,0);assert.equal(r.glError,0);assert.equal(r.detached.unequal,0);assert.ok(r.views.every(v=>v.nonzero),'all views must actually render the artwork');if(!r.alpha)assert.ok(r.views.slice(0,3).every(v=>v.allowed===!!r.exactLevel),'opaque exact dimensions must use retained tails');else assert.ok(r.views.slice(0,3).some(v=>v.allowed),'alpha silhouettes must use retained tails on certified views; edge-on uncertainty must retain original');assert.equal(r.views.at(-1).allowed,false,'close view must use original');for(const v of r.views)assert.equal(v.unequal,0,'actual authored artwork shader must be pixel identical');}
+ for(const r of report){if(r.anisotropy>1){assert.equal(r.liveEligible,false,'anisotropic experiment must not enter the live path');console.log('V328_ANISOTROPIC_EXPERIMENT '+JSON.stringify({engine,...r}));continue;}assert.equal(r.rawMismatch,0);assert.equal(r.directCopy,0);assert.equal(r.glError,0);assert.equal(r.detached.unequal,0);assert.ok(r.views.every(v=>v.nonzero),'all views must actually render the artwork');if(!r.alpha)assert.ok(r.views.slice(0,3).every(v=>v.allowed===!!r.exactLevel),'opaque exact dimensions must use retained tails');else assert.ok(r.views.slice(0,3).some(v=>v.allowed),'alpha silhouettes must use retained tails on certified views; edge-on uncertainty must retain original');assert.equal(r.views.at(-1).allowed,false,'close view must use original');for(const v of r.views)assert.equal(v.unequal,0,'actual authored artwork shader must be pixel identical');for(const v of r.adaptive){assert.equal(v.unequal,0,'V329 adaptive L1 raster must match original exactly');if(v.mirror)assert.equal(v.allowed,false,'mirrored projections must retain original sampler');}}
  const ownership=await page.evaluate(async()=>{
   const T=await import('three'),{LargeArtworkUploads}=await import('/src/artwork-image-residency.js');
   const {prepareNativeMipGallery,loadCustomArtwork,artworkImageResidency,disposeArtworkRoot,nativeArtworkAlphaMask,forEachMaskEdge}=await import('/src/artwork-surface.js');
@@ -98,16 +114,25 @@ try{
    image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
    const camera=new T.PerspectiveCamera(55,390/844,.1,200);
    image.liveVisibility=()=>2;image.liveRegion=()=>true;
-   image.liveMipDemand=()=>{camera.updateMatrixWorld(true);const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);return nativeMipDemand(depth,{matrix,frustum:new T.Frustum().setFromProjectionMatrix(matrix)},390,844,1536,1296,2);};
+   image.liveMipDemand=(level=2)=>{camera.updateMatrixWorld(true);const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);return nativeMipDemand(depth,{matrix,frustum:new T.Frustum().setFromProjectionMatrix(matrix)},390,844,1536,1296,level);};
    camera.position.z=60;const far=uploads.useNativeMip(image);
    const noFull=uploads.budgetSnapshot().handles.size===0,adopted=arena.preparedNativeMips.size===0&&image.texture.source===oldSource&&image.nativeMipTail?.confirmed&&uploads.nativeMipBytes===retainedBefore;
-   camera.position.z=2;const nearRejected=!uploads.useNativeMip(image);const restored=await uploads.upload(image);uploads.releaseConfirmed(image);
+   camera.position.z=2;const nearRejected=!uploads.useNativeMip(image);
+   // Find an actual camera projection which needs L1 but not L0. Restore
+   // the original once; the adaptive tail must then cover this projection.
+   let promotionZ=0;for(let z=3;z<60;z+=.25){camera.position.z=z;if(image.liveMipDemand(1)&&!image.liveMipDemand(2)){promotionZ=z;break;}}
+   if(!promotionZ)throw Error('No L1-only projection in adaptive fixture');
+   camera.position.z=promotionZ;const previousTail=image.nativeMipTail,restored=await uploads.upload(image);uploads.releaseConfirmed(image);
+   const promoted=image.nativeMipTail?.level===1&&image.nativeMipTail?.confirmed&&image.nativeMipTail!==previousTail&&uploads.nativeMipBytes===image.nativeMipTail.bytes;
+   const promotionUsable=uploads.useNativeMip(image);
    camera.position.z=60;const reused=uploads.useNativeMip(image),handle=renderer.properties.get(image.texture).__webglTexture,entry=uploads.budgetSnapshot().handles.get(handle),evicted=uploads.evictHandle(entry,null,true);
    const remained=uploads.useNativeMip(image)&&!uploads.ready(image)&&image.texture.source.data===null;
+   camera.position.z=promotionZ;const retainedFiner=uploads.useNativeMip(image)&&!uploads.ready(image)&&image.nativeMipTail.level===1;
+   camera.position.z=2;const nearStillRejected=!uploads.useNativeMip(image);
    disposeArtworkRoot(root);root=null;
-   return {prewarm,alphaMaskExact,alphaAdopted,alphaGeometryExact,beforeFullHandles:before.handles.size,prewarmSourceReleased,far,noFull,adopted,nearRejected,restored,reused,evicted,remained,requests,remainingTailBytes:uploads.nativeMipBytes};
+   return {prewarm,alphaMaskExact,alphaAdopted,alphaGeometryExact,beforeFullHandles:before.handles.size,prewarmSourceReleased,far,noFull,adopted,nearRejected,restored,promoted,promotionUsable,retainedFiner,nearStillRejected,reused,evicted,remained,requests,remainingTailBytes:uploads.nativeMipBytes};
   }finally{if(root)disposeArtworkRoot(root);if(pngRoot)disposeArtworkRoot(pngRoot);await cache.delete(fixtureURL);await cache.delete(pngURL);globalThis.fetch=oldFetch;renderer.dispose();}
  });
  console.log('V326_LIVE_MIP_OWNERSHIP '+JSON.stringify({engine,ownership}));assert.equal(ownership.prewarm.prepared,2);assert.equal(ownership.beforeFullHandles,0);assert.equal(ownership.requests,2);assert.equal(ownership.remainingTailBytes,0);
- for(const key of ['alphaMaskExact','alphaAdopted','alphaGeometryExact','prewarmSourceReleased','far','noFull','adopted','nearRejected','restored','reused','evicted','remained'])assert.equal(ownership[key],true,key);
+ for(const key of ['alphaMaskExact','alphaAdopted','alphaGeometryExact','prewarmSourceReleased','far','noFull','adopted','nearRejected','restored','promoted','promotionUsable','retainedFiner','nearStillRejected','reused','evicted','remained'])assert.equal(ownership[key],true,key);
 }finally{await browser.close();}

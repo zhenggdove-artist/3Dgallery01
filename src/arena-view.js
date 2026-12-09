@@ -2,7 +2,7 @@ import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {estimateExternalArtworkBytes} from './artwork-peak-budget.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {NativeArtworkLoadQueue,STATIC_INSTALL_PRIORITY} from './native-artwork-load-queue.js';
-import {createMipDemandSnapshot,createRegionalMipSnapshot} from './artwork-mip-demand.js';
+import {createMipDemandSnapshot,createRegionalMipSnapshot,nativeMipDemand} from './artwork-mip-demand.js';
 import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
@@ -457,10 +457,11 @@ export class TempleArena{
    if(supportsNativeMipTail(this.renderer,image.texture)){
     const dim=originalArtworkDimensions(image.texture),level=dim&&exactImplicitMipLevel(dim.width,dim.height);
     if(level){image.nativeMipMaterials=[depth.front.material,depth.back.material,depth.side.material];
-     const demand=createMipDemandSnapshot(depth,dim.width,dim.height,level,image.texture.anisotropy);
-     image.liveMipDemand=()=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&demand(residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height);
-     const regional=createRegionalMipSnapshot(depth,dim.width,dim.height,level,image.texture.anisotropy);
-     image.liveRegionalMipDemand=()=>{if(root.userData.editing||!root.visible)return false;const envelope=this.artworkResidencyEnvelope?.();return regional(this.artworkCamera,this.renderer.domElement.width,this.renderer.domElement.height,envelope?.center,envelope?.radius||0);};}
+     const demands=[null,...Array.from({length:level},(_,i)=>createMipDemandSnapshot(depth,dim.width,dim.height,i+1,image.texture.anisotropy))];
+     image.liveMipDemand=(l=image.nativeMipTail?.level||level)=>!root.userData.editing&&root.visible&&!!this.artworkCamera&&!!demands[l]?.(residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height);
+     image.liveMipRejection=()=>{const report={};if(this.artworkCamera)nativeMipDemand(depth,residencyView(this.artworkCamera,75),this.renderer.domElement.width,this.renderer.domElement.height,dim.width,dim.height,image.nativeMipTail?.level||level,image.texture.anisotropy,report);return report;};
+     const regional=[null,...Array.from({length:level},(_,i)=>createRegionalMipSnapshot(depth,dim.width,dim.height,i+1,image.texture.anisotropy))];
+     image.liveRegionalMipDemand=(l=image.nativeMipTail?.level||level)=>{if(root.userData.editing||!root.visible)return false;const envelope=this.artworkResidencyEnvelope?.();return !!regional[l]?.(this.artworkCamera,this.renderer.domElement.width,this.renderer.domElement.height,envelope?.center,envelope?.radius||0);};}
    }
    // Actual camera draw, not every visibility test. Retain any authored
    // hook, and do not count offscreen shader warmups as camera use.
@@ -830,7 +831,7 @@ export class TempleArena{
    this.displayPlatforms?.sync();
   }
   updateImageResidency(view,now,manager=null){
-   let ready=true,regionalQueued=false,regionalFit;this.largeArtworkUploads?.beginGatePass();
+   let ready=true,regionalCandidates=null;this.largeArtworkUploads?.beginGatePass();
    for(const root of this.artworks.values()){
     updateArtworkTitleResidency(root,now,manager);
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
@@ -864,16 +865,14 @@ export class TempleArena{
      if(image.nativeMipMaterials&&visible)uploads.selectMip(image,false);
      // A retained tail already covers certified minification. Do not let an
      // offscreen prediction restore a full original merely because of yaw.
-     if(image.nativeMipTail&&!visible)continue;
+     if(image.nativeMipTail&&!visible){if(needs&&!image.restoreJob&&!queue.active&&!queue.waiting&&!queue.pending.length&&uploads.inRegion(image)&&!uploads.regionalTailCandidate(image))(regionalCandidates??=[]).push(image);continue;}
      if(needs&&root.visible&&p){
       const needed=image.visibilityNeeded??=()=>artworkImageResidency.get(root)===image&&root.visible&&(root.userData.editing||uploads.inRegion(image)||artworkDepthVisible(root,p,residencyView(this.artworkCamera,75).artworkGuardFrustum));
       if(visible){if(!uploads.observe(image,true,queue,{needed,priority:2})){ready=false;uploads.recordGateMember(image);}}
       else if(!far&&view.artworkGuardFrustum&&artworkDepthVisible(root,p,view.artworkGuardFrustum))uploads.observe(image,true,queue,{needed,priority:1});
-      else if(!regionalQueued&&!image.restoreJob&&!queue.active&&!queue.waiting&&!queue.pending.length&&uploads.inRegion(image)&&(regionalFit??=uploads.regionalFits())){
-       // At most one additional neighbourhood job on the already existing
-       // allocation lane. Never compete with a queued decoder or visible job.
-       uploads.observe(image,true,queue,{needed,priority:1});regionalQueued=!!image.restoreJob;
-      }
+      else if(!image.restoreJob&&!queue.active&&!queue.waiting&&!queue.pending.length&&uploads.inRegion(image))(regionalCandidates??=[]).push(image);
+      // A partial stable neighbourhood is admitted below, after all urgent
+      // visible work has been observed. Never let speculation jump ahead.
      }
      continue;
     }
@@ -883,6 +882,10 @@ export class TempleArena{
     }
    }
    for(const root of this.buildPreview?.children||[]){const gif=artworkGifOwners.get(root);if(gif)tickGif(gif,now,true);const video=artworkVideoOwners.get(root);if(video){setArtworkVideoPlaying(video,!document.hidden,now);updateArtworkVideoFrame(video,!document.hidden,manager);}const image=artworkImageResidency.get(root);if(largeArtworkMember(image)&&!this.largeArtworkUploads.observe(image,true,this.nativeArtworkQueue??=new NativeArtworkLoadQueue()))ready=false;}
+   const uploads=this.largeArtworkUploads,queue=this.nativeArtworkQueue;
+   if(ready&&regionalCandidates?.length&&uploads&&queue&&!queue.active&&!queue.waiting&&!queue.pending.length){
+    const candidate=uploads.regionalCandidate(queue,regionalCandidates);if(candidate){uploads.observe(candidate,true,queue,{needed:()=>!candidate.removed&&uploads.inRegion(candidate),priority:1});globalThis.templeIphoneDiag?.rare('image-regional-partial-warm',candidate.texture.id,uploads.lastLimit);}
+   }
    return ready;
   }
   retireIdleMediaScratch(now,manager){return retireVideoWorkerScratch(now,manager);}

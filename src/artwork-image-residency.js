@@ -139,9 +139,9 @@ export class LargeArtworkUploads{
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
  beginGatePass(){if(!globalThis.templeIphoneDiag)return;const previous=this.lastGateMembers;this.lastGateMembers=this.gateMembers;this.gateMembers=previous;previous.clear();}
- recordGateMember(member){if(!globalThis.templeIphoneDiag)return;this.gateMembers.add(member);if(!this.lastGateMembers.has(member)){const s=sources.get(member.texture.source);globalThis.templeIphoneDiag?.mark('image-gate-member',member.texture.id,s?.width||0,s?.height||0,Number(!!member.nativeMipTail?.confirmed),this.gateMembers.size);}}
+ recordGateMember(member){if(!globalThis.templeIphoneDiag)return;this.gateMembers.add(member);if(!this.lastGateMembers.has(member)){const s=sources.get(member.texture.source),detail=member.liveMipRejection?.()||{};globalThis.templeIphoneDiag?.mark('image-gate-member',member.texture.id,s?.width||0,s?.height||0,Number(!!member.nativeMipTail?.confirmed),this.gateMembers.size);globalThis.templeIphoneDiag?.mark('image-gate-mip-reason',member.texture.id,member.nativeMipTail?.level||0,detail.reason??-1,detail.part??-1,Math.round((detail.bound||0)*1000),member.restoreCost||0);}}
  recent(member,now=this.clock()){return member.lastUsedAt!==undefined&&now-member.lastUsedAt<this.recentMs;}
- regionalTailCandidate(member){if(!member.nativeMipTail?.confirmed)return false;try{return !!member.liveRegionalMipDemand?.();}catch{return false;}}
+ regionalTailCandidate(member){if(!member.nativeMipTail?.confirmed)return false;try{return !!member.liveRegionalMipDemand?.(member.nativeMipTail.level);}catch{return false;}}
  regionalFullDistance(member){try{return Math.max(0,member.liveRegionalDistance?.()||0);}catch{return 0;}}
  noteRetirement(){this.retirementSerial++;}
  // GPU completion orders old commands before the next decode/upload. This
@@ -175,7 +175,7 @@ export class LargeArtworkUploads{
  // Full-level eviction must respect current sampling demand, not just
  // frustum visibility. A validated tail can stand in for full levels only
  // when the current projection cannot sample any omitted mip.
- mipUsable(member){const t=member.nativeMipTail;if(!t||!t.confirmed||this.lost||t.generation!==this.generation||!this.renderer.properties.get(t.texture).__webglTexture)return false;try{return !!member.liveMipDemand?.();}catch{return false;}}
+ mipUsable(member){const t=member.nativeMipTail;if(!t||!t.confirmed||this.lost||t.generation!==this.generation||!this.renderer.properties.get(t.texture).__webglTexture)return false;try{return !!member.liveMipDemand?.(t.level);}catch{return false;}}
  fullVisibility(member){const rank=this.visibility(member);return rank===2&&this.mipUsable(member)?1:rank;}
  selectMip(member,useTail){
   const t=useTail&&member.nativeMipTail,texture=t?t.texture:member.texture;
@@ -189,6 +189,7 @@ export class LargeArtworkUploads{
  }
  dropMipTail(member){
   this.selectMip(member,false);
+  const pending=member.pendingMipTail;if(pending){member.pendingMipTail=null;this.nativeMipBytes=Math.max(0,this.nativeMipBytes-pending.bytes);pending.texture.dispose();if(!this.lost)this.noteRetirement();}
   const t=member.nativeMipTail;if(!t)return;member.nativeMipTail=null;
   this.nativeMipBytes=Math.max(0,this.nativeMipBytes-t.bytes);const handle=this.renderer.properties.get(t.texture).__webglTexture;t.texture.dispose();if(handle&&!this.lost)this.noteRetirement();this.regionFitUntil=0;
  }
@@ -198,22 +199,37 @@ export class LargeArtworkUploads{
   member.texture.dispose();member.dormant=true;member.gpuGeneration=-1;member.observedGeneration=-1;state.revision++;this.pending.delete(source);this.confirmed.delete(source);this.noteRetirement();
   globalThis.templeIphoneDiag?.mark('image-native-mip-prewarm-full-retired',member.texture.id,member.nativeMipTail.bytes);return true;
  }
+ mipTargetLevel(member,state){
+  if(!member.nativeMipMaterials||!supportsNativeMipTail(this.renderer,member.texture))return 0;
+  const current=member.nativeMipTail?.level||0,max=exactImplicitMipLevel(state.width,state.height);
+  if(!max)return 0;
+  if(!current)return member.nativeMipFailed?0:max;
+  if(current>1&&!member.nativeMipPromotionFailed&&(member.finerMipRequested||member.liveMipDemand?.(1)&&!member.liveMipDemand?.(current)))return 1;
+  return 0;
+ }
  mipReserve(member,state){
-  if(!member.nativeMipMaterials||member.nativeMipTail||member.nativeMipFailed||!supportsNativeMipTail(this.renderer,member.texture))return 0;
-  const level=exactImplicitMipLevel(state.width,state.height);if(!level)return 0;
+  const level=this.mipTargetLevel(member,state);if(!level)return 0;
   const size=nativeMipTailSize(state.width,state.height,level);
+  // Both chains must fit until the finer copy's fence succeeds.
   return this.nativeMipBytes+size.bytes<=this.nativeMipCap?size.bytes:0;
  }
  async prepareMipTail(member,state,generation){
   const bytes=this.mipReserve(member,state);if(!bytes||!this.ready(member)||this.lost)return;
   // Stay inside the same admission envelope. No new headroom is invented.
   if(this.budgetSnapshot().bytes+bytes>this.lastLimit)return;
-  const start=this.clock(),level=exactImplicitMipLevel(state.width,state.height),tail=copyNativeMipTail(this.renderer,member.texture,state.width,state.height,level);
-  if(!tail){member.nativeMipFailed=true;return;}
-  // Charge the allocation immediately, even while its fence is pending.
-  tail.generation=generation;tail.confirmed=false;member.nativeMipTail=tail;this.nativeMipBytes+=tail.bytes;this.regionFitUntil=0;
-  let ok=false;try{ok=await this.wait(this.renderer);}finally{if(!ok||this.lost||generation!==this.generation||member.removed||state.released){if(member.nativeMipTail===tail)this.dropMipTail(member);}}
-  if(member.nativeMipTail!==tail)return;tail.confirmed=true;
+  const start=this.clock(),level=this.mipTargetLevel(member,state),old=member.nativeMipTail,tail=copyNativeMipTail(this.renderer,member.texture,state.width,state.height,level);
+  if(!tail){if(old)member.nativeMipPromotionFailed=true;else member.nativeMipFailed=true;return;}
+  // Keep the old ready chain until the candidate is fenced.
+  tail.generation=generation;tail.confirmed=false;member.pendingMipTail=tail;this.nativeMipBytes+=tail.bytes;this.regionFitUntil=0;
+  let ok=false;try{ok=await this.wait(this.renderer);}finally{
+   if(member.pendingMipTail===tail&&(!ok||this.lost||generation!==this.generation||member.removed||state.released)){
+    member.pendingMipTail=null;this.nativeMipBytes=Math.max(0,this.nativeMipBytes-tail.bytes);tail.texture.dispose();if(!this.lost)this.noteRetirement();
+   }
+  }
+  if(member.pendingMipTail!==tail)return;
+  member.pendingMipTail=null;tail.confirmed=true;
+  if(old){this.dropMipTail(member);member.finerMipRequested=false;globalThis.templeIphoneDiag?.mark('image-native-mip-promoted',member.texture.id,old.level,level,tail.bytes);}
+  member.nativeMipTail=tail;
   globalThis.templeIphoneDiag?.mark('image-native-mip-ready',member.texture.id,tail.bytes,this.nativeMipBytes,this.clock()-start);
  }
  // Only expand speculative warming to the entire neighbourhood when its
@@ -237,6 +253,27 @@ export class LargeArtworkUploads{
   this.regionFit=bytes>0&&limit>0&&bytes+maxDecode<=limit&&(!overflow||this.lastNative+maxDecode<=credit);
   globalThis.templeIphoneDiag?.rare('image-regional-working-set',bytes,maxDecode,limit,Number(this.regionFit),this.regionalEvictions);
   return this.regionFit;
+ }
+ // Local admission: an oversized neighbourhood no longer prevents every
+ // fitting speculative member. This precheck grants no allocation and the
+ // serial upload must still run the complete makeRoom admission.
+ regionalCandidate(queue,candidates=this.members){
+  if(this.lost||queue.active||queue.waiting||queue.pending.length||!this.lastLimit||candidates.length===0)return null;
+  const now=this.clock(),snapshot=this.budgetSnapshot(),native=this.nativeBytes(),overflow=this.lastExternal+native>=this.peakBudgetBytes;
+  const credit=overflow?Math.min(Math.floor(Math.max(0,Number(this.verifiedSavings())||0)/2),32*1024*1024):Infinity;
+  let best=null,bestScore=-Infinity,eligible=0;
+  for(const m of candidates){
+   if(m.removed||m.restoreJob||now<(m.speculativeRetryAt||0)||this.ready(m)||!m.liveVisibility||!this.inRegion(m)||this.regionalTailCandidate(m))continue;
+   const state=sources.get(m.texture.source);if(!state||state.released||state.unsafe||state.decode)continue;
+   const decode=m.texture.source.data?0:state.width*state.height*4,full=rgba8TextureBytes(state.width,state.height,m.texture.generateMipmaps),reserve=full+this.mipReserve(m,state);
+   // The current estimate is only a cheap reject. Actual admission rechecks
+   // scene resources and retirement, and speculative work never evicts.
+   if(snapshot.bytes+reserve>this.lastLimit||overflow&&(native+decode>credit||snapshot.bytes+reserve+native+decode>this.lastLimit)||!overflow&&this.lastExternal+native+decode+snapshot.bytes+reserve>this.peakBudgetBytes)continue;
+   eligible++;const score=(m.restoreCost||0)/Math.max(1,full/1048576)+1/(1+this.regionalFullDistance(m));
+   if(score>bestScore){best=m;bestScore=score;}
+  }
+  globalThis.templeIphoneDiag?.rare('image-regional-partial-plan',snapshot.bytes,native,this.lastLimit,eligible,best?.texture.id||0);
+  return best;
  }
  budgetSnapshot(){
   const handles=new Map();let bytes=0;
@@ -289,8 +326,8 @@ export class LargeArtworkUploads{
   if(speculative){this.pressureDeferrals++;return false;}
   const now=this.clock();
   const candidates=[...snapshot.handles.values()].filter(e=>!e.members.includes(target)).map(e=>({e,rank:Math.max(...e.members.map(m=>this.fullVisibility(m))),regional:e.members.some(m=>this.inRegion(m)),recent:e.members.some(m=>this.recent(m,now)),last:Math.max(...e.members.map(m=>m.lastUsedAt??-Infinity))})).filter(x=>x.rank<2)
-   .map(x=>({...x,tail:x.e.members.every(m=>this.regionalTailCandidate(m)),distance:Math.min(...x.e.members.map(m=>this.regionalFullDistance(m)))}))
-   .sort((a,b)=>Number(a.regional)-Number(b.regional)||Number(b.tail)-Number(a.tail)||(a.regional&&b.regional?b.distance-a.distance:0)||Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
+   .map(x=>({...x,tail:x.e.members.every(m=>this.regionalTailCandidate(m)),distance:Math.min(...x.e.members.map(m=>this.regionalFullDistance(m))),cost:Math.max(...x.e.members.map(m=>m.restoreCost||0))}))
+   .sort((a,b)=>Number(a.regional)-Number(b.regional)||Number(b.tail)-Number(a.tail)||(a.regional&&b.regional?Number(a.recent)-Number(b.recent)||a.cost-b.cost||b.distance-a.distance:0)||Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
   for(const {e,rank,recent,regional} of candidates){
    if(projected<=limit)break;
    // Generic pre-decode reservations must never evict the recent working
@@ -313,14 +350,21 @@ export class LargeArtworkUploads{
  async beforeDecode(width=0,height=0){const known=Number.isSafeInteger(width)&&Number.isSafeInteger(height)&&width>0&&height>0&&Number.isSafeInteger(width*height*4);if(known)this.makeRoom(null,0,false,width*height*4);else this.makeRoom(null,48*1024*1024,false);return this.waitForRetirements();}
  pressureSnapshot(){return [this.budgetSnapshot().bytes,this.budgetBytes,this.pressureEvictions,this.pressureBytes,this.pressureDeferrals,this.pressureOverages,this.recentEvictions,this.retirementFences,Math.round(this.retirementWaitMs),this.restoreHits,this.restoreMisses];}
  end(){this.observing=false;}
- invalidate(lost){clearNativeMipCopyProbe(this.renderer);for(const m of this.members){this.dropMipTail(m);m.nativeMipFailed=false;}this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
+ invalidate(lost){clearNativeMipCopyProbe(this.renderer);for(const m of this.members){this.dropMipTail(m);m.nativeMipFailed=false;m.nativeMipPromotionFailed=false;m.finerMipRequested=false;}this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
  async upload(member,{speculative=false,stillNeeded=null}={}){
   if(!largeArtworkMember(member)||member.removed||stillNeeded&&!stillNeeded())return false;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
-  const diag=globalThis.templeIphoneDiag,started=diag?this.clock():0;
+  const diag=globalThis.templeIphoneDiag,started=this.clock();
   // A certified resident texture is already valid; another fence does no work.
   if(this.ready(member)&&(!source.data&&member.gpuGeneration===generation&&member.gpuVersion===member.texture.version&&member.gpuSourceVersion===source.version||!state.unsafe&&this.confirmed.get(source)===state.revision)){this.restoreHits++;return true;}
-  if(!this.ready(member)){const full=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),tail=this.mipReserve(member,state),decode=source.data?0:state.width*state.height*4;if(!this.makeRoom(member,full+tail,speculative,decode)&&(!tail||!this.makeRoom(member,full,speculative,decode)))return false;}
+  if(!this.ready(member)){
+   const full=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),decode=source.data?0:state.width*state.height*4;
+   // An optional tail must never force eviction of another original during
+   // mandatory recovery. Only the full chain is needed for this frame.
+   // prepareMipTail separately checks actual remaining capacity before copy.
+   const tail=speculative?this.mipReserve(member,state):0;
+   if(!this.makeRoom(member,full+tail,speculative,decode)&&(!tail||!this.makeRoom(member,full,speculative,decode)))return false;
+  }
   const unpin=pinOriginalImageSource(source);
   const admitted=diag?this.clock():0;
   let decodeMs=0,retireMs=0,uploadMs=0,abandoned=false;
@@ -331,6 +375,7 @@ export class LargeArtworkUploads{
    }
    const revision=state.revision,fenceStarted=diag?this.clock():0;
    if(!await this.wait(this.renderer)||generation!==this.generation||member.removed||state.released||!this.ready(member))return false;
+   const elapsed=this.clock()-started;if(elapsed>0)member.restoreCost=member.restoreCost?Math.round((member.restoreCost+elapsed)/2):Math.round(elapsed);
    diag?.mark('image-restore-stage-ms',member.texture.id,Number(speculative),admitted-started,retireMs,decodeMs,uploadMs,this.clock()-fenceStarted,this.clock()-started,state.width,state.height);
    await this.prepareMipTail(member,state,generation);if(generation!==this.generation||member.removed||this.lost)return false;
    member.dormant=false;this.used(member);member.observedGeneration=this.generation;member.observedVersion=member.texture.version;if(!state.unsafe&&state.revision===revision){this.pending.delete(source);this.confirmed.set(source,revision);}return true;
@@ -386,6 +431,7 @@ export class LargeArtworkUploads{
  observe(member,visible,queue,{needed=()=>true,priority=2}={}){
   if(!largeArtworkMember(member)||!visible)return true;
   if(this.useNativeMip(member))return true;
+  if(priority>=2&&member.nativeMipTail?.level>1&&!member.nativeMipPromotionFailed&&member.liveMipDemand?.(1))member.finerMipRequested=true;
   const source=member.texture.source,state=sources.get(source);
   if(this.ready(member)){member.dormant=false;if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
   if(source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
