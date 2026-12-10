@@ -2,7 +2,7 @@
 // browser codecs rather than allocate the FFmpeg WebAssembly software heap.
 // The pinned module is downloaded only when an incompatible/oversize video
 // is selected. Source bytes never leave this worker until the verified MP4.
-const LIB='https://cdn.jsdelivr.net/npm/mediabunny@1.66.0/dist/bundles/mediabunny.min.cjs';
+const LIB='https://cdn.jsdelivr.net/npm/mediabunny@1.66.0/+esm';
 const AAC='https://cdn.jsdelivr.net/npm/@mediabunny/aac-encoder@1.66.0/dist/bundles/mediabunny-aac-encoder.min.js';
 const LIMIT=128*1024*1024;
 const fail=message=>{throw Error(message);};
@@ -30,9 +30,10 @@ self.onmessage=async({data:{file,maxBytes}})=>{
  try{
   if(!(file instanceof Blob)||!file.size||file.size>LIMIT||!Number.isSafeInteger(maxBytes)||maxBytes<16384||maxBytes>32*1024*1024)fail('Video exceeds the safe source or output budget.');
   if(typeof VideoEncoder!=='function'||typeof VideoDecoder!=='function')fail('This mobile browser cannot safely convert this video. Use a compatible MP4 or a desktop browser.');
-  // Use the pinned classic bundles so the audio-only extension shares exactly
-  // the same codec registry, not a second CDN-resolved Mediabunny module.
-  importScripts(LIB);
+  // Load the known-working ESM core inside this classic dedicated worker.
+  // Expose its exact registry to the optional classic AAC extension. CDN .cjs
+  // is not served as executable JavaScript and cannot be used by importScripts.
+  self.Mediabunny=await import(LIB);
   const {Input,BlobSource,MP4,QTFF,MATROSKA,WEBM,MPEG_TS,OGG,Output,Mp4OutputFormat,StreamTarget,Conversion}=self.Mediabunny;
   const formats=[MP4,QTFF,MATROSKA,WEBM,MPEG_TS,OGG];
   const source=blob=>new Input({formats,source:new BlobSource(blob,{maxCacheSize:2*1024*1024})});

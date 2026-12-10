@@ -40,3 +40,5 @@ V343: mobile/iPadOS video conversions use a disposable native WebCodecs worker (
 R483 retains upload stage boundaries and latest progress in the existing bounded local diagnostic journal. Native codec configuration uses no-preference rather than forcing a hardware accelerator unavailable on some browsers.
 
 V344 R484: preserve compatible AAC/AVC packets when possible, adapt video configuration, use pinned small AAC-only encoder on native AAC encoder rejection. Never silently drop audio or fall back to full FFmpeg video WASM on mobile. Actual codec rejection reasons logged numerically. Integrated capture channel capacity repair and pending local export.
+
+R485: R484 actual browser tests failed during initialization because CDN .cjs could not be loaded by importScripts. Restore the previously tested +esm core, share its namespace with the lazy AAC classic extension; keep the worker classic so the extension can be imported without duplicate registry. No codec or game behavior changes. Full actual browser verification required.
