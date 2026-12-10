@@ -40,7 +40,7 @@ export async function transcodeArtworkVideo(file,maxBytes,onProgress,{native=pre
   worker=new Worker(url);
   onProgress?.({stage:'converter'});
   return await new Promise((resolve,reject)=>{
-   let done=false;const finish=(error,blob)=>{if(done)return;done=true;clearTimeout(timer);globalThis.removeEventListener('pagehide',cancel);worker.onmessage=worker.onerror=worker.onmessageerror=null;worker.terminate();if(error)reject(error);else resolve(blob);};
+   let done=false;const finish=(error,blob)=>{if(done)return;done=true;clearTimeout(timer);globalThis.removeEventListener('pagehide',cancel);worker.onmessage=worker.onerror=worker.onmessageerror=null;if(error)reject(error);else resolve(blob);};
    const cancel=()=>finish(Error('Video conversion cancelled.'));
    const timer=setTimeout(()=>finish(Error('Video conversion exceeded the safe time limit. No partial video was uploaded.')),300000);
    globalThis.addEventListener('pagehide',cancel,{once:true});

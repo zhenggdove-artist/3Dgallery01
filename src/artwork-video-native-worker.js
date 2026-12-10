@@ -17,8 +17,8 @@ function plan(duration,hasAudio,maxBytes,ratio){
 }
 // A fixed output budget is enforced before every write, not after allocating
 // an arbitrarily large output. Random access is needed for MP4 box headers.
-function boundedOutput(cap){
- const buffer=new Uint8Array(cap);let length=0,overflow=false;
+function boundedOutput(buffer){
+ const cap=buffer.byteLength;let length=0,overflow=false;
  const writable=new WritableStream({write({data,position}){
   if(!Number.isSafeInteger(position)||position<0||position+data.byteLength>=cap){overflow=true;throw Error('Video exceeded the output byte budget');}
   buffer.set(data,position);length=Math.max(length,position+data.byteLength);
@@ -47,15 +47,19 @@ self.onmessage=async({data:{file,maxBytes}})=>{
   const codecCodes=['avc','hevc','vp8','vp9','av1','aac','opus','mp3','pcm-s16','pcm-s16le'];
   progress('codec',{videoCodec:codecCodes.indexOf(videoCodec)+1,audioCodec:codecCodes.indexOf(audioCodec)+1,hasAudio:Number(!!audio)});
   let ratio=1,audioExtension=false,copyAudio=audioCodec==='aac',copyVideo=videoCodec==='avc'&&file.size<maxBytes&&width<=3840&&height<=2160;
+  // Exactly one output buffer per upload; failed configurations cannot
+  // accumulate a new 8/32 MiB allocation for each retry.
+  const buffer=new Uint8Array(maxBytes);let frameRate;
   for(let attempt=1;attempt<=5;attempt++){
    const p=plan(duration,!!audio,maxBytes,ratio),scale=Math.min(1,p.edge/Math.max(width,height));
    const w=Math.max(2,Math.floor(width*scale/2)*2),h=Math.max(2,Math.floor(height*scale/2)*2);
-   const bounded=boundedOutput(maxBytes);
+   if(attempt>1)buffer.fill(0);
+   const bounded=boundedOutput(buffer);
    const output=new Output({format:new Mp4OutputFormat({fastStart:false}),target:new StreamTarget(bounded.writable)});
    phase='codec configuration';
    // Avoid forcing AAC re-encoding on iOS when the original AAC packets can
    // be copied. Preserve A/V sync; allow only small codec priming shifts.
-   const conversion=await Conversion.init({input,output,tracks:'primary',copy:{shiftTolerance:.15},video:copyVideo?{codec:'avc'}:{codec:'avc',bitrate:p.video,width:w,height:h,fit:'contain',hardwareAcceleration:'no-preference',forceTranscode:true,frameRate:Math.min(30,Math.max(1,(await video.computePacketStats(60)).averagePacketRate||30))},audio:copyAudio?{codec:'aac'}:{codec:'aac',bitrate:p.audio||96000,numberOfChannels:2,sampleRate:44100},tags:{}});
+   const conversion=await Conversion.init({input,output,tracks:'primary',copy:{shiftTolerance:.15},video:copyVideo?{codec:'avc'}:{codec:'avc',bitrate:p.video,width:w,height:h,fit:'contain',hardwareAcceleration:'no-preference',forceTranscode:true,frameRate:(frameRate??=Math.min(30,Math.max(1,(await video.computePacketStats(60)).averagePacketRate||30)))},audio:copyAudio?{codec:'aac'}:{codec:'aac',bitrate:p.audio||96000,numberOfChannels:2,sampleRate:44100},tags:{}});
    const missingVideo=!conversion.utilizedTracks.includes(video),missingAudio=!!audio&&!conversion.utilizedTracks.includes(audio);
    if(!conversion.isValid||missingVideo||missingAudio){
     const reasons=['unknown_source_codec','undecodable_source_codec','no_encodable_target_codec','cannot_copy','unknown_maximum_packet_count'];
