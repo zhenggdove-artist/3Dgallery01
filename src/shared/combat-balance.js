@@ -107,6 +107,7 @@ export function contactDamageIntervalMs(weapon){
  if(id==='black-cat')return 3000;
  if(id==='calico-cat')return 1700;
  const family=weapon?.family;
+ if(family==='fire'&&!weapon?.exotic)return 200;
  return ({fire:1000,lightning:1500,water:1400,wave:1500,ice:1800,
   petal:1650,beam:2200,saber:1600,whip:1600,pan:1500,
   planter:1800,swatter:1400,palm:PALM_STORM_TICK_MS})[family]||2000;
