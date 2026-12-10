@@ -34,7 +34,7 @@ import {calicoPellets,shotgunDistanceScale} from './calico-pellets.js';
 import {pvpShotDamage,projectileFlightMs,sniperHitsHead,contactDamageIntervalMs,visibleCollisionLifetimeMs,SNIPER_RANGE,PALM_STORM_DURATION_MS,PALM_STORM_TICK_MS} from './combat-balance.js';
 import {normalMeleeFootprint} from './melee-contact.js';
 import {weaponAffixTotals} from './weapon-affixes.js';
-import {isChannelStaff,weaponQuality,channelVisualRadius,forwardCastRadius,channelReachMultiplier,ICE_FREEZE_INTERVAL_MS,GOLDFISH_SWIM_MS,GOLDFISH_SWIM_RADIUS,TIDE_PUSH_INTERVAL_MS,TIDE_PUSH_DURATION_MS,TIDE_PUSH_DISTANCE,TIDE_DAMAGE_TICK_MS,WHIP_PULL_SPEED,whipPullDurationMs,sustainedSpellBalance,channelInterval,isBalancedStaff,staffBaseDamage,isNovaStaff,normalCastRadius} from './weapon-abilities.js';
+import {isChannelStaff,weaponQuality,channelVisualRadius,forwardCastRadius,channelReachMultiplier,ICE_FREEZE_INTERVAL_MS,GOLDFISH_SWIM_MS,GOLDFISH_SWIM_RADIUS,TIDE_PUSH_INTERVAL_MS,TIDE_PUSH_DURATION_MS,TIDE_PUSH_DISTANCE,TIDE_DAMAGE_TICK_MS,WHIP_PULL_SPEED,whipPullDurationMs,sustainedSpellBalance,channelInterval,isBalancedStaff,staffBaseDamage,isNovaStaff,normalCastRadius,STAFF_ORB_SHELL_RADIUS,STAFF_ORB_SHELL_PULSE,staffOrbVisualScale} from './weapon-abilities.js';
 import {recordTempleDamage} from './damage-events.js';
 import {validPromptLayout} from './operation-prompt.js';
 import {advanceHomingVortex,vortexSpinPoint,VORTEX_FLIGHT_MS,VORTEX_DAMAGE_INTERVAL_MS,VORTEX_SPIN_MS,VORTEX_SPIN_LOCK_MS,vortexSegmentDistance} from './vortex-flight.js';
@@ -1429,6 +1429,7 @@ function attack(world,profile,actor,body,context,now){
       radius:stats.radius,area,damage:stats.damage+bonus*.1*tuningRatio*(weapon.id==='jellybrella'?.5:weapon.family==='fire'&&!weapon.exotic?1/3:1),pvpDamage,pvpCapScale,shotgunPowerScale,gmTuning:tuning,damageRatio:tuningRatio*materialRatio,charge,critChance:weapon.critChance,
       qualityDuration:quality.duration,qualityScale:quality.visual,tier:quality.tier,channel,iceGround,
       shoulderSpread:false,
+      primaryHouse:weapon.id==='jellybrella'&&stats.ultimate?null:{damage:stats.damage,bonus,tuningRatio},
       flightMs:duration,hitTimes:{},pellets:pellets?.map(p=>({...p,radius:p.radius*quality.visual*(stats.ultimate?(tuning.radiusScale??1):1)}))||null,
       hits:[],pelletHits:{},areaResolved:false,
       createdAt:now,lastAt:now,expiresAt:now+Math.max(duration,visualLifetime)
@@ -1485,7 +1486,7 @@ function attack(world,profile,actor,body,context,now){
     if(world.persistentAttacks.length>44)world.persistentAttacks.splice(0,world.persistentAttacks.length-44);
   }
   const hit=null,hits=[],monsterHit=null,monsterHits=[];
-  const {structureHit,structureDestroyed,structureHits,structureDestroyedEvents}=hubCast?{structureHit:null,structureDestroyed:null,structureHits:[],structureDestroyedEvents:[]}:immediateStructureDamage(world,weapon,stats,area,origin,direction,charge,bonus,tuningRatio,now);
+  const {structureHit,structureDestroyed,structureHits,structureDestroyedEvents}=hubCast?{structureHit:null,structureDestroyed:null,structureHits:[],structureDestroyedEvents:[]}:immediateStructureDamage(world,weapon,stats,area,origin,direction,charge,bonus,tuningRatio,now,'nonhouse');
   if(body.previewInputV089===true&&typeof body.requestId==='string')for(const event of [...structureHits,...structureDestroyedEvents])event.inputId=body.requestId.slice(0,100);
  return {...(startWithPulse?{channeling:true}:{}),structureHit,structureDestroyed,structureHits,structureDestroyedEvents,attackEvent:{id:id(),...(body.previewInputV089===true&&typeof body.requestId==='string'?{inputId:body.requestId.slice(0,100)}:{}),persistentAttackId,owner:actor.key,origin:goldfishOrigin,direction:goldfishDirection,aimPoint:weapon.firstPerson?origin.map((v,i)=>v+direction[i]*stats.range):null,impactPoint:monsterHit?.position||(hit?.target?(()=>{const p=(context.actors||[]).find(a=>a.key===hit.target)?.position;return p?[p[0],p[1]+1,p[2]]:null;})():null),weapon:weapon.id,family:weapon.family,color:weapon.color,charge,combo,area,
     aimMode:weapon.id==='black-cat'?'scope':null,
@@ -1996,6 +1997,53 @@ function firstBoxContact(boxes,origin,direction,range,radius=0){
  }
  return nearest;
 }
+// Swept sphere against the actual rotated floor box, not its inflated corners.
+function boxSurfacePoint(b,p){
+ const local=boxLocal(b,closestBoxPoint(b,p)),lo=[-b.w/2,b.bottom,-b.d/2],hi=[b.w/2,b.top,b.d/2];
+ let axis=0,edge=lo[0],best=Infinity;
+ for(let i=0;i<3;i++)for(const k of [lo[i],hi[i]]){const d=Math.abs(local[i]-k);if(d<best){best=d;axis=i;edge=k;}}
+ local[axis]=edge;const c=Math.cos(b.yaw),s=Math.sin(b.yaw);
+ return [b.x+c*local[0]+s*local[2],local[1],b.z-s*local[0]+c*local[2]];
+}
+function preciseBoxContact(box,origin,direction,range,radius=0){
+ if(firstBoxContact([box],origin,direction,range,radius)===null)return null;
+ const o=boxLocal(box,origin),c=Math.cos(box.yaw),s=Math.sin(box.yaw);
+ const d=[direction[0]*c-direction[2]*s,direction[1],direction[0]*s+direction[2]*c],lo=[-box.w/2,box.bottom,-box.d/2],hi=[box.w/2,box.top,box.d/2],r2=radius*radius;
+ const dist2=t=>o.reduce((sum,v,i)=>{const p=v+d[i]*t,q=p-clamp(p,lo[i],hi[i]);return sum+q*q;},0);
+ let distance=null;
+ if(dist2(0)<=r2+1e-9)distance=0;
+ else if(range>0){
+  const cuts=[0,range];for(let i=0;i<3;i++)if(Math.abs(d[i])>1e-10)for(const edge of [lo[i],hi[i]]){const t=(edge-o[i])/d[i];if(t>0&&t<range)cuts.push(t);}
+  cuts.sort((a,b)=>a-b);
+  for(let j=1;j<cuts.length;j++){
+   const a=cuts[j-1],b=cuts[j],mid=(a+b)/2;let A=0,B=0,C=-r2;
+   for(let i=0;i<3;i++){const p=o[i]+d[i]*mid,edge=p<lo[i]?lo[i]:p>hi[i]?hi[i]:null;if(edge===null)continue;const v=o[i]-edge;A+=d[i]*d[i];B+=2*v*d[i];C+=v*v;}
+   if(dist2(a)<=r2+1e-9){distance=a;break;}
+   if(A>1e-12){const disc=B*B-4*A*C;if(disc>=-1e-9){const root=(-B-Math.sqrt(Math.max(0,disc)))/(2*A);if(root>=a-1e-8&&root<=b+1e-8){distance=clamp(root,a,b);break;}}}
+   if(dist2(b)<=r2+1e-9){distance=b;break;}
+  }
+ }
+ return distance===null?null:{distance,position:boxSurfacePoint(box,origin.map((v,i)=>v+direction[i]*distance))};
+}
+function nearestBoxContact(boxes,origin,direction,range,radius=0){
+ let best=null;for(const box of boxes){const hit=preciseBoxContact(box,origin,direction,best?.distance??range,radius);if(hit&&(!best||hit.distance<best.distance))best=hit;}return best;
+}
+function areaBoxPoint(area,box,elapsed=Infinity){
+ if(!areaTouchesBox(area,box,elapsed))return null;
+ if(area.shape==='ice-line'){
+  for(const part of area.segments){if(elapsed<part.delayMs+280||elapsed!==Infinity&&elapsed>=part.delayMs+ICE_ERUPTION_VISIBLE_MS)continue;const q=closestBoxPoint(box,part.position);if(Math.hypot(q[0]-part.position[0],q[2]-part.position[2])<=area.radius&&Math.abs(q[1]-part.position[1])<=Math.max(3,area.radius*.7))return boxSurfacePoint(box,part.position);}
+  return null;
+ }
+ const point=area.mode==='sector'?area.apex:area.center;
+ if(area.mode==='sector'){
+  const corners=[[-1,-1],[-1,1],[1,1],[1,-1]].map(([u,v])=>{const c=Math.cos(box.yaw),s=Math.sin(box.yaw);return [box.x+c*u*box.w/2+s*v*box.d/2,clamp(point[1],box.bottom,box.top),box.z-s*u*box.w/2+c*v*box.d/2];});
+  const q=closestBoxPoint(box,point);if(insideChargedArea(area,q,0))return boxSurfacePoint(box,q);
+  for(const p of corners)if(insideChargedArea(area,p,0))return p;
+  const axis=nearestBoxContact([box],point,[area.forward[0],0,area.forward[1]],area.range,0);
+  return axis?.position??null;
+ }
+ return boxSurfacePoint(box,point);
+}
 function queueBuildingHit(world,event,destroyed=null){
  world.pendingArtworkVisualEvents??=[];
  world.pendingArtworkVisualEvents.push({kind:'structure-hit',event});
@@ -2007,20 +2055,22 @@ function persistentBuildingContacts(world,fx,now,contact,damage,interval=Infinit
  const at=area?(area.mode==='sector'?area.apex:area.center):origin.map((v,i)=>v+direction[i]*range*.5);
  const reach=area?(area.mode==='sector'||area.shape==='ice-line'?area.range:area.radius):range*.5+radius;
  const intersects=boxes=>area?boxes.some(b=>areaTouchesBox(area,b,now-fx.createdAt)):firstBoxContact(boxes,origin,direction,range,radius)!==null;
+ const housePoint=boxes=>area?boxes.map(b=>areaBoxPoint(area,b,now-fx.createdAt)).find(Boolean):nearestBoxContact(boxes,origin,direction,range,radius)?.position;
  fx.buildingHitTimes??={};
  const due=key=>!(key in fx.buildingHitTimes)||now>=fx.buildingHitTimes[key];
  const mark=key=>{fx.buildingHitTimes[key]=Number.isFinite(interval)?now+interval:1e15;};
  const amount=Math.max(1,Math.round(damage));let changed=false;
  for(const s of [...(world.structures||[])]){
-  if(!destructibleStructure(s)||!due(s.id)||!intersects(structureBoxes(s)))continue;
+  if(!destructibleStructure(s)||!due(s.id)||!(s.kind==='house'?housePoint(structureBoxes(s)):intersects(structureBoxes(s))))continue;
   mark(s.id);s.maxHp??=s.kind==='house'?220:s.kind==='tree'?90:140;s.hp=Math.max(0,s.hp-amount);
   const hit={id:id(),structureId:s.id,kind:s.kind,position:[...s.position],hp:s.hp,maxHp:s.maxHp,damage:amount,time:now};
   queueBuildingHit(world,hit,s.hp===0?structureEvent(s,now):null);
   if(s.hp===0)world.structures.splice(world.structures.indexOf(s),1);changed=true;
  }
  for(const lot of cityCollisionCandidates(at[0],at[2],reach+8)){
-  if((world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0||!due(lot.id)||!intersects(cityBoxes(lot,world)))continue;
-  mark(lot.id);const result=damageCityLot(world,lot,'masonry',amount,now);
+  if((world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0||!due(lot.id))continue;
+  const point=housePoint(cityBoxes(lot,world));if(!point)continue;
+  mark(lot.id);const result=damageCityLot(world,lot,'masonry',amount,now,point);
   if(result){queueBuildingHit(world,result.event,result.destroyed);changed=true;}
  }
  // Sign damage uses its own part HP and cooldown, so a sign cannot shield
@@ -2047,26 +2097,27 @@ function sweptBuildingContacts(world,fx,now,a,b,radius,damage,interval=Infinity)
 }
 // The V035 cast-time structural contact path, with current collision geometry
 // and damage coefficients. Local preview calls it only on disposable copies.
-function immediateStructureDamage(world,weapon,stats,area,origin,direction,charge,bonus,tuningRatio,now){
+function immediateStructureDamage(world,weapon,stats,area,origin,direction,charge,bonus,tuningRatio,now,houseMode='all',due=()=>true,elapsed=Infinity,offset=0,totalRange=stats.range){
+ const hitScale=isBalancedStaff(weapon)&&weapon.family==='fire'?1/3:1,structuralPower=stats.damage/hitScale+bonus*.1*tuningRatio;
  const deferredStructures=stats.ultimate&&(weapon.id==='jellybrella'||weapon.id==='goldfish'||weapon.id==='fan'||returningStructureWeapon(weapon));
  const returningGiraffe=weapon.id==='giraffe'&&stats.ultimate,waveVortex=weapon.family==='wave'&&stats.ultimate;
   let structureHit=null,structureDestroyed=null;
   const structureHits=[],structureDestroyedEvents=[];
   // Evaluate builds regardless of hits on characters/monsters. Area attacks
   // reach every matching structure; directional attacks hit the nearest one.
-  if(!deferredStructures&&!returningGiraffe&&!waveVortex&&tuningRatio!==0){
-   const signHits=structureSignHits(world,origin,direction,stats.range,area,Math.max(8,Math.round((stats.damage+bonus*.1*tuningRatio)*.7)),now);
+  if(houseMode!=='nonhouse'&&!deferredStructures&&!returningGiraffe&&!waveVortex&&tuningRatio!==0){
+   const signHits=structureSignHits(world,origin,direction,stats.range,area,Math.max(1,Math.round(Math.max(8,Math.round(structuralPower*.7))*hitScale)),now,due);
    for(const event of signHits){structureHit??=event;structureHits.push(event);}
   }
-  const candidates=deferredStructures?[]:(world.structures||[]).filter(destructibleStructure).map(v=>{
+  const candidates=deferredStructures?[]:(world.structures||[]).filter(v=>destructibleStructure(v)&&due(v.id)&&(houseMode==='all'||(houseMode==='house')===(v.kind==='house'))).map(v=>{
    const boxes=structureBoxes(v),point=[v.position[0],v.position[1]+structureHeight(v)*.5,v.position[2]];
    const along=project(origin,direction,point);
-   const radius=weapon.pattern==='scatter'?.65+Math.max(0,along)*(stats.ultimate?.56:.32):stats.radius;
-   const distance=area&&['area','sector'].includes(area.mode)?(boxes.some(b=>areaTouchesBox(area,b))?0:null):firstBoxContact(boxes,origin,direction,stats.range,radius);
+   const radius=weapon.pattern==='scatter'&&houseMode!=='house'?.65+Math.max(0,along)*(stats.ultimate?.56:.32):stats.radius;
+   const distance=area&&['area','sector'].includes(area.mode)?(boxes.some(b=>houseMode==='house'?areaBoxPoint(area,b,elapsed):areaTouchesBox(area,b))?0:null):(houseMode==='house'?nearestBoxContact(boxes,origin,direction,stats.range,radius)?.distance??null:firstBoxContact(boxes,origin,direction,stats.range,radius));
    return {v,along:distance??along,inside:distance!==null};
   }).filter(v=>v.inside).sort((a,b)=>a.along-b.along);
   for(const {v:source,along} of (returningGiraffe||waveVortex?[]:area&&['area','sector'].includes(area.mode)?candidates:candidates.slice(0,1))){
-   const damage=tuningRatio===0?0:Math.round(Math.max(8,Math.round((stats.damage+bonus*.1*tuningRatio)*.7))*(weapon.pattern==='scatter'?shotgunDistanceScale(along,stats.range):1));if(damage<=0)continue;
+   const damage=tuningRatio===0?0:Math.round(Math.max(8,Math.round(structuralPower*.7))*hitScale*(weapon.pattern==='scatter'?shotgunDistanceScale(offset+along,totalRange):1));if(damage<=0)continue;
    const structure=previewWritableStructure(world,source);
    structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;
    structure.hp=Math.max(0,structure.hp-damage);
@@ -2076,8 +2127,8 @@ function immediateStructureDamage(world,weapon,stats,area,origin,direction,charg
   }
   // The city's structural impact follows weapon damage and charged strength,
   // without changing PvP damage or displaying health numbers on the building.
-  const structuralDamage=tuningRatio===0?0:Math.max(8,Math.round((stats.damage+bonus*.1*tuningRatio)*(charge>=1?1.5:1.1)));
-  const city=deferredStructures||returningGiraffe||waveVortex||!structuralDamage?{hits:[],destroyed:[]}:cityWeaponHits(world,origin,direction,stats.range,area,structuralDamage,now,weapon.pattern==='scatter',stats.radius,isNovaStaff(weapon)&&!stats.ultimate);
+  const structuralDamage=tuningRatio===0?0:Math.max(1,Math.round(Math.max(8,Math.round(structuralPower*(charge>=1?1.5:1.1)))*hitScale));
+  const city=houseMode==='nonhouse'||deferredStructures||returningGiraffe||waveVortex||!structuralDamage?{hits:[],destroyed:[]}:cityWeaponHits(world,origin,direction,stats.range,area,structuralDamage,now,weapon.pattern==='scatter',stats.radius,due,elapsed,offset,totalRange);
  for(const impact of city.hits){structureHit??=impact;structureHits.push(impact);}
  for(const fallen of city.destroyed){structureDestroyed??=fallen;structureDestroyedEvents.push(fallen);}
 
@@ -2098,7 +2149,7 @@ export function previewImmediateBuildingDamage(world,weapon,data,now=Date.now())
  // touched records; frozen or large unrelated world records are never copied.
  const copy={structures:[...(world.structures||[])],cityDamage:Object.create(world.cityDamage||null)};
  buildingPreviewCopies.set(copy,new WeakMap());
- return immediateStructureDamage(copy,weapon,stats,data.area,data.origin,data.direction,charge,p.fusion?.[weapon.id]?.bonus||0,ratio,now).structureHits;
+ return immediateStructureDamage(copy,weapon,stats,data.area,data.origin,data.direction,charge,p.fusion?.[weapon.id]?.bonus||0,ratio,now,'nonhouse').structureHits;
 }
 // Read-only contact geometry on the LOCAL animation clock. No HP, mana, hit
 // locks, rewards, destruction or other gameplay is written by this function.
@@ -2141,52 +2192,63 @@ export function previewActorContacts(data,targets,fromMs,toMs){
  return contact;
 }
 
-function cityWeaponHits(world,origin,direction,range,area,damage,now,scatter=false,radius=0,novaTap=false){
- const impactDamage=point=>scatter?Math.round(damage*shotgunDistanceScale(Math.max(0,project(origin,direction,point)),range)):damage;
+function cityWeaponHits(world,origin,direction,range,area,damage,now,scatter=false,radius=0,due=()=>true,elapsed=Infinity,offset=0,totalRange=range){
+ const impactDamage=point=>scatter?Math.round(damage*shotgunDistanceScale(Math.max(0,offset+project(origin,direction,point)),totalRange)):damage;
  const hits=[],destroyed=[];
  if(area&&['area','sector'].includes(area.mode)){
   const center=area.mode==='sector'?area.apex:area.center;
   for(const lot of cityCollisionCandidates(center[0],center[2],(area.mode==='sector'||area.shape==='ice-line'?area.range:area.radius)+8)){
-   if((world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0)continue;
-   const point=[lot.x,Math.min(lot.height*.4,1.4),lot.z];
-   if(!cityBoxes(lot,world).some(b=>areaTouchesBox(area,b)))continue;
+   if(!due(lot.id)||(world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0)continue;
+   const point=cityBoxes(lot,world).map(b=>areaBoxPoint(area,b,elapsed)).find(Boolean);if(!point)continue;
    const result=damageCityLot(world,lot,'masonry',impactDamage(point),now,point);
    if(result){hits.push(result.event);if(result.destroyed)destroyed.push(result.destroyed);}
-   if(result&&!result.destroyed)for(const sign of citySignSpecs(lot)){const p=signWorldPosition(lot,sign);if((world.cityDamage[lot.id]?.parts?.[sign.id]??SIGN_HP)>0&&insideChargedArea(area,p,Math.hypot(sign.width,sign.height,sign.depth)/2)){const hit=damageCityLot(world,lot,sign.id,impactDamage(p),now,p);if(hit)hits.push(hit.event);}}
+   if(result&&!result.destroyed&&area.shape!=='ice-line')for(const sign of citySignSpecs(lot)){const p=signWorldPosition(lot,sign);if((world.cityDamage[lot.id]?.parts?.[sign.id]??SIGN_HP)>0&&insideChargedArea(area,p,0)){const hit=damageCityLot(world,lot,sign.id,impactDamage(p),now,p);if(hit)hits.push(hit.event);}}
   }
  }else{
-  let target=cityRaycast(origin,direction,range,world.cityDamage);
-  // Finite-width spells may graze a facade without their central ray
-  // crossing it. Preserve exact component hits when the central ray hits.
-  if(!target){
-   const at=origin.map((v,i)=>v+direction[i]*range*.5);
-   for(const lot of cityCollisionCandidates(at[0],at[2],range*.5+radius+8)){
-    const boxes=cityBoxes(lot,world);
-     if(novaTap){
-      // Expanded slab contact locates the orb CENTER, not the wall.
-      // Project onto the exact contacted floor so chips/smoke never spawn
-      // in mid-air at the caster when a nearby facade is grazed.
-      for(const box of boxes){
-       const distance=firstBoxContact([box],origin,direction,range,radius);
-       if(distance!==null&&(!target||distance<target.distance)){
-        const center=origin.map((v,i)=>v+direction[i]*distance);
-        target={lot,distance,part:'masonry',position:closestBoxPoint(box,center)};
-       }
-      }
-     }else{
-      const distance=firstBoxContact(boxes,origin,direction,range,radius);
-      if(distance!==null&&(!target||distance<target.distance))target={lot,distance,part:'masonry',position:origin.map((v,i)=>v+direction[i]*distance)};
-     }
+  const at=origin.map((v,i)=>v+direction[i]*range*.5);
+  const candidates=cityCollisionCandidates(at[0],at[2],range*.5+radius+8);
+  let target=null;
+  for(const lot of candidates){
+   if(!due(lot.id))continue;
+   const hit=nearestBoxContact(cityBoxes(lot,world),origin,direction,range,radius);
+   if(hit&&(!target||hit.distance<target.distance))target={lot,...hit,part:'masonry'};
+   for(const sign of citySignSpecs(lot)){
+    if((world.cityDamage?.[lot.id]?.parts?.[sign.id]??SIGN_HP)<=0||(world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0)continue;
+    const distance=signRayDistance(lot,sign,origin,direction,range);
+    if(distance!==null&&(!target||distance<target.distance))target={lot,distance,part:sign.id,position:signWorldPosition(lot,sign)};
    }
   }
-  if(target){
-   const result=damageCityLot(world,target.lot,target.part,impactDamage(target.position),now,target.position);
-   if(result){hits.push(result.event);if(result.destroyed)destroyed.push(result.destroyed);}
-  }
+  if(target){const result=damageCityLot(world,target.lot,target.part,impactDamage(target.position),now,target.position);if(result){hits.push(result.event);if(result.destroyed)destroyed.push(result.destroyed);}}
  }
  return {hits,destroyed};
 }
-
+// Reuse the original damage coefficients only after the rendered trajectory arrives.
+function advancePrimaryHouseContacts(world,fx,weapon,now,prev,next,flight,panBlast,palmStorm){
+ const primary=fx.primaryHouse;if(!primary||fx.houseContactResolved||primary.tuningRatio===0)return false;
+ const area=fx.area,seen=fx.houseContactIds??=[],due=key=>!seen.includes(key),fire=fx.channel&&weapon.family==='fire'&&!weapon.exotic;
+ let changed=false;
+ const resolve=(origin,direction,range,radius,footprint=null,offset=0)=>{
+  const result=immediateStructureDamage(world,weapon,{...primary,range,radius,ultimate:fx.charge>=1},footprint,origin,direction,fx.charge,primary.bonus,primary.tuningRatio,now,'house',due,now-fx.createdAt,offset,fx.range);
+  for(const event of result.structureHits){const key=event.kind==='house-sign'?event.structureId+':'+event.part:event.structureId;if(!seen.includes(key))seen.push(key);queueBuildingHit(world,event);changed=true;}
+  for(const event of result.structureDestroyedEvents){world.pendingArtworkVisualEvents??=[];world.pendingArtworkVisualEvents.push({kind:'structure-destroyed',event});}
+ };
+ if(area?.mode==='sector'){
+  const crest=t=>weapon.family==='saber'?saberWaveCrest(fx.range,t):clamp((t*2.18-.2)/1.98,0,1)**2*(3-2*clamp((t*2.18-.2)/1.98,0,1))*fx.range;
+  const reach=crest(next);if(reach>crest(prev))resolve(fx.origin,fx.direction,fx.range,fx.radius,{...area,range:reach});
+ }else if(area?.mode==='area'){
+  const ready=fx.iceGround?now>=fx.createdAt+280&&now<fx.expiresAt:palmStorm||next>=(panBlast?Math.max(0,.5-PAN_BLAST_DETONATION_ADVANCE_MS/flight):1);
+  if(ready){resolve(fx.origin,fx.direction,fx.range,fx.radius,area);if(!fx.iceGround)fx.houseContactResolved=true;}
+ }else if(fire||next>prev){
+  const from=fire?0:prev*fx.range,to=fire?fx.range:next*fx.range;
+  for(const lane of fx.pellets||[{direction:fx.direction,radius:fx.radius}]){
+   const radius=fx.charge<1&&isChannelStaff(weapon)&&weapon.id!=='clam'?STAFF_ORB_SHELL_RADIUS*(1+STAFF_ORB_SHELL_PULSE)*staffOrbVisualScale(fx.qualityScale):lane.radius;
+   const origin=fx.origin.map((v,i)=>v+lane.direction[i]*from);
+   resolve(origin,lane.direction,to-from,radius,null,from);
+  }
+  if(changed||fire||next>=1)fx.houseContactResolved=true;
+ }
+ return changed;
+}
 
 // No horizontal side collider exists on a disc or stair. An impact impulse
 // is measured from the actual ground explosion centre, not from the caster.
@@ -2470,6 +2532,7 @@ function tickPersistentAttacks(world,actors,now,rng){
    const panBlast=!fx.echo&&/^pan-[1-5]$/.test(weapon.id)&&fx.charge>=1;
    const palmStorm=/^palm-[1-5]$/.test(weapon.id)&&fx.charge>=1&&fx.area?.mode==='area';
    const alreadyHit=new Set(fx.hits||[]);
+   changed=advancePrimaryHouseContacts(world,fx,weapon,now,prev,next,flight,panBlast,palmStorm)||changed;
    if(fx.echo||weapon.id==='jellybrella'&&fx.charge>=1){
     const damage=fx.damageRatio===0?0:fx.damage;
     const area=fx.area,interval=palmStorm?PALM_STORM_TICK_MS:contactDamageIntervalMs(weapon);
@@ -2883,7 +2946,7 @@ function tickPersistentAttacks(world,actors,now,rng){
       if(Math.abs(u)>lot.width*.5+fx.radius||Math.abs(v)>lot.depth*.5+fx.radius||
        point[1]<-fx.radius||point[1]>cityRoofHeightAtHp(lot,hp)+fx.radius)continue;
       citySeen.push(lot.id);
-      const hitPoint=[point[0],Math.max(.1,Math.min(point[1],lot.height)),point[2]];
+      const hitPoint=nearestBoxContact(cityBoxes(lot,world),point,[0,0,1],0,fx.radius)?.position;if(!hitPoint)continue;
       const impact=damageCityLot(world,lot,'masonry',Math.max(8,Math.round(fx.damage*.5)),now,hitPoint);
       if(impact){
        world.pendingArtworkVisualEvents??=[];
