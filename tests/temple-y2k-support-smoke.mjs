@@ -8,7 +8,7 @@ await mkdir(folder,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true,
  args:process.platform==='win32'?['--ignore-gpu-blocklist']:['--use-gl=angle','--use-angle=swiftshader','--disable-dev-shm-usage','--enable-webgl']});
 try{
- const page=await browser.newPage({viewport:{width:1280,height:800}});
+ const page=await browser.newPage({viewport:{width:1280,height:800},hasTouch:true});
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(base=>localStorage.setItem('temple-backend-url',base),process.env.TEMPLE_BACKEND||'http://127.0.0.1:8787');
@@ -17,7 +17,8 @@ try{
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'Y2KVisualCI',color:'#6fe7e3',backendUrl:window.TEMPLE_CONFIG.backendUrl}));
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>templeTest.controller()&&JSON.parse(window.render_game_to_text()).connected,null,{timeout:25000});
- await page.evaluate(()=>templeTest.ui.openPanel('wing-shop'));
+ await page.locator('#function-toggle').click();
+ await page.locator('#wing-shop-button').click();
  const support=page.locator('.wing-design-support');
  await support.waitFor({state:'visible'});
  assert.equal(await page.locator('.wing-design-support [data-draw-wing]').count(),0);
@@ -94,11 +95,15 @@ try{
   return r.fulfill({status:200,headers:cors,json:{checkoutMode:'production',gateway:'https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5',orderId,amount:155,designCredits:3,fields:{MerchantTradeNo:orderId,TotalAmount:'155',CheckMacValue:'MOCK'}}});
  });
  await page.route('https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5',r=>r.fulfill({status:200,contentType:'text/plain',body:'ECPay navigation intercepted'}));
- await page.evaluate(()=>templeTest.ui.openPanel('wing-shop'));const buy=page.getByRole('button',{name:/Continue to ECPay/});
+ await page.locator('#function-toggle').tap();
+ await page.locator('#wing-shop-button').tap();const buy=page.getByRole('button',{name:/Continue to ECPay/});
  await buy.waitFor({state:'visible'});
  await page.locator('[data-wing-order-quantity]').selectOption('3');
  const custom=page.locator('[data-wing-order-amount]');await custom.fill('89');assert.equal(await buy.isEnabled(),false);
  await custom.fill('155');assert.equal(await page.locator('[data-wing-order-total]').textContent(),'NT$155');assert.equal(await buy.isEnabled(),true);
+ // Periodic self/world updates used to replace the checkout button while it
+ // was being pressed. Check node identity and the user's draft, not just markup.
+ const preserved=await page.evaluate(()=>{const ui=templeTest.ui,button=ui.content.querySelector('[data-wing-checkout]'),profile=ui.world.profile;ui.setSelf({...ui.self});ui.setWorld({...ui.world,profile:{...profile,wallet:(profile.wallet||0)+1}});ui.setWorld({...ui.world,profile});return button===ui.content.querySelector('[data-wing-checkout]')&&ui.content.querySelector('[data-wing-order-amount]').value==='155';});assert.equal(preserved,true,'SUPPORT must not remount on unrelated player updates');
  const [submit]=await Promise.all([page.waitForRequest(r=>r.url().startsWith('https://payment.ecpay.com.tw/')&&r.method()==='POST'),buy.click()]);
  assert.equal(new URLSearchParams(submit.postData()).get('TotalAmount'),'155');
  assert.deepEqual(errors,[]);
