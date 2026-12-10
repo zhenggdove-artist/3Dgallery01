@@ -15,6 +15,11 @@ const VIDEO_EXT=/\.(mp4|webm|mov|m4v|mkv|avi|mpeg|mpg|mts|m2ts|3gp|3g2|wmv|flv|o
 const isVideoFile=file=>VIDEO_EXT.test(file.name)||/^video\//i.test(file.type);
 export const ART_ACCEPT='.png,.jpg,.jpeg,.webp,.gif,video/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.mpeg,.mpg,.mts,.m2ts,.3gp,.3g2,.wmv,.flv,.ogv,.ts,.vob,.asf,.mxf,.glb,.gltf,.fbx,.bin';
 let activeVideoTranscode=false;
+// Web Workers isolate execution, not the mobile browser's process memory.
+// Never fall back to the large software codec heap on mobile/touch Apple.
+export function preferNativeVideoTranscode(nav=globalThis.navigator){
+ return /iPhone|iPad|iPod|Android|Mobile/i.test(nav?.userAgent||'')||(/Mac/i.test(nav?.platform||'')&&(nav?.maxTouchPoints||0)>1);
+}
 // The expensive converter is never initialized during startup or playback.
 // Compatible bytes continue through the original strict preparation path.
 async function checkVideoArtwork(blob,title){
@@ -24,13 +29,14 @@ async function checkVideoArtwork(blob,title){
   if(video.videoWidth>3840||video.videoHeight>2160)throw Error('Video resolution exceeds the current gallery limit.');
  }finally{if(video){video.pause();video.removeAttribute('src');video.load();}URL.revokeObjectURL(url);}
 }
-export async function transcodeArtworkVideo(file,maxBytes,onProgress){
+export async function transcodeArtworkVideo(file,maxBytes,onProgress,{native=preferNativeVideoTranscode()}={}){
  if(activeVideoTranscode)throw Error('Finish the current video conversion first.');
  if(typeof Worker!=='function')throw Error('Video conversion requires a browser with Web Workers.');
  activeVideoTranscode=true;let worker;
  try{
-  const url=new URL('./artwork-video-transcode-worker.js',import.meta.url);url.search=new URL(import.meta.url).search;
-  worker=new Worker(url);
+  globalThis.templeIphoneDiag?.mark('art-upload-video-start',file.size,maxBytes,Number(native));
+  const url=new URL(native?'./artwork-video-native-worker.js':'./artwork-video-transcode-worker.js',import.meta.url);url.search=new URL(import.meta.url).search;
+  worker=native?new Worker(url,{type:'module'}):new Worker(url);
   onProgress?.({stage:'converter'});
   return await new Promise((resolve,reject)=>{
    let done=false;const finish=(error,blob)=>{if(done)return;done=true;clearTimeout(timer);globalThis.removeEventListener('pagehide',cancel);worker.onmessage=worker.onerror=worker.onmessageerror=null;worker.terminate();if(error)reject(error);else resolve(blob);};
@@ -38,17 +44,17 @@ export async function transcodeArtworkVideo(file,maxBytes,onProgress){
    const timer=setTimeout(()=>finish(Error('Video conversion exceeded the safe time limit. No partial video was uploaded.')),300000);
    globalThis.addEventListener('pagehide',cancel,{once:true});
    worker.onmessage=({data})=>{
-    if(data?.progress){const p=data.progress;if(['probe','encode','check-video'].includes(p.stage))onProgress?.(p);return;}
-    if(data?.error){finish(Error(data.error));return;}
+    if(data?.progress){const p=data.progress;if(['probe','encode','check-video'].includes(p.stage)){onProgress?.(p);const diag=globalThis.templeIphoneDiag;if(p.stage==='encode'){if(p.percent===0)diag?.mark('art-upload-encode-start',p.attempt||1,p.width||0,p.height||0);else diag?.rare('art-upload-encode-progress',p.attempt||1,p.percent,p.bytes||0);}else diag?.mark('art-upload-'+p.stage,p.width||0,p.height||0,p.durationMs||0);}return;}
+    if(data?.error){globalThis.templeIphoneDiag?.mark('art-upload-converter-error',Number(native));finish(Error(data.error));return;}
     const blob=data?.blob;
     if(!(blob instanceof Blob)||blob.type!=='video/mp4'||!blob.size||blob.size>=maxBytes){finish(Error('Video conversion did not produce a complete file within the upload limit.'));return;}
-    finish(null,blob);
+    globalThis.templeIphoneDiag?.mark('art-upload-converter-done',blob.size,Number(native));finish(null,blob);
    };
    worker.onerror=()=>finish(Error('Video converter could not start on this device.'));
    worker.onmessageerror=()=>finish(Error('Video conversion response could not be read.'));
    try{worker.postMessage({file,maxBytes});}catch(error){finish(error);}
   });
- }finally{if(worker)worker.terminate();activeVideoTranscode=false;}
+ }finally{if(worker)worker.terminate();activeVideoTranscode=false;globalThis.templeIphoneDiag?.mark('art-upload-converter-release',Number(native));}
 }
 export async function prepareVideoArtwork(file,ext,maxBytes,title,onProgress){
  if((ext==='mp4'||ext==='webm')&&file.size<maxBytes){
@@ -146,10 +152,12 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024,onProgre
  const {blob,title,lod}=await prepareArtwork(files,{maxBytes,onProgress});
  if(blob.type==='image/gif'&&health?.features?.artworkGifDeleteV164!==true)throw Error('GIF upload requires the V164 backend');
  onProgress?.({stage:'upload'});
+ globalThis.templeIphoneDiag?.mark('art-upload-send',blob.size);
  let response;
  try{response=await fetch(network.base+'/api/art-media',{method:'POST',headers:{Authorization:'Bearer '+network.token,'Content-Type':blob.type},body:blob});}
  catch(error){throw Error('Cloudflare upload could not connect. '+error.message);}
  onProgress?.({stage:'verify'});
+ globalThis.templeIphoneDiag?.mark('art-upload-response',response.status);
  const media=await response.json().catch(()=>null);
  if(!response.ok){
   if(response.status===404||response.status===405)throw Error('The live Cloudflare Worker does not support player artwork uploads yet. Deploy the matching backend first.');
@@ -167,5 +175,6 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024,onProgre
  if((verify.headers.get('Content-Type')||'').split(';')[0]!==media.type)throw Error('Backend returned the wrong media format');
  // Reuse the validation bitmap's tiny LOD pyramid, no second decoder or GL context.
  if(lod&&media.sha256){onProgress?.({stage:'publish-preview'});const saved=await publishArtworkLOD(network,media.id,lod,media.sha256);globalThis.templeIphoneDiag?.mark('artwork-lod-published',Number(saved));}
+ globalThis.templeIphoneDiag?.mark('art-upload-verified',blob.size);
  return {title,mediaId:media.id,mediaType:media.type,mediaSize:media.size};
 }
