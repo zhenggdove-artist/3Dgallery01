@@ -7,12 +7,12 @@ const GATEWAYS={
 };
 export async function beginWingCheckout(network,ui,selection={quantity:1,amount:30}){
  try{
-  const status=await network.request('/api/wing-pay/status');
+  const status=await network.request('/api/wing-pay/status',{timeoutMs:12000});
   if(!status.checkoutEnabled)throw Error('Payments are currently unavailable.');
   if(!['production','stage-only'].includes(status.checkoutMode))throw Error('Invalid checkout configuration.');
   const {quantity,amount}=selection;
   if(!Number.isSafeInteger(quantity)||quantity<1||quantity>(status.maxQuantity||1)||!Number.isSafeInteger(amount)||amount<quantity*30||amount>(status.maxAmount||30))throw Error('Invalid support amount or quantity.');
-  const order=await network.request('/api/wing-pay/checkout',{method:'POST',body:{quantity,amount}});
+  const order=await network.request('/api/wing-pay/checkout',{method:'POST',body:{quantity,amount},timeoutMs:20000});
   if(order.gateway!==GATEWAYS[status.checkoutMode]||order.checkoutMode!==status.checkoutMode||
      order.amount!==amount||order.designCredits!==quantity||!order.fields?.CheckMacValue||
      !/^GW[A-Z0-9]{18}$/.test(order.orderId)||order.fields.TotalAmount!==String(amount))
