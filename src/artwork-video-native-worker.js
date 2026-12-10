@@ -25,14 +25,14 @@ function boundedOutput(cap){
  return {writable,get overflow(){return overflow;},blob:()=>new Blob([buffer.subarray(0,length)],{type:'video/mp4'})};
 }
 self.onmessage=async({data:{file,maxBytes}})=>{
- let input;
+ let input,phase='initialization';
  try{
   if(!(file instanceof Blob)||!file.size||file.size>LIMIT||!Number.isSafeInteger(maxBytes)||maxBytes<16384||maxBytes>32*1024*1024)fail('Video exceeds the safe source or output budget.');
   if(typeof VideoEncoder!=='function'||typeof VideoDecoder!=='function')fail('This mobile browser cannot safely convert this video. Use a compatible MP4 or a desktop browser.');
   const {Input,BlobSource,MP4,QTFF,MATROSKA,WEBM,MPEG_TS,OGG,Output,Mp4OutputFormat,StreamTarget,Conversion}=await import(LIB);
   const formats=[MP4,QTFF,MATROSKA,WEBM,MPEG_TS,OGG];
   const source=blob=>new Input({formats,source:new BlobSource(blob,{maxCacheSize:2*1024*1024})});
-  input=source(file);
+  phase='source metadata';input=source(file);
   const video=await input.getPrimaryVideoTrack(),audio=await input.getPrimaryAudioTrack();
   if(!video)fail('No decodable video track was found.');
   const [width,height,cw,ch,duration]=await Promise.all([video.getDisplayWidth(),video.getDisplayHeight(),video.getCodedWidth(),video.getCodedHeight(),input.computeDuration([video,...(audio?[audio]:[])])]);
@@ -44,15 +44,18 @@ self.onmessage=async({data:{file,maxBytes}})=>{
    const w=Math.max(2,Math.floor(width*scale/2)*2),h=Math.max(2,Math.floor(height*scale/2)*2);
    const bounded=boundedOutput(maxBytes);
    const output=new Output({format:new Mp4OutputFormat({fastStart:false}),target:new StreamTarget(bounded.writable)});
-   const conversion=await Conversion.init({input,output,tracks:'primary',video:{codec:'avc',bitrate:p.video,width:w,height:h,fit:'contain',hardwareAcceleration:'prefer-hardware',forceTranscode:true},audio:{codec:'aac',bitrate:p.audio||96000,numberOfChannels:2},tags:{}});
+   phase='codec configuration';
+   const conversion=await Conversion.init({input,output,tracks:'primary',video:{codec:'avc',bitrate:p.video,width:w,height:h,fit:'contain',hardwareAcceleration:'no-preference',forceTranscode:true},audio:{codec:'aac',bitrate:p.audio||96000,numberOfChannels:2},tags:{}});
    // Never silently drop the original primary audio or video track.
    if(!conversion.isValid||!conversion.utilizedTracks.includes(video)||(audio&&!conversion.utilizedTracks.includes(audio)))fail('This mobile browser cannot safely convert the video or its audio codec. Use a desktop browser.');
    let percent=-1;
    const emit=value=>{if(!Number.isFinite(value)||value<0)return;const n=Math.max(0,Math.min(99,Math.floor(value*100)));if(n<=percent)return;percent=n;progress('encode',{attempt,percent:n,width:w,height:h});};
    emit(0);conversion.onProgress=emit;
+   phase='encoding';
    try{await conversion.execute();}catch(error){if(!bounded.overflow)throw error;await conversion.cancel().catch(()=>{});ratio*=.65;continue;}
    const blob=bounded.blob();
    progress('check-video');
+   phase='output validation';
    const check=source(blob);
    try{
     const v=await check.getPrimaryVideoTrack(),a=await check.getPrimaryAudioTrack(),d=await check.computeDuration();
@@ -61,6 +64,6 @@ self.onmessage=async({data:{file,maxBytes}})=>{
    self.postMessage({blob});return;
   }
   fail('The entire converted video could not fit within the upload limit.');
- }catch(error){self.postMessage({error:String(error?.message||error)});}
+ }catch(error){self.postMessage({error:'Native video '+phase+': '+String(error?.message||error)});}
  finally{input?.dispose();}
 };

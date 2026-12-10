@@ -1,0 +1,55 @@
+# GGTEMPLE 測試模式與遠端診斷讀取手冊（跨對話固定入口）
+
+更新：2026-12-10。適用所有後續閃退、卡頓、作品上傳及實機測試工作。先讀取本文件與當前 main 的 AGENTS.md，再執行診斷；不可把舊對話摘要當成實測數據。
+
+## 1. 架構與入口
+
+- Repo: zhenggdove-artist/3Dgallery01
+- 正式遊戲：https://zhenggdove-artist.github.io/3Dgallery01/
+- 診斷本機模式：正式網址加 ?iphoneDiag=1；不會自動遠端回傳。
+- 加密遠端模式：?iphoneDiag=1&diagCapture=1，原有私人連結 fragment 帶 dw（32-byte 寫入憑證）與 dk（32-byte AES-GCM 金鑰）。沿用使用者原有專用連結，不重新產生或替換憑證。
+- 入口程式：index.html 的 iphone-crash-diagnostics script；本機讀取頁 iphone-diagnostics.html；伺服器 cloudflare/iphone-capture.js；舊的分享 API cloudflare/iphone-diagnostic.js 不等同加密 capture。
+- 正式 Cloudflare Worker：https://temple-arena.zhenggdove-artist.workers.dev
+- 診斷只記錄數值與階段，不記錄作品名稱、檔案內容、帳號或 token；正常遊戲沒有診斷傳輸。
+- 日誌在瀏覽器本機先同步保存，遠端有回執才移除 pending。遠端保留 48 小時，分頁每 600 批，單 channel 2400 批、全域 6000 批。每批不是一筆事件。
+
+## 2. 新對話第一件事：實際讀取資料
+
+取得 GitHub connector（functions.exec），讀取當前 main 的本文件及 .github/workflows/iphone-capture-read.yml。先檢查最新版本、測試時間（台北時間轉 UTC）、目前測試是否使用正式或 preview。
+
+優先路徑：在有網路權限的執行環境 GET 正式 Worker /health、/api/iphone-capture/{channel}?offset=0。channel 使用既有 reader workflow 的 CHANNEL（寫入憑證的 SHA-256，不是解密金鑰）。依 nextOffset 翻頁，必要時 600、1200、1800。不得用舊診斷回應冒充新測試。
+
+若容器 DNS/網路失敗，直接採用已驗證 GitHub Actions read-only 路徑，不反覆嘗試相同失敗工具：
+
+1. 專用 branch diagnostic-reader，工作流 .github/workflows/iphone-capture-read.yml。已在此 branch 設定 push paths 觸發，不需要 workflow_dispatch 權限。此 branch 不合併到 main、不部署遊戲、不執行 synthetic POST。
+2. 讀取該 branch 目前 SHA、tree SHA 和 workflow 檔案。僅在 workflow 檔案追加無語意變化的註解（例如 # read request 2026-12-10T...）；保留 branches: [main, diagnostic-reader]、path trigger 和 synthetic round-trip 的 if 排除條件。
+3. GitHub connector 以 create_tree、create_commit、update_ref 原子推送 diagnostic-reader（expected_sha 防競態）。禁止改 main、preview 或任意生產資料以觸發讀取。
+4. fetch_commit_workflow_runs({repo_full_name:"zhenggdove-artist/3Dgallery01",commit_sha:<新 SHA>,event:"push"}) → 找 Encrypted iPhone diagnostic reader → fetch_workflow_run_jobs({repo_full_name,run_id}) → fetch_workflow_job_logs({repo_full_name,job_id})。
+5. workflow log 中擷取 CAPTURE_HEALTH_HTTP、CAPTURE_READ_HTTP、CAPTURE_COUNT、CAPTURE_TOTAL、NEXT_OFFSET、CAPTURE_BATCH JSON。以 JSON 欄位 updated 判定最新批次時間，不輸出全部密文給使用者。
+6. 若要讀較舊頁面，僅在 diagnostic-reader 的 workflow 將 OFFSET 預設值改成返回的 nextOffset（0/600/1200/1800），再推送；完成後恢復 0。每次保存精確 run ID、job ID、HTTP、總數、最新 updated、測試版本與是否解密成功。
+
+已驗證的讀取範例：branch commit f1056fe440947b1b1572e9e75fcb1d33ae21e82e；Actions run 48525875573、job 149080323686；2026-12-10 18:31 台北，HTTP 200、600 批、總數 2400，最新 updated 2026-12-09 23:15:23.790 台北。這是舊資料，不是 V342 最新測試。
+
+## 3. 解密契約
+
+每一批 row 包含 run、first、last、iv（base64）、data（base64，密文接 16-byte GCM tag）、updated。AES-256-GCM，AAD UTF-8 字串 channel + ":" + run + ":" + first + ":" + last。以原私人診斷連結的 dk 解密。明文 JSON 為 {version,mode,started,dropped,events:[[seq,[elapsedMs,stage,hidden,...numericValues]],...] }。按 run/seq 合併，重複 seq 去重，標記序列缺口；絕不能把缺失的尾端推斷成某個確定事件。
+
+Node 參考：crypto.createDecipheriv("aes-256-gcm",Buffer.from(dk,"hex"),Buffer.from(row.iv,"base64")); setAAD(Buffer.from(channel+":"+row.run+":"+row.first+":"+row.last)); setAuthTag(cipher.subarray(-16)); Buffer.concat([dec.update(cipher.subarray(0,-16)),dec.final()])。認證失敗不解析明文。
+
+dw/dk **不得**寫入 repository、AGENTS.md、workflow、Actions log、URL query 或公開檔案。只有原始私人連結/使用者控制的安全金鑰儲存可提供 dk。跨對話先利用有權限的既有安全來源；若未提供金鑰，不能以 channel hash 推回 dk，也不能聲稱解密成功。不得降低加密保護來便利讀取。
+
+## 4. 資料未送達／金鑰缺失的復原
+
+- 先確認最新 updated 是否涵蓋本次測試。HTTP 200 只證明可讀取，不證明最新資料已送達。
+- V342 既有伺服器滿 2400 批時 POST 回 507，直到 TTL 淘汰；這次已實際查明是飽和導致舊資料停止更新，不是 AES 解密錯誤。診斷修復 PR #229（V342 R482）新增同 channel 最舊批次輪替，維持全域 cap 與他人隔離。部署狀態須重新查核，不假定已上線。
+- 先保存手機本機資料，不清除 Safari 網站資料、不要求重新安裝。相同裝置、相同瀏覽器、相同正式網站 origin 開啟 https://zhenggdove-artist.github.io/3Dgallery01/iphone-diagnostics.html 。現有頁可複製本機歷史；R482 若已部署則可下載含 pending 的 JSON，不需要解密金鑰。若有原始診斷連結，重新開啟可嘗試補送尚未回執事件。
+- 本機 key：temple-iphone-diag-v1、temple-iphone-diag-history-v2（最多十次、每次 64 事件）、temple-capture-pending-v1: 前綴（最多 1024 pending 事件/次）。本機 export 排除寫入憑證、channel tag、run ID 和金鑰。若遠端不可用，這是確實可用的備援；不要求重新測試才能讀取已保留本機資料。
+- 若安全來源沒有 dk，或者手機資料無法直接由工具讀取，明確告知阻礙與現有復原路徑；不可編造測試數據。
+
+## 5. 分析與修復順序
+
+先依版本與 started 篩選指定測試，再定位最後成功階段、最後 heartbeat、WebGL context lost、JS error、visibility/pagehide、資源計數、進度、檔案上傳 receipt；統計事件數、時間差與缺口。資源計數不是實測 VRAM/OS memory。程序終止與 JS exception 不可混為一談。V342 尚無轉檔詳細 breadcrumb，V343 候選增 art-upload-*；此候選未完成實機驗證，不能預先假定修好。
+
+優先恢復可讀診斷 → 根因分析 → 最小修改 → 回歸/實機測試 → 精確 commit 部署核對。每次留下數據來源、版本、SHA、實際測量、推測、未驗證項目和回溯點。未取得實機資料時，不把 CI 通過視為裝置穩定性證據。
+
+相關檔案：docs/recovery/V342-capture-capacity-20261210.md（診斷修復分支）；docs/recovery/V342-before-native-video-20261210.md（V343 候選分支）；tests/iphone-capture.test.js、tests/iphone-capture-client.test.js、tests/iphone-crash-diag.test.js。

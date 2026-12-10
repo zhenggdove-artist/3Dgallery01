@@ -23,11 +23,12 @@ export function preferNativeVideoTranscode(nav=globalThis.navigator){
 // The expensive converter is never initialized during startup or playback.
 // Compatible bytes continue through the original strict preparation path.
 async function checkVideoArtwork(blob,title){
+ globalThis.templeIphoneDiag?.mark('art-upload-native-check',blob.size);
  const url=URL.createObjectURL(blob);let video;
  try{
   video=await loadArtworkVideo(url,title,undefined,15000);
   if(video.videoWidth>3840||video.videoHeight>2160)throw Error('Video resolution exceeds the current gallery limit.');
- }finally{if(video){video.pause();video.removeAttribute('src');video.load();}URL.revokeObjectURL(url);}
+ }finally{if(video){video.pause();video.removeAttribute('src');video.load();}URL.revokeObjectURL(url);globalThis.templeIphoneDiag?.mark('art-upload-native-check-end',Number(!!video));}
 }
 export async function transcodeArtworkVideo(file,maxBytes,onProgress,{native=preferNativeVideoTranscode()}={}){
  if(activeVideoTranscode)throw Error('Finish the current video conversion first.');
@@ -58,7 +59,7 @@ export async function transcodeArtworkVideo(file,maxBytes,onProgress,{native=pre
 }
 export async function prepareVideoArtwork(file,ext,maxBytes,title,onProgress){
  if((ext==='mp4'||ext==='webm')&&file.size<maxBytes){
-  try{const blob=await prepareEncodedArtworkOnce(file,ext,maxBytes);await checkVideoArtwork(blob,title);return blob;}catch{/* incompatible codec/container/resolution: convert once below */}
+  try{globalThis.templeIphoneDiag?.mark('art-upload-encoded-check',file.size);const blob=await prepareEncodedArtworkOnce(file,ext,maxBytes);await checkVideoArtwork(blob,title);return blob;}catch{globalThis.templeIphoneDiag?.mark('art-upload-convert-required');/* incompatible codec/container/resolution: convert once below */}
  }
  const converted=await transcodeArtworkVideo(file,maxBytes,onProgress);
  onProgress?.({stage:'check-video'});
@@ -139,6 +140,7 @@ export async function prepareArtwork(files,{maxBytes=8*1024*1024,onProgress}={})
  if(!blob||blob.size>maxBytes)throw Error('Prepared artwork exceeds '+Math.round(maxBytes/1024/1024)+' MB. Use a smaller file, resolution, or model.');return {blob,title,lod};
 }
 export async function uploadArtwork(network,files,{maxBytes=8*1024*1024,onProgress}={}){
+ globalThis.templeIphoneDiag?.mark('art-upload-start',files.reduce((n,f)=>n+f.size,0),maxBytes);
  onProgress?.({stage:'connect'});
  // Check the deployed Worker first. A successful GitHub Pages update cannot
  // make an old Cloudflare Durable Object understand /api/art-media.
