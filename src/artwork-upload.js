@@ -39,7 +39,7 @@ export async function transcodeArtworkVideo(file,maxBytes){
    worker.onmessage=({data})=>{
     if(data?.error){finish(Error(data.error));return;}
     const blob=data?.blob;
-    if(!(blob instanceof Blob)||blob.type!=='video/mp4'||!blob.size||blob.size>maxBytes){finish(Error('Video conversion did not produce a complete file within the upload limit.'));return;}
+    if(!(blob instanceof Blob)||blob.type!=='video/mp4'||!blob.size||blob.size>=maxBytes){finish(Error('Video conversion did not produce a complete file within the upload limit.'));return;}
     finish(null,blob);
    };
    worker.onerror=()=>finish(Error('Video converter could not start on this device.'));
@@ -49,7 +49,7 @@ export async function transcodeArtworkVideo(file,maxBytes){
  }finally{if(worker)worker.terminate();activeVideoTranscode=false;}
 }
 export async function prepareVideoArtwork(file,ext,maxBytes,title){
- if((ext==='mp4'||ext==='webm')&&file.size<=maxBytes){
+ if((ext==='mp4'||ext==='webm')&&file.size<maxBytes){
   try{const blob=await prepareEncodedArtworkOnce(file,ext,maxBytes);await checkVideoArtwork(blob,title);return blob;}catch{/* incompatible codec/container/resolution: convert once below */}
  }
  const converted=await transcodeArtworkVideo(file,maxBytes);

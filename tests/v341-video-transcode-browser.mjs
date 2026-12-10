@@ -10,7 +10,7 @@ try{
  execFileSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=320x180:rate=24:duration=2','-f','lavfi','-i','sine=frequency=440:duration=2','-c:v','mpeg4','-q:v','2','-c:a','pcm_s16le',src]);
  const source=readFileSync(src),cap=65536;assert.ok(source.length>cap);
  const large=join(dir,'large.mov');
- execFileSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=1280x720:rate=30:duration=3','-f','lavfi','-i','sine=frequency=440:duration=3','-c:v','rawvideo','-pix_fmt','yuv420p','-threads','1','-c:a','pcm_s16le',large]);
+ execFileSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration=3','-f','lavfi','-i','sine=frequency=440:duration=3','-c:v','rawvideo','-pix_fmt','yuv420p','-threads','1','-c:a','pcm_s16le',large]);
  const largeSource=readFileSync(large);assert.ok(largeSource.length>8*1024*1024&&largeSource.length<128*1024*1024);
  const engine=process.argv[2]==='webkit'?webkit:chromium;
  browser=await engine.launch(engine===chromium?{channel:'chrome',headless:true}:{headless:true});

@@ -9,9 +9,12 @@ const fail=message=>{throw Error(message);};
 function describe(core,path,log){
  core.reset();
  log.length=0;
- const ret=core.ffprobe('-v','error','-show_entries','format=duration:stream=codec_type,width,height,duration,codec_name:stream_disposition=attached_pic','-of','json',path);
- if(ret!==0)fail('Video probe failed: '+log.join(' ').slice(-400));
- const raw=log.join('\n'),start=raw.indexOf('{'),end=raw.lastIndexOf('}');
+ const ret=core.ffprobe('-v','error','-protocol_whitelist','file,pipe','-show_entries','format=duration:stream=codec_type,width,height,duration,codec_name:stream_disposition=attached_pic','-of','json',path);
+ // core 0.12.10 can report -1 even on a successful ffprobe (#817).
+ // Accept that sentinel only with complete JSON and no stderr errors.
+ const errors=log.filter(x=>x.type==='stderr').map(x=>x.message).join(' ');
+ if((ret!==0&&ret!==-1)||errors)fail('Video probe failed: '+errors.slice(-400));
+ const raw=log.filter(x=>x.type==='stdout').map(x=>x.message).join('\n'),start=raw.indexOf('{'),end=raw.lastIndexOf('}');
  if(start<0||end<start)fail('Video metadata missing: '+raw.slice(-400));
  const doc=JSON.parse(raw.slice(start,end+1));
  const tracks=doc.streams||[],video=tracks.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
@@ -33,7 +36,7 @@ self.onmessage=async({data:{file,maxBytes}})=>{
   if(!(file instanceof Blob)||!file.size||file.size>LIMIT||!Number.isSafeInteger(maxBytes)||maxBytes<16384||maxBytes>32*1024*1024)fail('Video exceeds the safe source or output budget.');
   importScripts(CORE);
   const core=await self.createFFmpegCore({mainScriptUrlOrBlob:CORE+'#'+btoa(JSON.stringify({wasmURL:WASM,workerURL:''}))});
-  const log=[];core.setLogger(({message})=>{if(log.length<4096)log.push(String(message));});
+  const log=[];core.setLogger(({type,message})=>{if(log.length<4096)log.push({type,message:String(message)});});
   const fs=core.FS;fs.mkdir('/source');fs.mount(fs.filesystems.WORKERFS,{blobs:[{name:'clip',data:file}]},'/source');
   const input='/source/clip',output='/output.mp4',info=describe(core,input,log);
   if(info.video.width>4096||info.video.height>4096||info.video.width*info.video.height>8388608||info.duration>900)fail('Conversion safety limit: source up to 4K / 8 megapixels and 15 minutes. Already compatible files are not re-encoded.');
@@ -44,7 +47,7 @@ self.onmessage=async({data:{file,maxBytes}})=>{
    const args=['-v','error','-y','-max_alloc','67108864','-protocol_whitelist','file,pipe','-threads','1','-i',input,'-map','0:V:0','-map','0:a:0?','-sn','-dn','-filter_threads','1','-vf',"scale=w='min(iw,"+edge+")':h='min(ih,"+edge+")':force_original_aspect_ratio=decrease:force_divisible_by=2",'-c:v','libx264','-preset','veryfast','-threads','1','-pix_fmt','yuv420p','-b:v',String(video),'-maxrate',String(video),'-bufsize',String(video*2),'-fpsmax','30'];
    if(audio)args.push('-c:a','aac','-b:a',String(audio),'-ac','2');else args.push('-an');
    args.push('-movflags','+faststart',output);
-   if(core.exec(...args)!==0)fail('Video conversion failed: '+log.join(' ').slice(-400));
+   if(core.exec(...args)!==0)fail('Video conversion failed: '+log.map(x=>x.message).join(' ').slice(-400));
    const size=fs.stat(output).size;
    if(size>=maxBytes){fs.unlink(output);ratio*=Math.min(.8,maxBytes/size*.86);continue;}
    const result=describe(core,output,log);
