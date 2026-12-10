@@ -581,7 +581,7 @@ network.addEventListener('wing-catalog',event=>{
  if(queuedWorld)queuedWorld={...queuedWorld,customWings:mergeWingCatalog(queuedWorld.customWings||[],wings)};
  registerCustomWings(wings);
  if(world){world={...world,customWings:wings};syncWorld();
-  if(['wing-shop','wing-manage','bag'].includes(ui.panelName))ui.renderPanel();}
+  if(['wing-manage','bag'].includes(ui.panelName))ui.renderPanel();}
 });
 network.addEventListener('wanted-settings',event=>{if(joined)syncWantedButton(event.detail,network.base);});
 network.addEventListener('players',event=>{if(!joined)return;players=event.detail;syncPlayers();});
@@ -995,15 +995,22 @@ ui.addEventListener('wing-publish-request',async event=>{
   ui.toast('上架失敗：'+(error?.message||'伺服器未回應'));
  }
 });
+let wingStatusRequest=null;
 ui.addEventListener('wing-payment-status-request',async()=>{
- try{ui.setWingPaymentStatus(await network.request('/api/wing-pay/status'));}
- catch(error){ui.setWingPaymentStatus({checkoutEnabled:false,checkoutMode:'disabled'});ui.toast('Payment status unavailable.');}
+ const token=network.token,base=network.base;
+ if(wingStatusRequest?.token===token&&wingStatusRequest.base===base)return;
+ const request={token,base};wingStatusRequest=request;
+ const current=()=>wingStatusRequest===request&&network.token===token&&network.base===base;
+ try{const status=await network.request('/api/wing-pay/status',{timeoutMs:12000});if(current())ui.setWingPaymentStatus(status);}
+ catch(error){if(current()){ui.setWingPaymentStatus({checkoutEnabled:false,checkoutMode:'disabled',requestFailed:true});if(ui.panelName==='wing-shop')ui.toast('Payment status unavailable.');}}
+ finally{if(wingStatusRequest===request)wingStatusRequest=null;}
 });
 ui.addEventListener('wing-payment-checkout',async event=>{
  if(ui.wingCheckoutBusy)return;
- ui.wingCheckoutBusy=true;if(ui.panelName==='wing-shop')ui.renderWingShop(world.profile);
- const order=await beginWingCheckout(network,ui,event.detail);
- if(!order){ui.wingCheckoutBusy=false;if(ui.panelName==='wing-shop')ui.renderWingShop(world.profile);}
+ ui.wingCheckoutBusy=true;if(ui.panelName==='wing-shop')ui.renderPanel();
+ let order=null;
+ try{order=await beginWingCheckout(network,ui,event.detail);}
+ finally{if(!order){ui.wingCheckoutBusy=false;if(ui.panelName==='wing-shop')ui.renderPanel();}}
 });
 ui.addEventListener('control-layout-save',async event=>{const {device,controls,complete}=event.detail;try{const result=await sendAction('gm-control-layout',{device,controls},{throwOnError:true});if(!result?.controlLayout)throw Error('伺服器未確認設定');complete(null,result.controlLayout);}catch(error){complete(error.message||'儲存失敗');}});
 ui.addEventListener('operation-prompt-save',async event=>{const {device,layout,complete}=event.detail;try{const result=await sendAction('gm-operation-prompt-layout',{device,layout},{throwOnError:true});if(!result?.artworkPromptPositions)throw Error('伺服器未確認設定');complete();}catch(error){complete(error.message||'儲存失敗');}});
