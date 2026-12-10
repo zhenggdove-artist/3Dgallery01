@@ -349,7 +349,8 @@ export class TempleArena{
     const video=record.type==='video';
     if(preparedOnly&&!hasPreparedNativeMip(this,record.mediaId,base))return;
     if(onlyId&&record.id!==onlyId)return;
-    if(background&&this.failedArtworkMedia.get(record.id)?.mediaId===record.mediaId)return;
+    const priorFailure=this.failedArtworkMedia.get(record.id);
+    if(background&&priorFailure?.mediaId===record.mediaId&&(priorFailure.retries>=1||!priorFailure.retryAt||performance.now()<priorFailure.retryAt))return;
     if(this.artworks.has(record.id)&&this.artworks.get(record.id).userData.record?.mediaId!==record.mediaId){disposeArtworkRoot(this.artworks.get(record.id));this.artworks.delete(record.id);}
     if(this.artworks.has(record.id)){
      const root=this.artworks.get(record.id);
@@ -434,7 +435,7 @@ export class TempleArena{
       pending=lanes[lane].then(load).then(install);
       lanes[lane]=pending.then(()=>{},()=>{});
      }
-     const task=pending.catch(error=>{if(current()&&!preparedOnly)this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:String(error.message||error)});throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
+     const task=pending.catch(error=>{if(current()&&!preparedOnly){const message=String(error.message||error),transient=/timed out|failed to fetch|network error|retirement not confirmed|upload unconfirmed|proxy upload|context interrupted/i.test(message),retries=priorFailure?.mediaId===record.mediaId?(priorFailure.retries||0)+1:0;this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:message,retries,retryAt:transient&&retries<1?performance.now()+3000:0});}throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
      this.customLoads.set(record.id,task);
      // Observe background errors once per task; explicit callers can still await it.
      task.catch(error=>console.warn('Gallery artwork unavailable:',record.title,error));
@@ -453,7 +454,9 @@ export class TempleArena{
    if(!largeArtworkMember(image)||!depth||image.liveVisibility)return;
    if(image.lod){const worldPosition=new THREE.Vector3(),scale=new THREE.Vector3();let near=false;
     image.liveLODNear=()=>{if(image.removed||!root.visible)return false;if(!root.userData.editing&&this.artworkCamera&&!artworkWithinRange(root,this.artworkCamera.position,this.artworkRenderDistance))return false;const eye=this.artworkResidencyAnchor?.()||this.artworkCamera?.position;if(!eye)return !!root.userData.editing;root.getWorldPosition(worldPosition);root.getWorldScale(scale);const radius=Math.hypot(image.width*Math.abs(scale.x),image.height*Math.abs(scale.y))*.5;near=artworkLODNear(Math.max(0,eye.distanceTo(worldPosition)-radius),near,!!root.userData.editing);return near;};
-    image.liveVisibility=()=>image.liveLODNear()?2:0;image.liveRegion=image.liveLODNear;image.liveRestoreRank=image.liveVisibility;image.liveRegionalDistance=()=>{const eye=this.artworkResidencyAnchor?.()||this.artworkCamera?.position;return eye?root.getWorldPosition(worldPosition).distanceTo(eye):0;};return;}
+    image.liveVisibility=()=>image.liveLODNear()?2:0;image.liveRegion=image.liveLODNear;image.liveRestoreRank=image.liveVisibility;
+    image.liveLODVisible=()=>{if(root.userData.editing||!this.artworkCamera)return true;return !!(artworkRenderClass(root,residencyView(this.artworkCamera,75),this.artworkRenderDistance)&ART_SURFACE);};
+    image.liveRegionalDistance=()=>{const eye=this.artworkResidencyAnchor?.()||this.artworkCamera?.position;if(!eye)return 0;root.getWorldPosition(worldPosition);root.getWorldScale(scale);return Math.max(0,eye.distanceTo(worldPosition)-Math.hypot(image.width*Math.abs(scale.x),image.height*Math.abs(scale.y))*.5);};return;}
    image.liveVisibility=()=>{if(image.removed||root.userData.editing||!this.artworkCamera)return 2;if(!root.visible||!artworkWithinRange(root,this.artworkCamera.position,this.artworkRenderDistance))return 0;const v=residencyView(this.artworkCamera,75);return classifyArtworkDepth(root,depth,v.frustum)===2?2:artworkDepthVisible(root,depth,v.artworkGuardFrustum)?1:0;};
    image.liveRegion=()=>!image.removed&&root.visible&&!!this.artworkCamera&&artworkWithinRange(root,this.artworkCamera.position,this.artworkRenderDistance)&&artworkDepthInRegion(root,depth,this.artworkResidencyAnchor?.()||this.artworkCamera.position,Math.min(this.artworkCamera.far,75));
    // The old needed() and liveVisibility() callbacks repeated the same

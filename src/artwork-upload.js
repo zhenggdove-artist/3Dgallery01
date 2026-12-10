@@ -2,6 +2,8 @@ import {readArtworkPrefix} from './artwork-prepared-preview.js';
 import {prepareEncodedArtworkOnce} from './artwork-upload-task.js';
 import {buildArtworkLOD,publishArtworkLOD} from './artwork-lod.js';
 import {isStaticArtworkImage} from './artwork-image-residency.js';
+import {nativeImageHeader} from './artwork-peak-budget.js';
+import {staticJPEGKind} from './shared/static-artwork-jpeg.js';
 import {deduplicateGLB} from './shared/artwork-media-format.js';
 import {loadArtworkVideo} from './artwork-surface.js';
 import * as THREE from 'three';
@@ -10,16 +12,61 @@ import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 export const ART_ACCEPT='.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.glb,.gltf,.fbx,.bin';
+// Only over-limit still images are transformed. Animation and model/video
+// payloads are never silently flattened. This runs once at upload, not in the
+// renderer; the published LOD is baked from the actual persisted pixels.
+export async function fitStaticArtwork(file,type,maxBytes){
+ const original=file.type===type?file:new Blob([file],{type});
+ const dim=await nativeImageHeader(original);
+ if(!dim)return original; // the existing strict byte validator reports corruption
+ if(dim.width<=4096&&dim.height<=4096&&original.size<=maxBytes)return original;
+ if(dim.width>16384||dim.height>16384||dim.width*dim.height>67108864)throw Error('Source image exceeds the safe 64 megapixel decode limit.');
+ if(type==='image/jpeg'?await staticJPEGKind(original)!==1:!await isStaticArtworkImage(original,type))throw Error('Oversized animated or multi-image artwork cannot be safely resized as a still image.');
+ const scale=Math.min(1,4096/Math.max(dim.width,dim.height),Math.sqrt(8388608/(dim.width*dim.height)));
+ const axis=dim.width>=dim.height?'resizeWidth':'resizeHeight';
+ const bitmap=await createImageBitmap(original,{[axis]:Math.max(1,Math.floor(Math.max(dim.width,dim.height)*scale)),resizeQuality:'high'});
+ const canvas=document.createElement('canvas');
+ try{
+  const factor=Math.min(1,4096/Math.max(bitmap.width,bitmap.height),Math.sqrt(8388608/(bitmap.width*bitmap.height)));
+  let width=Math.max(1,Math.floor(bitmap.width*factor)),height=Math.max(1,Math.floor(bitmap.height*factor));
+  const encode=(mime,quality)=>new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Image encoding failed')),mime,quality));
+  for(let attempt=0;attempt<9;attempt++){
+   canvas.width=width;canvas.height=height;
+   const ctx=canvas.getContext('2d',{alpha:true});if(!ctx)throw Error('Image resize unavailable');
+   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(bitmap,0,0,width,height);
+   let output=await encode(type,.95);
+   if(output.size<=maxBytes)return output;
+   // WebP supports alpha; if the browser cannot encode it, PNG remains
+   // the fallback. Prefer high-quality encoding to unnecessary rescaling.
+   if(type!=='image/jpeg'){
+    const candidate=await encode('image/webp',.95);
+    if(candidate.type==='image/webp'&&candidate.size<=maxBytes)return candidate;
+    if(candidate.size<output.size)output=candidate;
+   }else{
+    const candidate=await encode('image/jpeg',.88);
+    if(candidate.size<=maxBytes)return candidate;
+    if(candidate.size<output.size)output=candidate;
+   }
+   const shrink=Math.min(.85,Math.sqrt(maxBytes/output.size)*.95);
+   width=Math.max(1,Math.floor(width*shrink));height=Math.max(1,Math.floor(height*shrink));
+  }
+  throw Error('Image could not be fitted safely to the upload limit.');
+ }finally{bitmap.close();canvas.width=canvas.height=0;}
+}
 export async function prepareArtwork(files,{maxBytes=8*1024*1024}={}){
  const file=files.find(f=>/\.(glb|gltf|fbx)$/i.test(f.name))||files.find(f=>/\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(f.name));if(!file)throw Error('Choose PNG / JPEG / WebP / GIF, MP4 / WebM, or GLB / glTF / FBX.');
- if(files.reduce((n,f)=>n+f.size,0)>64*1024*1024)throw Error('Selected files exceed 64 MB.');
  const ext=file.name.split('.').pop().toLowerCase(),title=file.name.replace(/\.[^.]+$/,'');let blob=file,lod=null;
+ const still=['png','jpg','jpeg','webp'].includes(ext),sourceLimit=(still?128:64)*1024*1024;
+ if(files.reduce((n,f)=>n+f.size,0)>sourceLimit)throw Error('Selected files exceed the safe source limit of '+sourceLimit/1024/1024+' MB.');
  if(['gif','png','jpg','jpeg','webp','mp4','webm'].includes(ext)){
-  blob=await prepareEncodedArtworkOnce(file,ext,maxBytes);
+  const type=ext==='png'?'image/png':ext==='webp'?'image/webp':'image/jpeg';
+  const input=still?await fitStaticArtwork(file,type,maxBytes):file;
+  const encodedExt=still?({'image/png':'png','image/webp':'webp','image/jpeg':'jpg'}[input.type]||ext):ext;
+  blob=await prepareEncodedArtworkOnce(input,encodedExt,maxBytes);
   // Preserve the original browser-native decode checks. The worker only
   // handles encoded bytes, not the browser's image/video decoder contract.
   if(['png','jpg','jpeg','webp'].includes(ext)){
-   const image=await createImageBitmap(file);try{if(!image.width||!image.height)throw Error('Image has no pixels.');try{if(await isStaticArtworkImage(blob,blob.type))lod=buildArtworkLOD(image);}catch{}}finally{image.close();}
+   const image=await createImageBitmap(blob);try{if(!image.width||!image.height)throw Error('Image has no pixels.');try{if(await isStaticArtworkImage(blob,blob.type))lod=buildArtworkLOD(image);}catch{}}finally{image.close();}
   }else if(ext==='mp4'||ext==='webm'){
    const url=URL.createObjectURL(blob);let video;
    try{video=await loadArtworkVideo(url,title,undefined,15000);if(video.videoWidth>3840||video.videoHeight>2160)throw Error('Video resolution exceeds 4K; export a smaller copy.');}
