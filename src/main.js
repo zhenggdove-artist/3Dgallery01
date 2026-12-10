@@ -37,6 +37,7 @@ import {castBaseOrigin} from './shared/charge-area.js';
 import {lateralBeamInput,targetOnBeam} from './native-beam-curve.js';
 import {isChannelStaff,isStaffTap,channelInterval,chargeProgress,STAFF_TAP_MAX_MS,CAST_MOVE_FACTOR,weaponQuality,normalCastRadius} from './shared/weapon-abilities.js';
 import {uploadArtwork} from './artwork-upload.js';
+import {createArtworkUploadProgress} from './artwork-upload-progress.js';
 import {VitalModels} from './vital-models.js';
 import {createVHS} from './reletter-vhs.js';
 import {TempleArena} from './arena-view.js';
@@ -800,11 +801,11 @@ ui.addEventListener('art-bomb-upload',async event=>{
  artBombUploading=true;
  const button=ui.content.querySelector('[data-form="art-bomb-upload"] button[type="submit"]');
  if(button)button.disabled=true;
+ const progress=createArtworkUploadProgress(document.documentElement.lang);
  try{
   await beginArtworkWork('upload');
   const work=artworkWork;
-  ui.toast('Uploading: validating files and confirming storage…');
-  const upload={...await uploadArtwork(network,files,{maxBytes:8*1024*1024}),title:title.trim().slice(0,100),author:String(author||'').slice(0,100),labelBackground,audioEnabled:audioEnabled===true};
+  const upload={...await uploadArtwork(network,files,{maxBytes:8*1024*1024,onProgress:progress.update}),title:title.trim().slice(0,100),author:String(author||'').slice(0,100),labelBackground,audioEnabled:audioEnabled===true};
   if(artworkWork!==work||work.until<=Date.now())throw Error('Artwork editing session expired');
   ui.closePanel();
   startBuildPlacement({...upload,size,previewFile:files.find(f=>f.type.startsWith('image/'))||null});
@@ -812,9 +813,9 @@ ui.addEventListener('art-bomb-upload',async event=>{
   arena.previewUploadedArtwork({...upload,size},network.base).catch(error=>ui.toast('Could not load preview: '+error.message));
   ui.toast('Upload saved · Move to position the artwork, then press PLACE');
  }catch(error){ui.toast(error.message);}
- finally{artBombUploading=false;if(!buildPlacement&&artworkWork?.mode==='upload')endArtworkWork();if(button)button.disabled=false;}
+ finally{progress.close();artBombUploading=false;if(!buildPlacement&&artworkWork?.mode==='upload')endArtworkWork();if(button)button.disabled=false;}
 });
-ui.addEventListener('upload-artwork',async event=>{if(!gmEditingEnabled(self?.profile)||artBombUploading||buildPlacement?.publishing)return;artBombUploading=true;const button=ui.content.querySelector('[data-upload-submit]');if(button)button.disabled=true;try{ui.toast('Validating artwork…');const upload={...await uploadArtwork(network,event.detail.files,{maxBytes:32*1024*1024}),title:event.detail.title.trim().slice(0,100),author:String(event.detail.author||'').slice(0,100),audioEnabled:event.detail.audioEnabled===true},position=controller.buildPosition(4);position[1]+=2;const result=await sendAction('add-artwork',{artwork:{...upload,position,appearance:{labelBackground:event.detail.labelBackground||'#000000'}}});if(!result)throw Error('Artwork was not published. Retry after checking the connection.');await arena.loadCustomArtworks(world.customArtworks,network.base,{onlyId:result.artwork.id});ui.closePanel();artEditor.select(arena.artworks.get(result.artwork.id));ui.toast('Artwork published · Adjust position and appearance');}catch(error){ui.toast(error.message);const status=ui.content.querySelector('[data-upload-status]');if(status)status.textContent=error.message;}finally{artBombUploading=false;if(button)button.disabled=false;}});
+ui.addEventListener('upload-artwork',async event=>{if(!gmEditingEnabled(self?.profile)||artBombUploading||buildPlacement?.publishing)return;artBombUploading=true;const button=ui.content.querySelector('[data-upload-submit]');if(button)button.disabled=true;const progress=createArtworkUploadProgress(document.documentElement.lang);try{const upload={...await uploadArtwork(network,event.detail.files,{maxBytes:32*1024*1024,onProgress:progress.update}),title:event.detail.title.trim().slice(0,100),author:String(event.detail.author||'').slice(0,100),audioEnabled:event.detail.audioEnabled===true},position=controller.buildPosition(4);position[1]+=2;progress.update({stage:'publish'});const result=await sendAction('add-artwork',{artwork:{...upload,position,appearance:{labelBackground:event.detail.labelBackground||'#000000'}}});if(!result)throw Error('Artwork was not published. Retry after checking the connection.');await arena.loadCustomArtworks(world.customArtworks,network.base,{onlyId:result.artwork.id});ui.closePanel();artEditor.select(arena.artworks.get(result.artwork.id));ui.toast('Artwork published · Adjust position and appearance');}catch(error){ui.toast(error.message);const status=ui.content.querySelector('[data-upload-status]');if(status)status.textContent=error.message;}finally{progress.close();artBombUploading=false;if(button)button.disabled=false;}});
 ui.addEventListener('use-item',event=>{const item=itemById(event.detail);if(item&&controller)ui.toast('Use this material in BAG → FUSION');});
 ui.addEventListener('original-action',event=>sendAction(event.detail.action,event.detail));
 // Safari's AudioContext must be resumed during the trusted jump touch gesture.
