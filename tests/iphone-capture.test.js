@@ -31,3 +31,36 @@ test('capture retains more than 600 encrypted batches and exposes newest and old
   assert.equal((await iphoneCaptureApi(room,new Request(url+'?offset=-1'),id,now)).status,400);
  }finally{db.close();}
 });
+
+test('full authenticated capture rotates oldest own batches, keeps newest crash data and preserves other channels',async()=>{
+ const db=new DatabaseSync(':memory:'),sql={exec(q,...a){const rows=db.prepare(q).all(...a);return {toArray:()=>rows};}},room={sql,consumeRate:()=>true};
+ initializeIphoneCapture(sql);const write=randomBytes(32),id=createHash('sha256').update(write).digest('hex'),other='f'.repeat(64),run=randomBytes(16).toString('hex'),url='https://test/api/iphone-capture/'+id,now=Date.now();
+ const body={write:write.toString('hex'),run,first:2400,last:2401,iv:'AAAAAAAAAAAAAAAA',data:'AAAAAAAAAAAAAAAAAAAAAAAA'};
+ const send=(v,t=now)=>iphoneCaptureApi(room,new Request(url,{method:'POST',body:JSON.stringify(v)}),id,t);
+ try{
+  for(let i=0;i<2400;i++)sql.exec('INSERT INTO iphone_capture_v1 VALUES(?,?,?,?,?,?,?)',id,run,i,i,body.iv,body.data,now-5000+i);
+  sql.exec('INSERT INTO iphone_capture_v1 VALUES(?,?,?,?,?,?,?)',other,run,0,0,body.iv,body.data,now-6000);
+  assert.equal((await send({...body,write:'0'.repeat(64)})).status,403);
+  assert.equal(Number(sql.exec('SELECT COUNT(*) AS n FROM iphone_capture_v1 WHERE channel=?',id).toArray()[0].n),2400);
+  assert.equal((await send(body)).status,200);assert.equal((await send(body,now+1000)).status,200);
+  assert.equal(Number(sql.exec('SELECT COUNT(*) AS n FROM iphone_capture_v1 WHERE channel=?',id).toArray()[0].n),2400);
+  assert.equal(sql.exec('SELECT first FROM iphone_capture_v1 WHERE channel=? ORDER BY updated ASC LIMIT 1',id).toArray()[0].first,1);
+  assert.equal(sql.exec('SELECT last FROM iphone_capture_v1 WHERE channel=? AND first=2400',id).toArray()[0].last,2401);
+  assert.equal(Number(sql.exec('SELECT COUNT(*) AS n FROM iphone_capture_v1 WHERE channel=?',other).toArray()[0].n),1);
+  const page=await(await iphoneCaptureApi(room,new Request(url),id,now+2000)).json();assert.equal(page.total,2400);assert.equal(page.batches.at(-1).first,2400);
+ }finally{db.close();}
+});
+test('full global capture can rotate only authenticated channel and will not evict other channels',async()=>{
+ const db=new DatabaseSync(':memory:'),sql={exec(q,...a){const rows=db.prepare(q).all(...a);return {toArray:()=>rows};}},room={sql,consumeRate:()=>true};
+ initializeIphoneCapture(sql);const write=randomBytes(32),id=createHash('sha256').update(write).digest('hex'),run=randomBytes(16).toString('hex'),now=Date.now(),url='https://test/api/iphone-capture/'+id;
+ const v={write:write.toString('hex'),run,first:2,last:2,iv:'AAAAAAAAAAAAAAAA',data:'AAAAAAAAAAAAAAAAAAAAAAAA'};
+ const send=()=>iphoneCaptureApi(room,new Request(url,{method:'POST',body:JSON.stringify(v)}),id,now);
+ try{
+  for(let i=0;i<6000;i++)sql.exec('INSERT INTO iphone_capture_v1 VALUES(?,?,?,?,?,?,?)',String(1+Math.floor(i/2000)).repeat(64),run,i,i,v.iv,v.data,now-10000+i);
+  assert.equal((await send()).status,507);
+  sql.exec('DELETE FROM iphone_capture_v1 WHERE channel=? AND first=0','1'.repeat(64));
+  sql.exec('INSERT INTO iphone_capture_v1 VALUES(?,?,?,?,?,?,?)',id,run,1,1,v.iv,v.data,now-1000);
+  assert.equal((await send()).status,200);assert.equal(Number(sql.exec('SELECT COUNT(*) AS n FROM iphone_capture_v1').toArray()[0].n),6000);
+  assert.equal(sql.exec('SELECT first FROM iphone_capture_v1 WHERE channel=?',id).toArray()[0].first,2);
+ }finally{db.close();}
+});
