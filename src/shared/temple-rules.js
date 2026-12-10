@@ -19,7 +19,7 @@ import {publishArtBomb,resizeArtBomb,updateArtBombAppearance,resetPlayerArtworks
 import {addArtwork,artworkDefinitions,artworkPickupReach,validateAppearance,isArtwork22,labelStyleOnly,LABEL_STYLE_BATCH_FIELDS,ARTWORK_MAX_SCALE,ARTWORK_LAYOUT_BOUNDS} from './artwork-library.js';
 import {ECONOMY,ITEMS,SHOP_ITEMS,STARTER_LOADOUT,EQUIPPABLE_SLOTS,attackStats,itemById,shopWeaponVariant,inventoryCapacity,isRetiredHeadgear,shopPrice,shopPriceKey,shopPurchaseVariant,shopResalePrice,registerCustomWings,groundDropRoll,monsterDropRoll,isRestorativeDrop} from './catalog.js';
 import {ARENA_RADIUS,GROUND_DROP_POINTS,MONSTER_SPAWNS,PLATFORMS,PLAYER_SPAWNS,SAFE_ZONE,distance2d,insideArena,insideSafeZone} from './arena.js';
-import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityRaycast,cityStage,cityDamageTier,cityBlocked,cityWallPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
+import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityBlocked,cityWallPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
 import layoutDefaults from '../../temple-artwork-layout.json' with {type:'json'};
 import {applyStatus,tickStatus,effectActive,applyElementalHit} from './combat-status.js';
 import {playerStats,refreshStats,refreshMana,manaCapacity,ultimateManaCost,levelXpRequired} from './player-stats.js';
@@ -2026,7 +2026,7 @@ function preciseBoxContact(box,origin,direction,range,radius=0){
  return distance===null?null:{distance,position:boxSurfacePoint(box,origin.map((v,i)=>v+direction[i]*distance))};
 }
 function nearestBoxContact(boxes,origin,direction,range,radius=0){
- let best=null;for(const box of boxes){const hit=preciseBoxContact(box,origin,direction,best?.distance??range,radius);if(hit&&(!best||hit.distance<best.distance))best=hit;}return best;
+ let best=null;for(const box of boxes){const hit=preciseBoxContact(box,origin,direction,best?.distance??range,radius);if(hit&&(!best||hit.distance<best.distance))best={...hit,box};}return best;
 }
 function areaBoxPoint(area,box,elapsed=Infinity){
  if(!areaTouchesBox(area,box,elapsed))return null;
@@ -2095,8 +2095,8 @@ function sweptBuildingContacts(world,fx,now,a,b,radius,damage,interval=Infinity)
  const delta=b.map((v,i)=>v-a[i]),range=Math.hypot(...delta),direction=range>1e-8?delta.map(v=>v/range):[0,0,1];
  return persistentBuildingContacts(world,fx,now,{origin:a,direction,range,radius},damage,interval);
 }
-// The V035 cast-time structural contact path, with current collision geometry
-// and damage coefficients. Local preview calls it only on disposable copies.
+// Non-house builds retain the V035 cast-time path. Houses use this same damage
+// resolver from their swept contact tick, never from local cast-time prediction.
 function immediateStructureDamage(world,weapon,stats,area,origin,direction,charge,bonus,tuningRatio,now,houseMode='all',due=()=>true,elapsed=Infinity,offset=0,totalRange=stats.range){
  const hitScale=isBalancedStaff(weapon)&&weapon.family==='fire'?1/3:1,structuralPower=stats.damage/hitScale+bonus*.1*tuningRatio;
  const deferredStructures=stats.ultimate&&(weapon.id==='jellybrella'||weapon.id==='goldfish'||weapon.id==='fan'||returningStructureWeapon(weapon));
@@ -2211,7 +2211,15 @@ function cityWeaponHits(world,origin,direction,range,area,damage,now,scatter=fal
   for(const lot of candidates){
    if(!due(lot.id))continue;
    const hit=nearestBoxContact(cityBoxes(lot,world),origin,direction,range,radius);
-   if(hit&&(!target||hit.distance<target.distance))target={lot,...hit,part:'masonry'};
+   if(hit&&(!target||hit.distance<target.distance)){
+    const [x,y,z]=boxLocal(hit.box,hit.position),roof=cityRoofHeightAtHp(lot,world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP);
+    const level=Math.min(lot.floors-1,Math.max(0,Math.floor(y/(lot.height/lot.floors))));
+    const windowIndex=Math.min(2,Math.max(0,Math.round(x/(hit.box.w/4)+1)));
+    const part=Math.abs(y-roof)<1e-6&&y>roof*.66?'sheets-roof':
+     Math.abs(Math.abs(x)-hit.box.w/2)<1e-6?'pillars-'+(x<0?0:1):
+     Math.abs(z-hit.box.d/2)<1e-6&&y>1&&y<roof*.85?'windows-'+level+'-'+windowIndex:'masonry';
+    target={lot,...hit,part};
+   }
    for(const sign of citySignSpecs(lot)){
     if((world.cityDamage?.[lot.id]?.parts?.[sign.id]??SIGN_HP)<=0||(world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0)continue;
     const distance=signRayDistance(lot,sign,origin,direction,range);
@@ -2224,7 +2232,7 @@ function cityWeaponHits(world,origin,direction,range,area,damage,now,scatter=fal
 }
 // Reuse the original damage coefficients only after the rendered trajectory arrives.
 function advancePrimaryHouseContacts(world,fx,weapon,now,prev,next,flight,panBlast,palmStorm){
- const primary=fx.primaryHouse;if(!primary||fx.houseContactResolved||primary.tuningRatio===0)return false;
+ const primary=fx.primaryHouse;if(!primary||fx.houseContactResolved||primary.tuningRatio===0||!(primary.damage+primary.bonus*.1*primary.tuningRatio>0))return false;
  const area=fx.area,seen=fx.houseContactIds??=[],due=key=>!seen.includes(key),fire=fx.channel&&weapon.family==='fire'&&!weapon.exotic;
  let changed=false;
  const resolve=(origin,direction,range,radius,footprint=null,offset=0)=>{
@@ -2945,8 +2953,8 @@ function tickPersistentAttacks(world,actors,now,rng){
       const hp=world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP;
       if(Math.abs(u)>lot.width*.5+fx.radius||Math.abs(v)>lot.depth*.5+fx.radius||
        point[1]<-fx.radius||point[1]>cityRoofHeightAtHp(lot,hp)+fx.radius)continue;
-      citySeen.push(lot.id);
       const hitPoint=nearestBoxContact(cityBoxes(lot,world),point,[0,0,1],0,fx.radius)?.position;if(!hitPoint)continue;
+      citySeen.push(lot.id);
       const impact=damageCityLot(world,lot,'masonry',Math.max(8,Math.round(fx.damage*.5)),now,hitPoint);
       if(impact){
        world.pendingArtworkVisualEvents??=[];
