@@ -57,3 +57,5 @@ jobs:
           const batch=result.batches[0],cipher=Buffer.from(batch.data,'base64'),dec=createDecipheriv('aes-256-gcm',key,Buffer.from(batch.iv,'base64'));dec.setAAD(aad);dec.setAuthTag(cipher.subarray(-16));if(Buffer.concat([dec.update(cipher.subarray(0,-16)),dec.final()]).toString()!==message)throw Error('decryption mismatch');
           console.log('CAPTURE_ROUND_TRIP_OK');
           JS
+
+# Read request V343 2026-12-10 19:13 Taipei
