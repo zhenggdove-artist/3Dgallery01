@@ -349,7 +349,8 @@ export class TempleArena{
     const video=record.type==='video';
     if(preparedOnly&&!hasPreparedNativeMip(this,record.mediaId,base))return;
     if(onlyId&&record.id!==onlyId)return;
-    if(background&&this.failedArtworkMedia.get(record.id)?.mediaId===record.mediaId)return;
+    const priorFailure=this.failedArtworkMedia.get(record.id);
+    if(background&&priorFailure?.mediaId===record.mediaId&&(priorFailure.retries>=1||!priorFailure.retryAt||performance.now()<priorFailure.retryAt))return;
     if(this.artworks.has(record.id)&&this.artworks.get(record.id).userData.record?.mediaId!==record.mediaId){disposeArtworkRoot(this.artworks.get(record.id));this.artworks.delete(record.id);}
     if(this.artworks.has(record.id)){
      const root=this.artworks.get(record.id);
@@ -434,7 +435,7 @@ export class TempleArena{
       pending=lanes[lane].then(load).then(install);
       lanes[lane]=pending.then(()=>{},()=>{});
      }
-     const task=pending.catch(error=>{if(current()&&!preparedOnly)this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:String(error.message||error)});throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
+     const task=pending.catch(error=>{if(current()&&!preparedOnly){const message=String(error.message||error),transient=/timed out|failed to fetch|network error|retirement not confirmed|upload unconfirmed|proxy upload|context interrupted/i.test(message),retries=priorFailure?.mediaId===record.mediaId?(priorFailure.retries||0)+1:0;this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:message,retries,retryAt:transient&&retries<1?performance.now()+3000:0});}throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
      this.customLoads.set(record.id,task);
      // Observe background errors once per task; explicit callers can still await it.
      task.catch(error=>console.warn('Gallery artwork unavailable:',record.title,error));

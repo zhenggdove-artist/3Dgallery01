@@ -407,7 +407,7 @@ export class LargeArtworkUploads{
   if(projected<=retentionLimit)return true;
   // A mandatory visible texture must never be refused, even if the complete
   // visible working set alone exceeds the estimated budget.
-  if(target?.lod){this.pressureDeferrals++;return false;}
+  if(target?.lod){this.pressureDeferrals++;globalThis.templeIphoneDiag?.rare('image-lod-full-budget-deferred',target.texture.id,projected,retentionLimit,decodeReserve);return false;}
   if(target){this.pressureOverages++;globalThis.templeIphoneDiag?.rare('image-gpu-budget-overage',projected,limit);}
   return true;
  }
@@ -523,8 +523,8 @@ export class LargeArtworkUploads{
   if(!mipChecked&&this.useNativeMip(member))return true;
   if(!member.lod&&priority>=2&&member.nativeMipTail?.level>1&&!member.nativeMipPromotionFailed&&member.liveMipDemand?.(1))member.finerMipRequested=true;
   const source=member.texture.source,state=sources.get(source);
-  if(this.ready(member)){member.dormant=false;if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
-  if(source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
+  if(this.ready(member)&&(!member.lod||member.lodFullGeneration===this.generation)){member.dormant=false;if(source.data&&!state.unsafe&&(member.observedGeneration!==this.generation||member.observedVersion!==member.texture.version)){member.observedGeneration=this.generation;member.observedVersion=member.texture.version;this.pending.add(source);}return true;}
+  if(!member.lod&&source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation,queuedAt=globalThis.templeIphoneDiag?this.clock():0;
    const livePriority=()=>{if(member.removed||generation!==this.generation||this.lost)return 0;const rank=liveRank?liveRank():needed()?this.visibility(member):0;if(!rank||this.mipUsable(member))return 0;return rank>=2?VISIBLE_ARTWORK_PRIORITY:rank;};

@@ -110,6 +110,8 @@ jobs:
           npm run start > /tmp/temple-browser-static.log 2>&1 &
       - name: Verify Apple JPEG upload/source residency in Chromium
         run: node tests/v306-jpeg-browser.mjs chromium
+      - name: Verify oversized artwork preparation and alpha
+        run: node tests/v340-artwork-fit-browser.mjs chromium
       - name: Verify actual off-thread video frames and full-resolution WebGL uploads
         run: node tests/v168-video-worker-browser.mjs
       - name: Verify terrain editor controls and live WebGL uniforms
@@ -183,6 +185,8 @@ jobs:
           cat /tmp/temple-safari-worker.log; exit 1
       - name: Verify Apple JPEG upload/source residency in WebKit
         run: node tests/v306-jpeg-browser.mjs webkit
+      - name: Verify oversized artwork preparation and alpha on WebKit
+        run: node tests/v340-artwork-fit-browser.mjs webkit
       - name: Verify V316 static rubble pixel parity on WebKit
         run: node tests/v316-rubble-browser.mjs webkit
       - name: Verify actual WebKit 3D graffiti tile uploads and pixel replay
