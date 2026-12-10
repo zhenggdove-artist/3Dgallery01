@@ -17,6 +17,15 @@ try{
  const nativeSourcePath=join(dir,'native.mp4');
  execFileSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=320x180:rate=24:duration=2','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',nativeSourcePath]);
  const nativeSource=readFileSync(nativeSourcePath);
+ const audioSource=join(dir,'native-audio.mov');
+ execFileSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=320x180:rate=24:duration=2','-f','lavfi','-i','sine=frequency=440:duration=2','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-b:a','64000','-movflags','+faststart',audioSource]);
+ const pcmSource=join(dir,'native-pcm.mov');
+ execFileSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=320x180:rate=24:duration=2','-f','lavfi','-i','sine=frequency=440:duration=2','-c:v','libx264','-pix_fmt','yuv420p','-c:a','pcm_s16le',pcmSource]);
+ // A valid H.264 + AAC source over the *real* player cap, not a remux-only
+ // fixture. CBR filler makes its input size deterministic without random pixels.
+ const nativeLargePath=join(dir,'native-large.mov');
+ execFileSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=640x360:rate=24:duration=6','-f','lavfi','-i','sine=frequency=440:duration=6','-c:v','libx264','-pix_fmt','yuv420p','-b:v','14000k','-minrate','14000k','-maxrate','14000k','-bufsize','14000k','-x264-params','nal-hrd=cbr','-threads','1','-c:a','aac','-b:a','64000','-movflags','+faststart',nativeLargePath]);
+ const nativeLarge=readFileSync(nativeLargePath);assert.ok(nativeLarge.length>8388608&&nativeLarge.length<128*1024*1024);
  const largeSource=readFileSync(large);assert.ok(largeSource.length>8*1024*1024&&largeSource.length<128*1024*1024);
  const engine=process.argv[2]==='webkit'?webkit:chromium;
  browser=await engine.launch(engine===chromium?{channel:'chrome',headless:true}:{headless:true});
@@ -24,6 +33,9 @@ try{
  await page.route('**/v341-test-source.mov',route=>route.fulfill({body:source,contentType:'video/quicktime'}));
  await page.route('**/v341-large-source.mov',route=>route.fulfill({body:largeSource,contentType:'video/quicktime'}));
  await page.route('**/v343-native-source.mp4',route=>route.fulfill({body:nativeSource,contentType:'video/mp4'}));
+ await page.route('**/v344-native-aac.mov',r=>r.fulfill({body:readFileSync(audioSource),contentType:'video/quicktime'}));
+ await page.route('**/v344-native-pcm.mov',r=>r.fulfill({body:readFileSync(pcmSource),contentType:'video/quicktime'}));
+ await page.route('**/v344-native-large.mov',r=>r.fulfill({body:nativeLarge,contentType:'video/quicktime'}));
  await page.goto('http://127.0.0.1:8000');
  let coreRequests=0;page.on('request',r=>{if(r.url().includes('@ffmpeg/core@'))coreRequests++;});
  const same=await page.evaluate(async()=>{
@@ -55,5 +67,35 @@ try{
  assert.ok(big.before>8388608&&big.after>0&&big.after<8388608);assert.equal(big.type,'video/mp4');console.log('V341 default player 8 MiB automatic conversion PASS',big);
  const native=await page.evaluate(async()=>{const {preferNativeVideoTranscode,transcodeArtworkVideo}=await import('/src/artwork-upload.js');const mobile=preferNativeVideoTranscode({userAgent:'iPhone',platform:'iPhone',maxTouchPoints:5})&&preferNativeVideoTranscode({userAgent:'Macintosh',platform:'MacIntel',maxTouchPoints:5})&&!preferNativeVideoTranscode({userAgent:'Desktop',platform:'MacIntel',maxTouchPoints:0});const file=await(await fetch('/v343-native-source.mp4')).blob();const capable=typeof VideoEncoder==='function'&&typeof VideoDecoder==='function'&&(await VideoEncoder.isConfigSupported({codec:'avc1.42001f',width:320,height:180,bitrate:300000,framerate:24})).supported;if(!capable)return {mobile,capable};const events=[];const blob=await transcodeArtworkVideo(file,8388608,p=>events.push(p),{native:true});const {validateArtworkBytes}=await import('/src/shared/artwork-media-format.js');validateArtworkBytes(new Uint8Array(await blob.arrayBuffer()),blob.type);return {mobile,capable,type:blob.type,size:blob.size,events};});
  assert.equal(native.mobile,true);if(native.capable){assert.equal(native.type,'video/mp4');assert.ok(native.size>0&&native.size<8388608);assert.ok(native.events.some(e=>e.stage==='encode'));console.log('V343 native worker PASS',native.size);}else console.log('V343 native codec unavailable on CI engine; device test required');
+ if(native.capable){for(const name of ['aac','pcm']){const result=await page.evaluate(async name=>{const {transcodeArtworkVideo}=await import('/src/artwork-upload.js');const input=await(await fetch('/v344-native-'+name+'.mov')).blob();const blob=await transcodeArtworkVideo(input,8388608,undefined,{native:true});return {size:blob.size,bytes:Array.from(new Uint8Array(await blob.arrayBuffer()))};},name);assert.ok(result.size>0&&result.size<8388608);writeFileSync(dst,Buffer.from(result.bytes));const info=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',dst],{encoding:'utf8'}));assert.equal(info.streams.find(s=>s.codec_type==='video').codec_name,'h264');assert.equal(info.streams.find(s=>s.codec_type==='audio').codec_name,'aac');assert.ok(Math.abs(Number(info.format.duration)-2)<.2);console.log('V344 native audio preserved PASS',name,result.size);}}
+ if(native.capable){
+  const compressed=await page.evaluate(async()=>{
+   const {prepareArtwork}=await import('/src/artwork-upload.js');
+   const {createArtworkUploadProgress}=await import('/src/artwork-upload-progress.js');
+   const input=await(await fetch('/v344-native-large.mov')).blob(),events=[];
+   const original=Object.getOwnPropertyDescriptor(navigator,'userAgent');
+   Object.defineProperty(navigator,'userAgent',{configurable:true,value:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)'});
+   let failure=false;
+   const indicator=createArtworkUploadProgress('en');
+   try{
+    // A rejected file must not retain the worker/lock and prevent next upload.
+    try{await prepareArtwork([new File([new Uint8Array(4096)],'invalid.mov',{type:'video/quicktime'})]);}catch{failure=true;}
+    const {blob}=await prepareArtwork([new File([input],'large.mov',{type:'video/quicktime'})],{onProgress:p=>{indicator.update(p);events.push({...p});}});
+    const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';
+    for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384));
+    return {failure,before:input.size,after:blob.size,type:blob.type,base64:btoa(binary),events};
+   }finally{indicator.close();if(original)Object.defineProperty(navigator,'userAgent',original);else delete navigator.userAgent;}
+  });
+  assert.equal(compressed.failure,true);assert.equal(await page.locator('#artwork-upload-progress').count(),0);
+  assert.ok(compressed.before>8388608&&compressed.after>0&&compressed.after<8388608);
+  assert.equal(compressed.type,'video/mp4');assert.ok(compressed.events.some(e=>e.stage==='encode'&&e.percent>0));assert.ok(compressed.events.some(e=>e.stage==='check-video'));
+  writeFileSync(dst,Buffer.from(compressed.base64,'base64'));
+  const info=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',dst],{encoding:'utf8'}));
+  assert.equal(info.streams.find(s=>s.codec_type==='video').codec_name,'h264');assert.equal(info.streams.find(s=>s.codec_type==='audio').codec_name,'aac');
+  assert.ok(Math.abs(Number(info.format.duration)-6)<.2);
+  assert.equal(info.streams.find(s=>s.codec_type==='video').width,640);assert.equal(info.streams.find(s=>s.codec_type==='video').height,360);
+  execFileSync('ffmpeg',['-v','error','-xerror','-i',dst,'-f','null','-']);
+  console.log('V344 native over-8MiB preparation and recovery PASS',{before:compressed.before,after:compressed.after,duration:info.format.duration});
+ }
  console.log('V341 real MOV with PCM audio to bounded MP4 PASS',{before:source.length,after:result.size,duration:info.format.duration,engine:process.argv[2]});
 }finally{await browser?.close();rmSync(dir,{recursive:true,force:true});}

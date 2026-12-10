@@ -37,15 +37,15 @@ export async function transcodeArtworkVideo(file,maxBytes,onProgress,{native=pre
  try{
   globalThis.templeIphoneDiag?.mark('art-upload-video-start',file.size,maxBytes,Number(native));
   const url=new URL(native?'./artwork-video-native-worker.js':'./artwork-video-transcode-worker.js',import.meta.url);url.search=new URL(import.meta.url).search;
-  worker=native?new Worker(url,{type:'module'}):new Worker(url);
+  worker=new Worker(url);
   onProgress?.({stage:'converter'});
   return await new Promise((resolve,reject)=>{
-   let done=false;const finish=(error,blob)=>{if(done)return;done=true;clearTimeout(timer);globalThis.removeEventListener('pagehide',cancel);worker.onmessage=worker.onerror=worker.onmessageerror=null;worker.terminate();if(error)reject(error);else resolve(blob);};
+   let done=false;const finish=(error,blob)=>{if(done)return;done=true;clearTimeout(timer);globalThis.removeEventListener('pagehide',cancel);worker.onmessage=worker.onerror=worker.onmessageerror=null;if(error)reject(error);else resolve(blob);};
    const cancel=()=>finish(Error('Video conversion cancelled.'));
    const timer=setTimeout(()=>finish(Error('Video conversion exceeded the safe time limit. No partial video was uploaded.')),300000);
    globalThis.addEventListener('pagehide',cancel,{once:true});
    worker.onmessage=({data})=>{
-    if(data?.progress){const p=data.progress;if(['probe','encode','check-video'].includes(p.stage)){onProgress?.(p);const diag=globalThis.templeIphoneDiag;if(p.stage==='encode'){if(p.percent===0)diag?.mark('art-upload-encode-start',p.attempt||1,p.width||0,p.height||0);else diag?.rare('art-upload-encode-progress',p.attempt||1,p.percent,p.bytes||0);}else diag?.mark('art-upload-'+p.stage,p.width||0,p.height||0,p.durationMs||0);}return;}
+    if(data?.progress){const p=data.progress;if(p.stage==='codec'){globalThis.templeIphoneDiag?.mark('art-upload-codec',p.videoCodec,p.audioCodec,p.hasAudio);return;}if(p.stage==='codec-rejected'){globalThis.templeIphoneDiag?.mark('art-upload-codec-rejected',p.videoReason,p.audioReason,p.attempt);return;}if(['probe','encode','check-video'].includes(p.stage)){onProgress?.(p);const diag=globalThis.templeIphoneDiag;if(p.stage==='encode'){if(p.percent===0)diag?.mark('art-upload-encode-start',p.attempt||1,p.width||0,p.height||0);else diag?.rare('art-upload-encode-progress',p.attempt||1,p.percent,p.bytes||0);}else diag?.mark('art-upload-'+p.stage,p.width||0,p.height||0,p.durationMs||0);}return;}
     if(data?.error){globalThis.templeIphoneDiag?.mark('art-upload-converter-error',Number(native));finish(Error(data.error));return;}
     const blob=data?.blob;
     if(!(blob instanceof Blob)||blob.type!=='video/mp4'||!blob.size||blob.size>=maxBytes){finish(Error('Video conversion did not produce a complete file within the upload limit.'));return;}
