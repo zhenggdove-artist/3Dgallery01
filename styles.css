@@ -48,3 +48,15 @@ input,textarea,select,[contenteditable="true"]{
   -webkit-user-select:text!important;user-select:text!important;
   -webkit-touch-callout:default!important;
 }
+
+/* Upload-only nonblocking indicator above the existing panel; removed on settle. */
+#artwork-upload-progress{position:fixed;z-index:85;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(270px,calc(100vw - 24px));box-sizing:border-box;padding:8px 10px;background:#11150ef5;border:1px solid var(--line);color:#fff;font:12px/1.35 monospace;pointer-events:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px}
+.artwork-upload-progress-label{grid-column:1/-1;overflow-wrap:anywhere}
+.artwork-upload-progress-track{height:5px;align-self:center;background:#342d25;overflow:hidden}
+.artwork-upload-progress-fill{height:100%;width:100%;background:var(--gold,#d8c99a);transform-origin:left;transform:scaleX(var(--upload-progress,0))}
+.artwork-upload-progress-count{min-width:0;font-variant-numeric:tabular-nums}
+#artwork-upload-progress.indeterminate .artwork-upload-progress-track{grid-column:1/-1}
+#artwork-upload-progress.indeterminate .artwork-upload-progress-count{display:none}
+#artwork-upload-progress.indeterminate .artwork-upload-progress-fill{width:30%;animation:artwork-upload-busy 1.25s linear infinite}
+@keyframes artwork-upload-busy{from{transform:translateX(-100%)}to{transform:translateX(333%)}}
+@media(prefers-reduced-motion:reduce){#artwork-upload-progress.indeterminate .artwork-upload-progress-fill{animation:none;transform:translateX(116%)}}

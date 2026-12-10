@@ -32,3 +32,5 @@ Regression commands:
 
 Browser tests use local static :8000 and Worker :8788. Upload tests create
 test artworks only in that local database, never the production gallery.
+
+Player and GM upload operations show a temporary stage indicator from validation through saved-file verification. Video encoding shows the current attempt's measured progress when available; unknown-duration stages remain indeterminate. The indicator is removed on success or failure, and no upload timers or renderer loops are added.
