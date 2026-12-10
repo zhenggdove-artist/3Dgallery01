@@ -1526,7 +1526,7 @@ function update(dt,time,movementDt=dt,animationDt=dt){
    if(!attackHeld||!isChannelStaff(heldItem)||heldItem.id!==staffChannel.weapon||!controller.enabled){
     const pending=staffChannelPromise,acknowledged=staffChannel.ready;staffChannel=null;++staffChannelSerial;
     void requestStaffChannelStop(acknowledged,pending,()=>sendAction('attack',{phase:'channel-stop'}));
-   }else if(staffChannel.ready&&!staffChannelBusy&&performance.now()-staffChannelShotAt>=channelInterval(heldItem)+45){
+   }else if(staffChannel.ready&&!staffChannelBusy&&performance.now()-staffChannelShotAt>=channelInterval(heldItem)+(heldItem.family==='fire'&&!heldItem.exotic?9:45)){
     const cost=weaponManaQuote(world,equippedItem(world.profile,itemById(heldItem.id)||heldItem),world.profile?.fusion?.[heldItem.id]).pulse;
     if(Number(world?.profile?.mana)+1e-6<cost){staffChannel=null;attackHeld=false;chargeStarted=null;arena.presentation.vfx.stopChannel(localRoot);ui.toast('NOT ENOUGH MANA');void sendAction('attack',{phase:'channel-stop'});}
     else{

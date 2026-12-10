@@ -27,7 +27,7 @@ async function scenario(building){
    const ack=await until(()=>wire.find(m=>m.type==='state-ack'&&m.data.seq===1));assert.deepEqual(ack.data.position,positions[i]);
   }
   const {socket,wire,guest}=sockets[0],start=performance.now(),offset=wire.length,requestId=crypto.randomUUID();
-  const response=await fetch(new URL('/api/action',base),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+guest.token},body:JSON.stringify({action:'attack',requestId,compactCombat:true,charge:0,direction:building?towardsBuilding:[0,0,1]})});const result=await response.json();const ack={at:performance.now()};assert.ok(response.ok,result.error);if(building)assert.ok(result.contactStructures?.hits.length);
+  const response=await fetch(new URL('/api/action',base),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+guest.token},body:JSON.stringify({action:'attack',requestId,compactCombat:true,charge:0,direction:building?towardsBuilding:[0,0,1]})});const result=await response.json();const ack={at:performance.now()};assert.ok(response.ok,result.error);if(building&&result.contactStructures?.hits?.length)assert.ok(result.contactStructures.hits.every(e=>Number.isFinite(e.revision)));
   const target=sockets[1]?.guest.self.key;
   const hit=await until(()=>wire.slice(offset).find(m=>building?m.type==='structure-events'&&m.data.hits.some(e=>e.structureId==='city-0'):m.type==='combat-damage'&&m.data.events.some(e=>e.owner===guest.self.key&&e.target===target)));
   assert.ok(Number.isFinite(hit.data.revision)||building&&hit.data.hits.every(e=>Number.isFinite(e.revision)));

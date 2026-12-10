@@ -10,7 +10,7 @@ test('native sustained elements have ordered base hits and mana budgets at all f
  for(let tier=1;tier<=5;tier++){
   const items=['ember','storm','prism','nova','tide'].map(id=>itemById(id+'-'+tier));
   const balance=items.map(sustainedSpellBalance);
-  for(const [i,b] of balance.entries())assert.ok(Math.abs(b.hit*weaponQuality(items[i]).damage*1000/[1000,1500,250,500,200][i]-[30,28,26,24,22][i]*weaponQuality(items[i]).damage/1.26)<.00001);
+  for(const [i,b] of balance.entries())assert.ok(Math.abs(b.hit*weaponQuality(items[i]).damage*1000/[200,1500,250,500,200][i]-[50,28,26,24,22][i]*weaponQuality(items[i]).damage/1.26)<.00001);
   assert.deepEqual(balance.map(b=>b.mpPerSecond),[20,13,10,13,7]);
   for(const [i,item] of items.entries()){
    const q=weaponManaQuote(null,item);

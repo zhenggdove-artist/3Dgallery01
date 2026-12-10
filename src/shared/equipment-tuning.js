@@ -47,6 +47,15 @@ export function migrateStaffBalance(world){
  }
  world.staffBalanceV150=true;
 }
+export function migrateEmberCadence(world){
+ if(world.emberCadenceV347)return;
+ const overrides=world.equipmentTuning??={};
+ for(const item of ITEMS.filter(i=>isBalancedStaff(i)&&i.family==='fire')){
+  const key=shopPriceKey(tuningVariant(item.id,item.tier)||item),prior=overrides[key];if(!prior)continue;
+  for(const [field,scale] of [['damage',1/3],['ultimateDamage',5/3],['cooldown',1/5]])if(Number.isFinite(prior[field]))prior[field]*=scale;
+ }
+ world.emberCadenceV347=true;
+}
 function authoredDamageField(item,ultimate){
  if(isBalancedStaff(item))return ultimate&&item.family!=='ice'?staffBaseDps(item):staffBaseDamage(item,ultimate);
  return attackStats(item,ultimate?1:0).damage;
@@ -57,7 +66,7 @@ export function tuningFields(item,world){
  if(item.slot==='weapon'){
   const a=attackStats(item,0),b=attackStats(item,1);
   if(item.id==='black-cat')return [f('damage','普通攻擊基礎傷害',a.damage,0,100000),f('cooldown','普攻冷卻 (ms)',item.cooldown||800,70,4000,1),one('rangeScale','射程倍率')];
-  const staff=isBalancedStaff(item),fields=[f('damage',staff?'普通攻擊基礎 HP／次':'普通攻擊基礎傷害',authoredDamageField(item,false),0,100000),f('ultimateDamage',staff?(item.family==='ice'?'大絕基礎 HP／次':'大絕基礎 DPS（單一目標）'):'大絕基礎傷害',authoredDamageField(item,true),0,100000),f('manaCost','大絕單次魔力消耗 (MP)',weaponManaQuote(world,item).initial,0,10000,1),f('cooldown','普攻冷卻 (ms)',item.cooldown||800,70,4000,1),f('chargeMs','蓄力時間 (ms)',item.chargeMs||1500,100,60000,1),one('rangeScale','射程倍率'),one('radiusScale','技能範圍倍率'),one('effectPower','特殊效果強度倍率'),one('effectDuration','特殊效果持續時間倍率')];
+  const staff=isBalancedStaff(item),fields=[f('damage',staff?'普通攻擊基礎 HP／次':'普通攻擊基礎傷害',authoredDamageField(item,false),0,100000),f('ultimateDamage',staff?(item.family==='ice'?'大絕基礎 HP／次':'大絕基礎 DPS（單一目標）'):'大絕基礎傷害',authoredDamageField(item,true),0,100000),f('manaCost','大絕單次魔力消耗 (MP)',weaponManaQuote(world,item).initial,0,10000,1),f('cooldown','普攻冷卻 (ms)',item.cooldown||800,staff&&item.family==='fire'?14:70,4000,1),f('chargeMs','蓄力時間 (ms)',item.chargeMs||1500,100,60000,1),one('rangeScale','射程倍率'),one('radiusScale','技能範圍倍率'),one('effectPower','特殊效果強度倍率'),one('effectDuration','特殊效果持續時間倍率')];
   if(staff&&item.family!=='ice'){const balance=sustainedSpellBalance(item),initial=equipmentTuning(world,item).manaCost??balance.initial;fields.push(f('channelManaPerSecond','持續施法每秒消耗 MP',balance.mpPerSecond*initial/balance.initial,0,10000));}
   if(item.family==='petal'&&!item.exotic)fields.push(f('healPerSecond','花冠每秒回血',defaults.healPerSecond,0,100));
   if(/^whip-/.test(item.id))fields.push(f('pullSpeed','牽引速度 (m/s)',4.32,0,50));

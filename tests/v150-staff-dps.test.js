@@ -6,7 +6,7 @@ import {tuningFields,tuningVariant,equipmentTuning,weaponManaQuote,bloomHealRate
 import {createInitialWorld,ensureProfile,applyAction,tickBloomChannelHeal,advanceCombatContacts} from '../src/shared/temple-rules.js';
 import {playerStats} from '../src/shared/player-stats.js';
 import {pvpShotDamage} from '../src/shared/combat-balance.js';
-const families=['ember','storm','prism','nova','tide','bloom'],expected=[30,28,26,24,22,20],interval=[1000,1500,250,500,200,1650];
+const families=['ember','storm','prism','nova','tide','bloom'],expected=[50,28,26,24,22,20],interval=[200,1500,250,500,200,1650];
 const near=(a,b,t=.005)=>assert.ok(Math.abs(a-b)<t,a+' != '+b);
 test('blue native staffs produce ordered direct DPS across actual contact and normal cooldowns',()=>{
  for(let i=0;i<families.length;i++){
@@ -29,14 +29,14 @@ test('authoritative combat, linked GM damage and mana tuning, healing at five gr
  const first=fire(T+1000);assert.ok(first);
  near(first.damage,staffBaseDamage(item)*playerStats(world,p,T+1000).attack);
  const fields=tuningFields(item);
- assert.ok(!action(T+2000,{action:'gm-equipment-tuning',itemId:item.id,qualityTier:3,values:{damage:fields.find(x=>x.key==='damage').value*2,ultimateDamage:60,channelManaPerSecond:11}}).error);
+ assert.ok(!action(T+2000,{action:'gm-equipment-tuning',itemId:item.id,qualityTier:3,values:{damage:fields.find(x=>x.key==='damage').value*2,ultimateDamage:100,channelManaPerSecond:11}}).error);
  near(fire(T+4000).damage,first.damage*2);
  near(equipmentTuning(world,tuningVariant('ember-5',5)).ultimateDamage,staffBaseDps(itemById('ember-5'))*2);
  near(weaponManaQuote(world,item).pulse,11*channelInterval(item)/1000);
  const charge=T+6000;assert.ok(action(charge,{action:'attack',phase:'charge'}).charging);
  const at=charge+item.chargeMs+100;
  const pulse=action(at,{action:'attack',phase:'channel',startChannelV089:true,direction:[0,0,1],charge:1});
- assert.ok(pulse.attackEvent,pulse.error);near(pulse.attackEvent.damage,60*playerStats(world,p,at).attack);
+ assert.ok(pulse.attackEvent,pulse.error);near(pulse.attackEvent.damage,20*playerStats(world,p,at).attack);
  assert.equal(action(at+1,{action:'attack',phase:'channel-stop'}).channeling,false);
  for(let grade=1;grade<=5;grade++){
   const id='bloom-'+grade;p.equipment.weapon=id;p.channelWeapon=id;p.channelStartedAt=at;p.lastChannelPulseAt=at+1000;p.lastBloomHealAt=at;p.hp=50;p.deadUntil=0;
@@ -66,3 +66,5 @@ test('ordinary staff projectiles debit server monster HP and GM zero disables th
  const zero=act(T+3000,{action:'attack',direction:[0,0,1],charge:0});assert.ok(zero.attackEvent);assert.equal(zero.attackEvent.damage,0);
  advanceCombatContacts(world,[actor],T+3240,()=>.99);assert.equal(world.monster.hp,previous);
 });
+
+test('Ember cadence is fivefold at every grade; other staffs retain their cadence',()=>{for(let grade=1;grade<=5;grade++){const item=itemById('ember-'+grade),old=1000-(grade-1)*35;near(item.cooldown,old/5);near(channelInterval(item),old/5);near(staffBaseDamage(item,false),30*weaponQuality(item).damage/1.26*old/3000);near(staffBaseDamage(item,true),10*weaponQuality(item).damage/1.26);}near(itemById('storm-3').cooldown,630);});
