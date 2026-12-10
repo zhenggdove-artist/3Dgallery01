@@ -8,7 +8,7 @@ on:
         default: '0'
         type: string
   push:
-    branches: [main]
+    branches: [main, diagnostic-reader]
     paths:
       - '.github/workflows/iphone-capture-read.yml'
 permissions:
@@ -44,6 +44,7 @@ jobs:
           for(const row of result.batches)console.log('CAPTURE_BATCH '+JSON.stringify(row));
           JS
       - name: Verify deployed encrypted round trip with synthetic data
+        if: github.ref != 'refs/heads/diagnostic-reader'
         run: |
           node --input-type=module - <<'JS'
           import {randomBytes,createHash,createCipheriv,createDecipheriv} from 'node:crypto';
