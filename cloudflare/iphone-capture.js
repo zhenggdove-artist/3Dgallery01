@@ -5,6 +5,7 @@ const toHex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).j
 export function initializeIphoneCapture(sql){
  sql.exec('CREATE TABLE IF NOT EXISTS iphone_capture_v1 (channel TEXT NOT NULL,run TEXT NOT NULL,first INTEGER NOT NULL,last INTEGER NOT NULL,iv TEXT NOT NULL,data TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(channel,run,first))');
  sql.exec('CREATE INDEX IF NOT EXISTS iphone_capture_updated ON iphone_capture_v1(updated)');
+ sql.exec('CREATE INDEX IF NOT EXISTS iphone_capture_channel_updated ON iphone_capture_v1(channel,updated,run,first)');
 }
 export async function iphoneCaptureApi(room,request,id,now=Date.now()){
  if(!validHex(id,64))return json({error:'Invalid channel'},404);
@@ -28,11 +29,19 @@ export async function iphoneCaptureApi(room,request,id,now=Date.now()){
   const proof=toHex(await crypto.subtle.digest('SHA-256',Uint8Array.from(write.match(/../g),v=>parseInt(v,16))));if(proof!==id)return json({error:'Invalid writer'},403);
   // Only a valid writer can consume the per-channel allowance.
   if(!room.consumeRate('iphone-capture:'+id,75,60000))return json({error:'Channel rate limit'},429);
+  sql.exec('DELETE FROM iphone_capture_v1 WHERE updated<?',now-TTL);
   const old=sql.exec('SELECT last FROM iphone_capture_v1 WHERE channel=? AND run=? AND first=?',id,run,first).toArray()[0];
   if(old&&old.last>=last)return json({ok:true,last});
-  sql.exec('DELETE FROM iphone_capture_v1 WHERE updated<?',now-TTL);
-  if(!old&&Number(sql.exec('SELECT COUNT(*) AS n FROM iphone_capture_v1 WHERE channel=?',id).toArray()[0].n)>=MAX_BATCHES)return json({error:'Channel capacity reached'},507);
-  if(!old&&Number(sql.exec('SELECT COUNT(*) AS n FROM iphone_capture_v1').toArray()[0].n)>=GLOBAL_BATCHES)return json({error:'Capture capacity reached'},507);
+  // A full channel must never reject its own new crash breadcrumbs for 48h.
+  // Rotate oldest batches of this authenticated channel only. Never evict
+  // another user's channel, and retain the existing global/TTL limits.
+  if(!old){
+   const own=Number(sql.exec('SELECT COUNT(*) AS n FROM iphone_capture_v1 WHERE channel=?',id).toArray()[0].n);
+   const total=Number(sql.exec('SELECT COUNT(*) AS n FROM iphone_capture_v1').toArray()[0].n);
+   const retire=Math.max(0,own-MAX_BATCHES+1,total-GLOBAL_BATCHES+1);
+   if(retire>own)return json({error:'Capture capacity reached'},507);
+   if(retire)sql.exec('DELETE FROM iphone_capture_v1 WHERE rowid IN (SELECT rowid FROM iphone_capture_v1 WHERE channel=? ORDER BY updated ASC,run ASC,first ASC LIMIT ?)',id,retire);
+  }
   sql.exec('INSERT INTO iphone_capture_v1 VALUES(?,?,?,?,?,?,?) ON CONFLICT(channel,run,first) DO UPDATE SET last=excluded.last,iv=excluded.iv,data=excluded.data,updated=excluded.updated',id,run,first,last,iv,data,now);
   return json({ok:true,last});
  }catch{return json({error:'Invalid batch'},400);}
