@@ -258,21 +258,23 @@ try{
  assert.ok(equipPixels.visible>100&&equipPixels.meshes>0&&equipPixels.bones>0,
   'EQUIP must render an actual 3D A-pose model, not blank alt-text: '+JSON.stringify(equipPixels));
  await page.screenshot({path:output+'/equip-3d-paper-doll.png'});
- // V259: weapon range tabs are children of Weapons, just like SHOP.
- // Validate both collapsed and expanded states; do not skip the inventory check.
+ // V339: one flat Weapons tab, with no secondary range categories.
  for(const type of ['near','mid','far'])assert.equal(await page.locator('[data-category="'+type+'"]').count(),0,'EQUIP must hide '+type);
  await page.locator('[data-category="weapons"]').click();
- for(const type of ['near','mid','far'])assert.equal(await page.locator('[data-category="'+type+'"]').count(),1,'Weapons must expose '+type);
  assert.equal(await page.locator('[data-category="weapons"]').getAttribute('aria-pressed'),'true');
- await page.locator('[data-category="far"]').click();
- assert.equal(await page.locator('[data-category="far"]').getAttribute('aria-pressed'),'true');
+ for(const type of ['near','mid','far'])assert.equal(await page.locator('[data-category="'+type+'"]').count(),0,'Weapons must not expose '+type);
+ const weaponList=await page.evaluate(()=>{
+  const catalog=new Map(templeTest.items.map(i=>[i.id,i]));
+  const expected=[...new Set(templeTest.ui.world.profile.inventory.filter(id=>catalog.get(id)?.slot==='weapon'))].sort();
+  const actual=[...new Set([...document.querySelectorAll('#bag-items [data-bag-item]')].map(e=>e.dataset.bagItem))].sort();
+  return {expected,actual};
+ });
+ assert.deepEqual(weaponList.actual,weaponList.expected,'Weapons must contain every owned weapon and no other equipment');
  await page.locator('[data-category="all"]').click();
- for(const type of ['near','mid','far'])assert.equal(await page.locator('[data-category="'+type+'"]').count(),0,'Items must hide '+type);
  await page.locator('[data-category="weapons"]').click();
- assert.equal(await page.locator('[data-category="far"]').getAttribute('aria-pressed'),'true','Weapons remembers the previous range');
- await page.locator('[data-category="near"]').click();
- await page.waitForTimeout(400);
- assert.ok(await page.locator('#bag-items [data-bag-item="saber-2"]').count()>0,'The current green starter saber must appear in close-range weapons');
+ assert.equal(await page.locator('[data-category="weapons"]').getAttribute('aria-pressed'),'true');
+ for(const type of ['near','mid','far'])assert.equal(await page.locator('[data-category="'+type+'"]').count(),0,'Returning to Weapons must not expose '+type);
+ assert.ok(await page.locator('#bag-items [data-bag-item="saber-2"]').count()>0,'The current green starter saber must appear in Weapons');
  await page.screenshot({path:output+'/weapons.png'});
  await page.locator('#panel-close').click();
  // Browser geometry regression: blue-heart shield stat never overlaps HP, wallet or LV.

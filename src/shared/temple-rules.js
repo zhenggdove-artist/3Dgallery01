@@ -969,7 +969,7 @@ function throwArtwork(world,profile,actor,body,context,now){
   world.pendingArtworkFlights??=[];
   world.pendingArtworkFlights.push({
    event,landing:{time:landing.time,position:[...landing.position]},bombSize,
-   lastAt:now,hitActors:[],hitMonsters:[],hitStructures:[],hitCity:[]
+   lastAt:now,hubCast:insideSafeZone(actor.position),hitActors:[],hitMonsters:[],hitStructures:[],hitCity:[]
   });
   if(world.pendingArtworkFlights.length>20)world.pendingArtworkFlights.splice(0,world.pendingArtworkFlights.length-20);
   return {throwEvent:event};
@@ -1343,6 +1343,7 @@ function attack(world,profile,actor,body,context,now){
   if(channel){profile.manaChannelPaid=true;profile.channelManaPulseCost=quote.pulse;profile.channelManaNextAt=now+channelInterval(weapon);}
   profile.lastAttackAt=now;if(channel)profile.lastChannelPulseAt=now;
   if(!channel)profile.chargeStartedAt=0;
+  const hubCast=insideSafeZone(actor.position);
   const origin=castOrigin,combo=stats.ultimate?6:now-(profile.lastComboAt||0)<1200?((profile.combo||0)+1)%6:0;
   const attackPower=playerStats(world,profile,now).attack;
   stats.damage=+(stats.damage*attackPower*.1).toFixed(3);profile.combo=combo;profile.lastComboAt=now;
@@ -1402,7 +1403,7 @@ function attack(world,profile,actor,body,context,now){
     const duration=waveVortex?VORTEX_FLIGHT_MS:swimmingFish?Math.round(GOLDFISH_SWIM_MS*quality.duration):returningGiraffe?2300:Math.round((1400+quality.tier*850)*quality.duration);
     const attackId=id();persistentAttackId=attackId;
     world.persistentAttacks.push({
-      id:attackId,kind:waveVortex?'vortex':swimmingFish?'goldfish':returningGiraffe?'giraffe':'fan',owner:actor.key,
+      id:attackId,hubCast,kind:waveVortex?'vortex':swimmingFish?'goldfish':returningGiraffe?'giraffe':'fan',owner:actor.key,
       origin:[...goldfishOrigin],direction:[...goldfishDirection],launchDirection:[...goldfishDirection],range:stats.range,position:[...goldfishOrigin],travelled:0,hitTimes:{},
       damage:stats.damage+bonus*.1*tuningRatio,pvpDamage,pvpCapScale,goldfishPowerScale,gmTuning:tuning,damageRatio:tuningRatio,radius:stats.radius,tier:quality.tier, // already quality-adjusted and 60%-sized, exactly as the warning
       createdAt:now,lastAt:now,expiresAt:now+duration,channel:!!channel,
@@ -1423,7 +1424,7 @@ function attack(world,profile,actor,body,context,now){
     world.persistentAttacks??=[];
      if(fireStream)world.persistentAttacks=world.persistentAttacks.filter(fx=>!(fx.channel&&!fx.echo&&fx.owner===actor.key&&fx.weapon===weapon.id));
     world.persistentAttacks.push({
-      id:id(),kind:'projectile',owner:actor.key,weapon:weapon.id,
+      id:id(),hubCast,kind:'projectile',owner:actor.key,weapon:weapon.id,
       origin:[...origin],direction:[...direction],range:stats.range,
       radius:stats.radius,area,damage:stats.damage+bonus*.1*tuningRatio*(weapon.id==='jellybrella'?.5:1),pvpDamage,pvpCapScale,shotgunPowerScale,gmTuning:tuning,damageRatio:tuningRatio*materialRatio,charge,critChance:weapon.critChance,
       qualityDuration:quality.duration,qualityScale:quality.visual,tier:quality.tier,channel,iceGround,
@@ -1467,7 +1468,7 @@ function attack(world,profile,actor,body,context,now){
        const echoId=id(),echoDamage=+(Math.min(full.damage*echoScale,weapon.id==='black-cat'?32:Infinity)*attackPower).toFixed(3);
        const echoPvP=+(Math.min(pvpShotDamage(source,full,sourceQuality)*echoRatio*echoScale,weapon.id==='black-cat'?3.5:Infinity)*attackPower).toFixed(3);
       const secondaryPellets=source.pattern==='scatter'?calicoPellets(direction,true,now):null;
-      world.persistentAttacks.push({id:echoId,kind:exotic||'projectile',echo:true,fusionSlot,channel:echoChannel,owner:actor.key,weapon:source.id,
+      world.persistentAttacks.push({id:echoId,hubCast,kind:exotic||'projectile',echo:true,fusionSlot,channel:echoChannel,owner:actor.key,weapon:source.id,
         origin:[...origin],direction:[...direction],launchDirection:[...direction],position:[...origin],travelled:0,range:secondary.range,radius:secondary.radius,area:echoArea,parentFootprint:primaryFootprint,
         damage:echoDamage,pvpDamage:echoPvP,pvpCapScale:attackPower,goldfishPowerScale:attackPower,gmTuning:echoTuning,damageRatio:echoRatio,charge:1,qualityDuration:sourceQuality.duration*echoScale,
         tier:sourceQuality.tier,flightMs:flight,iceGround:source.family==='ice',hitTimes:{},hits:[],pelletHits:{},areaResolved:false,
@@ -1484,7 +1485,7 @@ function attack(world,profile,actor,body,context,now){
     if(world.persistentAttacks.length>44)world.persistentAttacks.splice(0,world.persistentAttacks.length-44);
   }
   const hit=null,hits=[],monsterHit=null,monsterHits=[];
-  const {structureHit,structureDestroyed,structureHits,structureDestroyedEvents}=immediateStructureDamage(world,weapon,stats,area,origin,direction,charge,bonus,tuningRatio,now);
+  const {structureHit,structureDestroyed,structureHits,structureDestroyedEvents}=hubCast?{structureHit:null,structureDestroyed:null,structureHits:[],structureDestroyedEvents:[]}:immediateStructureDamage(world,weapon,stats,area,origin,direction,charge,bonus,tuningRatio,now);
   if(body.previewInputV089===true&&typeof body.requestId==='string')for(const event of [...structureHits,...structureDestroyedEvents])event.inputId=body.requestId.slice(0,100);
  return {...(startWithPulse?{channeling:true}:{}),structureHit,structureDestroyed,structureHits,structureDestroyedEvents,attackEvent:{id:id(),...(body.previewInputV089===true&&typeof body.requestId==='string'?{inputId:body.requestId.slice(0,100)}:{}),persistentAttackId,owner:actor.key,origin:goldfishOrigin,direction:goldfishDirection,aimPoint:weapon.firstPerson?origin.map((v,i)=>v+direction[i]*stats.range):null,impactPoint:monsterHit?.position||(hit?.target?(()=>{const p=(context.actors||[]).find(a=>a.key===hit.target)?.position;return p?[p[0],p[1]+1,p[2]]:null;})():null),weapon:weapon.id,family:weapon.family,color:weapon.color,charge,combo,area,
     aimMode:weapon.id==='black-cat'?'scope':null,
@@ -1492,7 +1493,7 @@ function attack(world,profile,actor,body,context,now){
 }
 
 function applyMonsterImpactReaction(world,player,target,skill,now){
- if(!player||artworkWorkDamageRatio(world,player,now)===0||(player.admin&&player.gmInvincible!==false)||(player.spawnProtectedUntil||0)>now||player.hp<=0)return;
+ if(!player||insideSafeZone(target.position)||artworkWorkDamageRatio(world,player,now)===0||(player.admin&&player.gmInvincible!==false)||(player.spawnProtectedUntil||0)>now||player.hp<=0)return;
   if(skill?.motion==='freeze'){
    // Apply an authoritative 80% movement slow for precisely two seconds.
    // Never use the full immobilising "freeze" status for this ability.
@@ -1521,7 +1522,7 @@ export function artworkWorkDamageRatio(world,profile,now=Date.now()){return prof
 export function setCombatTeams(world,teams){combatTeams.set(world,teams);}
 export function sameCombatTeam(world,a,b){if(!a||!b||a===b)return false;const teams=combatTeams.get(world),team=teams?.get(a);return !!team&&team===teams.get(b);}
 export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dropPosition,kind='normal',hitPosition=null,forceKill=false,shotgunPellet=false,fixedDamage=false){
-   if(sourceProfile?.focusMode===true||sameCombatTeam(world,sourceProfile?.key,targetActor.key))return {target:targetActor.key,damage:0,defeated:false,immune:true};
+   if(insideSafeZone(targetActor.position)||sourceProfile?.focusMode===true||sameCombatTeam(world,sourceProfile?.key,targetActor.key))return {target:targetActor.key,damage:0,defeated:false,immune:true};
   // Explicit last-line guard: the goldfish school cannot damage its caster,
   // even if an actor is represented by both an id and a player key.
   if(kind==='giant-goldfish'&&(sourceProfile?.key===targetActor.key||sourceProfile===world.profiles?.[targetActor.key]))
@@ -1561,7 +1562,7 @@ function build(world,profile,actor,body,now,rng){
   const position=body.position;if(!validBuildPosition(world,actor,position))return {error:'Invalid build position'};
   if(!spend(profile,cost,world))return {error:'Not enough coins'};const structure={id:id(),kind,surface:typeof body.surface==='string'?body.surface:null,variant:Math.floor(rng()*4),position:position.map(n=>+n.toFixed(2)),rotation:+(Number(body.rotation)||0).toFixed(3),owner:actor.key,hp:kind==='house'?220:kind==='tree'?90:140,maxHp:kind==='house'?220:kind==='tree'?90:140,createdAt:now};world.structures.push(structure);return {notice:`Built ${kind}`,structure};
 }
-function destroy(world,profile,actor,body,now){const structure=world.structures.find(entry=>entry.id===body.structureId);if(!structure)return {error:'Structure is gone'};if(distance2d(actor.position,structure.position)>12)return {error:'Move closer to the structure'};if(isDelisted(world,profile.equipment.weapon||STARTER_LOADOUT.weapon))return {error:'Weapon is delisted'};const weapon=itemById(profile.equipment.weapon)||itemById(STARTER_LOADOUT.weapon);if(now-profile.lastAttackAt<weapon.cooldown)return {error:'Weapon is recovering'};profile.lastAttackAt=now;const damage=Math.max(8,(equippedItem(profile,weapon).damage+(profile.fusion[weapon.id]?.bonus||0))*playerStats(world,profile,now).attack);structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;structure.hp=Math.max(0,structure.hp-damage);const structureHit={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage,time:now};let structureDestroyed=null;if(structure.hp<=0){structureDestroyed=structureEvent(structure,now);world.structures.splice(world.structures.indexOf(structure),1);}return {notice:structureDestroyed?'Structure destroyed':`${Math.ceil(structure.hp)} structure HP`,structureDestroyed,structureHit,attackEvent:{id:id(),owner:actor.key,origin:actor.position,direction:normalDirection(body.direction)||[0,0,-1],weapon:weapon.id,time:now}};}
+function destroy(world,profile,actor,body,now){if(insideSafeZone(actor.position))return {error:'Combat is disabled in the central WRITE zone'};const structure=world.structures.find(entry=>entry.id===body.structureId);if(!structure)return {error:'Structure is gone'};if(distance2d(actor.position,structure.position)>12)return {error:'Move closer to the structure'};if(isDelisted(world,profile.equipment.weapon||STARTER_LOADOUT.weapon))return {error:'Weapon is delisted'};const weapon=itemById(profile.equipment.weapon)||itemById(STARTER_LOADOUT.weapon);if(now-profile.lastAttackAt<weapon.cooldown)return {error:'Weapon is recovering'};profile.lastAttackAt=now;const damage=Math.max(8,(equippedItem(profile,weapon).damage+(profile.fusion[weapon.id]?.bonus||0))*playerStats(world,profile,now).attack);structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;structure.hp=Math.max(0,structure.hp-damage);const structureHit={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage,time:now};let structureDestroyed=null;if(structure.hp<=0){structureDestroyed=structureEvent(structure,now);world.structures.splice(world.structures.indexOf(structure),1);}return {notice:structureDestroyed?'Structure destroyed':`${Math.ceil(structure.hp)} structure HP`,structureDestroyed,structureHit,attackEvent:{id:id(),owner:actor.key,origin:actor.position,direction:normalDirection(body.direction)||[0,0,-1],weapon:weapon.id,time:now}};}
 
 function removeStructure(world,profile,actor,body,now){
   const structure=(world.structures||[]).find(s=>s.id===body.structureId);
@@ -1635,6 +1636,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
   const until=Math.min(landing.time,elapsed);
   const from=Math.min(until,Math.max(0,((flight.lastAt||event.time)-event.time)/1000));
   const owner=world.profiles?.[event.owner]||null,bomb=!!event.bomb;
+  const hubProtected=flight.hubCast||actors.some(a=>a.key===event.owner&&insideSafeZone(a.position));
   const size=Math.max(1,Math.min(3,Number(flight.bombSize)||1));
   // A sphere fitted to the thrown art meets real upright player/monster
   // capsules. Never use the previous generous 2.5m centre-to-centre
@@ -1680,7 +1682,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
    changed=true;
   };
   const check=(p,blast=false)=>{
-   if(flight.focusHarmless||owner?.focusMode===true)return;
+   if(flight.focusHarmless||hubProtected||owner?.focusMode===true)return;
    const point=Array.isArray(p)?p:[...p];
    for(const target of actors){
     if(tracked('hitActors',target.key)||target.key===event.owner||sameCombatTeam(world,event.owner,target.key)||target.role!=='fighter')continue;
@@ -1781,10 +1783,11 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
   changed=advanceCombatContacts(world,actors,now,rng)||changed;
   if(world.channelContactLocks)for(const [key,expiry] of Object.entries(world.channelContactLocks))
    if(expiry<now-2000)delete world.channelContactLocks[key];
-  if(world.monster?.active)changed=tickStatus(world.monster,now,(owner,amount)=>damageMonster(world,world.profiles[owner],amount,now,rng))||changed;
-  for(const mob of world.monsters||[])if(mob?.active)changed=tickStatus(mob,now,(owner,amount)=>damageMonster(world,world.profiles[owner],amount,now,rng,'status',mob))||changed;
-  for(const target of actors){const p=world.profiles[target.key];if(p&&artworkWorkDamageRatio(world,p,now)>0&&!(p.admin&&p.gmInvincible!==false)&&(p.spawnProtectedUntil||0)<=now&&p.hp>0)changed=tickStatus(p,now,(owner,amount)=>damagePlayer(world,world.profiles[owner],target,Math.min(amount,2),now,
-    (owner==='monster'||world.monster?.id===owner||(world.monsters||[]).some(m=>m.id===owner))?'monster':'status',target.position))||changed;}
+  const hubSource=owner=>actors.some(a=>a.key===owner&&insideSafeZone(a.position));
+   if(world.monster?.active)changed=tickStatus(world.monster,now,(owner,amount)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng);})||changed;
+  for(const mob of world.monsters||[])if(mob?.active)changed=tickStatus(mob,now,(owner,amount)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'status',mob);})||changed;
+  for(const target of actors){const p=world.profiles[target.key];if(p&&artworkWorkDamageRatio(world,p,now)>0&&!(p.admin&&p.gmInvincible!==false)&&(p.spawnProtectedUntil||0)<=now&&p.hp>0)changed=tickStatus(p,now,(owner,amount)=>{if(!hubSource(owner))damagePlayer(world,world.profiles[owner],target,Math.min(amount,2),now,
+    (owner==='monster'||world.monster?.id===owner||(world.monsters||[]).some(m=>m.id===owner))?'monster':'status',target.position);})||changed;}
   if(world.groundDrops.some(drop=>!(drop.expiresAt>now)))world.groundDrops=world.groundDrops.filter(drop=>drop.expiresAt>now);if(world.groundDrops.length>ECONOMY.maxGroundDrops)world.groundDrops.splice(0,world.groundDrops.length-ECONOMY.maxGroundDrops);
   if(activeFighters>0){changed=replenishHearts(world,now)||changed;changed=spawnMonsterPack(world,now,rng)||changed;}
   if(activeFighters>0&&now>=world.nextGroundDropAt&&world.groundDrops.length<ECONOMY.maxGroundDrops){const point=GROUND_DROP_POINTS[Math.floor(rng()*GROUND_DROP_POINTS.length)],rolled=groundDropRoll(rng,world.delistedShopItems,world.relistedShopItems);world.groundDrops.push({id:id(),...rolled,position:[...point],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.nextGroundDropAt=now+ECONOMY.groundSpawnMinMs+rng()*(ECONOMY.groundSpawnMaxMs-ECONOMY.groundSpawnMinMs);world.activity.itemsSpawned++;changed=true;}
@@ -2247,7 +2250,7 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random){
  const active=new Set();
  for(const caster of actors){
   const profile=world.profiles[caster.key],weapon=itemById(profile?.channelWeapon);
-  if(caster.role!=='fighter'||!profile||profile.focusMode===true||profile.hp<=0||profile.deadUntil>now||
+  if(caster.role!=='fighter'||!profile||insideSafeZone(caster.position)||profile.focusMode===true||profile.hp<=0||profile.deadUntil>now||
      !weapon||weapon.family!=='beam'||weapon.exotic||
      profile.equipment.weapon!==weapon.id||!isLiveStaffChannel(profile,now,world))continue;
   active.add(caster.key);
@@ -2325,7 +2328,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random){
  }
  for(const caster of actors){
   const profile=world.profiles[caster.key],weapon=itemById(profile?.channelWeapon);
-  if(caster.role!=='fighter'||!profile||profile.focusMode===true||profile.hp<=0||profile.deadUntil>now||
+  if(caster.role!=='fighter'||!profile||insideSafeZone(caster.position)||profile.focusMode===true||profile.hp<=0||profile.deadUntil>now||
      !weapon||!/^tide-[1-5]$/.test(weapon.id)||
      profile.equipment.weapon!==weapon.id||!isLiveStaffChannel(profile,now,world))continue;
   active.add(caster.key);
@@ -2335,7 +2338,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random){
   const candidates=[...monsterTargets,
    ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&artworkWorkDamageRatio(world,world.profiles[a.key],now)>0&&!sameCombatTeam(world,caster.key,a.key)&&
     world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
-    !insideSafeZone(a.position)&&!insideArtSanctuary(a.position))
+    !insideSafeZone(a.position))
    .map(value=>({kind:'player',value}))]
    .map(t=>{
     const v=t.value,point=[v.position[0],v.position[1]+
@@ -2460,7 +2463,7 @@ function tickPersistentAttacks(world,actors,now,rng){
   const prev=Math.max(0,Math.min(1,(fx.lastAt-fx.createdAt)/flight));
   const next=Math.max(0,Math.min(1,(now-fx.createdAt)/flight));
   const owner=world.profiles[fx.owner];
-  if(!owner||owner.focusMode===true){fx.lastAt=now;fx.expiresAt=now;continue;}
+  if(!owner||owner.focusMode===true||fx.hubCast||actors.some(a=>a.key===fx.owner&&insideSafeZone(a.position))){fx.lastAt=now;fx.expiresAt=now;continue;}
   if(fx.kind==='projectile'){
    const baseWeapon=itemById(fx.weapon),weapon=baseWeapon?{...baseWeapon,gmTuning:fx.gmTuning||{}}:null;
    if(!weapon){fx.lastAt=now;continue;}
@@ -2899,7 +2902,7 @@ function tickPersistentAttacks(world,actors,now,rng){
     const value=t.value,p=t.kind==='player'?world.profiles[value.key]:null;
     if(value.key===fx.owner||value.id===fx.owner)return false;
     if(t.kind==='player'&&(!p||p===owner||p.hp<=0||p.deadUntil>now||p.spawnProtectedUntil>now||
-      (p.admin&&p.gmInvincible!==false)||insideArtSanctuary(value.position)))return false;
+      (p.admin&&p.gmInvincible!==false)||insideSafeZone(value.position)))return false;
     if(t.kind==='monster'&&(!value.active||value.hp<=0))return false;
     return Math.hypot(value.position[0]-fx.position[0],value.position[2]-fx.position[2])<=fx.range+GOLDFISH_SCHOOL_RADIUS*2*(fx.gmTuning?.radiusScale??1);
    });
@@ -2920,7 +2923,7 @@ function tickPersistentAttacks(world,actors,now,rng){
     for(const target of targets){
      const value=target.value,key=value.key||value.id;
      if(value.key===fx.owner||value.id===fx.owner||value.hp===0||
-         (target.kind==='player'&&(!world.profiles[value.key]||world.profiles[value.key]===owner||world.profiles[value.key].hp<=0||world.profiles[value.key].deadUntil>now||world.profiles[value.key].spawnProtectedUntil>now||(world.profiles[value.key].admin&&world.profiles[value.key].gmInvincible!==false)||insideArtSanctuary(value.position))))continue;
+         (target.kind==='player'&&(!world.profiles[value.key]||world.profiles[value.key]===owner||world.profiles[value.key].hp<=0||world.profiles[value.key].deadUntil>now||world.profiles[value.key].spawnProtectedUntil>now||(world.profiles[value.key].admin&&world.profiles[value.key].gmInvincible!==false)||insideSafeZone(value.position))))continue;
      let contacts=0;
      for(let i=0;i<GOLDFISH_SCHOOL_COUNT;i++){
       if(fx.fishConsumed.includes(i))continue;
