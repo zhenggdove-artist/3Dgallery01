@@ -34,3 +34,7 @@ Browser tests use local static :8000 and Worker :8788. Upload tests create
 test artworks only in that local database, never the production gallery.
 
 Player and GM upload operations show a temporary stage indicator from validation through saved-file verification. Video encoding shows the current attempt's measured progress when available; unknown-duration stages remain indeterminate. The indicator is removed on success or failure, and no upload timers or renderer loops are added.
+
+V343: mobile/iPadOS video conversions use a disposable native WebCodecs worker (pinned Mediabunny 1.66.0; browser selects its supported native hardware/software implementation, never FFmpeg WASM on mobile), 2 MiB source cache and fixed maximum output write budget. No mobile fallback to FFmpeg WASM when a native codec is unsupported. Desktop retains the existing FFmpeg compatibility route. All converted output still passes strict byte validation and first-frame decode. Opt-in diagnostics record only numeric source size, stage, progress, output size, and upload receipt; no names, IDs or source bytes.
+
+R483 retains upload stage boundaries and latest progress in the existing bounded local diagnostic journal. Native codec configuration uses no-preference rather than forcing a hardware accelerator unavailable on some browsers.

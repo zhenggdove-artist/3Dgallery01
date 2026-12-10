@@ -47,7 +47,7 @@ self.onmessage=async({data:{file,maxBytes}})=>{
    core.reset();log.length=0;
    let percent=-1;
    const emit=ratio=>{if(!Number.isFinite(ratio)||ratio<0)return;const next=Math.max(0,Math.min(99,Math.floor(ratio*100)));if(next<=percent)return;percent=next;self.postMessage({progress:{stage:'encode',attempt:attempt+1,percent}});};
-   emit(0);
+   self.postMessage({progress:{stage:'encode',attempt:attempt+1,percent:0,width:info.video.width,height:info.video.height}});percent=0;
    core.setProgress?.(({progress,time})=>emit(Number.isFinite(time)&&time>0?time/(info.duration*1000000):progress));
    const args=['-v','error','-y','-max_alloc','67108864','-protocol_whitelist','file,pipe','-threads','1','-i',input,'-map','0:V:0','-map','0:a:0?','-sn','-dn','-filter_threads','1','-vf',"scale=w='min(iw,"+edge+")':h='min(ih,"+edge+")':force_original_aspect_ratio=decrease:force_divisible_by=2",'-c:v','libx264','-preset','veryfast','-threads','1','-pix_fmt','yuv420p','-b:v',String(video),'-maxrate',String(video),'-bufsize',String(video*2),'-fpsmax','30'];
    if(audio)args.push('-c:a','aac','-b:a',String(audio),'-ac','2');else args.push('-an');

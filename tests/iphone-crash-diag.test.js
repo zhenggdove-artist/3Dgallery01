@@ -19,7 +19,7 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V342-diag-r480');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V343-diag-r483');
  }
 });
 test('bounded current and prior record and privacy-safe numeric payload',()=>{
@@ -55,4 +55,11 @@ test('short Safari reloads do not erase either useful A/B run; archive is bounde
 });
 test('standalone reader does not initialize game or write localStorage',()=>{
  const source=readFileSync(new URL('../iphone-diagnostics.html',import.meta.url),'utf8');assert.doesNotMatch(source,/localStorage\.setItem|src\/main\.js|three\.module|temple-config\.js/);
+});
+
+test('upload diagnostic boundaries and latest progress survive repeated scene samples within existing limits',()=>{
+ const x=start({preview:true});x.diag.mark('art-upload-start',16000000,8388608);x.diag.mark('art-upload-video-start',16000000,8388608,1);x.diag.mark('art-upload-encode-progress',1,20);x.diag.mark('art-upload-encode-progress',1,55);
+ for(let i=0;i<150;i++)x.diag.mark('geometry-accounting',1284,1276,1279,0,3,134789332,0);
+ const data=JSON.parse(x.storage.get(key)),events=data.current.events;
+ assert.ok(events.some(e=>e[1]==='art-upload-start'));assert.ok(events.some(e=>e[1]==='art-upload-video-start'));assert.ok(events.some(e=>e[1]==='art-upload-encode-progress'&&e[4]===55));assert.equal(events.at(-1)[1],'geometry-accounting');assert.ok(events.length<=64);assert.ok(JSON.stringify(data.current).length<=4800);
 });
