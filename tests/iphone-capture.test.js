@@ -51,7 +51,7 @@ test('full authenticated capture rotates oldest own batches, keeps newest crash 
  }finally{db.close();}
 });
 test('full global capture can rotate only authenticated channel and will not evict other channels',async()=>{
- const db=new DatabaseSync(':memory:'),sql={exec(q,...a){return {toArray:()=>db.prepare(q).all(...a)};}},room={sql,consumeRate:()=>true};
+ const db=new DatabaseSync(':memory:'),sql={exec(q,...a){const rows=db.prepare(q).all(...a);return {toArray:()=>rows};}},room={sql,consumeRate:()=>true};
  initializeIphoneCapture(sql);const write=randomBytes(32),id=createHash('sha256').update(write).digest('hex'),run=randomBytes(16).toString('hex'),now=Date.now(),url='https://test/api/iphone-capture/'+id;
  const v={write:write.toString('hex'),run,first:2,last:2,iv:'AAAAAAAAAAAAAAAA',data:'AAAAAAAAAAAAAAAAAAAAAAAA'};
  const send=()=>iphoneCaptureApi(room,new Request(url,{method:'POST',body:JSON.stringify(v)}),id,now);
