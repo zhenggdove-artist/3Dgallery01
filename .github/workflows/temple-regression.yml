@@ -113,6 +113,8 @@ jobs:
       - name: Verify oversized artwork preparation and alpha
         run: |
           node tests/v340-artwork-fit-browser.mjs chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
           node tests/v341-video-transcode-browser.mjs chromium
       - name: Verify actual off-thread video frames and full-resolution WebGL uploads
         run: node tests/v168-video-worker-browser.mjs
@@ -190,6 +192,8 @@ jobs:
       - name: Verify oversized artwork preparation and alpha on WebKit
         run: |
           node tests/v340-artwork-fit-browser.mjs webkit
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
           node tests/v341-video-transcode-browser.mjs webkit
       - name: Verify V316 static rubble pixel parity on WebKit
         run: node tests/v316-rubble-browser.mjs webkit
