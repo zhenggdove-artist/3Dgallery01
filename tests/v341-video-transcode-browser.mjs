@@ -9,10 +9,14 @@ let browser;
 try{
  execFileSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=320x180:rate=24:duration=2','-f','lavfi','-i','sine=frequency=440:duration=2','-c:v','mpeg4','-q:v','2','-c:a','pcm_s16le',src]);
  const source=readFileSync(src),cap=65536;assert.ok(source.length>cap);
+ const large=join(dir,'large.mov');
+ execFileSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=size=1280x720:rate=30:duration=3','-f','lavfi','-i','sine=frequency=440:duration=3','-c:v','rawvideo','-pix_fmt','yuv420p','-threads','1','-c:a','pcm_s16le',large]);
+ const largeSource=readFileSync(large);assert.ok(largeSource.length>8*1024*1024&&largeSource.length<128*1024*1024);
  const engine=process.argv[2]==='webkit'?webkit:chromium;
  browser=await engine.launch(engine===chromium?{channel:'chrome',headless:true}:{headless:true});
  const page=await browser.newPage();page.setDefaultTimeout(330000);
  await page.route('**/v341-test-source.mov',route=>route.fulfill({body:source,contentType:'video/quicktime'}));
+ await page.route('**/v341-large-source.mov',route=>route.fulfill({body:largeSource,contentType:'video/quicktime'}));
  await page.goto('http://127.0.0.1:8000');
  let coreRequests=0;page.on('request',r=>{if(r.url().includes('@ffmpeg/core@'))coreRequests++;});
  const same=await page.evaluate(async()=>{
@@ -35,5 +39,7 @@ try{
  assert.equal(info.streams.find(s=>s.codec_type==='audio').codec_name,'aac');
  assert.ok(Math.abs(Number(info.format.duration)-2)<.2);
  assert.ok(Math.abs(info.streams.find(s=>s.codec_type==='video').width/info.streams.find(s=>s.codec_type==='video').height-16/9)<.03);
+ const big=await page.evaluate(async()=>{const {prepareArtwork}=await import('/src/artwork-upload.js');const input=await(await fetch('/v341-large-source.mov')).blob();const {blob}=await prepareArtwork([new File([input],'large.mov',{type:'video/quicktime'})]);return {before:input.size,after:blob.size,type:blob.type};});
+ assert.ok(big.before>8388608&&big.after>0&&big.after<8388608);assert.equal(big.type,'video/mp4');console.log('V341 default player 8 MiB automatic conversion PASS',big);
  console.log('V341 real MOV with PCM audio to bounded MP4 PASS',{before:source.length,after:result.size,duration:info.format.duration,engine:process.argv[2]});
 }finally{await browser?.close();rmSync(dir,{recursive:true,force:true});}
