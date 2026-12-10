@@ -8,12 +8,12 @@ exposed in the browser.
 
 Supported inputs:
 - PNG / JPEG / WebP; alpha is retained. Still images exceeding 4096 px or the encoded upload allowance are fitted automatically, preserving aspect ratio and alpha. Already compliant inputs follow the existing byte-preserving path. Oversized still inputs use a bounded 8 MP prepared raster; unsafe, animated and multi-image sources are not flattened.
-- MP4 with a browser-supported codec (H.264 recommended), or WebM (VP9 recommended).
+- MP4 / WebM / MOV / M4V / MKV / AVI / MPEG and other recognized video inputs. Already compatible MP4/WebM within the output allowance retain the original preparation path. Otherwise a one-shot single-thread local FFmpeg WASM Worker converts to H.264/AAC MP4 with Fast Start, automatically fits any over-budget video below the player 8 MiB (8,388,608 byte) or GM 32 MiB allowance with up to four bitrate/resolution attempts and revalidates the whole duration, audio, byte structure and browser decoding. No source bytes are sent to the converter CDN. Conversion only: 128 MB selected input, 4K / 8 MP source, 15 minutes, adaptive maximum edge 480–1920 px and up to 30 fps, five-minute timeout. The pinned @ffmpeg/core 0.12.10 CDN payload is loaded only on conversion; unsupported/corrupt inputs, low-memory devices, inaccessible CDN and unfit long clips may still fail safely. Originals are not modified.
 - GLB / glTF / FBX. Select external textures and BIN files together with the
   model. Missing dependencies are rejected before publishing. Models are
   converted to self-contained GLB; textures are capped at 2048 px.
 
-Limits: 128 MB selected still-image input (64 megapixel decode limit), 64 MB other selected input, 8 MB player / 32 MB GM prepared file, 500,000 triangles and 200
+Limits: 128 MB selected still-image input (64 megapixel decode limit), 128 MB video / 64 MB other selected input, 8 MB player / 32 MB GM prepared file, 500,000 triangles and 200
 mesh objects per model, 4K video, 64 uploaded artworks, 256 MB total library.
 Unsupported codecs, malformed files and models requiring unavailable glTF
 extensions produce an error rather than a knowingly broken gallery entry.
