@@ -21,3 +21,5 @@ test('house damage requires flight contact and is not duplicated',()=>{
  assert.ok(house.hp<220);const hp=house.hp;
  advanceCombatContacts(world,[actor],T+1001+shot.attackEvent.flightMs,()=>.5);assert.equal(house.hp,hp);
 });
+
+test('guided Tide uses the actual forward beam when no target is locked',()=>{const {world,house}=setup([81,0,8]);const p=world.profiles[actor.key],at=T+3000;p.equipment.weapon='tide-5';p.channelWeapon='tide-5';p.channelStartedAt=at-1000;p.lastChannelPulseAt=at;p.tidalChannelStats={range:12,direction:[0,0,1],housePulse:{at,origin:[75,1,0],damage:20,bonus:0,tuningRatio:1}};world.persistentAttacks=[];world.monster.active=false;world.monsters=[];advanceCombatContacts(world,[actor],at,()=>.5);assert.equal(house.hp,220);});

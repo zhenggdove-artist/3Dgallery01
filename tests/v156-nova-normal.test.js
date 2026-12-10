@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {attackDirection,raisedBeamDirection} from '../src/aiming.js';
 import {itemById,attackStats} from '../src/shared/catalog.js';
 import {weaponQuality,forwardCastRadius,normalCastRadius,staffOrbVisualScale,STAFF_ORB_SHELL_RADIUS,STAFF_ORB_SHELL_PULSE} from '../src/shared/weapon-abilities.js';
-import {createInitialWorld,ensureProfile,applyAction,previewImmediateBuildingDamage,previewActorContacts} from '../src/shared/temple-rules.js';
+import {createInitialWorld,ensureProfile,applyAction,previewImmediateBuildingDamage,previewActorContacts,advanceCombatContacts} from '../src/shared/temple-rules.js';
 import {CITY_LOTS,CITY_MAX_HP,citySignSpecs,cityLocal,cityFacadeFloor,cityRaycast} from '../src/shared/city-layout.js';
 test('all five Nova taps retain a fixed reticle direction independent of scene targets',()=>{
  const camera=new THREE.PerspectiveCamera(55,1.8,.1,400);
@@ -55,7 +55,13 @@ test('Nova grazing a city facade places chips on the real wall, not at the launc
  const c=Math.cos(lot.yaw),s=Math.sin(lot.yaw),localX=-floor.w/2+floor.w*.25,localZ=-floor.d/2-.35,y=Math.min(1.2,floor.top*.5);
  const origin=[lot.x+c*localX+s*localZ,y,lot.z-s*localX+c*localZ],direction=[c,0,-s];
  assert.equal(cityRaycast(origin,direction,3,w.cityDamage),null);
- const hits=previewImmediateBuildingDamage({...w,profile:{stats:{attack:1},fusion:{}}},item,{origin,direction,range:3,radius,ultimate:false},T+5000);
+ const actor={key:'caster',name:'Caster',role:'fighter',color:'#ffffff',position:origin},p=ensureProfile(w,actor.key,actor.name,actor.color,T);
+ const time=T+5000;
+ assert.equal(previewImmediateBuildingDamage({...w,profile:{stats:{attack:1},fusion:{}}},item,{origin,direction,range:3,radius,ultimate:false},time).length,0);
+ w.persistentAttacks=[{id:'nova-graze',kind:'projectile',owner:actor.key,weapon:item.id,origin,direction,range:3,radius,qualityScale:q.visual,charge:0,primaryHouse:{damage:10,bonus:0,tuningRatio:1},damage:10,pvpDamage:10,flightMs:240,createdAt:time,lastAt:time,expiresAt:time+240,hits:[],hitTimes:{},pelletHits:{}}];
+ assert.equal(w.cityDamage[lot.id].hp,CITY_MAX_HP);
+ advanceCombatContacts(w,[],time+240,()=>.5);
+ const hits=(w.pendingArtworkVisualEvents||[]).filter(v=>v.kind==='structure-hit').map(v=>v.event);
  const hit=hits.find(v=>v.structureId===lot.id);
  assert.ok(hit,'grazing the wall must register');
  const [x,z]=cityLocal(lot,hit.position[0],hit.position[2]);
@@ -63,5 +69,7 @@ test('Nova grazing a city facade places chips on the real wall, not at the launc
  assert.ok(x>=-floor.w/2-1e-7&&x<=floor.w/2+1e-7);
  assert.ok(Math.hypot(hit.position[0]-origin[0],hit.position[2]-origin[2])>.3);
  const away=[lot.x+c*localX+s*(localZ-3),y,lot.z-s*localX+c*(localZ-3)];
- assert.equal(previewImmediateBuildingDamage({...w,profile:{stats:{attack:1},fusion:{}}},item,{origin:away,direction,range:3,radius,ultimate:false},T+5000).length,0);
+ w.pendingArtworkVisualEvents=[];const hp=w.cityDamage[lot.id].hp;
+ w.persistentAttacks=[{id:'nova-miss',kind:'projectile',owner:actor.key,weapon:item.id,origin:away,direction,range:3,radius,qualityScale:q.visual,charge:0,primaryHouse:{damage:10,bonus:0,tuningRatio:1},damage:10,pvpDamage:10,flightMs:240,createdAt:time+300,lastAt:time+300,expiresAt:time+540,hits:[],hitTimes:{},pelletHits:{}}];
+ advanceCombatContacts(w,[],time+540,()=>.5);assert.equal(w.cityDamage[lot.id].hp,hp);
 });
