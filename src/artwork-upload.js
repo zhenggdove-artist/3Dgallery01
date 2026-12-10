@@ -11,7 +11,52 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
-export const ART_ACCEPT='.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.glb,.gltf,.fbx,.bin';
+const VIDEO_EXT=/\.(mp4|webm|mov|m4v|mkv|avi|mpeg|mpg|mts|m2ts|3gp|3g2|wmv|flv|ogv|ts|vob|asf|mxf)$/i;
+const isVideoFile=file=>VIDEO_EXT.test(file.name)||/^video\//i.test(file.type);
+export const ART_ACCEPT='.png,.jpg,.jpeg,.webp,.gif,video/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.mpeg,.mpg,.mts,.m2ts,.3gp,.3g2,.wmv,.flv,.ogv,.ts,.vob,.asf,.mxf,.glb,.gltf,.fbx,.bin';
+let activeVideoTranscode=false;
+// The expensive converter is never initialized during startup or playback.
+// Compatible bytes continue through the original strict preparation path.
+async function checkVideoArtwork(blob,title){
+ const url=URL.createObjectURL(blob);let video;
+ try{
+  video=await loadArtworkVideo(url,title,undefined,15000);
+  if(video.videoWidth>3840||video.videoHeight>2160)throw Error('Video resolution exceeds the current gallery limit.');
+ }finally{if(video){video.pause();video.removeAttribute('src');video.load();}URL.revokeObjectURL(url);}
+}
+export async function transcodeArtworkVideo(file,maxBytes){
+ if(activeVideoTranscode)throw Error('Finish the current video conversion first.');
+ if(typeof Worker!=='function')throw Error('Video conversion requires a browser with Web Workers.');
+ activeVideoTranscode=true;let worker;
+ try{
+  const url=new URL('./artwork-video-transcode-worker.js',import.meta.url);url.search=new URL(import.meta.url).search;
+  worker=new Worker(url);
+  return await new Promise((resolve,reject)=>{
+   let done=false;const finish=(error,blob)=>{if(done)return;done=true;clearTimeout(timer);globalThis.removeEventListener('pagehide',cancel);worker.onmessage=worker.onerror=worker.onmessageerror=null;worker.terminate();if(error)reject(error);else resolve(blob);};
+   const cancel=()=>finish(Error('Video conversion cancelled.'));
+   const timer=setTimeout(()=>finish(Error('Video conversion exceeded the safe time limit. No partial video was uploaded.')),300000);
+   globalThis.addEventListener('pagehide',cancel,{once:true});
+   worker.onmessage=({data})=>{
+    if(data?.error){finish(Error(data.error));return;}
+    const blob=data?.blob;
+    if(!(blob instanceof Blob)||blob.type!=='video/mp4'||!blob.size||blob.size>maxBytes){finish(Error('Video conversion did not produce a complete file within the upload limit.'));return;}
+    finish(null,blob);
+   };
+   worker.onerror=()=>finish(Error('Video converter could not start on this device.'));
+   worker.onmessageerror=()=>finish(Error('Video conversion response could not be read.'));
+   try{worker.postMessage({file,maxBytes});}catch(error){finish(error);}
+  });
+ }finally{if(worker)worker.terminate();activeVideoTranscode=false;}
+}
+export async function prepareVideoArtwork(file,ext,maxBytes,title){
+ if((ext==='mp4'||ext==='webm')&&file.size<=maxBytes){
+  try{const blob=await prepareEncodedArtworkOnce(file,ext,maxBytes);await checkVideoArtwork(blob,title);return blob;}catch{/* incompatible codec/container/resolution: convert once below */}
+ }
+ const converted=await transcodeArtworkVideo(file,maxBytes);
+ const blob=await prepareEncodedArtworkOnce(converted,'mp4',maxBytes);
+ await checkVideoArtwork(blob,title);
+ return blob;
+}
 // Only over-limit still images are transformed. Animation and model/video
 // payloads are never silently flattened. This runs once at upload, not in the
 // renderer; the published LOD is baked from the actual persisted pixels.
@@ -54,11 +99,12 @@ export async function fitStaticArtwork(file,type,maxBytes){
  }finally{bitmap.close();canvas.width=canvas.height=0;}
 }
 export async function prepareArtwork(files,{maxBytes=8*1024*1024}={}){
- const file=files.find(f=>/\.(glb|gltf|fbx)$/i.test(f.name))||files.find(f=>/\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(f.name));if(!file)throw Error('Choose PNG / JPEG / WebP / GIF, MP4 / WebM, or GLB / glTF / FBX.');
+ const file=files.find(f=>/\.(glb|gltf|fbx)$/i.test(f.name))||files.find(f=>/\.(png|jpe?g|webp|gif)$/i.test(f.name)||isVideoFile(f));if(!file)throw Error('Choose PNG / JPEG / WebP / GIF, a video, or GLB / glTF / FBX.');
  const ext=file.name.split('.').pop().toLowerCase(),title=file.name.replace(/\.[^.]+$/,'');let blob=file,lod=null;
- const still=['png','jpg','jpeg','webp'].includes(ext),sourceLimit=(still?128:64)*1024*1024;
+ const still=['png','jpg','jpeg','webp'].includes(ext),video=!still&&ext!=='gif'&&!['glb','gltf','fbx'].includes(ext)&&isVideoFile(file),sourceLimit=(still||video?128:64)*1024*1024;
  if(files.reduce((n,f)=>n+f.size,0)>sourceLimit)throw Error('Selected files exceed the safe source limit of '+sourceLimit/1024/1024+' MB.');
- if(['gif','png','jpg','jpeg','webp','mp4','webm'].includes(ext)){
+ if(video){blob=await prepareVideoArtwork(file,ext,maxBytes,title);}
+ else if(['gif','png','jpg','jpeg','webp'].includes(ext)){
   const type=ext==='png'?'image/png':ext==='webp'?'image/webp':'image/jpeg';
   const input=still?await fitStaticArtwork(file,type,maxBytes):file;
   const encodedExt=still?({'image/png':'png','image/webp':'webp','image/jpeg':'jpg'}[input.type]||ext):ext;
@@ -67,10 +113,6 @@ export async function prepareArtwork(files,{maxBytes=8*1024*1024}={}){
   // handles encoded bytes, not the browser's image/video decoder contract.
   if(['png','jpg','jpeg','webp'].includes(ext)){
    const image=await createImageBitmap(blob);try{if(!image.width||!image.height)throw Error('Image has no pixels.');try{if(await isStaticArtworkImage(blob,blob.type))lod=buildArtworkLOD(image);}catch{}}finally{image.close();}
-  }else if(ext==='mp4'||ext==='webm'){
-   const url=URL.createObjectURL(blob);let video;
-   try{video=await loadArtworkVideo(url,title,undefined,15000);if(video.videoWidth>3840||video.videoHeight>2160)throw Error('Video resolution exceeds 4K; export a smaller copy.');}
-   finally{if(video){video.pause();video.removeAttribute('src');video.load();}URL.revokeObjectURL(url);}
   }
  }
  else{

@@ -1,0 +1,2 @@
+# V340 before video conversion
+Main baseline d01e0cfdb94ce2631f045ca79569213eb3488377 (V340 R475). No runtime rendering, gameplay, network, server validation or persistent media changes in V341. Prior production verification failed at pre-login manifest; prior WebKit p95 and browser-smoke runs recorded failures. These pre-existing failures are not claimed resolved by this upload-only change. Roll back the V341 merge independently if conversion causes problems.
