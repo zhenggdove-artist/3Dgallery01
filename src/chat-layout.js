@@ -99,6 +99,7 @@ export function bindChatLayout(){
   requestAnimationFrame(fitSafely);
  }
  function setSize(next){
+  const showLatest=size==='max'&&next==='medium';
   size=next;if(size!=='min')unread=0;
   panel.classList.toggle('chat-minimized',size==='min');
   panel.classList.toggle('chat-medium',size==='medium');
@@ -110,7 +111,11 @@ export function bindChatLayout(){
   toggle.setAttribute('aria-label',size==='min'?'Expand chat; hold to move':
    size==='medium'?'Minimize chat; drag to move':'Show two chat lines; hold to move');
   toggle.title=size==='min'?'Open full chat; drag to move':size==='max'?'Show two lines; hold to move':'Minimize chat; drag to move';
-  refreshUnread();requestAnimationFrame(fitSafely);
+  refreshUnread();requestAnimationFrame(()=>{
+   fitSafely();
+   // The shorter viewport must show the newest messages, not the old scroll offset.
+   if(showLatest&&size==='medium'){const log=document.getElementById('chat-messages');if(log)log.scrollTop=log.scrollHeight;}
+  });
  }
  setSize('medium');
  const cycleSize=()=>setSize(sizes[(sizes.indexOf(size)+1)%sizes.length]);
