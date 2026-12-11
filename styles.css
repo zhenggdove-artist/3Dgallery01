@@ -60,3 +60,6 @@ input,textarea,select,[contenteditable="true"]{
 #artwork-upload-progress.indeterminate .artwork-upload-progress-fill{width:30%;animation:artwork-upload-busy 1.25s linear infinite}
 @keyframes artwork-upload-busy{from{transform:translateX(-100%)}to{transform:translateX(333%)}}
 @media(prefers-reduced-motion:reduce){#artwork-upload-progress.indeterminate .artwork-upload-progress-fill{animation:none;transform:translateX(116%)}}
+
+/* GM-only local presentation cursor. Clicks, focus and movement stay native. */
+html.gm-cursor-hidden,html.gm-cursor-hidden *,html.gm-cursor-hidden *::before,html.gm-cursor-hidden *::after{cursor:none!important;}

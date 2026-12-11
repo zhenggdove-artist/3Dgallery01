@@ -2,6 +2,108 @@ import {DiscPaintView} from './disc-paint-view.js';
 import * as THREE from 'three';
 import {artworkDefinitions} from './shared/artwork-library.js';
 
+
+// One shared atlas, captured from the original V348 PBR surface and static
+// world illumination. Bake at the loading stage, never in the frame loop.
+// The canonical viewing direction fixes view-dependent highlights in the map.
+const DISC_ATLAS_SIZE=512,DISC_TILE=256,DISC_GUTTER=8,DISC_RADIANCE=4,DISC_REFERENCE_RADIUS=5.4;
+const discTiles=[[0,0],[1,0],[0,1]];
+export function originalDiscMaterial(){
+ return new THREE.MeshPhysicalMaterial({color:'#E84887',roughness:.25,metalness:.1,clearcoat:.8,iridescence:.6,emissive:'#E84887',emissiveIntensity:.06});
+}
+function discAtlasUv(part,u,v){
+ const [x,y]=discTiles[part],inner=DISC_TILE-2*DISC_GUTTER;
+ return [(x*DISC_TILE+DISC_GUTTER+u*inner)/DISC_ATLAS_SIZE,(y*DISC_TILE+DISC_GUTTER+v*inner)/DISC_ATLAS_SIZE];
+}
+// Keep every original vertex, normal, triangle and group. Only UVs change.
+export function mapDiscAtlas(geometry){
+ const uv=geometry.attributes.uv,indices=geometry.index;
+ for(const group of geometry.groups){
+  const visited=new Set();
+  for(let i=group.start;i<group.start+group.count;i++){
+   const j=indices.getX(i);if(visited.has(j))continue;visited.add(j);
+   uv.setXY(j,...discAtlasUv(group.materialIndex,uv.getX(j),uv.getY(j)));
+  }
+ }
+ uv.needsUpdate=true;return geometry;
+}
+// Rasterize the complete tiles, including the cap corners and seam gutters,
+// so filtering never reads unpainted pixels on the actual cylinder.
+export function discBakeSurface(){
+ const positions=[],normals=[],uvs=[],indices=[],r=DISC_REFERENCE_RADIUS;
+ for(let part=0;part<3;part++){
+  const nx=part===0?96:32,ny=32,base=positions.length/3;
+  const [tx,ty]=discTiles[part],inner=DISC_TILE-2*DISC_GUTTER;
+  for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){
+   const s=i/nx,t=j/ny,u=(s*DISC_TILE-DISC_GUTTER)/inner,v=(t*DISC_TILE-DISC_GUTTER)/inner;
+   if(part===0){
+    const theta=u*Math.PI*2,sin=Math.sin(theta),cos=Math.cos(theta),radius=r*(1.06-.06*v),slope=r*.06/.4,len=Math.hypot(1,slope);
+    positions.push(radius*sin,.4*(v-.5),radius*cos);normals.push(sin/len,slope/len,cos/len);
+   }else{
+    const sign=part===1?1:-1,radius=r*(sign===1?1:1.06);
+    positions.push((v-.5)*2*radius*sign,.2*sign,(u-.5)*2*radius);normals.push(0,sign,0);
+   }
+   uvs.push((tx+s)/2,(ty+t)/2);
+  }
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+   const a=base+j*(nx+1)+i,b=a+1,c=a+nx+1,d=c+1;indices.push(a,b,c,b,d,c);
+  }
+ }
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+ geo.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+ geo.setAttribute('discBakeUv',new THREE.Float32BufferAttribute(uvs,2));
+ geo.setIndex(indices);return geo;
+}
+export function bakeDiscMaterial(renderer,scene){
+ const source=originalDiscMaterial();
+ // Renderer-less callers (unit tests) and failed bakes retain V348's exact
+ // material, not a flat colour or a visually degraded substitute.
+ if(!renderer)return source;
+ const stage=new THREE.Scene(),camera=new THREE.PerspectiveCamera(55,1,.1,100);
+ camera.position.set(0,8,12);camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
+ stage.environment=scene.environment;stage.environmentIntensity=scene.environmentIntensity;
+ if(scene.environmentRotation)stage.environmentRotation.copy(scene.environmentRotation);
+ scene.traverse(light=>{
+  if(!light.isAmbientLight&&!light.isHemisphereLight&&!light.isDirectionalLight)return;
+  const copy=light.clone();light.getWorldPosition(copy.position);if(light.isDirectionalLight){light.target.getWorldPosition(copy.target.position);stage.add(copy.target);}stage.add(copy);
+ });
+ const surface=discBakeSurface(),mesh=new THREE.Mesh(surface,source);mesh.frustumCulled=false;stage.add(mesh);
+ const target=new THREE.WebGLRenderTarget(DISC_ATLAS_SIZE,DISC_ATLAS_SIZE,{depthBuffer:false,stencilBuffer:false,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
+ const previous=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),level=renderer.getActiveMipmapLevel(),autoClear=renderer.autoClear;
+ const clearColor=renderer.getClearColor(new THREE.Color()),clearAlpha=renderer.getClearAlpha();
+ let baked=null;
+ try{
+  source.toneMapped=false;source.depthTest=false;source.depthWrite=false;source.fog=false;
+  source.onBeforeCompile=shader=>{
+   shader.vertexShader='attribute vec2 discBakeUv;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n gl_Position=vec4(discBakeUv*2.0-1.0,0.0,1.0);');
+   // Store scaled linear radiance in sRGB bytes, then reconstruct it before
+   // the normal game tone mapping and VHS compositor.
+   shader.fragmentShader=shader.fragmentShader.replace('#include <colorspace_fragment>',[
+    'gl_FragColor.rgb *= 0.25;',
+    'vec3 bakeRGB=max(gl_FragColor.rgb,vec3(0.0));',
+    'gl_FragColor.rgb=mix(12.92*bakeRGB,1.055*pow(bakeRGB,vec3(1.0/2.4))-0.055,step(vec3(0.0031308),bakeRGB));'
+   ].join('\n'));
+  };
+  source.customProgramCacheKey=()=> 'v350-disc-pbr-uv-bake';
+  renderer.autoClear=true;renderer.setClearColor(0x000000,0);renderer.setRenderTarget(target);renderer.render(stage,camera);
+  const pixels=new Uint8Array(DISC_ATLAS_SIZE*DISC_ATLAS_SIZE*4);
+  renderer.readRenderTargetPixels(target,0,0,DISC_ATLAS_SIZE,DISC_ATLAS_SIZE,pixels);
+  for(const [x,y] of discTiles){
+   const at=((y*DISC_TILE+DISC_TILE/2)*DISC_ATLAS_SIZE+x*DISC_TILE+DISC_TILE/2)*4;
+   if(pixels[at+3]!==255||pixels[at]+pixels[at+1]+pixels[at+2]===0)throw Error('Disc atlas did not render all three surfaces');
+  }
+  if(renderer.getContext().isContextLost())throw Error('Disc atlas context lost');
+  const atlas=new THREE.DataTexture(pixels,DISC_ATLAS_SIZE,DISC_ATLAS_SIZE,THREE.RGBAFormat);
+  atlas.name='V348 PBR disc radiance atlas';atlas.colorSpace=THREE.SRGBColorSpace;atlas.magFilter=THREE.LinearFilter;atlas.minFilter=THREE.LinearMipmapLinearFilter;atlas.generateMipmaps=true;atlas.needsUpdate=true;
+  baked=new THREE.MeshBasicMaterial({map:atlas,color:new THREE.Color().setRGB(DISC_RADIANCE,DISC_RADIANCE,DISC_RADIANCE)});
+ }catch(error){console.warn('Disc lighting bake unavailable; retaining original PBR material',error);}
+ finally{
+  renderer.setRenderTarget(previous,face,level);renderer.setClearColor(clearColor,clearAlpha);renderer.autoClear=autoClear;surface.dispose();target.dispose();source.dispose();
+ }
+ return baked||originalDiscMaterial();
+}
+
 // Only the thirteen original exhibition works use display decks and pedestals.
 // Player uploads have no surrounding discs, staircases or cone bases.
 export class DisplayPlatforms{
@@ -20,8 +122,9 @@ export class DisplayPlatforms{
   this.placementCone=new THREE.Mesh(this.coneGeometry,new THREE.MeshBasicMaterial({color:'#777d85',transparent:true,opacity:.72,depthWrite:false}));
   this.placementMesh.visible=this.placementCone.visible=false;
   arena.scene.add(this.placementMesh,this.placementCone);
-  // All disc instances share one unlit material; keep geometry, paint and motion.
-  this.material=new THREE.MeshBasicMaterial({color:'#E84887'});
+  // Bake once; all live decks share the same texture and unlit program.
+  this.material=bakeDiscMaterial(arena.renderer,arena.scene);
+  if(this.material.isMeshBasicMaterial)mapDiscAtlas(this.geometry);
   this.coneMaterial=new THREE.MeshStandardMaterial({color:'#777d85',roughness:.89,metalness:.06,flatShading:true});
  }
  sync(){
