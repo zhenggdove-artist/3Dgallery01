@@ -126,3 +126,18 @@ export function setGmMobilePreview(enabled,nextDevice='mobile'){
  window.dispatchEvent(new CustomEvent('gm-mobile-preview-change',{detail:{active:true,device}}));
  window.dispatchEvent(new Event('resize'));
 }
+
+ // Local cursor visibility only; never acquire pointer lock or change input.
+export function bindGmCursorToggle({host=globalThis,root=document.documentElement,allowed,blocked}){
+ const reset=()=>root.classList.remove('gm-cursor-hidden');
+ const sync=()=>{if(!allowed())reset();};
+ host.addEventListener('keydown',event=>{
+  if(!allowed()){reset();return;}
+  if(event.code!=='Escape'||event.defaultPrevented||event.repeat||event.isComposing||
+    event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
+    event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')||blocked())return;
+  event.preventDefault();event.stopImmediatePropagation();root.classList.toggle('gm-cursor-hidden');
+ },true);
+ host.addEventListener('gm-mobile-preview-change',sync);
+ return {sync,reset};
+}

@@ -126,6 +126,8 @@ jobs:
         run: node tests/v057-wanted-browser.mjs
       - name: Verify BAG image node identity and EQUIP canvas preservation
         run: node tests/v055-bag-dom-browser.mjs
+      - name: Verify original disc PBR bake and unlit rendering
+        run: node tests/v350-disc-bake-browser.mjs
       - name: Run WebGL/browser end-to-end gameplay smoke
         run: node tests/temple-ui-smoke.mjs
       - if: always()

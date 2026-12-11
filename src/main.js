@@ -7,7 +7,7 @@ import {applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphi
 import {bindPlayerSocial} from './player-social.js';
 import {bindArtworkComments} from './artwork-comments.js';
 import {applyEntryPresentation,bindEntrySettings} from './entry-presentation.js';
-import {viewWidth,viewHeight,gmMobilePreviewActive,gmEditingEnabled,gmPreviewBlocksAction} from './gm-mobile-preview.js';
+import {viewWidth,viewHeight,gmMobilePreviewActive,gmEditingEnabled,gmPreviewBlocksAction,bindGmCursorToggle} from './gm-mobile-preview.js';
 import {useStablePaintPixels} from './paint-texture-source.js';
 import {PickupScheduler} from './auto-pickup.js';
 import {residencyView,RenderMemoryManager} from './render-residency.js';
@@ -117,6 +117,10 @@ function currentTunedWeapon(){
  return tunedWeaponValue;
 }
 let artBombUploading=false;let assetsReady=false,joined=false,roomSceneReady=false,self=null,world=null,players=[],controller=null,localRoot=null,wasDead=false,last=performance.now(),externalUntil=0,toastErrorAt=0,frameSamples=[],fps=0,fpsFrames=0,fpsAt=performance.now(),buildPlacement=null,spectatorFollowIndex=-1;
+const gmCursor=bindGmCursorToggle({
+ allowed:()=>joined&&roomSceneReady&&gmEditingEnabled(self?.profile)&&!gmMobilePreviewActive(),
+ blocked:()=>!!(document.pointerLockElement||ui.panelName||ui.buildKind||gun.mode||artEditor.selected||wallPainter.active||writer.active||platformDelete.active||buildPlacement||artworkWork)
+});
 const roots=new Map(),remoteTargets=new Map(),effects=[];
 const pickups=new PickupScheduler(PLATFORMS,submitPickup);
 async function submitPickup(action,data,automatic){
@@ -534,7 +538,7 @@ ui.addEventListener('join',async event=>{
    if(!roomSceneReady){
     // joined is provisional until UI entry succeeds: socket callbacks need it
     // during room setup, but failure must not lock out the next attempt.
-    joined=false;roomSceneReady=false;
+    joined=false;roomSceneReady=false;gmCursor.reset();
     if(network.token||network.socket){network.close();network.token='';network.joinData=null;}
     controller?.dispose();controller=null;
     for(const root of new Set([...roots.values(),...(localRoot?[localRoot]:[])])){statusVisuals.clear(root);arena.removePlayer(root);}
@@ -1228,7 +1232,7 @@ function updateKnockdowns(){
  }
 }
 let lastSyncedWorld=null;
-function syncWorld(){if(!world)return;iphoneDiag?.once('first-world-sync',world.customArtworks?.length||0,world.plants?.length||0);playerSocial.sync(world);artworkComments.sync(world);
+function syncWorld(){gmCursor.sync();if(!world)return;iphoneDiag?.once('first-world-sync',world.customArtworks?.length||0,world.plants?.length||0);playerSocial.sync(world);artworkComments.sync(world);
  const previous=lastSyncedWorld;lastSyncedWorld=world;
  if(!previous||world.removedShopAssets!==previous.removedShopAssets)setRemovedPreviewAssets(world.removedShopAssets||{});
  if(skyColorPreview===null&&(!previous||world.environment!==previous.environment))applySkyColor(savedSkyColor());
