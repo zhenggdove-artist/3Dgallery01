@@ -701,7 +701,7 @@ network.addEventListener('state-rejected',event=>{
 });
 network.addEventListener('connection',event=>{if(event.detail.connected&&joined&&!roomSceneReady&&self?.role==='fighter'&&controller&&!network.spawnConfirmed)network.sendState(controller.state());if(joined)ui.toast(event.detail.connected?'REALTIME CONNECTED':'RECONNECTING…');});
 
-ui.addEventListener('attack',()=>{if(artEditor.mode==='replace'){void artEditor.confirmReplace();return;}if(!artEditor.confirmingReplace)performAttack();});
+ui.addEventListener('attack',()=>performAttack());
 ui.addEventListener('gun-fire',()=>{if(gun.mode)void performAttack(0);});
 ui.addEventListener('create-platform',event=>sendAction('create-platform',event.detail));
 ui.addEventListener('gm-platform-tool',event=>{
