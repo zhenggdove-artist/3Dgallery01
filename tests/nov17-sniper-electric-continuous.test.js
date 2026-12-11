@@ -65,6 +65,16 @@ test('server kills with a real sniper head ray even through armour/shield',()=>{
  assert.ok(event.kind==='headshot'||event.kind==='critical-headshot');
 });
 
+test('V348 surviving sniper body hit uses existing pan flight without changing lethal headshots',()=>{
+ const r=room('black-cat');const at=NOW+2000;
+ r.victim.spawnProtectedUntil=0;r.profile.spawnProtectedUntil=0;
+ r.victim.hp=100;shoot(r,at,{origin:[75,1,0]});tick(r,at+320);
+ assert.ok(r.victim.hp>0&&r.victim.hp<100);
+ assert.equal(r.victim.hitReaction.panBlast,true);
+ assert.equal(r.victim.hitReaction.knockbackDistance,6);
+ assert.deepEqual(r.victim.hitReaction.vector,[0,0,1]);
+});
+
 test('overkill float number shows incoming damage, never only 10 remaining HP',()=>{
  const r=room('black-cat');r.victim.hp=10;
  const at=NOW+2000;
