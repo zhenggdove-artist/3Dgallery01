@@ -6,7 +6,7 @@ const browser=await chromium.launch({headless:true,args:['--use-gl=angle','--use
 try{
  const page=await browser.newPage({viewport:{width:640,height:400}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
- await page.route('**/__ocean-r117',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0}#chat-hud{position:fixed;left:20px;top:20px;width:120px;height:80px;z-index:3;background:white}#chat-hud.chat-minimized{width:42px;height:42px}#chat-toggle{touch-action:none;width:42px;height:42px}</style><div id="chat-hud"><div id="chat-resize"><button id="chat-toggle">+</button></div></div><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script><script type="module">import {bindChatLayout} from '/src/chat-layout.js';bindChatLayout();window.chatReady=true;</script>`}));
+ await page.route('**/__ocean-r117',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0}#chat-hud{position:fixed;left:20px;top:20px;width:120px;height:80px;z-index:3;background:white}#chat-hud.chat-minimized{width:42px;height:42px}#chat-toggle{touch-action:none;width:42px;height:42px}#chat-messages{overflow-y:auto;height:90px}#chat-hud.chat-medium #chat-messages{height:36px}#chat-hud.chat-minimized #chat-messages{display:none}</style><div id="chat-hud"><div id="chat-resize"><button id="chat-toggle">+</button></div><div id="chat-messages"></div></div><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script><script type="module">import {bindChatLayout} from '/src/chat-layout.js';bindChatLayout();window.chatReady=true;</script>`}));
  await page.goto(base+'/__ocean-r117');await page.waitForFunction(()=>window.chatReady);
  // The production meadow now meets the full-sphere nebula directly. The old
  // electric-ocean export was removed before this branch; exercise its current
@@ -43,7 +43,9 @@ try{
  await toggle.click();assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'max');
  pos=await toggle.boundingBox();await page.mouse.move(pos.x+20,pos.y+20);await page.mouse.down();await page.mouse.move(pos.x+80,pos.y+45);await page.mouse.up();
  moved=await toggle.boundingBox();assert.ok(moved.x>pos.x+30,'max must move without changing size');assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'max');
+ await page.locator('#chat-messages').evaluate(log=>{for(let i=0;i<40;i++){const row=document.createElement('div');row.textContent='Message '+i;log.append(row);}log.scrollTop=0;});
  await toggle.click();assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'medium');
+ await page.waitForFunction(()=>{const log=document.getElementById('chat-messages');return log.scrollHeight>log.clientHeight&&Math.abs(log.scrollHeight-log.clientHeight-log.scrollTop)<=1;});
  pos=await toggle.boundingBox();await page.mouse.move(pos.x+20,pos.y+20);await page.mouse.down();await page.waitForTimeout(210);assert.ok(await page.locator('#chat-hud').evaluate(el=>el.classList.contains('chat-dragging')));await page.mouse.move(pos.x+60,pos.y+60);await page.mouse.up();
  moved=await toggle.boundingBox();assert.ok(moved.x>pos.x+15,'medium must move without changing size');assert.equal(await page.locator('#chat-hud').getAttribute('data-chat-size'),'medium');assert.equal(errors.length,0,errors.join('\n'));
 }finally{await browser.close();}
