@@ -15,8 +15,10 @@ try{
  const path='/api/artwork-comments?id='+encodeURIComponent(PLATFORMS[1].id);
  assert.equal((await call(path)).status,401);assert.equal((await call(path,{text:'   '},a.token)).status,400);assert.equal((await call(path,{text:'x'.repeat(501)},a.token)).status,400);
  assert.equal((await call('/api/artwork-comments?id='+PLATFORMS[0].id,{text:'model'},a.token)).status,404);
- const one=await checked(call(path,{text:'<plain text>',author:'spoof'},a.token));assert.equal(one.comment.author,'Commenter A');
+ const one=await checked(call(path,{text:'<plain text>',author:'spoof'},a.token));assert.equal(one.comment.author,'Commenter A');assert.equal(one.credit,1);
  const read=await checked(call(path,undefined,b.token));assert.equal(read.comments[0].text,'<plain text>');assert.equal(read.comments[0].author,'Commenter A');assert.equal(read.more,false);
- await checked(call(path,{text:'Second'},b.token));assert.equal((await checked(call(path,undefined,a.token))).comments.length,2);
+ const repeat=await checked(call(path,{text:'Repeat by A'},a.token));assert.equal(repeat.credit,1);
+ const second=await checked(call(path,{text:'Second'},b.token));assert.equal(second.credit,2);
+ const all=await checked(call(path,undefined,a.token));assert.equal(all.comments.length,3);assert.equal(all.credit,2);
  console.log('V172 social Worker verified: isolated preview, GM key, authenticated plain-text comments, validation and cross-player persistence.');
 }finally{await mf.dispose();}
