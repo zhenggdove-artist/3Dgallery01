@@ -20,7 +20,8 @@ export class DisplayPlatforms{
   this.placementCone=new THREE.Mesh(this.coneGeometry,new THREE.MeshBasicMaterial({color:'#777d85',transparent:true,opacity:.72,depthWrite:false}));
   this.placementMesh.visible=this.placementCone.visible=false;
   arena.scene.add(this.placementMesh,this.placementCone);
-  this.material=new THREE.MeshPhysicalMaterial({color:'#E84887',roughness:.25,metalness:.1,clearcoat:.8,iridescence:.6,emissive:'#E84887',emissiveIntensity:.06});
+  // All disc instances share one unlit material; keep geometry, paint and motion.
+  this.material=new THREE.MeshBasicMaterial({color:'#E84887'});
   this.coneMaterial=new THREE.MeshStandardMaterial({color:'#777d85',roughness:.89,metalness:.06,flatShading:true});
  }
  sync(){

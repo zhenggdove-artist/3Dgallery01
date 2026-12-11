@@ -609,7 +609,7 @@ function receiveCombatDamage(packet){
  for(const value of packet.vitals||[]){
   if(!Number.isFinite(packet.revision)||packet.revision<=(world?.revision??-1)||packet.revision<(combatVitals.get(value.key)?.revision??-1))continue;
   combatVitals.set(value.key,{...value,revision:packet.revision});
-  if(value.player){const root=roots.get(value.key);if(root){if(root!==localRoot)setHealthBar(root,value.hp,value.maxHp);applyShieldHit(root,value);applyHitReaction(root,value);}}
+  if(value.player){const root=roots.get(value.key);if(root){if(root!==localRoot)setHealthBar(root,value.hp,value.maxHp);if(Number.isFinite(value.deadUntil))root.userData.deadUntil=value.deadUntil;applyShieldHit(root,value);applyHitReaction(root,value);}}
   else if(arena.monster&&world?.monster?.id===value.key){setHealthBar(arena.monster,value.hp,value.maxHp,ENEMY_HEIGHT+.65);arena.monster.userData.hitFlashUntil=performance.now()+250;}
   else for(const {root,state} of arena.islandEnemies.extraLive)if(state?.id===value.key){setHealthBar(root,value.hp,value.maxHp,ENEMY_HEIGHT+.65);root.userData.hitFlashUntil=performance.now()+250;}
  }
@@ -1182,7 +1182,7 @@ function syncPlayers(){
   // The authoritative private world is the ONLY owner of local equipment,
   // effects and impulses. A delayed cached roster can contain older combat
   // state even after the matching HTTP/WS world has been applied.
-  for(const player of players){if(player.role!=='fighter'||player.key===self.key)continue;const root=roots.get(player.key);if(root){syncLevel(root,player.profile);arena.setPlayerName(root,player.name,player.profile?.admin);arena.setPlayerEquipment(root,player.profile?.equipment);const vital=combatVital(player.key,player.profile);root.userData.isTeammate=!!ui.teamKeys?.has(player.key);setHealthBar(root,vital?.hp,vital?.maxHp);root.userData.deadUntil=player.profile?.deadUntil||0;applyShieldHit(root,player.profile);applyHitReaction(root,player.profile);statusVisuals.sync(root,player.profile?.effects);}}
+  for(const player of players){if(player.role!=='fighter'||player.key===self.key)continue;const root=roots.get(player.key);if(root){syncLevel(root,player.profile);arena.setPlayerName(root,player.name,player.profile?.admin);arena.setPlayerEquipment(root,player.profile?.equipment);const vital=combatVital(player.key,player.profile);root.userData.isTeammate=!!ui.teamKeys?.has(player.key);setHealthBar(root,vital?.hp,vital?.maxHp);root.userData.deadUntil=vital?.deadUntil??player.profile?.deadUntil??0;applyShieldHit(root,player.profile);applyHitReaction(root,player.profile);statusVisuals.sync(root,player.profile?.effects);}}
   for(const [key,root] of roots)if(key!==self.key&&!live.has(key)){statusVisuals.clear(root);arena.removePlayer(root);roots.delete(key);remoteTargets.delete(key);}ui.setPlayers(players);
 }
 function applyShieldHit(root,profile){
