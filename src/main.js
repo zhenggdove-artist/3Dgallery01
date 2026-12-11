@@ -302,7 +302,7 @@ async function beginArtworkWork(mode,id=null){
   work.until=result.workUntil;work.timer=setTimeout(renew,30000);return result;
  }catch(error){endArtworkWork(work);throw error;}
 }
-const artEditor=new ArtworkEditor({scene,camera,canvas,arena,player:()=>localRoot,isGM:()=>gmEditingEnabled(self?.profile),ownerKey:()=>self?.key,onClose:()=>{if(artworkWork?.mode==='edit')endArtworkWork();},focusArtwork:root=>{if(!controller)return;controller.artworkEditTarget=root;if(root){controller.target.copy(root.position);controller.yaw=root.rotation.y;controller.pitch=.05;controller.updateCamera(1,true);camera.updateMatrixWorld(true);}},send:sendAction,control:enabled=>{if(controller){controller.setEnabled(enabled&&!ui.panelName&&!wasDead);controller.cameraLocked=!!artEditor.mode&&artEditor.mode!=='follow';}},toast:text=>ui.toast(text)});
+const artEditor=new ArtworkEditor({scene,camera,canvas,arena,player:()=>localRoot,isGM:()=>gmEditingEnabled(self?.profile),ownerKey:()=>self?.key,onClose:()=>{if(artworkWork?.mode==='edit')endArtworkWork();},focusArtwork:root=>{if(!controller)return;controller.artworkEditTarget=root;if(root){controller.target.copy(root.position);controller.yaw=root.rotation.y;controller.pitch=.05;controller.updateCamera(1,true);camera.updateMatrixWorld(true);}},send:sendAction,control:enabled=>{if(controller){controller.setEnabled(enabled&&!ui.panelName&&!wasDead);controller.cameraLocked=!!artEditor.mode&&!['follow','replace'].includes(artEditor.mode);}},toast:text=>ui.toast(text)});
 const platformDelete=new PlatformDeleteEditor({canvas,camera,arena,ui,editor:artEditor,isGM:()=>gmEditingEnabled(self?.profile),send:sendAction,controller:()=>controller,cancelBuild:cancelBuildPlacement});
 const wallPainter=new CityWallPainter({canvas,camera,scene,arena,renderer,screenRay:(event,rect)=>vhs.screenRay(event,rect),controller:()=>controller,isGM:()=>gmEditingEnabled(world?.profile),can3D:()=>world?.environment?.spacePaintSuspended!==true&&!gmMobilePreviewActive()&&(world?.profile?.admin===true||world?.profile?.spacePaintEnabled===true),
  role:()=>self?.role,ownerKey:()=>self?.key,ui,loadRaster:id=>network.spacePaintRaster(id),send:(action,data)=>sendAction(action,data,{throwOnError:true}),
@@ -701,8 +701,8 @@ network.addEventListener('state-rejected',event=>{
 });
 network.addEventListener('connection',event=>{if(event.detail.connected&&joined&&!roomSceneReady&&self?.role==='fighter'&&controller&&!network.spawnConfirmed)network.sendState(controller.state());if(joined)ui.toast(event.detail.connected?'REALTIME CONNECTED':'RECONNECTING…');});
 
-ui.addEventListener('attack',()=>performAttack());
-ui.addEventListener('gun-fire',()=>{if(gun.mode)void performAttack(0);});
+ui.addEventListener('attack',()=>{if(artEditor.mode==='replace'){void artEditor.confirmReplace();return;}if(!artEditor.saving)performAttack();});
+ui.addEventListener('gun-fire',()=>{if(gun.mode&&artEditor.mode!=='replace'&&!artEditor.saving)void performAttack(0);});
 ui.addEventListener('create-platform',event=>sendAction('create-platform',event.detail));
 ui.addEventListener('gm-platform-tool',event=>{
  if(!gmEditingEnabled(self?.profile))return;
@@ -832,6 +832,8 @@ ui.addEventListener('quick-use',event=>{
 // For firearms A ONLY switches
 // camera: standard > shoulder > sniper scope > standard; canvas tap fires.
 ui.addEventListener('attack-start',event=>{
+ if(artEditor.mode==='replace'){void artEditor.confirmReplace();return;}
+ if(artEditor.saving)return;
  if(iphoneDiag)iphoneDiag.rare('attack-input',renderer.info.memory.textures,renderer.info.memory.geometries);
  if(wallPainter.active||!controller?.enabled||self?.role!=='fighter')return;
  if((coarse||gmMobilePreviewActive())&&buildPlacement){confirmBuildPlacement();return;}
