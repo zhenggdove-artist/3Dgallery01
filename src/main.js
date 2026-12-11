@@ -701,8 +701,8 @@ network.addEventListener('state-rejected',event=>{
 });
 network.addEventListener('connection',event=>{if(event.detail.connected&&joined&&!roomSceneReady&&self?.role==='fighter'&&controller&&!network.spawnConfirmed)network.sendState(controller.state());if(joined)ui.toast(event.detail.connected?'REALTIME CONNECTED':'RECONNECTING…');});
 
-ui.addEventListener('attack',()=>{if(artEditor.mode==='replace'){void artEditor.confirmReplace();return;}if(!artEditor.saving)performAttack();});
-ui.addEventListener('gun-fire',()=>{if(gun.mode&&artEditor.mode!=='replace'&&!artEditor.saving)void performAttack(0);});
+ui.addEventListener('attack',()=>{if(artEditor.mode==='replace'){void artEditor.confirmReplace();return;}if(!artEditor.confirmingReplace)performAttack();});
+ui.addEventListener('gun-fire',()=>{if(gun.mode)void performAttack(0);});
 ui.addEventListener('create-platform',event=>sendAction('create-platform',event.detail));
 ui.addEventListener('gm-platform-tool',event=>{
  if(!gmEditingEnabled(self?.profile))return;
@@ -833,7 +833,7 @@ ui.addEventListener('quick-use',event=>{
 // camera: standard > shoulder > sniper scope > standard; canvas tap fires.
 ui.addEventListener('attack-start',event=>{
  if(artEditor.mode==='replace'){void artEditor.confirmReplace();return;}
- if(artEditor.saving)return;
+ if(artEditor.confirmingReplace)return;
  if(iphoneDiag)iphoneDiag.rare('attack-input',renderer.info.memory.textures,renderer.info.memory.geometries);
  if(wallPainter.active||!controller?.enabled||self?.role!=='fighter')return;
  if((coarse||gmMobilePreviewActive())&&buildPlacement){confirmBuildPlacement();return;}
@@ -1349,7 +1349,7 @@ function normalVisualData(item,sample){
  return {...stats,...sample,weapon:item.id,owner:self?.key,charge:0,qualityTier:quality.tier,qualityScale:quality.visual,qualityDuration:quality.duration,flightMs:projectileFlightMs(item,false,stats.range),time:Date.now()};
 }
 function performAttack(charge=0,phase=null,captured=null,extra={},pendingCharge=null,stillValid=()=>true){
- if(ui.photoMode||wallPainter.active||world?.profile?.focusMode===true||ui.focusModePending)return;
+ if(ui.photoMode||wallPainter.active||world?.profile?.focusMode===true||ui.focusModePending||artEditor.mode==='replace'||artEditor.confirmingReplace)return;
  if(controller?.status?.freeze||world?.profile?.effects?.paralysis?.until>Date.now()){ui.toast('Paralysed: attacks disabled');return;}
  if(!controller?.enabled||performance.now()<(controller.stunUntil||0)||self?.role!=='fighter'||ui.panelName)return;
  const item=currentTunedWeapon()||itemById('water');
@@ -1456,7 +1456,7 @@ function update(dt,time,movementDt=dt,animationDt=dt){
     let state;
     for(let step=0;step<substeps;step++)state=controller.update(simulationDt/substeps,step===substeps-1);
      if(iphoneDiag&&iphoneFirstWalk&&state?.animation==='walk'){iphoneFirstWalk=false;iphoneDiag.mark('first-walk');}
-    if(!wasGrounded&&controller.grounded)audio.play('land',.95);arena.setPlayerAnimation(localRoot,state.animation);if(!(writer.active&&writer.legacy)&&self?.role==='fighter')network.sendState(state);const remotePositionAlpha=1-Math.exp(-dt*11),remoteRotationAlpha=1-Math.exp(-dt*12);for(const [key,target] of remoteTargets){const root=roots.get(key);if(!root)continue;root.position.lerp(target.position,remotePositionAlpha);root.rotation.y=lerpAngle(root.rotation.y,target.rotation,remoteRotationAlpha);arena.setPlayerAnimation(root,target.animation);}const near=arena.nearest(localRoot.position.toArray()),holding=hasHeldArtwork(world?.artworks,self.key);if(!holding&&artworkThrow.started!==null)artworkThrow.cancel();controller.holdingArt=holding;ui.setNear(near,holding);if(buildPlacement){buildPlacement.position=controller.buildPosition(3.2,true);buildPlacement.valid=canPlaceArtworkAt(world,controller.root.position.toArray(),buildPlacement.position)&&buildPlacement.position[1]+1.5*(buildPlacement.artwork?.size||1)<=30;arena.setBuildPreview(buildPlacement.kind,buildPlacement.position,buildPlacement.rotation,buildPlacement.valid,buildPlacement.artwork?.size||1,buildPlacement.artwork?.previewFile||null);}if(self?.role==='fighter')void pickups.poll(world,localRoot.position,self.key,performance.now(),nowMs);const profile=world?.profile;if(profile?.deadUntil>Date.now())ui.death(profile.deadUntil,profile.lastKilledBy?.name||'');}
+    if(!wasGrounded&&controller.grounded)audio.play('land',.95);arena.setPlayerAnimation(localRoot,state.animation);if(!(writer.active&&writer.legacy)&&self?.role==='fighter')network.sendState(state);const remotePositionAlpha=1-Math.exp(-dt*11),remoteRotationAlpha=1-Math.exp(-dt*12);for(const [key,target] of remoteTargets){const root=roots.get(key);if(!root)continue;root.position.lerp(target.position,remotePositionAlpha);root.rotation.y=lerpAngle(root.rotation.y,target.rotation,remoteRotationAlpha);arena.setPlayerAnimation(root,target.animation);}const near=arena.nearest(localRoot.position.toArray()),holding=hasHeldArtwork(world?.artworks,self.key);if(!holding&&artworkThrow.started!==null)artworkThrow.cancel();controller.holdingArt=holding;ui.setNear(near,holding,artEditor.mode==='replace'||artEditor.confirmingReplace);if(buildPlacement){buildPlacement.position=controller.buildPosition(3.2,true);buildPlacement.valid=canPlaceArtworkAt(world,controller.root.position.toArray(),buildPlacement.position)&&buildPlacement.position[1]+1.5*(buildPlacement.artwork?.size||1)<=30;arena.setBuildPreview(buildPlacement.kind,buildPlacement.position,buildPlacement.rotation,buildPlacement.valid,buildPlacement.artwork?.size||1,buildPlacement.artwork?.previewFile||null);}if(self?.role==='fighter')void pickups.poll(world,localRoot.position,self.key,performance.now(),nowMs);const profile=world?.profile;if(profile?.deadUntil>Date.now())ui.death(profile.deadUntil,profile.lastKilledBy?.name||'');}
   platformDelete.update();
   collectorView.update(time,camera);
   for(const view of extraCollectorViews)view.update(time,camera);
