@@ -16,11 +16,11 @@ test('chat button cycles once per pointer tap on desktop and touch even with no 
     setAttribute(){},closest(){return null;},setPointerCapture(){},hasPointerCapture(){return false;},releasePointerCapture(){}
    };
   }
-  const panel=element(),handle=element(),toggle=element(),body=element();
+  const panel=element(),handle=element(),toggle=element(),body=element(),log={scrollTop:0,scrollHeight:800};
   Object.defineProperties(panel,{offsetWidth:{get:()=>panel.dataset.chatSize==='min'?42:320},offsetHeight:{get:()=>panel.dataset.chatSize==='min'?42:panel.dataset.chatSize==='medium'?92:220}});
   panel.getBoundingClientRect=()=>({left:parseFloat(values.get('left')||'30'),top:parseFloat(values.get('top')||'390'),width:panel.offsetWidth,height:panel.offsetHeight});
   const obs={isConnected:true,getBoundingClientRect:()=>({left:0,top:0,right:390,bottom:780,width:390,height:780})};
-  const mock={document:{body,getElementById:id=>({'chat-hud':panel,'chat-resize':handle,'chat-toggle':toggle}[id]),querySelectorAll:()=>blocked?[obs]:[]},
+  const mock={document:{body,getElementById:id=>({'chat-hud':panel,'chat-resize':handle,'chat-toggle':toggle,'chat-messages':log}[id]),querySelectorAll:()=>blocked?[obs]:[]},
    window:{},innerWidth:390,innerHeight:780,matchMedia:()=>({matches:mobile}),getComputedStyle:()=>({display:'block',visibility:'visible'}),
    localStorage:{getItem:()=>null,setItem(k,v){saved=JSON.parse(v);},removeItem(){saved=null;}},requestAnimationFrame:fn=>raf.push(fn),addEventListener(){},ResizeObserver:undefined,MutationObserver:undefined};
   const before=Object.fromEntries(Object.keys(mock).map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
@@ -30,8 +30,10 @@ test('chat button cycles once per pointer tap on desktop and touch even with no 
    const layout=bindChatLayout();layout.applyDefault(null);flush();
    assert.equal(panel.dataset.chatSize,'medium');
    for(const expected of ['min','max','medium','min','max','medium']){
+    log.scrollTop=17;
     toggle.fire('pointerdown');toggle.fire('pointerup');toggle.fire('click');flush();
     assert.equal(panel.dataset.chatSize,expected);
+    assert.equal(log.scrollTop,expected==='medium'?log.scrollHeight:17,'only max-to-medium pins the newest chat');
     assert.equal(toggle.textContent,expected==='min'?'＋':'－');assert.equal(values.has('left'),false);assert.equal(values.has('top'),false);assert.equal(saved,null);
    }
    layout.applyDefault({revision:9,x:.25,y:.8});flush();
