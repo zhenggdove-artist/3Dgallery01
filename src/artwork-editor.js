@@ -86,9 +86,10 @@ export class ArtworkEditor{
     this.toast('MOVE WITH ARTWORK · A / Q TO PLACE');
   }
   async confirmReplace(){
-    if(this.mode!=='replace'||this.saving)return;
-    const root=this.selected;this.update();const result=await this.save();
-    if(result&&this.selected===root)this.close();
+    if(this.mode!=='replace'||this.saving||this.confirmingReplace)return;
+    const root=this.selected;this.update();this.confirmingReplace=true;
+    try{const result=await this.save();if(this.selected!==root)return;if(result)this.close();else if(this.player()){this.followOffset=root.position.clone().sub(this.player().position);this.mode='replace';this.control(true);this.toast('PLACE FAILED · A / Q TO RETRY');}}
+    finally{this.confirmingReplace=false;}
   }
   edit(mode,collapse=true){if(!this.canEdit(this.selected))return;this.endLabelMove();this.endArtworkMove();this.mode=mode;this.control(false);this.handles.hidden=!['scale','move'].includes(mode);this.labelHandles.hidden=mode!=='label';if(['scale','label','move'].includes(mode))this.gizmo.detach();else{this.gizmo.attach(this.selected);this.gizmo.setMode(mode);}this.status(mode==='move'?'Hold artwork for 0.6 s, then drag':mode==='label'?'Label: corners scale proportionally; edge handles stretch one side. Text stays centered.':mode==='scale'?'Corners: proportional scale · Edges: single-axis stretch':mode==='rotate'?'Drag red, green or blue rings to rotate':'Drag red, green or blue arrows to move');if(collapse&&this.isGM())this.floatingPanel.collapseForScene();this.update();}
   point(index){const [x,y]=handleCoordinates[index],center=this.box.getCenter(new THREE.Vector3());return new THREE.Vector3(x<0?this.box.min.x:x>0?this.box.max.x:center.x,y<0?this.box.min.y:y>0?this.box.max.y:center.y,this.box.max.z);}
