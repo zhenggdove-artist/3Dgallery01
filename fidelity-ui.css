@@ -1373,3 +1373,7 @@ body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 .player-mail-content textarea,.gm-player-controls [data-gm-mail-body]{width:100%;box-sizing:border-box;resize:vertical;font:inherit;min-height:64px}
 .player-mail-content .player-mail-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;padding:5px;border:1px inset #eee;background:#f1f1f1}
 .player-mail-content>.player-social-row{min-width:0}
+
+/* V348: reserve the restorative hotbar's vertical band for placement only. */
+#hud #build-mode{box-sizing:border-box;left:50%;right:auto;transform:translateX(-50%);bottom:calc(var(--comfort-bottom) + var(--comfort-slot-size) + 12px);width:max-content;max-width:min(390px,calc(100% - 16px));flex-wrap:wrap;justify-content:center;gap:4px;padding:5px}
+#hud #build-mode button{flex:0 1 auto;padding:3px 7px;min-height:32px;white-space:nowrap}
