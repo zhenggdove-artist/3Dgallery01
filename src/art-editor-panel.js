@@ -29,7 +29,7 @@ export function editorPanelMarkup(appearance,platformRadius,originalArtwork,titl
   <div class="gm-floating-body">
   <p data-art-name></p>
   <p class="art-editor-help">Shift+T Scale / Shift+R Rotate / Shift+G Move; Esc Cancel</p>
-  <div class="art-editor-toolbar"><button data-action="scale">Scale</button><button data-action="rotate">Rotate</button><button data-action="translate">Position</button><button data-action="move">Hold to Move</button><button data-action="label-resize">Resize Label</button><button data-action="label-center">Center Label</button></div>
+  <div class="art-editor-toolbar"><button data-action="scale">Scale</button><button data-action="rotate">Rotate</button><button data-action="translate">Position</button><button data-action="replace">Replace</button><button data-action="label-resize">Resize Label</button><button data-action="label-center">Center Label</button></div>
   <p class="art-editor-help">Select Resize Label to use eight handles. On mobile, hold the label for 0.6 s, then drag to reposition it. Moving the label does not move the artwork.</p>
   <div class="art-editor-fields">${`<label class="art-editor-field"><span class="art-field-name">Artwork Title</span><span class="art-editor-values"><input type="text" data-art-title maxlength="120" value="${String(title).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}" aria-label="Artwork Title"></span></label>`}<label class="art-editor-field"><span class="art-field-name">Artist Name</span><span class="art-editor-values"><input type="text" data-art-author maxlength="100" value="${esc(author)}" aria-label="Artist Name"></span></label>${playerMode?'':axes+radius}
    <h4>Surface Properties</h4>${numbers}
