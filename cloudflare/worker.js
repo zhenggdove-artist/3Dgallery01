@@ -1,5 +1,5 @@
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
-import {initializeArtworkComments,artworkCommentsApi,removeArtworkComments} from './artwork-comments.js';
+import {initializeArtworkComments,artworkCommentsApi,removeArtworkComments,artworkCreditCount} from './artwork-comments.js';
 import {GIF_MAX_BYTES,GIF_MAX_EDGE,GIF_MAX_FRAMES,GIF_MAX_PIXELS} from '../src/shared/artwork-gif.js';
 import {initializeEntryMedia,publicEntrySettings,entryBackgroundResponse,entrySettingsApi} from './entry-settings.js';
 import {initializeWanted,wantedApi,wantedMedia} from './wanted-api.js';
@@ -773,7 +773,7 @@ export class TempleRoom extends DurableObject{
    const actors=this.actors();
    setCombatTeams(world,teamMembershipMap(this));
    const previousRespawns=new Map(actors.map(actor=>[actor.key,world.profiles[actor.key]?.lastRespawnAt||0]));
-   if(tickWorld(world,{now:Date.now(),activeFighters:actors.filter(a=>a.role==='fighter').length,actors,alreadyMigrated:true,collectorCommentCount:id=>Number(this.sql.exec('SELECT COUNT(*) AS n FROM artwork_comments WHERE artwork_id=?',id).toArray()[0]?.n||0)})){
+   if(tickWorld(world,{now:Date.now(),activeFighters:actors.filter(a=>a.role==='fighter').length,actors,alreadyMigrated:true,collectorCommentCount:id=>artworkCreditCount(this.sql,id)})){
     // Artwork impacts are created by the authoritative time-stepped flight,
     // never by the initial throw action. Deliver shakes/collapse only now.
     const artworkVisualEvents=world.pendingArtworkVisualEvents?.splice(0)||[];
