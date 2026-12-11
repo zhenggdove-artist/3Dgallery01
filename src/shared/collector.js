@@ -29,7 +29,7 @@ export const COLLECTOR_COUNT=3;
 export function collectorOffer(sample,commentCount=0){
  const roll=Math.max(0,Math.min(.9999999999999999,Number(sample)||0));
  const base=COLLECTOR_MIN_PRICE+Math.floor(roll*(COLLECTOR_MAX_PRICE-COLLECTOR_MIN_PRICE+1));
- const count=Math.max(0,Math.min(200,Math.floor(Number(commentCount)||0)));
+ const count=Math.max(0,Math.min(Math.floor((Number.MAX_SAFE_INTEGER-COLLECTOR_MAX_PRICE)/5000),Math.floor(Number(commentCount)||0)));
  return base+5000*count;
 }
 // Base offer is [1, 9999]; artwork credit shifts both endpoints.
