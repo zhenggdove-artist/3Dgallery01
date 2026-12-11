@@ -5,11 +5,10 @@ const now=100000;
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[2]-b[2]);
 const fighter=(key,position)=>({key,position,role:'fighter'});
 const profile=()=>({hp:100,wallet:0,deadUntil:0,collectorSoldArtworks:{}});
-test('V226 comment bonus is monotonic for an identical roll, bounded and zero preserves original offers',()=>{
+test('V348 each distinct artwork credit shifts the original offer by exactly 5000',()=>{
  for(const roll of [0,.1,.5,.9999999999999999]){
   assert.equal(collectorOffer(roll,0),1+Math.floor(roll*9999));
-  let prev=collectorOffer(roll,0);
-  for(let n=1;n<=200;n++){const next=collectorOffer(roll,n);assert.ok(next>=prev&&next<=9999);prev=next;}
+  for(const n of [1,2,20,200,201,1000])assert.equal(collectorOffer(roll,n),collectorOffer(roll,0)+5000*n);
  }
  assert.ok(collectorOffer(.5,20)>collectorOffer(.5,0));
 });

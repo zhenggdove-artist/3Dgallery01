@@ -19,5 +19,5 @@ test('other players, spectators, dead owners and owner of locked artwork cannot 
 });
 test('player shares GM markup but without numeric XYZ fields',()=>{
  const markup=editorPanelMarkup(APPEARANCE_DEFAULTS,3,false,'Art','Artist',true);
- assert.match(markup,/data-art-author/);assert.match(markup,/data-action="move"/);assert.doesNotMatch(markup,/data-axis=/);assert.match(markup,/data-action="label-resize"/);
+ assert.match(markup,/data-art-author/);assert.match(markup,/data-action="replace"/);assert.doesNotMatch(markup,/data-axis=/);assert.match(markup,/data-action="label-resize"/);
 });

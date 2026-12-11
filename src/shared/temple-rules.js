@@ -2631,6 +2631,10 @@ function tickPersistentAttacks(world,actors,now,rng){
     let applied;
     if(isPlayer)applied=damagePlayer(world,owner,enemy,damage,now,'pvp',fx.origin,hitKind,position,lethalHeadshot,shotgunPellet?{scale:falloff*ratio*(fx.shotgunPowerScale??1)}:false);
     else applied=damageMonster(world,owner,damage,now,rng,modifiers.kind,enemy,position);
+    if(isPlayer&&weapon.id==='black-cat'&&!fx.echo&&applied&&!applied.immune&&!applied.defeated&&applied.damage>0){
+     const reaction=world.profiles[enemy.key]?.hitReaction;
+     if(reaction?.time===now)Object.assign(reaction,{vector:blastDirection(fx.origin,enemy.position,fx.direction.map(v=>-v)),knockbackDistance:6,panBlast:true,stunMs:100});
+    }
     if(applied&&!applied.immune){
      if(fx.channel){
       world.channelContactLocks??={};world.channelContactLocks[channelKey]=now+interval;

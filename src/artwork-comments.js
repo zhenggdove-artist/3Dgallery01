@@ -14,7 +14,7 @@ export function bindArtworkComments({canvas,camera,arena,ui,network,canPick}){
   const data=await network.request('/api/artwork-comments?id='+encodeURIComponent(selected)+'&page='+p,{timeoutMs:10000});
   if(version!==epoch||selected!==id)return;
   list.replaceChildren();for(const c of data.comments||[]){const item=document.createElement('article'),name=document.createElement('b'),time=document.createElement('small'),text=document.createElement('div');name.textContent=c.author;time.textContent=new Date(c.createdAt).toLocaleString();text.textContent=c.text;item.append(name,time,text);list.append(item);}if(!list.children.length)list.textContent='No comments yet.';
-  prev.disabled=p===0;next.disabled=!data.more;status.textContent='';
+  prev.disabled=p===0;next.disabled=!data.more;status.textContent=Number.isSafeInteger(data.credit)?'CREDIT · '+data.credit+' · +'+(data.credit*5000).toLocaleString()+' VALUE':'';
  }catch(error){if(version===epoch)status.textContent=error.message;}};
  const open=record=>{if(id!==record.id){id=record.id;page=0;field.value='';list.replaceChildren();}panel.querySelector('strong').textContent='COMMENTS · '+record.title;panel.hidden=false;body.hidden=false;panel.querySelector('[data-min]').textContent='−';if(!panel.style.left){panel.style.left='8px';panel.style.top='72px';}clamp();style=ui.world?.wantedSettings?.zalgo;mountWantedFrame(panel,style);void refresh();};
  panel.querySelector('[data-close]').onclick=close;panel.querySelector('[data-min]').onclick=e=>{body.hidden=!body.hidden;e.currentTarget.textContent=body.hidden?'+':'−';clamp();if(!body.hidden)void refresh();};
