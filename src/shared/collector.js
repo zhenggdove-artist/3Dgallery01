@@ -25,14 +25,14 @@ export const COLLECTOR_REPEAT_LINES=Object.freeze([
 export const COLLECTOR_MIN_PRICE=1;
 export const COLLECTOR_MAX_PRICE=9999;
 export const COLLECTOR_COUNT=3;
-// Keep the original range and exact zero-comment distribution.
+// Shift the original random range by 5000 per distinct commenting account.
 export function collectorOffer(sample,commentCount=0){
  const roll=Math.max(0,Math.min(.9999999999999999,Number(sample)||0));
  const base=COLLECTOR_MIN_PRICE+Math.floor(roll*(COLLECTOR_MAX_PRICE-COLLECTOR_MIN_PRICE+1));
  const count=Math.max(0,Math.min(200,Math.floor(Number(commentCount)||0)));
- return base+Math.floor((COLLECTOR_MAX_PRICE-base)*count/(count+20));
+ return base+5000*count;
 }
-// Collector offer is an inclusive, server-authored integer [1, 9999].
+// Base offer is [1, 9999]; artwork credit shifts both endpoints.
 export const COLLECTOR_REVIEWS=Object.freeze([
  'An interesting idea, though it has yet to win me over.',
  'There is something genuinely compelling about this piece.',
