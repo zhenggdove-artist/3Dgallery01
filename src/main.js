@@ -118,7 +118,8 @@ function currentTunedWeapon(){
 }
 let artBombUploading=false;let assetsReady=false,joined=false,roomSceneReady=false,self=null,world=null,players=[],controller=null,localRoot=null,wasDead=false,last=performance.now(),externalUntil=0,toastErrorAt=0,frameSamples=[],fps=0,fpsFrames=0,fpsAt=performance.now(),buildPlacement=null,spectatorFollowIndex=-1;
 const gmCursor=bindGmCursorToggle({
- allowed:()=>joined&&roomSceneReady&&gmEditingEnabled(self?.profile)&&!gmMobilePreviewActive(),
+ // Cursor visibility is presentation-only and is the sole GM preview exception.
+ allowed:()=>joined&&roomSceneReady&&self?.profile?.admin===true,
  blocked:()=>!!(document.pointerLockElement||ui.panelName||ui.buildKind||gun.mode||artEditor.selected||wallPainter.active||writer.active||platformDelete.active||buildPlacement||artworkWork)
 });
 const roots=new Map(),remoteTargets=new Map(),effects=[];
