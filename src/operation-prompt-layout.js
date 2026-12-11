@@ -19,6 +19,31 @@ function prepare(node){
  node.style.maxWidth=Math.max(40,viewWidth()-12)+'px';
  return {width:node.offsetWidth,height:node.offsetHeight};
 }
+// Placement toolbar is the only element repositioned. Reuse the existing
+// event-scheduled HUD layout, not the frame/render loop.
+export function buildToolbarPosition(view,box,obstacles){
+ const gap=8,maxX=Math.max(gap,view.width-box.width-gap),maxY=Math.max(gap,view.height-box.height-gap);
+ const preferredX=(view.width-box.width)/2,preferredY=view.height-92-box.height;
+ const xs=[preferredX,gap,maxX],ys=[preferredY,gap,maxY];
+ for(const r of obstacles){xs.push(r.left-box.width-gap,r.right+gap);ys.push(r.top-box.height-gap,r.bottom+gap);}
+ let best=null;
+ for(const rawX of xs)for(const rawY of ys){
+  const x=clamp(rawX,gap,maxX),y=clamp(rawY,gap,maxY);
+  const overlap=r=>x<r.right+gap&&x+box.width>r.left-gap&&y<r.bottom+gap&&y+box.height>r.top-gap;
+  const score=(obstacles[0]&&overlap(obstacles[0])?1e9:0)+obstacles.slice(1).filter(overlap).length*1e6+Math.abs(x-preferredX)+Math.abs(y-preferredY);
+  if(!best||score<best.score)best={x,y,score};
+ }
+ return {x:best.x,y:best.y};
+}
+function layoutBuildToolbar(){
+ const bar=$('build-mode');if(!bar||bar.hidden||!bar.offsetHeight)return;
+ const quickbar=$('comfort-hotbar'),nodes=[quickbar,$('chat-hud'),$('attack-button'),$('mobile-stick'),document.querySelector('#dock [data-action=jump]')];
+ const obstacles=nodes.map(node=>node&&!node.hidden&&node.offsetWidth&&node.offsetHeight?previewLocalRect(node.getBoundingClientRect()):null);
+ // Retain priority slot even if the hotbar is hidden.
+ const visible=[obstacles[0]||{left:-100,right:-100,top:-100,bottom:-100},...obstacles.slice(1).filter(Boolean)];
+ const p=buildToolbarPosition(viewport(),{width:bar.offsetWidth,height:bar.offsetHeight},visible);
+ bar.style.left=p.x+'px';bar.style.top=p.y+'px';bar.style.bottom='auto';bar.style.transform='none';
+}
 export class OperationPromptLayout{
  constructor(ui){this.ui=ui;this.frame=0;this.editor=null;}
  schedule(){
@@ -27,6 +52,7 @@ export class OperationPromptLayout{
  }
  layout(){
   if(!this.ui.self||this.ui.hud.hidden)return;
+  layoutBuildToolbar();
   const p=operationPromptLayout(this.ui.world?.artworkPromptPositions?.[device()]);
   const prompt=$('prompt'),toast=$('toast'),purchase=$('purchase-notice');
   const nodes=[prompt,toast,purchase].filter(n=>n&&!n.hidden&&n.classList.contains('visible')&&n.offsetHeight>0&&!(n===prompt&&this.ui.panelName&&this.ui.panelName!=='operation-prompt-layout'&&!this.ui.panel.classList.contains('build-floating')));
