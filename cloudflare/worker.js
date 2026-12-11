@@ -512,9 +512,9 @@ export class TempleRoom extends DurableObject{
     // Deliver the authoritative event first; never predict damage locally.
     this.broadcastNewDamage(world,previousDamageSequence);
     this.broadcastStructureEvents([...(result.structureHits||(result.structureHit?[result.structureHit]:[])),...contactVisuals.filter(v=>v.kind==='structure-hit').map(v=>v.event)],[...(result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[])),...contactVisuals.filter(v=>v.kind==='structure-destroyed').map(v=>v.event)],world);
-    if(result.attackEvent)this.broadcast('attack',result.attackEvent);if(result.channelStopped)this.broadcast('channel-stop',result.channelStopped);
+    if(result.attackEvent)this.broadcast('attack',result.attackEvent);if(result.channelStopped)this.broadcast('channel-stop',result.channelStopped);if(result.throwEvent)this.broadcast('artwork-throw',result.throwEvent);
     this.scheduleCombatTick();
-    if(body.action==='attack'&&compact&&!didRespawn)this.scheduleCombatWorld();else if(['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface','gm-space-paint-access','gm-space-paint-clear','gm-gift-item','gm-gift-coins'].includes(body.action))this.broadcastWorld(world,true);else this.broadcastWorld(world);if(didRespawn||result.delistedItemId||body.action==='gm-space-paint-access'||body.action==='focus-mode')this.broadcastRoster();if(result.throwEvent)this.broadcast('artwork-throw',result.throwEvent);await this.armAlarm();return new Response(responseText,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+    if(body.action==='attack'&&compact&&!didRespawn)this.scheduleCombatWorld();else if(['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface','gm-space-paint-access','gm-space-paint-clear','gm-gift-item','gm-gift-coins'].includes(body.action))this.broadcastWorld(world,true);else this.broadcastWorld(world);if(didRespawn||result.delistedItemId||body.action==='gm-space-paint-access'||body.action==='focus-mode')this.broadcastRoster();await this.armAlarm();return new Response(responseText,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
   }
 
   async saveCode(session){
@@ -745,7 +745,7 @@ export class TempleRoom extends DurableObject{
    for(const key of keys){
     const p=world.profiles?.[key];
     const target=p||[world.monster,...(world.monsters||[])].find(m=>m?.id===key);
-    if(target)vitals.push({key,hp:target.hp,maxHp:target.maxHp,player:!!p,...(p?{shield:p.shield,hitReaction:p.hitReaction}: {})});
+    if(target)vitals.push({key,hp:target.hp,maxHp:target.maxHp,player:!!p,...(p?{shield:p.shield,hitReaction:p.hitReaction,...(events.some(e=>e.target===key&&e.kind==='art-explosion')?{deadUntil:p.deadUntil||0}:{})}: {})});
    }
    return {revision:world.revision,events,vitals};
   }
@@ -757,7 +757,7 @@ export class TempleRoom extends DurableObject{
   scheduleCombatTick(){
    if(this.combatTimer!=null)return;
    const w=this.readWorld();
-   const active=(w.persistentAttacks||[]).length||Object.keys(w.prismLocks||{}).length||Object.keys(w.tidalLocks||{}).length||Object.values(w.profiles||{}).some(p=>p.channelWeapon);
+   const active=(w.persistentAttacks||[]).length||(w.pendingArtworkFlights||[]).length||Object.keys(w.prismLocks||{}).length||Object.keys(w.tidalLocks||{}).length||Object.values(w.profiles||{}).some(p=>p.channelWeapon);
    if(!active)return;
    // Independent of player movement/state packet delivery. One 50ms
    // authoritative contact clock; state callbacks share the same gate.
