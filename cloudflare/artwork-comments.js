@@ -3,7 +3,8 @@ import {PLATFORMS} from '../src/shared/arena.js';
 import galleryState from '../state.min.json' with {type:'json'};
 const response=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store'}});
 const MAX=200,PAGE=20;
-export function initializeArtworkComments(sql){sql.exec('CREATE TABLE IF NOT EXISTS artwork_comments (id TEXT PRIMARY KEY, artwork_id TEXT NOT NULL, author TEXT NOT NULL, owner TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL)');sql.exec('CREATE INDEX IF NOT EXISTS artwork_comments_art_idx ON artwork_comments(artwork_id,created_at DESC,id DESC)');}
+export function initializeArtworkComments(sql){sql.exec('CREATE TABLE IF NOT EXISTS artwork_comments (id TEXT PRIMARY KEY, artwork_id TEXT NOT NULL, author TEXT NOT NULL, owner TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL)');sql.exec('CREATE INDEX IF NOT EXISTS artwork_comments_art_idx ON artwork_comments(artwork_id,created_at DESC,id DESC)');sql.exec('CREATE INDEX IF NOT EXISTS artwork_comments_credit_idx ON artwork_comments(artwork_id,owner)');}
+export function artworkCreditCount(sql,id){return Number(sql.exec('SELECT COUNT(DISTINCT owner) AS n FROM artwork_comments WHERE artwork_id=?',id).toArray()[0]?.n||0);}
 export function removeArtworkComments(sql,ids){for(const id of ids)sql.exec('DELETE FROM artwork_comments WHERE artwork_id=?',id);}
 function target(world,id,key){const record=(world.customArtworks||[]).find(a=>a.id===id)||galleryState.artworks?.[PLATFORMS.findIndex(p=>p.id===id)];return record&&record.owner!==key&&['image','video'].includes(record.type)&&artworkDefinitions(world).some(a=>a.id===id);}
 export async function artworkCommentsApi(room,request,session,url){
@@ -20,9 +21,9 @@ export async function artworkCommentsApi(room,request,session,url){
   const entry={id:crypto.randomUUID(),author:profile.name,text,createdAt:Date.now()};
   const count=Number(room.sql.exec('SELECT COUNT(*) AS n FROM artwork_comments WHERE artwork_id=?',id).toArray()[0].n);if(count>=MAX)return response({error:'This artwork has reached its 200-comment capacity'},409);
   room.ctx.storage.transactionSync(()=>room.sql.exec('INSERT INTO artwork_comments VALUES(?,?,?,?,?,?)',entry.id,id,entry.author,session.profile_key,entry.text,entry.createdAt));
-  return response({comment:entry});
+  return response({comment:entry,credit:artworkCreditCount(room.sql,id)});
  }
  const page=Math.max(0,Math.min(Math.ceil(MAX/PAGE)-1,Math.floor(Number(url.searchParams.get('page'))||0)));
  const rows=room.sql.exec('SELECT id,author,text,created_at AS createdAt FROM artwork_comments WHERE artwork_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',id,PAGE+1,page*PAGE).toArray();
- return response({comments:rows.slice(0,PAGE),page,more:rows.length>PAGE});
+ return response({comments:rows.slice(0,PAGE),page,more:rows.length>PAGE,credit:artworkCreditCount(room.sql,id)});
 }
