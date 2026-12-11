@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {gmPreviewDimensions,gmPreviewMediaMatches,gmPreviewUnits,gmMobilePreviewActive,gmEditingEnabled,gmPreviewBlocksAction,previewLocalRect,GM_PHONE_REFERENCE,viewScale} from '../src/gm-mobile-preview.js';
+import {gmPreviewDimensions,gmPreviewMediaMatches,gmPreviewUnits,gmMobilePreviewActive,gmEditingEnabled,gmPreviewBlocksAction,previewLocalRect,GM_PHONE_REFERENCE,viewScale,bindGmCursorToggle} from '../src/gm-mobile-preview.js';
 test('reference Safari logical viewport stays fixed while the 9:16 frame scales and centers',()=>{
  const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7);
  for(const [w,h] of [[1920,1080],[1280,720],[600,400],[400,250],[800,150]]){
@@ -60,4 +60,27 @@ test('mobile preview masks GM interaction without mutating the authenticated pro
  for(const action of ['gm-remove-artworks','gm-shop-price','gm-wing-draw','add-artwork','repair-artwork','reset-player-artworks','reset-buildings','clean-graffiti']){assert.equal(gmPreviewBlocksAction(action,true),true);assert.equal(gmPreviewBlocksAction(action,false),false);}
  for(const action of ['publish-art-bomb','set-artwork-layout','delete-own-artwork','buy','attack','paint-building','wing-draw'])assert.equal(gmPreviewBlocksAction(action,true),false);
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');assert.match(main,/isGM:\(\)=>gmEditingEnabled\(self\?\.profile\)/);assert.match(main,/canPick:.*!gmEditingEnabled\(self\?\.profile\)/);
+});
+
+test('GM cursor remains available across 9:16 preview transitions without granting editing rights',()=>{
+ const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../styles.css',import.meta.url),'utf8');
+ const guard=main.slice(main.indexOf('const gmCursor=bindGmCursorToggle'),main.indexOf('const roots=new Map()'));
+ assert.match(guard,/allowed:\(\)=>joined&&roomSceneReady&&self\?\.profile\?\.admin===true/);
+ assert.doesNotMatch(guard,/gmEditingEnabled|gmMobilePreviewActive/);
+ assert.match(css,/html\.gm-cursor-hidden #gm-mobile-preview-exit\{cursor:none!important;\}/);
+ const host=new EventTarget(),classes=new Set(),root={classList:{remove:k=>classes.delete(k),toggle:k=>classes.has(k)?classes.delete(k):classes.add(k)}};
+ let profile={admin:true},preview=false,joined=true,ready=true,blocked=false;
+ const cursor=bindGmCursorToggle({host,root,allowed:()=>joined&&ready&&profile?.admin===true,blocked:()=>blocked});
+ const escape=()=>{const e=new Event('keydown',{cancelable:true});Object.assign(e,{code:'Escape'});host.dispatchEvent(e);return e.defaultPrevented;};
+ const hidden=()=>classes.has('gm-cursor-hidden');
+ assert.equal(escape(),true);assert.equal(hidden(),true);
+ preview=true;host.dispatchEvent(new Event('gm-mobile-preview-change'));
+ assert.equal(gmEditingEnabled(profile,preview),false);assert.equal(gmPreviewBlocksAction('gm-remove-artworks',preview),true);
+ assert.equal(hidden(),true);assert.equal(escape(),true);assert.equal(hidden(),false);
+ assert.equal(escape(),true);assert.equal(hidden(),true);
+ blocked=true;assert.equal(escape(),false);assert.equal(hidden(),true);
+ blocked=false;preview=false;host.dispatchEvent(new Event('gm-mobile-preview-change'));assert.equal(hidden(),true);assert.equal(escape(),true);assert.equal(hidden(),false);
+ escape();profile={admin:false};cursor.sync();assert.equal(hidden(),false);assert.equal(escape(),false);
+ profile={admin:true};joined=false;assert.equal(escape(),false);joined=true;ready=false;assert.equal(escape(),false);
 });
