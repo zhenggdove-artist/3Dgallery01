@@ -35,7 +35,7 @@ export function bindCollect(ui,network,arena){
   const recover=async()=>{img.onerror=null;if(entry.kind!=='model'){img.remove();return;}const src=await modelFallback(entry,img);if(!img.isConnected)return;if(src){img.onerror=()=>img.remove();img.src=src;}else img.remove();};
   img.onerror=()=>void recover();picture.append(img);
   if(entry.mediaId)img.src=network.base+'/api/collect-thumb/'+encodeURIComponent(entry.mediaId)+(entry.kind==='model'?'?snapshot=2':'');
-  else if(entry.id==='platform-01')img.src=new URL('../art/collect-builtin-platform-01.jpg?snapshot=2',import.meta.url).href;
+  else if(entry.id==='platform-01')img.src=network.base+'/art/collect-builtin-platform-01.jpg?snapshot=2';
   else queueMicrotask(()=>void recover());
  }
  card.append(picture,el('b','collect-name',entry.title||'Untitled'),el('small','collect-flags',[entry.commented?t('COMMENT','留言'):'',entry.sold?t('SOLD','販售'):''].filter(Boolean).join(' · ')));grid.append(card);}
