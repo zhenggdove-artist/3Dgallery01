@@ -36,6 +36,25 @@ try{
   mesh.removeFromParent();
   const batch=new T.InstancedMesh(platforms.geometry,pink,1);
   batch.setMatrixAt(0,new T.Matrix4().makeScale(5.4,1,5.4));batch.instanceMatrix.needsUpdate=true;scene.add(batch);
+  // V358: exercise the actual shared instanced material and each face in
+  // isolation, then prove that resetting the palette reproduces its pixels.
+  const faceViews=[[0,10,.001],[0,0,12],[0,-10,.001]],paletteFrames=[];
+  const faceFrame=position=>{
+   camera.position.fromArray(position);camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
+   renderer.setRenderTarget(target);renderer.render(scene,camera);
+   const frame=new Uint8Array(256*256*4);
+   renderer.readRenderTargetPixels(target,0,0,256,256,frame);
+   const i=(128*256+128)*4;return {frame,pixel:[...frame.subarray(i,i+4)],calls:renderer.info.render.calls};
+  };
+  const defaults=faceViews.map(faceFrame);
+  platforms.setPalette({discTopColor:'#ff0000',discSideColor:'#00ff00',discBottomColor:'#0000ff'});
+  const tinted=faceViews.map(faceFrame);
+  platforms.setPalette({});
+  const restored=faceViews.map(faceFrame);
+  for(let i=0;i<3;i++){
+   let delta=0;for(let j=0;j<defaults[i].frame.length;j++)if(defaults[i].frame[j]!==restored[i].frame[j])delta++;
+   paletteFrames.push({pixel:tinted[i].pixel,delta,calls:defaults[i].calls,tintedCalls:tinted[i].calls});
+  }
   const {createVHS}=await import('/src/reletter-vhs.js');
   const vhs=createVHS(renderer);renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.3;
   renderer.setRenderTarget(null);scene.background=new T.Color('#020516');scene.fog=new T.FogExp2('#12284d',.0011);
@@ -53,9 +72,11 @@ try{
    views.push({position,total,pinkFraction:hotPink/Math.max(1,total),mean:colors.map(c=>c/Math.max(1,total)),shades:shades.size});
   }
   batch.removeFromParent();batch.dispose();pink.map.dispose();pink.dispose();
-  const result={n,meanDelta:error/(3*n),sideColors:sideColors.size,changed,views,contextLost:renderer.getContext().isContextLost()};
+  const result={n,meanDelta:error/(3*n),sideColors:sideColors.size,changed,views,paletteFrames,contextLost:renderer.getContext().isContextLost()};
   renderer.setRenderTarget(null);target.dispose();originalGeometry.dispose();originalMaterial.dispose();material.map.dispose();material.dispose();platforms.geometry.dispose();renderer.dispose();return result;
  });
  assert.ok(result.n>1000,JSON.stringify(result));assert.ok(result.sideColors>12,JSON.stringify(result));
- assert.ok(result.meanDelta<12,JSON.stringify(result));assert.equal(result.changed,0,JSON.stringify(result));assert.equal(result.contextLost,false);for(const view of result.views){assert.ok(view.total>200,JSON.stringify(result));assert.ok(view.pinkFraction>.9,JSON.stringify(result));assert.ok(view.shades>5,JSON.stringify(result));}console.log(JSON.stringify(result));
+ assert.ok(result.meanDelta<12,JSON.stringify(result));assert.equal(result.changed,0,JSON.stringify(result));assert.equal(result.contextLost,false);
+ for(let i=0;i<3;i++){const f=result.paletteFrames[i];assert.equal(f.delta,0,JSON.stringify(result));assert.equal(f.calls,f.tintedCalls,JSON.stringify(result));assert.equal(f.pixel[3],255,JSON.stringify(result));assert.ok(f.pixel[i]>Math.max(...f.pixel.slice(0,3).filter((_,j)=>i!==j))+15,JSON.stringify(result));}
+ for(const view of result.views){assert.ok(view.total>200,JSON.stringify(result));assert.ok(view.pinkFraction>.9,JSON.stringify(result));assert.ok(view.shades>5,JSON.stringify(result));}console.log(JSON.stringify(result));
 }finally{await browser.close();}
