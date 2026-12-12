@@ -78,7 +78,12 @@ jobs:
               const pay=await fetch(base+'/api/wing-pay/status',{signal:AbortSignal.timeout(10000)});if(pay.status!==403)throw Error('Real payment endpoint not blocked');
               const denied=await get('/api/artwork-comments?id=invalid');if(denied.status!==401)throw Error('Comment auth check failed');
               const social=await get('/api/player-social');if(social.status!==401)throw Error('Social auth check failed');
-              console.log('PREVIEW VERIFIED '+base+' '+sha);verified=true;break;
+              const gallery=await get('/api/gallery-media-manifest?prepare=1'),snapshot=await gallery.json();
+              const collect=(snapshot.artworks||[]).filter(a=>String(a.mediaId||'').startsWith('preview-collect-media-'));
+              if(!gallery.ok||collect.length<10)throw Error('Preview Collect test exhibition is missing');
+              const thumb=await get('/api/collect-thumb/'+collect[0].mediaId);
+              if(!thumb.ok||!String(thumb.headers.get('content-type')).startsWith('image/')||(await thumb.arrayBuffer()).byteLength>8192)throw Error('Preview Collect thumbnail verification failed');
+              console.log('PREVIEW VERIFIED '+base+' '+sha+'; Collect fixtures: '+collect.length);verified=true;break;
             }catch(error){console.log(error.message);await new Promise(r=>setTimeout(r,5000));}
           }
           if(!verified)process.exitCode=1;

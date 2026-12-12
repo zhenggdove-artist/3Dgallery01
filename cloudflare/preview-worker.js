@@ -1,8 +1,10 @@
 // The preview has a separate named Worker and a separate local DO namespace.
 // No production URL, token, secret or database binding is used for API traffic.
-import production,{TempleRoom} from './worker.js';
+import production,{TempleRoom as BaseTempleRoom} from './worker.js';
+import {COLLECT_SNAPSHOT} from './preview-collect.generated.js';
+import {seedPreviewCollect} from './preview-collect-seed.js';
 import {LARGE_ASSETS,PREVIEW_SHA} from './preview-assets.generated.js';
-export {TempleRoom};
+export class TempleRoom extends BaseTempleRoom {constructor(ctx,env){super(ctx,env);seedPreviewCollect(this,COLLECT_SNAPSHOT);}}
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}});
 export default {async fetch(request,env){
  const url=new URL(request.url);
