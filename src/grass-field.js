@@ -77,6 +77,7 @@ uniform float uTime;
 uniform vec2 uMeadowFade;
 uniform float uGrassLength;
 uniform float uPlantWidth;
+uniform float uNearCoverage;
 uniform float uWindSpeed;
 uniform float uWindStrength;
 uniform float uPushRadius;
@@ -100,6 +101,9 @@ void main(){
  }
  float c=cos(aAngle),s=sin(aAngle);
  vec2 blade=vec2(position.x*c-position.z*s,position.x*s+position.z*c)*uPlantWidth;
+ // Expand the footprint of existing clumps, not the number of instances.
+ // No stochastic per-frame changes, new buffers, or extra draw calls.
+ if(uNearCoverage>1.)blade*=mix(uNearCoverage,1.,smoothstep(576.,3025.,distanceSquared));
  float clock=uTime*uWindSpeed;
  vec2 wind=vec2(0.);
  // When the existing GM setting disables wind, skip its entire trig path.
@@ -378,7 +382,8 @@ class GrassVisibility{
  updateLod(context){
   if(!context)return false;
   const {camera,pixelHeight,uniforms}=context,e=camera.matrixWorldInverse.elements,scale=Math.abs(camera.projectionMatrix.elements[5])*pixelHeight*.5;
-  const error=this.geometry.userData.lodErrorFactor*(.42*uniforms.uPlantWidth.value+.34*uniforms.uWindStrength.value*this.maxT**2)+.025*uniforms.uPlantWidth.value;
+  const coverage=uniforms.uNearCoverage.value;
+  const error=this.geometry.userData.lodErrorFactor*(.42*uniforms.uPlantWidth.value*coverage+.34*uniforms.uWindStrength.value*this.maxT**2)+.025*uniforms.uPlantWidth.value*coverage;
   let changed=false;
   // Pushed tiles always use the near mesh. No projected-size calculation
   // is needed; both LOD branches already reject every influenced tile.
@@ -459,7 +464,7 @@ export class GrassField{
   this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner,groupedMeadow);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,
-   uniforms:{uTime:{value:0},uPlayers:{value:positions},uPlayerCount:{value:0},uPlayerBounds:{value:new THREE.Vector4()},uDistanceFogColor:{value:new THREE.Color()},uDistanceFogDensity:{value:0},uGrassLength:{value:1},uPlantWidth:{value:1},uWindSpeed:{value:1},uWindStrength:{value:1},uPushRadius:{value:2.4},uPushStrength:{value:1},uGrassDelta:{value:new THREE.Vector3()}}});
+   uniforms:{uTime:{value:0},uPlayers:{value:positions},uPlayerCount:{value:0},uPlayerBounds:{value:new THREE.Vector4()},uDistanceFogColor:{value:new THREE.Color()},uDistanceFogDensity:{value:0},uGrassLength:{value:1},uPlantWidth:{value:1},uNearCoverage:{value:1},uWindSpeed:{value:1},uWindStrength:{value:1},uPushRadius:{value:2.4},uPushStrength:{value:1},uGrassDelta:{value:new THREE.Vector3()}}});
   material.uniforms.uMeadowFade=this.meadowFade;
   this.mesh=new THREE.Mesh(geo,material);this.mesh.name='JS procedural wind and footsteps grass';this.mesh.frustumCulled=false;
   scene.add(this.mesh);
@@ -475,7 +480,7 @@ export class GrassField{
   this.outerMesh.frustumCulled=false;scene.add(this.outerMesh);
   // Flowers use two additional batched draws, not individual meshes. They share
   // exactly the same wind and player uniforms as the grass.
-  const flowerUniforms={...material.uniforms,uGrassLength:{value:1},uPlantWidth:{value:1},
+  const flowerUniforms={...material.uniforms,uGrassLength:{value:1},uPlantWidth:{value:1},uNearCoverage:{value:1},
    uFlowerYellow:{value:new THREE.Vector3()},uFlowerPurple:{value:new THREE.Vector3()},uFlowerBlue:{value:new THREE.Vector3()}};
   const flowerMaterial=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:flowerFragment,side:THREE.DoubleSide,depthWrite:true,uniforms:flowerUniforms});
   const addFlowers=(count,seed,inner,outer)=>{
@@ -554,7 +559,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
    const u=mesh.material.uniforms,length=u.uGrassLength.value;
    // Exact conservative displacement envelope: blade width + maximum wind +
    // six simultaneous pushes, multiplied by the highest authored bend weight.
-   const bend=data.maxT**2,width=data.maxR*u.uPlantWidth.value*(data.grouped?MEADOW_PATCH_WIDTH:1),basePad=width+.34*u.uWindStrength.value*bend+.06,perPlayerPad=1.05*u.uPushStrength.value*bend;
+   const bend=data.maxT**2,width=data.maxR*u.uPlantWidth.value*(data.grouped?MEADOW_PATCH_WIDTH:1)*u.uNearCoverage.value,basePad=width+.34*u.uWindStrength.value*bend+.06,perPlayerPad=1.05*u.uPushStrength.value*bend;
    const pad=width+(.34*u.uWindStrength.value+6*1.05*u.uPushStrength.value)*bend+.06;
    mesh.updateWorldMatrix(true,false);
    local.multiplyMatrices(view,mesh.matrixWorld);
@@ -579,7 +584,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
  setTerrainStyle(environment){
   const s=terrainStyle(environment),key=JSON.stringify(s);if(key===this.terrainSignature)return;this.terrainSignature=key;
   const grass=this.mesh.material.uniforms,canopy=this.canopy.material.uniforms;
-  grass.uGrassLength.value=s.grassLength;grass.uPlantWidth.value=s.grassWidth;
+  grass.uGrassLength.value=s.grassLength;grass.uPlantWidth.value=s.grassWidth;grass.uNearCoverage.value=s.grassCoverage;
   grass.uWindSpeed.value=s.windSpeed;grass.uWindStrength.value=s.windStrength;grass.uPushRadius.value=s.grassPushRadius;grass.uPushStrength.value=s.grassPushStrength;
   this.grassDensity=s.grassDensity;
   if(this.distantMeadow){const detail=Math.max(1,s.grassLength,s.flowerSize);this.meadowFade.value.set(72*detail,105*detail);}
