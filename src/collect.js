@@ -1,24 +1,53 @@
 import {uiLanguage} from './ui-language.js';
 import {makeCollectModelThumbnail} from './collect-model-thumbnail.js';
+import {makeCollectThumbnail,publishCollectThumbnail} from './collect-thumbnail.js';
+import {artworkImageResidency} from './artwork-surface.js';
+import {originalArtworkLOD} from './artwork-image-residency.js';
+import {artworkVideoOwners} from './artwork-video-view.js';
+
+// Never trigger an artwork load, GPU readback, video seek or full-size decode.
+async function residentSnapshot(root,kind){
+ if(kind==='model')return root.userData.model&&root.children[0]?makeCollectModelThumbnail(root.children[0]):null;
+ if(kind==='video'){
+  const video=artworkVideoOwners.get(root)?.video||root.userData.video;
+  return video?.readyState>=2?makeCollectThumbnail(video):null;
+ }
+ const state=artworkImageResidency.get(root),texture=state?.texture||root.userData.depthParts?.front?.material?.map;
+ if(!texture)return null;
+ const lod=originalArtworkLOD(texture)?.levels?.find(level=>level.size===64);
+ if(lod?.data&&lod.width*lod.height<=4096){
+  const canvas=document.createElement('canvas');canvas.width=lod.width;canvas.height=lod.height;
+  try{const ctx=canvas.getContext('2d');if(!ctx)return null;ctx.putImageData(new ImageData(new Uint8ClampedArray(lod.data),lod.width,lod.height),0,0);return await makeCollectThumbnail(canvas);}finally{canvas.width=canvas.height=0;}
+ }
+ // Old non-LOD stills/GIFs: use only already resident, bounded drawable pixels.
+ const source=texture.image;
+ if(!source?.width||!source.height||source.width*source.height>4194304||source.data)return null;
+ return makeCollectThumbnail(source);
+}
 export function bindCollect(ui,network,arena){
- // Only thumbnails are cached: never retain a model, texture, canvas or WebGL context.
- const modelCache=new Map();let modelQueue=Promise.resolve();
- function modelFallback(entry,img){
+ // Cache only tiny JPEG data URLs; one serial, on-demand recovery queue.
+ const snapshotCache=new Map();let snapshotQueue=Promise.resolve();
+ function snapshotFallback(entry,img){
   const key=JSON.stringify([entry.id,entry.mediaId||'']);
   const current=()=>opened&&ui.panelName==='collect'&&img.isConnected;
-  const existing=modelCache.get(key);if(existing)return existing;
-  const job=modelQueue.then(async()=>{
+  const existing=snapshotCache.get(key);if(existing)return existing;
+  let publish=Promise.resolve();
+  const job=snapshotQueue.then(async()=>{
    if(!current())return null;
    const root=arena?.artworks.get(entry.id);
-   if(!root?.userData.model||!root.children[0]||(entry.mediaId&&root.userData.record?.mediaId!==entry.mediaId))return null;
-   // Yield before the bounded CPU-only rasterization. The model is already decoded.
-   await new Promise(resolve=>setTimeout(resolve,0));if(!current()||arena.artworks.get(entry.id)!==root)return null;
-   const blob=await makeCollectModelThumbnail(root.children[0]);if(!blob)return null;
+   if(!root||(entry.mediaId&&root.userData.record?.mediaId!==entry.mediaId))return null;
+   await new Promise(resolve=>setTimeout(resolve,0));
+   if(!current()||arena.artworks.get(entry.id)!==root)return null;
+   const blob=await residentSnapshot(root,entry.kind);if(!blob)return null;
+   // The original uploader or authenticated GM can repair the shared immutable
+   // asset. Other collectors can display resident pixels without modifying it.
+   const authorized=ui.world?.profile?.admin===true||ui.self?.profile?.admin===true||!!ui.self?.key&&root.userData.record?.owner===ui.self.key;
+   if(entry.mediaId&&authorized)publish=publishCollectThumbnail(network,entry.mediaId,blob);
    return await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(typeof reader.result==='string'?reader.result:null);reader.onerror=reader.onabort=()=>resolve(null);reader.readAsDataURL(blob);});
   }).catch(()=>null);
-  modelQueue=job.then(()=>{});modelCache.set(key,job);
-  if(modelCache.size>32)modelCache.delete(modelCache.keys().next().value);
-  void job.then(value=>{if(!value&&modelCache.get(key)===job)modelCache.delete(key);});return job;
+  snapshotQueue=job.then(()=>publish);snapshotCache.set(key,job);
+  if(snapshotCache.size>32)snapshotCache.delete(snapshotCache.keys().next().value);
+  void job.then(value=>{if(!value&&snapshotCache.get(key)===job)snapshotCache.delete(key);});return job;
  }
 
  let epoch=0,page=0,opened=false;
@@ -30,9 +59,9 @@ export function bindCollect(ui,network,arena){
  app.append(el('p','collect-progress',t('COMMENTS','留言')+' '+data.comments+'/10 · '+t('SOLD','販售')+' '+data.sales+'/10'),el('small','collect-reward',data.rewarded?t('Wing canvas earned','已獲得翅膀畫布'):t('Reward: 1 wing canvas','獎勵：一個翅膀畫布')));
  const grid=el('div','collect-grid');for(const entry of data.entries||[]){
  const card=el('article','collect-card'),picture=el('div','collect-picture'),fallback=el('span','',entry.kind==='video'?'VIDEO':entry.kind==='model'?'3D':'ART');picture.append(fallback);if(entry.kind==='video'||entry.kind==='model'){const type=el('small','collect-media-type',entry.kind==='video'?'VIDEO':'3D');picture.append(type);}
- if(entry.mediaId||entry.kind==='model'){
+ if(entry.mediaId||['image','video','model'].includes(entry.kind)){
   const img=el('img');img.alt=entry.title||'Artwork';img.width=96;img.height=96;img.loading='lazy';img.decoding='async';img.onload=()=>{fallback.hidden=true;};
-  const recover=async()=>{img.onerror=null;if(entry.kind!=='model'){img.remove();return;}const src=await modelFallback(entry,img);if(!img.isConnected)return;if(src){img.onerror=()=>img.remove();img.src=src;}else img.remove();};
+  const recover=async()=>{img.onerror=null;const src=await snapshotFallback(entry,img);if(!img.isConnected)return;if(src){img.onerror=()=>img.remove();img.src=src;}else img.remove();};
   img.onerror=()=>void recover();picture.append(img);
   if(entry.mediaId)img.src=network.base+'/api/collect-thumb/'+encodeURIComponent(entry.mediaId)+(entry.kind==='model'?'?snapshot=2':'');
   else if(entry.id==='platform-01')img.src=network.base+'/art/collect-builtin-platform-01.jpg?snapshot=2';
