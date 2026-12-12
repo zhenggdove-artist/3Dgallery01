@@ -1,6 +1,7 @@
 import {DiscPaintView} from './disc-paint-view.js';
 import * as THREE from 'three';
 import {artworkDefinitions} from './shared/artwork-library.js';
+import {TERRAIN_DEFAULTS} from './shared/terrain-style.js';
 
 
 // One shared atlas, captured from the original V348 PBR surface and static
@@ -143,6 +144,32 @@ export function bakeDiscMaterial(renderer,scene,{gradePink=true}={}){
  return baked||originalDiscMaterial();
 }
 
+// One material/program and one atlas for every live disc. Face selection
+// uses the authored cylinder normals, before instance scaling or lighting.
+// A disabled override leaves the original baked pixels exactly unchanged.
+export function discFacePalette(material){
+ const colors=['discSideColor','discTopColor','discBottomColor'];
+ const uniforms={uDiscSide:{value:new THREE.Color()},uDiscTop:{value:new THREE.Color()},uDiscBottom:{value:new THREE.Color()},uDiscOverrides:{value:new THREE.Vector3()}};
+ const baked=material.isMeshBasicMaterial===true&&!!material.map;
+ material.onBeforeCompile=shader=>{
+  Object.assign(shader.uniforms,uniforms);
+  shader.vertexShader='varying float vDiscFace;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vDiscFace=normal.y>.9?1.:(normal.y<-.9?2.:0.);');
+  shader.fragmentShader='varying float vDiscFace;\nuniform vec3 uDiscSide,uDiscTop,uDiscBottom,uDiscOverrides;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    float discOverride=vDiscFace<.5?uDiscOverrides.x:(vDiscFace<1.5?uDiscOverrides.y:uDiscOverrides.z);
+    vec3 discTint=vDiscFace<.5?uDiscSide:(vDiscFace<1.5?uDiscTop:uDiscBottom);
+    if(discOverride>.5){${baked?'diffuseColor.rgb=discTint*(diffuseColor.r/.57);':'diffuseColor.rgb=discTint;'}}
+  `);
+  if(!baked)shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n if(discOverride>.5)totalEmissiveRadiance=discTint*.06;');
+ };
+ material.customProgramCacheKey=()=>baked?'v358-disc-palette-baked':'v358-disc-palette-fallback';
+ let previous='';
+ return style=>{
+  const values=colors.map(key=>style?.[key]||TERRAIN_DEFAULTS[key]),key=values.join('|');if(previous===key)return;previous=key;
+  [uniforms.uDiscSide,uniforms.uDiscTop,uniforms.uDiscBottom].forEach((u,i)=>u.value.set(values[i]));
+  uniforms.uDiscOverrides.value.set(...values.map((v,i)=>+(v.toLowerCase()!==TERRAIN_DEFAULTS[colors[i]])));
+ };
+}
+
 // Only the thirteen original exhibition works use display decks and pedestals.
 // Player uploads have no surrounding discs, staircases or cone bases.
 export class DisplayPlatforms{
@@ -164,6 +191,7 @@ export class DisplayPlatforms{
   // Bake once; all live decks share the same texture and unlit program.
   this.material=bakeDiscMaterial(arena.renderer,arena.scene);
   if(this.material.isMeshBasicMaterial)mapDiscAtlas(this.geometry);
+  this.setPalette=discFacePalette(this.material);this.setPalette(TERRAIN_DEFAULTS);
   this.coneMaterial=new THREE.MeshStandardMaterial({color:'#777d85',roughness:.89,metalness:.06,flatShading:true});
  }
  sync(){
