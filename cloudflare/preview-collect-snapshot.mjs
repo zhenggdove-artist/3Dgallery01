@@ -5,6 +5,12 @@ const BASE='https://temple-arena.zhenggdove-artist.workers.dev',MAX_SOURCE=8*102
 function jpeg(input,size){
  return execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-threads','1','-i','pipe:0','-frames:v','1','-vf','scale='+size+':'+size+':force_original_aspect_ratio=decrease','-c:v','mjpeg','-q:v',size===96?'8':'5','-f','image2pipe','pipe:1'],{input,maxBuffer:512*1024,timeout:15000});
 }
+export function previewImage(input,mime){
+ // Preserve alpha in PNG/WebP/GIF copies; JPEG is reserved for opaque JPEG originals.
+ if(mime==='image/jpeg')return {image:jpeg(input,384),mime};
+ const image=execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-threads','1','-i','pipe:0','-frames:v','1','-vf','scale=384:384:force_original_aspect_ratio=decrease,format=rgba','-c:v','png','-threads','1','-f','image2pipe','pipe:1'],{input,maxBuffer:1024*1024,timeout:15000});
+ return {image,mime:'image/png'};
+}
 async function boundedImage(id){
  const r=await fetch(BASE+'/api/art-media/'+encodeURIComponent(id),{signal:AbortSignal.timeout(12000),redirect:'error'});
  if(!r.ok||!r.body||Number(r.headers.get('content-length'))>MAX_SOURCE)throw Error('image unavailable');
@@ -22,9 +28,9 @@ export async function buildCollectSnapshot(){
  const rows=[];let records=[];
  try{const r=await fetch(BASE+'/api/gallery-media-manifest?prepare=1',{signal:AbortSignal.timeout(12000),redirect:'error'});if(r.ok){const j=await r.json();records=(j.artworks||[]).filter(a=>a.type==='image'&&/^[a-zA-Z0-9_-]{1,128}$/.test(a.mediaId||'')).slice(0,24);}}catch{}
  for(const a of records){if(rows.length>=TARGET)break;try{
-  const raw=await boundedImage(a.mediaId),image=jpeg(raw,384),thumb=jpeg(image,96);
-  if(thumb.length>8192||image.length>256*1024)continue;
-  rows.push({title:String(a.title||'Untitled').slice(0,100),author:String(a.author||'').slice(0,100),image:image.toString('base64'),thumb:thumb.toString('base64'),source:'public'});
+  const raw=await boundedImage(a.mediaId),{image,mime}=previewImage(raw,a.mime),thumb=jpeg(image,96);
+  if(thumb.length>8192||image.length>768*1024)continue;
+  rows.push({title:String(a.title||'Untitled').slice(0,100),author:String(a.author||'').slice(0,100),image:image.toString('base64'),mime,thumb:thumb.toString('base64'),source:'public'});
  }catch{}}
  const actual=rows.length;
  while(rows.length<TARGET){const i=rows.length,raw=fixture(i),thumb=jpeg(raw,96);rows.push({title:'Collect test '+String(i+1).padStart(2,'0'),author:'Preview fixture',image:raw.toString('base64'),thumb:thumb.toString('base64'),source:'fixture'});}

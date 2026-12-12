@@ -45,6 +45,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg
           node tests/v341-video-transcode-browser.mjs chromium
+      - name: Verify transparent preview copy
+        run: node tests/v356-preview-alpha.mjs
       - name: Build isolated preview client
         run: node cloudflare/build-preview.mjs
       - name: Verify mixed Collect in isolated Worker before deployment

@@ -8,7 +8,7 @@ import {NodeIO} from '@gltf-transform/core';
 import {ALL_EXTENSIONS} from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
 import {MeshoptDecoder} from 'meshoptimizer';
-import {modelPreviewTriangles,modelPreviewPixels} from '../src/shared/collect-model-preview.js';
+import {renderModelSnapshot} from './preview-model-render.mjs';
 const BASE='https://temple-arena.zhenggdove-artist.workers.dev',LIMIT=8*1024*1024;
 async function readMedia(id){
  const r=await fetch(BASE+'/api/art-media/'+encodeURIComponent(id),{signal:AbortSignal.timeout(15000),redirect:'error'});
@@ -18,19 +18,7 @@ async function readMedia(id){
  return Buffer.concat(parts);
 }
 const ff=(args,input)=>execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-threads','1',...args],{input,maxBuffer:10*1024*1024,timeout:25000});
-async function modelThumb(raw,io,limit){
- const doc=await io.readBinary(new Uint8Array(raw)),meshes=[];
- for(const node of doc.getRoot().listNodes()){
-  const mesh=node.getMesh();if(!mesh)continue;const m=node.getWorldMatrix();
-  for(const primitive of mesh.listPrimitives()){
-   const p=primitive.getAttribute('POSITION'),idx=primitive.getIndices();if(!p||primitive.getMode()!==4||meshes.length>=200)continue;
-   const a=p.getArray(),indices=idx?.getArray(),color=(primitive.getMaterial()?.getBaseColorFactor()||[.7,.7,.7]).slice(0,3).map(x=>Math.max(.08,Math.pow(Math.max(0,x),1/2.2)));
-   meshes.push({count:indices?.length||p.getCount(),color,point:i=>{const j=(indices?indices[i]:i)*3,x=a[j],y=a[j+1],z=a[j+2];return [m[0]*x+m[4]*y+m[8]*z+m[12],m[1]*x+m[5]*y+m[9]*z+m[13],m[2]*x+m[6]*y+m[10]*z+m[14]];}});
-  }
- }
- const p=modelPreviewPixels(modelPreviewTriangles(meshes,limit));if(!p||!p.pixels.some((v,i)=>i%4<3&&v!==222))throw Error('No previewable model geometry');
- return ff(['-f','rawvideo','-pixel_format','rgba','-video_size','96x96','-i','pipe:0','-frames:v','1','-c:v','mjpeg','-q:v','8','-f','image2pipe','pipe:1'],Buffer.from(p.pixels));
-}
+async function modelThumb(raw){return renderModelSnapshot(raw);}
 async function videoCopy(raw){
  const dir=mkdtempSync(join(tmpdir(),'collect-video-')),src=join(dir,'source'),out=join(dir,'preview.mp4');
  try{
@@ -57,7 +45,7 @@ async function modelIO(){await MeshoptDecoder.ready;return new NodeIO().register
  // Render the actual optimized SinTower used by ArenaView, never a fixture or the 83MB source.
  // More triangle samples are safe here: this happens only on the build machine.
  export async function buildBuiltinCollectThumbnail(){
-  const thumb=await modelThumb(readFileSync('models/model_0004.temple.glb'),await modelIO(),12000);
+  const thumb=await modelThumb(readFileSync('models/model_0004.temple.glb'));
   if(!thumb.length||thumb.length>8192)throw Error('Invalid SinTower Collect snapshot');
   return thumb;
  }
