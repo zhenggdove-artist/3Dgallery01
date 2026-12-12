@@ -6,3 +6,6 @@ test('thumbnail bounds and PNG signature',async()=>{assert.equal(validCollectJpe
 
 import {newCollectSales} from '../cloudflare/collect.js';
 test('multiple sales including first tick are captured once',()=>{const a={id:'a',buyer:'p',artworkId:'a'},b={id:'b',buyer:'q',artworkId:'b'};const world={lastCollectorSale:b,collectorSales:[b,a]};assert.deepEqual(newCollectSales(world,undefined),[b,a]);assert.deepEqual(newCollectSales(world,'a',[a]),[b]);assert.deepEqual(newCollectSales(world,'b',[b,a]),[]);});
+
+import {modelPreviewTriangles,modelPreviewPixels,MODEL_TRIANGLE_LIMIT} from '../src/shared/collect-model-preview.js';
+test('model thumbnail samples bounded actual geometry and returns only 96px pixels',()=>{const mesh={count:300000,color:[.9,.2,.4],point:i=>[[0,0,0],[1,0,0],[0,1,0]][i%3]};const t=modelPreviewTriangles([mesh]);assert.ok(t.length<=MODEL_TRIANGLE_LIMIT);const p=modelPreviewPixels(t);assert.equal(p.pixels.length,96*96*4);assert.ok(p.pixels.some((v,i)=>i%4===0&&v!==222));});
