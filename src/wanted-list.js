@@ -108,7 +108,7 @@ export function stopWantedFrame(panel){frames.get(panel)?.stop();}
 let buttonSignature='',buttonRevision=-1;
 const PAGE_SIZE=6;
 export function syncWantedButton(settings,base){
- const b=document.getElementById('wanted-button');if(!b)return;const s=settings||{label:'Wanted List'},revision=Number(s.revision)||0,key=JSON.stringify([s,base]);if(revision<buttonRevision||key===buttonSignature)return;buttonRevision=revision;buttonSignature=key;b.querySelector('span').textContent=s.label||'Wanted List';applyWantedStyle(b,s,s.background?url(base,s.background):'');b.classList.toggle('wanted-custom',!!s.background);const panel=document.getElementById('panel');if(panel?.classList.contains('wanted-window')&&!panel.hidden&&panel.dataset.wantedMode==='public')mountWantedFrame(panel,s.zalgo);
+ const b=document.getElementById('wanted-button');if(!b)return;const s=settings||{label:'Wanted List'},revision=Number(s.revision)||0,key=JSON.stringify([s,base]);if(revision<buttonRevision||key===buttonSignature)return;buttonRevision=revision;buttonSignature=key;b.querySelector('span').textContent=s.label||'Wanted List';applyWantedStyle(b,s,s.background?url(base,s.background):'');b.classList.toggle('wanted-custom',!!s.background);const panel=document.getElementById('panel');if(panel?.classList.contains('wanted-window')&&!panel.classList.contains('collect-window')&&!panel.hidden&&panel.dataset.wantedMode==='public')mountWantedFrame(panel,s.zalgo);
 }
 // The same bounded adjacent swap serves both pointer controls without network work.
 export function moveWantedArtwork(draft,index,direction){

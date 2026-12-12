@@ -31,9 +31,9 @@ export function bindArtworkComments({canvas,camera,arena,ui,network,canPick}){
   const p=press;press=null;if(e.templePlayerPicked||!p||p.id!==e.pointerId||Math.hypot(e.clientX-p.x,e.clientY-p.y)>6||!canPick())return;
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);ray.setFromCamera(pointer,camera);
   const records=new Map((ui.world?.customArtworks||[]).map(a=>[a.id,a]));
-  const surfaces=[];for(const root of arena.artworks.values()){if(!root.visible)continue;const parts=root.userData.depthParts;if(parts)for(const mesh of [parts.front,parts.back,parts.side])if(mesh.visible)surfaces.push(mesh);}
-  const hit=ray.intersectObjects(surfaces,false)[0];if(!hit)return;let root=hit.object;while(root&&!root.userData.platformId)root=root.parent;
-  const key=root?.userData.platformId,record=records.get(key)||(root?.userData.record?{...root.userData.record,id:key}:null);if(record&&record.owner!==ui.self?.key&&['image','video'].includes(record.type))open(record);
+  const surfaces=[],models=[];for(const root of arena.artworks.values()){if(!root.visible)continue;const parts=root.userData.depthParts;if(parts)for(const mesh of [parts.front,parts.back,parts.side]){if(mesh.visible)surfaces.push(mesh);}else if(root.userData.model&&root.children[0]?.visible)models.push(root.children[0]);}
+  const flat=ray.intersectObjects(surfaces,false)[0],model=ray.intersectObjects(models,true)[0];const hit=!flat?model:!model?flat:flat.distance<=model.distance?flat:model;if(!hit)return;let root=hit.object;while(root&&!root.userData.platformId)root=root.parent;
+  const key=root?.userData.platformId,record=records.get(key)||(root?.userData.record?{...root.userData.record,id:key}:null);if(record&&record.owner!==ui.self?.key&&['image','video','model'].includes(record.type))open(record);
  });
  ui.addEventListener('panel',e=>{if(e.detail.open&&!panel.hidden)close();});
  return {close,sync(world){if(!id)return;if(!world.artworks?.[id]||(world.removedArtworkIds||[]).includes(id)){close();return;}const nextStyle=world.wantedSettings?.zalgo;if(nextStyle!==style){const changed=JSON.stringify(nextStyle)!==JSON.stringify(style);style=nextStyle;if(changed)mountWantedFrame(panel,style);}}};

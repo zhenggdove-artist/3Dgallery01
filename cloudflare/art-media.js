@@ -75,6 +75,17 @@ function deleteArtworkRenderIfLast(sql,id){
  if(parent.hash&&sql.exec('SELECT m.id FROM art_media m JOIN art_media_links l ON m.id=l.id WHERE m.owner=? AND l.hash=? AND m.id!=? LIMIT 1',parent.owner,parent.hash,id).toArray().length)return;
  for(const key of [parent.key,'native-bake-v1:'+parent.key,'lod-v1:'+parent.key]){sql.exec('DELETE FROM art_render_v1 WHERE key=?',key);sql.exec('DELETE FROM art_media_chunks WHERE id=?','render-v1:'+key);}
 }
+// Read only a bounded prefix of the existing validated 64px LOD.
+export function collectLOD(sql,id){
+ const parent=renderParent(sql,id);if(!parent)return null;
+ const row=sql.exec('SELECT substr(data,1,22576) AS data FROM art_media_chunks WHERE id=? AND part=0','render-v1:lod-v1:'+parent.key).toArray()[0];
+ if(!row)return null;const bytes=new Uint8Array(row.data);if(bytes.length<48)return null;
+ const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),w=d.getUint32(8,true),h=d.getUint32(12,true);
+ if(d.getUint32(0,true)!==0x31444f4c||!w||!h||w>16384||h>16384)return null;
+ const dim=s=>[Math.max(1,Math.round(w*Math.min(1,s/Math.max(w,h)))),Math.max(1,Math.round(h*Math.min(1,s/Math.max(w,h))))];
+ const [w32,h32]=dim(32),[width,height]=dim(64),offset=48+2048+w32*h32*4,end=offset+width*height*4;
+ return bytes.length>=end?{width,height,data:bytes.slice(offset,end)}:null;
+}
 export function getArtworkRender(sql,id,request,bake=false){
  const parent=renderParent(sql,id),key=parent&&(bake==='lod'?'lod-v1:'+parent.key:bake?'native-bake-v1:'+parent.key:parent.key),meta=key&&sql.exec('SELECT size FROM art_render_v1 WHERE key=?',key).toArray()[0];
  if(!meta)return new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});

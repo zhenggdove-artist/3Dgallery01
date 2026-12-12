@@ -1,3 +1,5 @@
+import {makeCollectModelThumbnail} from './collect-model-thumbnail.js';
+import {makeCollectThumbnail,thumbnailForEncoded,publishCollectThumbnail} from './collect-thumbnail.js';
 import {readArtworkPrefix} from './artwork-prepared-preview.js';
 import {prepareEncodedArtworkOnce} from './artwork-upload-task.js';
 import {buildArtworkLOD,publishArtworkLOD} from './artwork-lod.js';
@@ -113,7 +115,7 @@ export async function fitStaticArtwork(file,type,maxBytes,onProgress){
 export async function prepareArtwork(files,{maxBytes=8*1024*1024,onProgress}={}){
  onProgress?.({stage:'validate'});
  const file=files.find(f=>/\.(glb|gltf|fbx)$/i.test(f.name))||files.find(f=>/\.(png|jpe?g|webp|gif)$/i.test(f.name)||isVideoFile(f));if(!file)throw Error('Choose PNG / JPEG / WebP / GIF, a video, or GLB / glTF / FBX.');
- const ext=file.name.split('.').pop().toLowerCase(),title=file.name.replace(/\.[^.]+$/,'');let blob=file,lod=null;
+ const ext=file.name.split('.').pop().toLowerCase(),title=file.name.replace(/\.[^.]+$/,'');let blob=file,lod=null,collectThumb=null;
  const still=['png','jpg','jpeg','webp'].includes(ext),video=!still&&ext!=='gif'&&!['glb','gltf','fbx'].includes(ext)&&isVideoFile(file),sourceLimit=(still||video?128:64)*1024*1024;
  if(files.reduce((n,f)=>n+f.size,0)>sourceLimit)throw Error('Selected files exceed the safe source limit of '+sourceLimit/1024/1024+' MB.');
  if(video){blob=await prepareVideoArtwork(file,ext,maxBytes,title,onProgress);}
@@ -127,7 +129,7 @@ export async function prepareArtwork(files,{maxBytes=8*1024*1024,onProgress}={})
   // handles encoded bytes, not the browser's image/video decoder contract.
   if(['png','jpg','jpeg','webp'].includes(ext)){
    onProgress?.({stage:'image-preview'});
-   const image=await createImageBitmap(blob);try{if(!image.width||!image.height)throw Error('Image has no pixels.');try{if(await isStaticArtworkImage(blob,blob.type))lod=buildArtworkLOD(image);}catch{}}finally{image.close();}
+   const image=await createImageBitmap(blob);try{if(!image.width||!image.height)throw Error('Image has no pixels.');try{if(await isStaticArtworkImage(blob,blob.type))lod=buildArtworkLOD(image);collectThumb=await makeCollectThumbnail(image);}catch{}}finally{image.close();}
   }
  }
  else{
@@ -135,9 +137,9 @@ export async function prepareArtwork(files,{maxBytes=8*1024*1024,onProgress}={})
   const urls=[],manager=new THREE.LoadingManager(),errors=[];let pending=0,finish;const done=new Promise(r=>finish=r),start=manager.itemStart.bind(manager),end=manager.itemEnd.bind(manager);manager.itemStart=url=>{pending++;start(url);};manager.itemEnd=url=>{end(url);pending--;if(!pending)finish();};manager.onError=url=>errors.push(url);
   manager.setURLModifier(url=>{if(/^(data:|blob:)/.test(url))return url;const name=decodeURIComponent(url).replace(/\\/g,'/').split('/').pop(),asset=files.find(f=>f.name===name);if(!asset)throw Error('Missing model dependency: '+name+'. Select its textures / BIN together with the model.');const blobURL=URL.createObjectURL(asset);urls.push(blobURL);return blobURL;});
   let root,animations=[];const draco=new DRACOLoader();draco.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');
-  try{if(ext==='fbx'){root=new FBXLoader(manager).parse(await file.arrayBuffer(),'');animations=root.animations||[];if(pending)await Promise.race([done,new Promise((_,reject)=>setTimeout(()=>reject(Error('Model textures timed out')),20000))]);}else{const loader=new GLTFLoader(manager).setDRACOLoader(draco),asset=await loader.parseAsync(ext==='gltf'?await file.text():await file.arrayBuffer(),'');root=asset.scene;animations=asset.animations||[];}if(errors.length)throw Error('A model texture failed to decode.');let triangles=0,meshes=0;root.traverse(o=>{if(o.isMesh){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position?.count||0)/3;}});if(!meshes||!Number.isFinite(triangles))throw Error('Model contains no valid mesh.');if(triangles>500000)throw Error('Model exceeds 500,000 triangles. Simplify it before upload.');if(meshes>200)throw Error('Model exceeds 200 mesh objects. Merge materials / meshes first.');const binary=await new GLTFExporter().parseAsync(root,{binary:true,animations,maxTextureSize:2048});blob=new Blob([deduplicateGLB(new Uint8Array(binary))],{type:'model/gltf-binary'});}finally{urls.forEach(URL.revokeObjectURL);draco.dispose();if(root){const geometries=new Set(),materials=new Set(),textures=new Set();root.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){materials.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});textures.forEach(t=>t.dispose());materials.forEach(m=>m.dispose());geometries.forEach(g=>g.dispose());}}
+  try{if(ext==='fbx'){root=new FBXLoader(manager).parse(await file.arrayBuffer(),'');animations=root.animations||[];if(pending)await Promise.race([done,new Promise((_,reject)=>setTimeout(()=>reject(Error('Model textures timed out')),20000))]);}else{const loader=new GLTFLoader(manager).setDRACOLoader(draco),asset=await loader.parseAsync(ext==='gltf'?await file.text():await file.arrayBuffer(),'');root=asset.scene;animations=asset.animations||[];}if(errors.length)throw Error('A model texture failed to decode.');let triangles=0,meshes=0;root.traverse(o=>{if(o.isMesh){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position?.count||0)/3;}});if(!meshes||!Number.isFinite(triangles))throw Error('Model contains no valid mesh.');if(triangles>500000)throw Error('Model exceeds 500,000 triangles. Simplify it before upload.');if(meshes>200)throw Error('Model exceeds 200 mesh objects. Merge materials / meshes first.');const binary=await new GLTFExporter().parseAsync(root,{binary:true,animations,maxTextureSize:2048});blob=new Blob([deduplicateGLB(new Uint8Array(binary))],{type:'model/gltf-binary'});collectThumb=await makeCollectModelThumbnail(root);}finally{urls.forEach(URL.revokeObjectURL);draco.dispose();if(root){const geometries=new Set(),materials=new Set(),textures=new Set();root.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){materials.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});textures.forEach(t=>t.dispose());materials.forEach(m=>m.dispose());geometries.forEach(g=>g.dispose());}}
  }
- if(!blob||blob.size>maxBytes)throw Error('Prepared artwork exceeds '+Math.round(maxBytes/1024/1024)+' MB. Use a smaller file, resolution, or model.');return {blob,title,lod};
+ if(!blob||blob.size>maxBytes)throw Error('Prepared artwork exceeds '+Math.round(maxBytes/1024/1024)+' MB. Use a smaller file, resolution, or model.');return {blob,title,lod,collectThumb};
 }
 export async function uploadArtwork(network,files,{maxBytes=8*1024*1024,onProgress}={}){
  globalThis.templeIphoneDiag?.mark('art-upload-start',files.reduce((n,f)=>n+f.size,0),maxBytes);
@@ -151,7 +153,7 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024,onProgre
  }catch(error){throw Error('Could not connect to the artwork upload server: '+error.message);}
  if(health?.features?.artMediaUpload!==true||health?.features?.artBombPlace!==true)
   throw Error('Artwork upload API is not available on the deployed server. Please try again after deployment.');
- const {blob,title,lod}=await prepareArtwork(files,{maxBytes,onProgress});
+ const {blob,title,lod,collectThumb}=await prepareArtwork(files,{maxBytes,onProgress});
  if(blob.type==='image/gif'&&health?.features?.artworkGifDeleteV164!==true)throw Error('GIF upload requires the V164 backend');
  onProgress?.({stage:'upload'});
  globalThis.templeIphoneDiag?.mark('art-upload-send',blob.size);
@@ -177,6 +179,8 @@ export async function uploadArtwork(network,files,{maxBytes=8*1024*1024,onProgre
  if((verify.headers.get('Content-Type')||'').split(';')[0]!==media.type)throw Error('Backend returned the wrong media format');
  // Reuse the validation bitmap's tiny LOD pyramid, no second decoder or GL context.
  if(lod&&media.sha256){onProgress?.({stage:'publish-preview'});const saved=await publishArtworkLOD(network,media.id,lod,media.sha256);globalThis.templeIphoneDiag?.mark('artwork-lod-published',Number(saved));}
- globalThis.templeIphoneDiag?.mark('art-upload-verified',blob.size);
+ // A tiny derivative is created only during upload; failure cannot prevent publication.
+  try{const thumb=collectThumb||(!lod?await thumbnailForEncoded(blob):null);if(thumb)await publishCollectThumbnail(network,media.id,thumb);}catch{}
+  globalThis.templeIphoneDiag?.mark('art-upload-verified',blob.size);
  return {title,mediaId:media.id,mediaType:media.type,mediaSize:media.size};
 }

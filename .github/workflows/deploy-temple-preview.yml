@@ -45,8 +45,18 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg
           node tests/v341-video-transcode-browser.mjs chromium
+      - name: Verify transparent preview copy
+        run: node tests/v356-preview-alpha.mjs
       - name: Build isolated preview client
-        run: node cloudflare/build-preview.mjs
+        run: |
+          # The snapshot renderer needs Meshopt, but the runtime vendor subset omits it.
+          # Use the pinned npm Three.js decoder only on this build runner; never deploy it.
+          test -s node_modules/three/examples/jsm/libs/meshopt_decoder.module.js
+          mkdir -p vendor/three/examples/jsm/libs
+          cp node_modules/three/examples/jsm/libs/meshopt_decoder.module.js vendor/three/examples/jsm/libs/meshopt_decoder.module.js
+          node cloudflare/build-preview.mjs
+      - name: Verify mixed Collect in isolated Worker before deployment
+        run: node tests/v354-collect-preview-worker.mjs
       - name: Deploy only the preview Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -78,7 +88,18 @@ jobs:
               const pay=await fetch(base+'/api/wing-pay/status',{signal:AbortSignal.timeout(10000)});if(pay.status!==403)throw Error('Real payment endpoint not blocked');
               const denied=await get('/api/artwork-comments?id=invalid');if(denied.status!==401)throw Error('Comment auth check failed');
               const social=await get('/api/player-social');if(social.status!==401)throw Error('Social auth check failed');
-              console.log('PREVIEW VERIFIED '+base+' '+sha);verified=true;break;
+              const gallery=await get('/api/gallery-media-manifest?prepare=1'),snapshot=await gallery.json();
+              const collect=(snapshot.artworks||[]).filter(a=>String(a.mediaId||'').startsWith('preview-collect-media-'));
+              if(!gallery.ok||collect.length<12||!collect.some(a=>a.type==='video')||!collect.some(a=>a.type==='model'))throw Error('Preview Collect mixed test exhibition is missing');
+              for(const item of [collect[0],collect.find(a=>a.type==='video'),collect.find(a=>a.type==='model')]){
+                const thumb=await get('/api/collect-thumb/'+item.mediaId);
+                if(!thumb.ok||!String(thumb.headers.get('content-type')).startsWith('image/')||(await thumb.arrayBuffer()).byteLength>8192)throw Error('Preview Collect thumbnail verification failed: '+item.type);
+                const media=await fetch(base+'/api/art-media/'+item.mediaId,{method:'HEAD',signal:AbortSignal.timeout(10000)});
+                if(!media.ok||media.headers.get('content-type')!==item.mime)throw Error('Preview Collect media format failed: '+item.type);
+              }
+              const builtin=await get('/art/collect-builtin-platform-01.jpg'),builtinBytes=new Uint8Array(await builtin.arrayBuffer());
+              if(!builtin.ok||!String(builtin.headers.get('content-type')).startsWith('image/jpeg')||builtinBytes.length<12||builtinBytes.length>8192||builtinBytes[0]!==255||builtinBytes[1]!==216)throw Error('SinTower Collect static snapshot missing');
+              console.log('PREVIEW VERIFIED '+base+' '+sha+'; Collect fixtures: '+collect.length);verified=true;break;
             }catch(error){console.log(error.message);await new Promise(r=>setTimeout(r,5000));}
           }
           if(!verified)process.exitCode=1;
