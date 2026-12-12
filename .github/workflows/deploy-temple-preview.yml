@@ -89,6 +89,8 @@ jobs:
                 const media=await fetch(base+'/api/art-media/'+item.mediaId,{method:'HEAD',signal:AbortSignal.timeout(10000)});
                 if(!media.ok||media.headers.get('content-type')!==item.mime)throw Error('Preview Collect media format failed: '+item.type);
               }
+              const builtin=await get('/art/collect-builtin-platform-01.jpg'),builtinBytes=new Uint8Array(await builtin.arrayBuffer());
+              if(!builtin.ok||!String(builtin.headers.get('content-type')).startsWith('image/jpeg')||builtinBytes.length<12||builtinBytes.length>8192||builtinBytes[0]!==255||builtinBytes[1]!==216)throw Error('SinTower Collect static snapshot missing');
               console.log('PREVIEW VERIFIED '+base+' '+sha+'; Collect fixtures: '+collect.length);verified=true;break;
             }catch(error){console.log(error.message);await new Promise(r=>setTimeout(r,5000));}
           }

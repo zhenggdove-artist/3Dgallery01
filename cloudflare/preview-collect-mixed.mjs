@@ -18,7 +18,7 @@ async function readMedia(id){
  return Buffer.concat(parts);
 }
 const ff=(args,input)=>execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-threads','1',...args],{input,maxBuffer:10*1024*1024,timeout:25000});
-async function modelThumb(raw,io){
+async function modelThumb(raw,io,limit){
  const doc=await io.readBinary(new Uint8Array(raw)),meshes=[];
  for(const node of doc.getRoot().listNodes()){
   const mesh=node.getMesh();if(!mesh)continue;const m=node.getWorldMatrix();
@@ -28,7 +28,7 @@ async function modelThumb(raw,io){
    meshes.push({count:indices?.length||p.getCount(),color,point:i=>{const j=(indices?indices[i]:i)*3,x=a[j],y=a[j+1],z=a[j+2];return [m[0]*x+m[4]*y+m[8]*z+m[12],m[1]*x+m[5]*y+m[9]*z+m[13],m[2]*x+m[6]*y+m[10]*z+m[14]];}});
   }
  }
- const p=modelPreviewPixels(modelPreviewTriangles(meshes));if(!p)throw Error('No previewable model geometry');
+ const p=modelPreviewPixels(modelPreviewTriangles(meshes,limit));if(!p||!p.pixels.some((v,i)=>i%4<3&&v!==222))throw Error('No previewable model geometry');
  return ff(['-f','rawvideo','-pixel_format','rgba','-video_size','96x96','-i','pipe:0','-frames:v','1','-c:v','mjpeg','-q:v','8','-f','image2pipe','pipe:1'],Buffer.from(p.pixels));
 }
 async function videoCopy(raw){
@@ -53,9 +53,16 @@ async function fixtureModel(io){
  scene.addChild(d.createNode().setMesh(d.createMesh().addPrimitive(primitive)));
  return Buffer.from(await io.writeBinary(d));
 }
+async function modelIO(){await MeshoptDecoder.ready;return new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'draco3d.decoder':await draco3d.createDecoderModule(),'meshopt.decoder':MeshoptDecoder});}
+ // Render the actual optimized SinTower used by ArenaView, never a fixture or the 83MB source.
+ // More triangle samples are safe here: this happens only on the build machine.
+ export async function buildBuiltinCollectThumbnail(){
+  const thumb=await modelThumb(readFileSync('models/model_0004.temple.glb'),await modelIO(),12000);
+  if(!thumb.length||thumb.length>8192)throw Error('Invalid SinTower Collect snapshot');
+  return thumb;
+ }
 export async function buildMixedCollectSnapshot(){
- await MeshoptDecoder.ready;
- const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'draco3d.decoder':await draco3d.createDecoderModule(),'meshopt.decoder':MeshoptDecoder});
+ const io=await modelIO();
  let records=[];try{const r=await fetch(BASE+'/api/gallery-media-manifest?prepare=1',{signal:AbortSignal.timeout(12000)});if(r.ok)records=(await r.json()).artworks||[];}catch{}
  const rows=[];
  for(const kind of ['video','model']){

@@ -9,3 +9,6 @@ test('multiple sales including first tick are captured once',()=>{const a={id:'a
 
 import {modelPreviewTriangles,modelPreviewPixels,MODEL_TRIANGLE_LIMIT} from '../src/shared/collect-model-preview.js';
 test('model thumbnail samples bounded actual geometry and returns only 96px pixels',()=>{const mesh={count:300000,color:[.9,.2,.4],point:i=>[[0,0,0],[1,0,0],[0,1,0]][i%3]};const t=modelPreviewTriangles([mesh]);assert.ok(t.length<=MODEL_TRIANGLE_LIMIT);const p=modelPreviewPixels(t);assert.equal(p.pixels.length,96*96*4);assert.ok(p.pixels.some((v,i)=>i%4===0&&v!==222));});
+
+import {readFileSync} from 'node:fs';
+test('Collect handles built-in model without mediaId and legacy model with missing stored thumbnail',()=>{const src=readFileSync(new URL('../src/collect.js',import.meta.url),'utf8');assert.match(src,/entry\.mediaId\|\|entry\.kind==='model'/);assert.match(src,/collect-builtin-platform-01\.jpg/);assert.match(src,/makeCollectModelThumbnail\(root\.children\[0\]\)/);assert.match(src,/modelCache\.size>32/);assert.match(src,/root\.userData\.record\?\.mediaId!==entry\.mediaId/);});
