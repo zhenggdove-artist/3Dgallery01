@@ -797,7 +797,7 @@ export class TempleRoom extends DurableObject{
       role:actor.role,seat:actor.seat,state});
      respawned=true;
     }
-    const collectSales=newCollectSales(world,previousCollectSaleId);
+    const collectSales=newCollectSales(world,previousCollectSaleId,current.collectorSales||[]);
     if(collectSales.length)prepareCollectSales(world,collectSales);
     const encoded=encodeCombatWorld(world,this.combatStateCache),rows=combatRows(world,encoded,true);
     this.ctx.storage.transactionSync(()=>{this.saveCombat(world,encoded,rows);if(collectSales.length)persistCollectSales(this.sql,world,collectSales);});

@@ -143,3 +143,6 @@
 .collect-flags{font-size:10px;text-align:center}
 .collect-pages{display:flex;justify-content:space-between;gap:4px;margin-top:8px}
 .collect-pages button{font:12px Tahoma,Arial,sans-serif;border:2px outset #eee;border-radius:0;background:#c0c0c0;color:#111;padding:4px 7px}
+
+/* Explicit empty menu slot: preserve every existing button position. */
+#hud.functions-open #dock #collect-button{--menu-row:4;right:136px;display:grid;place-items:center;color:#493350;font:13px sans-serif}

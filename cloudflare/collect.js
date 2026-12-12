@@ -36,10 +36,11 @@ export function collectComment(room,world,owner,id,now){
  const next=room.world();if(!grantCollectionCanvas(next.profiles[owner],count,0,now))return null;
  next.revision=(next.revision||0)+1;room.save(next);return next;
 }
-export function newCollectSales(world,previousId){
+export function newCollectSales(world,previousId,previousSales=[]){
  if(!world.lastCollectorSale?.id||world.lastCollectorSale.id===previousId)return [];
- const list=world.collectorSales||[world.lastCollectorSale],index=list.findIndex(s=>s.id===previousId);
- return (index>=0?list.slice(0,index):list.filter(s=>s.id===world.lastCollectorSale.id)).filter(s=>s?.buyer&&s.artworkId);
+ // Multiple collectors can complete in a single tick, including the first tick ever.
+ const seen=new Set(previousSales.map(s=>s.id));if(previousId)seen.add(previousId);
+ return (world.collectorSales||[world.lastCollectorSale]).filter(s=>s?.buyer&&s.artworkId&&!seen.has(s.id));
 }
 export function prepareCollectSales(world,sales){
  for(const sale of sales)grantCollectionCanvas(world.profiles[sale.buyer],0,distinctSales(world.profiles[sale.buyer]),sale.time);
