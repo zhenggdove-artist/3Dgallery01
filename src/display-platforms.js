@@ -55,7 +55,45 @@ export function discBakeSurface(){
  geo.setAttribute('discBakeUv',new THREE.Float32BufferAttribute(uvs,2));
  geo.setIndex(indices);return geo;
 }
-export function bakeDiscMaterial(renderer,scene){
+
+// Keep the baked PBR luminance and directional detail, but grade the
+// radiance into the authored hot-pink palette before the existing bright,
+// partially desaturated VHS composite. All three faces retain their shading.
+// No per-frame colour correction and no additional texture or shader.
+export function gradeDiscAtlas(pixels){
+ const decode=Float32Array.from({length:256},(_,i)=>{
+  const s=i/255;return s<=.04045?s/12.92:Math.pow((s+.055)/1.055,2.4);
+ });
+ const encode=value=>{
+  const v=Math.max(0,Math.min(1,value/DISC_RADIANCE));
+  return Math.round(255*(v<=.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-.055));
+ };
+ const luminance=i=>.2126*decode[pixels[i]]+.7152*decode[pixels[i+1]]+.0722*decode[pixels[i+2]];
+ for(let part=0;part<discTiles.length;part++){
+  const [x,y]=discTiles[part],ox=x*DISC_TILE,oy=y*DISC_TILE;
+  let sum=0,count=0;
+  for(let v=DISC_GUTTER;v<DISC_TILE-DISC_GUTTER;v+=2)for(let u=DISC_GUTTER;u<DISC_TILE-DISC_GUTTER;u+=2){
+   sum+=luminance(((oy+v)*DISC_ATLAS_SIZE+ox+u)*4);count++;
+  }
+  const mean=Math.max(.0001,sum/count);
+  // Top, bevel and underside differ in brightness, not in base hue.
+  const face=[.89,1,.78][part];
+  for(let v=0;v<DISC_TILE;v++)for(let u=0;u<DISC_TILE;u++){
+   const i=((oy+v)*DISC_ATLAS_SIZE+ox+u)*4;
+   const r=decode[pixels[i]],g=decode[pixels[i+1]],b=decode[pixels[i+2]];
+   const lum=.2126*r+.7152*g+.0722*b;
+   const shade=face*Math.max(.66,Math.min(1.38,Math.pow(Math.max(.01,lum/mean),.55)));
+   // Bound residual reflection chroma so highlights cannot turn grey.
+   const tint=Math.max(-.12,Math.min(.12,(b-r)/Math.max(.001,r+g+b)*.18));
+   pixels[i]=encode(.57*shade);
+   pixels[i+1]=encode(.018*shade);
+   pixels[i+2]=encode(.16*shade*(1+tint));
+  }
+ }
+ return pixels;
+}
+
+export function bakeDiscMaterial(renderer,scene,{gradePink=true}={}){
  const source=originalDiscMaterial();
  // Renderer-less callers (unit tests) and failed bakes retain V348's exact
  // material, not a flat colour or a visually degraded substitute.
@@ -94,8 +132,9 @@ export function bakeDiscMaterial(renderer,scene){
    if(pixels[at+3]!==255||pixels[at]+pixels[at+1]+pixels[at+2]===0)throw Error('Disc atlas did not render all three surfaces');
   }
   if(renderer.getContext().isContextLost())throw Error('Disc atlas context lost');
+  if(gradePink)gradeDiscAtlas(pixels);
   const atlas=new THREE.DataTexture(pixels,DISC_ATLAS_SIZE,DISC_ATLAS_SIZE,THREE.RGBAFormat);
-  atlas.name='V348 PBR disc radiance atlas';atlas.colorSpace=THREE.SRGBColorSpace;atlas.magFilter=THREE.LinearFilter;atlas.minFilter=THREE.LinearMipmapLinearFilter;atlas.generateMipmaps=true;atlas.needsUpdate=true;
+  atlas.name=gradePink?'V352 pink PBR disc radiance atlas':'V348 PBR disc radiance atlas';atlas.colorSpace=THREE.SRGBColorSpace;atlas.magFilter=THREE.LinearFilter;atlas.minFilter=THREE.LinearMipmapLinearFilter;atlas.generateMipmaps=true;atlas.needsUpdate=true;
   baked=new THREE.MeshBasicMaterial({map:atlas,color:new THREE.Color().setRGB(DISC_RADIANCE,DISC_RADIANCE,DISC_RADIANCE)});
  }catch(error){console.warn('Disc lighting bake unavailable; retaining original PBR material',error);}
  finally{
