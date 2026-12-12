@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
 import {bindGmCursorToggle} from '../src/gm-mobile-preview.js';
 import {ArtworkThrow} from '../src/artwork-throw.js';
-import {DisplayPlatforms,originalDiscMaterial,mapDiscAtlas,discBakeSurface} from '../src/display-platforms.js';
+import {DisplayPlatforms,originalDiscMaterial,mapDiscAtlas,discBakeSurface,gradeDiscAtlas} from '../src/display-platforms.js';
 
 function setup(){
  const state={holder:'p',availableAt:0,throwEvent:null},scene=new THREE.Scene();
@@ -82,4 +82,18 @@ test('GM ESC toggles cursor only when idle, ignores repeat and preserves normal 
  blocked=true;assert.equal(key().defaultPrevented,false);assert.equal(hidden(),true);
  blocked=false;assert.equal(key().defaultPrevented,true);assert.equal(hidden(),false);
  key();allowed=false;cursor.sync();assert.equal(hidden(),false);
+});
+
+test('pink disc grading retains bake shading on every face and never changes alpha',()=>{
+ const pixels=new Uint8Array(512*512*4);
+ for(const [x,y] of [[0,0],[1,0],[0,1]])for(let v=0;v<256;v++)for(let u=0;u<256;u++){
+  const i=((y*256+v)*512+x*256+u)*4,c=40+Math.floor(u/4);
+  pixels.set([c,c,c,255],i);
+ }
+ assert.equal(gradeDiscAtlas(pixels),pixels);
+ for(const [x,y] of [[0,0],[1,0],[0,1]]){
+  const a=((y*256+128)*512+x*256+16)*4,b=a+224*4;
+  for(const i of [a,b]){assert.ok(pixels[i]>pixels[i+2]&&pixels[i+2]>pixels[i+1]);assert.equal(pixels[i+3],255);}
+  assert.ok(pixels[b]>pixels[a]);assert.ok(pixels[b+2]>pixels[a+2]);
+ }
 });

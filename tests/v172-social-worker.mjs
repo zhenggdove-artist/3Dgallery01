@@ -14,7 +14,7 @@ try{
  const gm=await checked(call('/api/join',{mode:'guest',name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'}));assert.equal(gm.self.profile.admin,true);
  const path='/api/artwork-comments?id='+encodeURIComponent(PLATFORMS[1].id);
  assert.equal((await call(path)).status,401);assert.equal((await call(path,{text:'   '},a.token)).status,400);assert.equal((await call(path,{text:'x'.repeat(501)},a.token)).status,400);
- assert.equal((await call('/api/artwork-comments?id='+PLATFORMS[0].id,{text:'model'},a.token)).status,404);
+ const model=await checked(call('/api/artwork-comments?id='+PLATFORMS[0].id,{text:'model'},a.token));assert.equal(model.credit,1);
  const one=await checked(call(path,{text:'<plain text>',author:'spoof'},a.token));assert.equal(one.comment.author,'Commenter A');assert.equal(one.credit,1);
  const read=await checked(call(path,undefined,b.token));assert.equal(read.comments[0].text,'<plain text>');assert.equal(read.comments[0].author,'Commenter A');assert.equal(read.more,false);
  const repeat=await checked(call(path,{text:'Repeat by A'},a.token));assert.equal(repeat.credit,1);
