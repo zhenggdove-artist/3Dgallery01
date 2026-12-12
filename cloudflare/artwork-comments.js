@@ -1,3 +1,4 @@
+import {collectComment} from './collect.js';
 import {artworkDefinitions} from '../src/shared/artwork-library.js';
 import {PLATFORMS} from '../src/shared/arena.js';
 import galleryState from '../state.min.json' with {type:'json'};
@@ -19,7 +20,9 @@ export async function artworkCommentsApi(room,request,session,url){
   if(!text||text.length>500)return response({error:'Comment must contain 1–500 characters'},400);
   const world=room.readWorld(),profile=world.profiles?.[session.profile_key];if(!profile||!target(world,id,session.profile_key))return response({error:'Artwork unavailable'},404);
   const entry={id:crypto.randomUUID(),author:profile.name,text,createdAt:Date.now()};
-  room.ctx.storage.transactionSync(()=>{room.sql.exec('INSERT INTO artwork_comments VALUES(?,?,?,?,?,?)',entry.id,id,entry.author,session.profile_key,entry.text,entry.createdAt);room.sql.exec('INSERT OR IGNORE INTO artwork_credits VALUES(?,?)',id,session.profile_key);});
+  let collectRewardWorld=null;
+  room.ctx.storage.transactionSync(()=>{room.sql.exec('INSERT INTO artwork_comments VALUES(?,?,?,?,?,?)',entry.id,id,entry.author,session.profile_key,entry.text,entry.createdAt);room.sql.exec('INSERT OR IGNORE INTO artwork_credits VALUES(?,?)',id,session.profile_key);collectRewardWorld=collectComment(room,world,session.profile_key,id,entry.createdAt);});
+  if(collectRewardWorld)room.broadcastWorld(collectRewardWorld);
   return response({comment:entry,credit:artworkCreditCount(room.sql,id)});
  }
  const page=Math.max(0,Math.min(Math.floor(Number.MAX_SAFE_INTEGER/PAGE),Math.floor(Number(url.searchParams.get('page'))||0)));

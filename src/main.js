@@ -12,6 +12,7 @@ import {useStablePaintPixels} from './paint-texture-source.js';
 import {PickupScheduler} from './auto-pickup.js';
 import {residencyView,RenderMemoryManager} from './render-residency.js';
 import {terrainStyle,TERRAIN_DEFAULTS} from './shared/terrain-style.js';
+import {bindCollect} from './collect.js';
 import {bindWantedList,syncWantedButton,stopWantedFrame,clearIdleWantedAtlas} from './wanted-list.js';
 import {tunedEquipment,weaponManaQuote,restorativeCooldown,equipmentTuning,bloomHealRate} from './shared/equipment-tuning.js';
 import {equippedItem} from './shared/fusion-adapter.js';
@@ -516,6 +517,7 @@ addEventListener('gm-mobile-preview-beforechange',event=>{
 const playerSocial=bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMarkup,hydrateItemPreviews,canPick:()=>joined&&!ui.photoMode&&!ui.panelName&&!artEditor.mode&&!artEditor.dirty&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
 const artworkComments=bindArtworkComments({canvas,camera,arena,ui,network,canPick:()=>joined&&!ui.photoMode&&!ui.panelName&&!gmEditingEnabled(self?.profile)&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
 bindWantedList(ui,network,navigateArtwork,(action,data)=>sendAction(action,data,{throwOnError:true}));
+bindCollect(ui,network);
 ui.addEventListener('join',async event=>{
    if(event.detail?.mode==='guest'&&ui.googleAuthenticated)
      return ui.joinError('Google account already selected. Enter with Google instead.');

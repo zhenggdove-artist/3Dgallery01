@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {grantCollectionCanvas,distinctSales} from '../src/shared/collect-reward.js';
+import {validCollectJpeg,encodeCollectPng} from '../cloudflare/collect-thumbnail.js';
+test('independent distinct milestones and one idempotent reward',()=>{const p={key:'guest:test',wingDesignCredits:2};assert.equal(grantCollectionCanvas(p,5,5),false);assert.equal(grantCollectionCanvas(p,10,0,123),true);assert.equal(p.wingDesignCredits,3);assert.equal(p.gmGuestWingCredits,1);assert.equal(grantCollectionCanvas(p,10,10),false);assert.equal(grantCollectionCanvas({key:'firebase:x'},0,10),true);assert.equal(distinctSales({collectorSoldArtworks:{a:1,b:1}}),2);});
+test('thumbnail bounds and PNG signature',async()=>{assert.equal(validCollectJpeg(new Uint8Array(8193)),false);assert.equal(validCollectJpeg(Uint8Array.of(255,216,255,217)),false);assert.deepEqual([...((await encodeCollectPng({width:2,height:1,data:new Uint8Array(8)})).slice(0,8))],[137,80,78,71,13,10,26,10]);});

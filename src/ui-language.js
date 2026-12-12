@@ -60,6 +60,8 @@ SHOP|商店
 SOCIAL|社交
 WRITE|留言
 CHAT|聊天
+Collect|蒐集作品
+Collection milestone completed|作品蒐集里程碑達成
 Wanted List|藝術家名錄
 Wanted List.exe|藝術家名錄.exe
 PANEL|選單
