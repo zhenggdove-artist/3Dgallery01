@@ -48,7 +48,13 @@ jobs:
       - name: Verify transparent preview copy
         run: node tests/v356-preview-alpha.mjs
       - name: Build isolated preview client
-        run: node cloudflare/build-preview.mjs
+        run: |
+          # The snapshot renderer needs Meshopt, but the runtime vendor subset omits it.
+          # Use the pinned npm Three.js decoder only on this build runner; never deploy it.
+          test -s node_modules/three/examples/jsm/libs/meshopt_decoder.module.js
+          mkdir -p vendor/three/examples/jsm/libs
+          cp node_modules/three/examples/jsm/libs/meshopt_decoder.module.js vendor/three/examples/jsm/libs/meshopt_decoder.module.js
+          node cloudflare/build-preview.mjs
       - name: Verify mixed Collect in isolated Worker before deployment
         run: node tests/v354-collect-preview-worker.mjs
       - name: Deploy only the preview Worker
