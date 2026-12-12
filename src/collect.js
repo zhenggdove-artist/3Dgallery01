@@ -31,6 +31,7 @@ export function bindCollect(ui,network,arena){
   const key=JSON.stringify([entry.id,entry.mediaId||'']);
   const current=()=>opened&&ui.panelName==='collect'&&img.isConnected;
   const existing=snapshotCache.get(key);if(existing)return existing;
+  let publish=Promise.resolve();
   const job=snapshotQueue.then(async()=>{
    if(!current())return null;
    const root=arena?.artworks.get(entry.id);
@@ -40,11 +41,11 @@ export function bindCollect(ui,network,arena){
    const blob=await residentSnapshot(root,entry.kind);if(!blob)return null;
    // The original uploader or authenticated GM can repair the shared immutable
    // asset. Other collectors can display resident pixels without modifying it.
-   const authorized=ui.world?.profile?.admin===true||ui.self?.profile?.admin===true||root.userData.record?.owner===ui.self?.key;
-   if(entry.mediaId&&authorized)await publishCollectThumbnail(network,entry.mediaId,blob);
+   const authorized=ui.world?.profile?.admin===true||ui.self?.profile?.admin===true||!!ui.self?.key&&root.userData.record?.owner===ui.self.key;
+   if(entry.mediaId&&authorized)publish=publishCollectThumbnail(network,entry.mediaId,blob);
    return await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(typeof reader.result==='string'?reader.result:null);reader.onerror=reader.onabort=()=>resolve(null);reader.readAsDataURL(blob);});
   }).catch(()=>null);
-  snapshotQueue=job.then(()=>{});snapshotCache.set(key,job);
+  snapshotQueue=job.then(()=>publish);snapshotCache.set(key,job);
   if(snapshotCache.size>32)snapshotCache.delete(snapshotCache.keys().next().value);
   void job.then(value=>{if(!value&&snapshotCache.get(key)===job)snapshotCache.delete(key);});return job;
  }
