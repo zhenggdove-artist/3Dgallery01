@@ -57,7 +57,12 @@ export function validateGmHouse(value){
 }
 export function gmHouseBlocked(structures,x,z,y,margin=.22){
  for(const s of structures||[]){if(!s.gmHouse||!s.house||s.hp<=0||y<s.position[1]-.2||y>=s.position[1]+s.house.height+.14)continue;
-  const dx=x-s.position[0],dz=z-s.position[2],c=Math.cos(s.rotation||0),q=Math.sin(s.rotation||0);
+  const dx=x-s.position[0],dz=z-s.position[2];
+  // A conservative world-axis bound rejects distant houses without trig.
+  // Keep the existing rotated-box predicate for every potentially valid hit.
+  const bound=s.house.width/2+s.house.depth/2+2*Math.max(0,margin)+.01;
+  if(Math.abs(dx)>bound||Math.abs(dz)>bound)continue;
+  const c=Math.cos(s.rotation||0),q=Math.sin(s.rotation||0);
   if(Math.abs(dx*c-dz*q)<s.house.width/2+margin&&Math.abs(dx*q+dz*c)<s.house.depth/2+margin)return true;
  }return false;
 }
