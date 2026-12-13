@@ -1,3 +1,4 @@
+import {persistRuins,readRuins} from './ruins.js';
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
 import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persistCollectSales} from './collect.js';
 import {getCollectThumbnail,uploadCollectThumbnail} from './collect-thumbnail.js';
@@ -47,6 +48,7 @@ export class TempleRoom extends DurableObject{
   constructor(ctx,env){
     super(ctx,env);this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.closed=new WeakSet();this.lastTick=0;this.worldBaselines=new WeakMap();
     this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS ruin_pages(page INTEGER PRIMARY KEY,data BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS world_state (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS combat_world_overlay (key TEXT PRIMARY KEY, payload TEXT);
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, profile_key TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL, role TEXT NOT NULL, seat INTEGER NOT NULL, expires INTEGER NOT NULL, state TEXT, save_code TEXT, last_code_at INTEGER NOT NULL DEFAULT 0);
@@ -109,7 +111,7 @@ export class TempleRoom extends DurableObject{
   }
   save(world,encodedPayload=null){
    const payload=encodedPayload??externalPaintCheckpoint(world);
-   this.ctx.storage.transactionSync(()=>{this.paintArchiveStore.write(world);this.sql.exec('INSERT OR REPLACE INTO world_state VALUES(1,?)',payload);this.sql.exec('DELETE FROM combat_world_overlay');});this.paintExternal=true;
+   this.ctx.storage.transactionSync(()=>{persistRuins(this.sql,world);this.paintArchiveStore.write(world);this.sql.exec('INSERT OR REPLACE INTO world_state VALUES(1,?)',payload);this.sql.exec('DELETE FROM combat_world_overlay');});this.paintExternal=true;
    this.readSnapshot=null;this.committedPayload=null;this.combatStateCache=null;this.combatRows=null;this.lastFullCheckpointAt=Date.now();return payload;
   }
   // Damage and request receipts remain durably committed together. A large
@@ -118,6 +120,7 @@ export class TempleRoom extends DurableObject{
   saveCombat(world,encoded,rows){
    if(!this.combatRows||!this.paintExternal){this.save(world,encoded.checkpointPayload);return;}
    if(!this.combatStateCache||encoded.records.get('spacePaint')!==this.combatStateCache.records.get('spacePaint')||encoded.records.get('spacePaintSurface')!==this.combatStateCache.records.get('spacePaintSurface'))this.paintArchiveStore.write(world);
+   persistRuins(this.sql,world);
    this.lastCombatWrite=writeCombatDelta(this.sql,this.combatRows,rows);
   }
   installCombat(world,encoded,rows){this.committedPayload=null;this.combatStateCache=encoded;this.combatRows=rows;this.readSnapshot=world;}
@@ -153,11 +156,12 @@ export class TempleRoom extends DurableObject{
       if(path==='/api/gallery-media-manifest'&&request.method==='GET'){
        // Only already-public, published media identifiers; no account or profile data.
        const world=this.readWorld(),removed=new Set(world.removedArtworkIds||[]);
-       const artworks=(world.customArtworks||[]).filter(a=>!removed.has(a.id)&&typeof a.mediaId==='string'&&a.mediaId) .map(a=>({mediaId:a.mediaId,...artworkRenderInfo(this.sql,a.mediaId)}));
+       const renderInfo=a=>this.env.TEMPLE_PREVIEW==='true'&&a.previewCollectFixture?(a.lodV1?{lodV1:true}:{}):artworkRenderInfo(this.sql,a.mediaId);
+       const artworks=(world.customArtworks||[]).filter(a=>!removed.has(a.id)&&typeof a.mediaId==='string'&&a.mediaId) .map(a=>({mediaId:a.mediaId,...renderInfo(a)}));
        if(url.searchParams.get('prepare')==='1'){
         const visible=(world.customArtworks||[]).filter(a=>!removed.has(a.id)&&typeof a.mediaId==='string'&&a.mediaId);
         // Public exhibit properties only. Never expose account IDs or owners.
-        return withCors(request,json({preparationV299:true,artworks:visible.map(({id,mediaId,type,mime,title,author,position,audioEnabled})=>({id,mediaId,type,mime,title,author,position,audioEnabled:audioEnabled===true,...artworkRenderInfo(this.sql,mediaId)})),layouts:Object.fromEntries(visible.map(a=>{const l=world.artworkLayout?.[a.id]||{};return [a.id,{position:l.position||a.position,rotation:l.rotation||[0,0,0],scale:l.scale||[1,1,1],appearance:l.appearance,title:l.title,author:l.author}];}))}),this.env);
+        return withCors(request,json({preparationV299:true,artworks:visible.map(({id,mediaId,type,mime,title,author,position,audioEnabled,previewCollectFixture,lodV1})=>({id,mediaId,type,mime,title,author,position,audioEnabled:audioEnabled===true,...renderInfo({mediaId,previewCollectFixture,lodV1})})),layouts:Object.fromEntries(visible.map(a=>{const l=world.artworkLayout?.[a.id]||{};return [a.id,{position:l.position||a.position,rotation:l.rotation||[0,0,0],scale:l.scale||[1,1,1],appearance:l.appearance,title:l.title,author:l.author}];}))}),this.env);
        }
        return withCors(request,Response.json({artworks},{headers:{'Cache-Control':'no-store'}}),this.env);
       }
@@ -179,6 +183,7 @@ export class TempleRoom extends DurableObject{
       if(path.startsWith('/api/wanted/media/')&&request.method==='GET')return withCors(request,wantedMedia(this.sql,path.slice(18)),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='GET')return withCors(request,await getCollectThumbnail(this,path.slice(19)),this.env);
       const token=this.token(request,url),session=this.session(token);if(!session)return withCors(request,json({error:'Session expired'},401),this.env);
+      if(path==='/api/ruins'&&request.method==='GET')return withCors(request,readRuins(this.sql,url,this.readWorld().ruinCount||0),this.env);
       if(path==='/api/player-social'&&['GET','POST'].includes(request.method))return withCors(request,await playerSocialApi(this,request,session,url),this.env);
       if(path==='/api/collect'&&['GET','POST'].includes(request.method))return withCors(request,collectApi(this,request,session,url),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='POST')return withCors(request,await uploadCollectThumbnail(this,request,session,path.slice(19)),this.env);
@@ -424,7 +429,8 @@ export class TempleRoom extends DurableObject{
   async action(request,session,parsedBody=null){
     const body=parsedBody??await readBody(request,320_000),requestId=String(body.requestId||'');if(!/^[A-Za-z0-9:_-]{8,100}$/.test(requestId))return json({error:'Valid requestId required'},400);
     const receivedAt=Date.now();
-    if(body.action==='build')return json({error:'Block building has been removed'},403);
+    if(body.action==='build'&&(!['cube','house'].includes(body.kind)||body.surface!=null))return json({error:'Block building only supports plain blocks and houses'},403);
+    if(body.action==='build')body.stuff=true;
     if(SPACE_PAINT_ACTIONS.includes(body.action)&&this.readWorld().environment?.spacePaintSuspended===true)return json({error:'3D PAINT temporarily disabled'},403);
     const receipt=this.sql.exec('SELECT response FROM request_receipts WHERE session_id=? AND request_id=?',session.id,requestId).toArray()[0];if(receipt){const result=JSON.parse(readActionReceipt(this.sql,session.id,requestId,receipt.response));if(this.readWorld().environment?.spacePaintSuspended===true){if(result.world){result.world.spacePaint=[];result.world.spacePaintSurface={};result.world.environment={...result.world.environment,spacePaintSuspended:true};if(result.world.profile)result.world.profile.spacePaintEnabled=false;}if(result.profile)result.profile.spacePaintEnabled=false;}return json(result);}
      if(['gm-paint-3d','gm-erase-3d','gm-edit-3d'].includes(body.action)&&!this.consumeRate('paint3d:'+session.profile_key,120,60_000))return json({error:'3D painting rate limit reached'},429);

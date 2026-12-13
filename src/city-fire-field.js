@@ -1,3 +1,4 @@
+import {seededHouse,stuffPlan} from './shared/arena.js';
 import * as THREE from 'three';
 import {CITY_MAX_HP,cityRoofHeightAtHp} from './shared/city-layout.js';
 
@@ -102,10 +103,63 @@ export function cityFirePower(hp,maxHp=CITY_MAX_HP){
  return clamp((maxHp-hp)/(maxHp*.9),0,1);
 }
 export class CityFireField{
- constructor(root,lots,textures,mobile=false){
+ constructor(root,lots,textures,mobile=false,reserve=0){
   this.root=root;this.lots=lots;this.current=new Map();this.time=0;
-  this.layers=[layer(root,lots,textures.flame,mobile,false),
-   layer(root,lots,textures.smoke,mobile,true)];
+  // Extra slots share the existing two GPU streams, texture and clock.
+  // Unused slots are outside the draw range, even when the city is burning.
+  this.homes=new Map();
+  this.slots=Array.from({length:reserve},(_,i)=>({index:lots.length+i,x:0,z:0,yaw:0,width:1,depth:1,height:1,floors:1}));
+  const all=lots.concat(this.slots);
+  this.layers=[layer(root,all,textures.flame,mobile,false),layer(root,all,textures.smoke,mobile,true)];
+  this.drawHomes();
+ }
+ drawHomes(){
+  let n=this.slots.length;
+  while(n&&!this.slots[n-1].id&&!(this.slots[n-1].until>this.time))n--;
+  for(const c of this.layers)c.geometry.setDrawRange(0,(this.lots.length+n)*c.count);
+ }
+ syncHomes(records){
+  if(!this.slots.length)return;
+  const active=new Set();
+  for(const s of records)if(s.stuff&&s.kind==='house'&&s.hp>0&&s.hp<(s.maxHp||220))active.add(s.id);
+  for(const [id,lot] of this.homes)if(!active.has(id)){
+   this.setLot(lot,0,220,{live:true});this.homes.delete(id);lot.id=null;lot.until=this.time+8;
+  }
+  for(const s of records){
+   if(!active.has(s.id))continue;
+   const lot=this.slotFor(s);if(!lot)continue;
+   this.setLot(lot,s.hp,s.maxHp||220,{live:true});
+  }
+  this.drawHomes();
+ }
+ slotFor(s){
+   let lot=this.homes.get(s.id);
+   if(!lot){
+    lot=this.slots.find(l=>!l.id&&!(l.until>this.time))||this.slots.find(l=>!l.id);
+    if(!lot)return null;
+    const plan=seededHouse(s)?stuffPlan(s.seed):{width:5,height:3.8,depth:4,floors:2};
+    Object.assign(lot,plan,{id:s.id,x:s.position[0],z:s.position[2],yaw:s.rotation||0,until:0});
+    lot.lastId=s.id;this.homes.set(s.id,lot);this.current.delete(lot.index);
+    const cs=Math.cos(lot.yaw),sn=Math.sin(lot.yaw);
+    for(const c of this.layers){
+     const first=lot.index*c.count,flow=c.geometry.attributes.aFlow.array;
+     for(let i=0;i<c.count;i++){
+      const j=first+i,u=(flow[j*4]-.5)*.86;
+      const x=(i%2?(i%4===1?.5:-.5):u)*lot.width;
+      const z=(i%2?u:i%4===0?.5:-.5)*lot.depth;
+      c.positions[j*3]=lot.x+cs*x+sn*z;c.positions[j*3+2]=lot.z-sn*x+cs*z;
+      c.baseHeight[j]=.38+flow[j*4+2]*(lot.height-.56);
+     }
+    }
+   }
+   return lot;
+ }
+ finalHome(s){
+  // The first hit can destroy the house before a damaged snapshot exists.
+  if(this.slots.some(l=>l.lastId===s.id&&!l.id))return;
+  const lot=this.slotFor(s);if(!lot)return;
+  this.setLot(lot,0,220,{live:true});this.homes.delete(s.id);
+  lot.id=null;lot.until=this.time+8;this.drawHomes();
  }
  setLot(lot,hp,maxHp=CITY_MAX_HP,{snapshot=false,live=false}={}){
   if(!lot||!Number.isFinite(hp))return;
@@ -140,6 +194,7 @@ export class CityFireField{
   for(const cloud of this.layers)cloud.uniforms.uTime.value=time;
  }
  reset(){
+  const survivors=[...this.homes.values()].map(l=>[l,this.current.get(l.index)]);
   this.current.clear();
   for(const cloud of this.layers){
    cloud.burn.fill(0);cloud.state.clearUpdateRanges();cloud.state.needsUpdate=true;
@@ -147,6 +202,7 @@ export class CityFireField{
    for(let i=0;i<cloud.baseHeight.length;i++)cloud.positions[i*3+1]=cloud.baseHeight[i];
    cloud.pos.clearUpdateRanges();cloud.pos.needsUpdate=true;
   }
+  for(const [lot,prior] of survivors)if(prior)this.setLot(lot,prior.hp,prior.maxHp,{snapshot:true});
  }
  dispose(){
   for(const cloud of this.layers){

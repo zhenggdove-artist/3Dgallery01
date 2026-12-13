@@ -1,7 +1,8 @@
+import {facadeLight} from './facade-light.js';
 import * as THREE from 'three';
 import {registerRenderOwner,releaseWearable} from './shared-render-resources.js';
-import {houseSignSpecs,gmRooftopVisual,highRiseCompanySign} from './shared/city-layout.js';
-import {drawSignArtwork,drawRooftopSignArtwork,installRooftopSignLighting,rooftopBillboardParts,rooftopBillboardFaces} from './sign-art.js';
+import {houseSignSpecs,gmRooftopVisual,highRiseCompanySign,CITY_SHOP_STYLES} from './shared/city-layout.js';
+import {drawStreetSign,installRooftopSignLighting,rooftopBillboardParts,rooftopBillboardFaces} from './sign-art.js';
 export const originalBuildSizes={cube:[2,2,2],bar:[6,2,2],cylinder:[2,2,2],wall:[5,2.5,.45],column:[1.4,4,1.4],platform:[4,.7,4]};
 const textures=new Map();
 // The cache retains only surfaces still used by buildings or their collapse shells.
@@ -22,6 +23,10 @@ export function houseTileTexture(){
  // drawing API is needed, so CI and browsers use exactly the same texture.
  const w=512,h=256,data=new Uint8Array(w*h*4);
  // Neutral luminance only: the original wall/instance color supplies all hue.
+ // Preserve tile RGB. Pack luminance into the previously constant alpha.
+ // Left half has four motifs. The right half is two complete elevations
+ // for one-box instanced homes. Bake the cutouts here, never per fragment.
+ const light=facadeLight();
  const shades=[249,244,253,246,251,248];
  const hash=(x,y)=>{let n=Math.imul(x+70219,374761393)^Math.imul(y+931,668265263);n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967295;};
  const noise=(x,y,sx,sy)=>{const a=Math.floor(x/sx),b=Math.floor(y/sy),u=x/sx-a,v=y/sy-b;const k=u*u*(3-2*u),l=v*v*(3-2*v);const ix=i=>((i%(w/sx))+(w/sx))%(w/sx),iy=i=>((i%(h/sy))+(h/sy))%(h/sy);return (hash(ix(a),iy(b))*(1-k)+hash(ix(a+1),iy(b))*k)*(1-l)+(hash(ix(a),iy(b+1))*(1-k)+hash(ix(a+1),iy(b+1))*k)*l;};
@@ -34,14 +39,75 @@ export function houseTileTexture(){
   const i=(y*w+x)*4;
   const tone=Math.max(0,Math.min(255,Math.round((seam?158:base)+grain*(seam?.18:.64)+(seam?0:vein*.65+edge))));
   data[i]=data[i+1]=data[i+2]=tone;
-  data[i+3]=255;
+  if(x<256)data[i+3]=light.charCodeAt(y*256+x);
+  else{
+   const u=(x-256)&127,front=x<384;
+   const bay=front?(u<51||u>=77):true;
+   let l=seam?165:tone*.9;
+   if(front&&!bay&&y>4&&y<165){
+    l=light.charCodeAt(Math.floor((y-5)*.76+3)*256+(u-51)*4+12);
+   }else if(bay&&y>63&&y<184&&u>5&&u<122){
+    const sx=front?((u<51?u-6:u-77)*2.8)|0:u+123;
+    l=light.charCodeAt((y+67)*256+sx);
+   }else if(y<22||y>222)l*=.69;
+   else if(y>=184&&y<195)l*=.51;
+   else if(y>=195&&y<207)l=(u%8<2?140:205);
+   data[i+3]=l;
+  }
  }
  wallTile=new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.UnsignedByteType);
  wallTile.colorSpace=THREE.SRGBColorSpace;wallTile.wrapS=wallTile.wrapT=THREE.RepeatWrapping;
  wallTile.magFilter=THREE.LinearFilter;wallTile.minFilter=THREE.LinearMipmapLinearFilter;wallTile.generateMipmaps=true;wallTile.anisotropy=4;wallTile.needsUpdate=true;
  return wallTile;
 }
-export function houseWallMaterial(color='#ffffff'){return new THREE.MeshStandardMaterial({color,map:houseTileTexture(),roughness:.96});}
+export function houseWallMaterial(color='#ffffff'){
+ const m=new THREE.MeshStandardMaterial({color,map:houseTileTexture(),roughness:.96});
+ // Transparent GM editing ghosts must not inherit the packed light as opacity.
+ m.onBeforeCompile=shader=>{
+  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+   'diffuseColor.rgb*=texture2D(map,vMapUv).rgb;');
+ };
+ m.customProgramCacheKey=()=> 'house-tile-rgb-v1';
+ return m;
+}
+// Only facade inserts use alpha as light. No extra material group or UV stream.
+export function facadeMaterial(color='#ffffff'){
+ const m=houseWallMaterial(color);
+ m.onBeforeCompile=shader=>{
+  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+   'float relief=texture2D(map,vMapUv).a; diffuseColor.rgb*=relief*relief;');
+ };
+ m.customProgramCacheKey=()=> 'taiwan-insert-v1';
+ return m;
+}
+// One packed texture lookup for the shared batch. Only the front of an
+// opening samples glazing or shutter detail. Solid parts keep their own tint.
+export function stuffMaterial(){
+ const m=houseWallMaterial();
+ m.onBeforeCompile=shader=>{
+  shader.vertexShader='attribute float bay; varying float vOpening;\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+   vOpening=step(0.,bay)*step(.9,normal.z);
+   vec2 cell=vec2(mod(bay,2.),1.-floor(bay*.5));
+   vec2 inset=(cell*128.+vec2(3.)+122.*uv)/vec2(512.,256.);
+   vMapUv=mix(uv*.5,inset,vOpening);`);
+  shader.fragmentShader='varying float vOpening;\n'+shader.fragmentShader.replace('#include <map_fragment>',
+   'vec4 texel=texture2D(map,vMapUv);diffuseColor.rgb*=mix(texel.r,texel.a*texel.a,vOpening);');
+ };
+ m.customProgramCacheKey=()=> 'stuff-bays-v2';
+ return m;
+}
+export function facadeBox(g,slot){
+ const uv=g.attributes.uv;
+ for(let i=0;i<uv.count;i++){
+  const home=slot===4;
+  const face=Math.floor(i/4);
+  const left=home?(face===4?256:384):(slot&1)*128;
+  const base=home?0:slot<2?128:0;
+  if(home&&(face===2||face===3)){uv.setXY(i,.751+.24*uv.getX(i),.02+.048*uv.getY(i));continue;}
+  uv.setXY(i,(left+3+122*uv.getX(i))/512,(base+3+(home?250:122)*uv.getY(i))/256);
+ }
+ return g;
+}
 function roofSolidGeometry(parts,s){
  const pos=[],norm=[],ids=[];
  for(const p of parts){const g=new THREE.BoxGeometry(p.width,p.height,p.depth);if(p.rotation)g.rotateZ(p.rotation);g.translate(p.x-s.x,p.y-s.y,p.z-s.z);const at=pos.length/3;pos.push(...g.attributes.position.array);norm.push(...g.attributes.normal.array);for(const i of g.index.array)ids.push(at+i);g.dispose();}
@@ -50,10 +116,11 @@ function roofSolidGeometry(parts,s){
 function roofFaceGeometry(v,s){const p=[],uv=[],ids=[];for(const points of rooftopBillboardFaces(v)){const at=p.length/3;for(const q of points)p.push(q[0]-s.x,q[1]-s.y,q[2]-s.z);uv.push(0,0,1,0,1,1,0,1);ids.push(at,at+1,at+2,at,at+2,at+3);}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(ids);g.computeVertexNormals();return g;}
 export function createGmHouseMesh(spec,{preview=false,seed=0}={}){
  const root=new THREE.Group(),{width:w,depth:d,height:h,floors,windows,signs,pipes,metal}=spec;
- const tile=houseWallMaterial(spec.wallColor||'#b4a395'),roofMat=new THREE.MeshStandardMaterial({color:spec.roofColor||'#8b8073',roughness:.96}),trim=new THREE.MeshStandardMaterial({color:'#8b8073',roughness:.96}),glass=new THREE.MeshStandardMaterial({color:'#465c60',roughness:.42,metalness:.12}),steel=new THREE.MeshStandardMaterial({color:'#83837e',roughness:.78,metalness:.25}),sign=new THREE.MeshStandardMaterial({color:'#964b42',roughness:.8}),black=new THREE.MeshStandardMaterial({color:spec.doorColor||'#292b2b'});
- const materials=[tile,roofMat,trim,glass,steel,sign,black],box=(x,y,z,a,b,c,m)=>{const geo=new THREE.BoxGeometry(a,b,c);if(m===tile){const uv=geo.attributes.uv;for(let face=0;face<6;face++){const su=(face<2?c:a)/2.4,sv=(face<4?b:c)/1.2;for(let k=0;k<4;k++){const i=face*4+k;uv.setXY(i,uv.getX(i)*su,uv.getY(i)*sv);}}}const mesh=new THREE.Mesh(geo,m);mesh.position.set(x,y,z);root.add(mesh);return mesh;};
+ const tile=houseWallMaterial(spec.wallColor||'#b4a395'),roofMat=new THREE.MeshStandardMaterial({color:spec.roofColor||'#8b8073',roughness:.96}),trim=new THREE.MeshStandardMaterial({color:'#8b8073',roughness:.96}),glass=facadeMaterial('#d4e7e5'),steel=new THREE.MeshStandardMaterial({color:'#83837e',roughness:.78,metalness:.25}),sign=new THREE.MeshStandardMaterial({color:'#964b42',roughness:.8}),black=new THREE.MeshStandardMaterial({color:spec.doorColor||'#292b2b'});
+ glass.roughness=.42;glass.metalness=.12;
+ const materials=[tile,roofMat,trim,glass,steel,sign,black],box=(x,y,z,a,b,c,m)=>{const geo=new THREE.BoxGeometry(a,b,c);if(m===glass)facadeBox(geo,(Math.round(x+y)+seed)&1);if(m===tile){const uv=geo.attributes.uv;for(let face=0;face<6;face++){const su=(face<2?c:a)/2.4,sv=(face<4?b:c)/1.2;for(let k=0;k<4;k++){const i=face*4+k;uv.setXY(i,uv.getX(i)*su,uv.getY(i)*sv);}}}const mesh=new THREE.Mesh(geo,m);mesh.position.set(x,y,z);root.add(mesh);return mesh;};
  box(0,h/2,0,w,h,d,tile);box(0,h+.07,0,w+.18,.14,d+.18,roofMat);box(0,Math.min(1,h*.24),d/2+.04,Math.min(1.4,w*.24),Math.min(2,h*.48),.10,black);
- for(let level=0;level<floors;level++){const y=(level+.53)*h/floors;for(let i=0;i<windows;i++){const x=(i-(windows-1)/2)*w/(windows+1),ww=Math.min(1.45,w/(windows+2)),wh=Math.min(1.35,h/floors*.46);for(const z of [-d/2-.035,d/2+.035]){box(x,y,z,ww+.12,wh+.12,.075,trim);box(x,y,z+Math.sign(z)*.055,ww,wh,.045,glass);box(x,y,z+Math.sign(z)*.085,.045,wh,.04,trim);}}}
+ for(let level=0;level<floors;level++){const y=(level+.53)*h/floors;for(let i=0;i<windows;i++){const x=(i-(windows-1)/2)*w/(windows+1),ww=Math.min(1.45,w/(windows+2)),wh=Math.min(1.35,h/floors*.46);for(const z of [-d/2-.035,d/2+.035]){box(x,y,z,ww+.12,wh+.12,.075,trim);box(x,y,z+Math.sign(z)*.055,ww,wh,.045,glass);box(x,y+wh*.53,z+Math.sign(z)*.21,ww+.18,.11,.51,trim);}}}
  if(pipes)for(const side of [-1,1]){box(side*(w/2-.16),h*.47,d/2+.17,.12,h*.88,.12,steel);box(side*(w/2-.29),h*.9,d/2+.17,.38,.12,.12,steel);}
  if(metal){box(0,Math.min(2.6,h-.2),d/2+.45,w+.12,.12,.85,steel);const count=Math.min(32,Math.ceil(w*4));for(let i=0;i<count;i++)box(-w/2+(i+.5)*w/count,Math.min(2.67,h-.13),d/2+.45,.045,.065,.86,trim);}
  const houseSigns=houseSignSpecs({...spec,bladeCount:spec.bladeCount??0,roofCount:spec.roofCount??0});
@@ -65,7 +132,7 @@ export function createGmHouseMesh(spec,{preview=false,seed=0}={}){
   if(rooftop){const parts=rooftopBillboardParts(v);group.add(new THREE.Mesh(roofSolidGeometry(parts.filter(p=>!p.steel),s),mat),new THREE.Mesh(roofSolidGeometry(parts.filter(p=>p.steel),s),steel));}
   else{const panel=new THREE.Mesh(new THREE.BoxGeometry(s.width,s.height,s.depth),mat);group.add(panel);const border=new THREE.Mesh(new THREE.BoxGeometry(s.blade?s.width+.025:s.width*.94,s.height*.93,s.blade?s.depth*.94:s.depth+.025),mat);group.add(border);}
   if(typeof document!=='undefined'){
-   const c=document.createElement('canvas');c.width=s.blade?128:256;c.height=s.blade?256:128;const ctx=c.getContext('2d');(rooftop?drawRooftopSignArtwork:drawSignArtwork)(ctx,0,0,c.width,c.height,{color:s.color,title:'商店',subtitle:'TEMPLE SHOP',vertical:s.blade,aspect:rooftop?v.width/v.height:s.blade?s.depth/s.height:s.width/s.height,seed:(s.seed+seed)|0,style:s.style,font:s.font,saturation:s.saturation,...(highRiseCompanySign(spec.floors,seed)||{})});
+   const c=document.createElement('canvas');c.width=s.blade?128:256;c.height=s.blade?256:128;const ctx=c.getContext('2d');const [shopKind,title,subtitle,color]=CITY_SHOP_STYLES[(seed>>>0)%CITY_SHOP_STYLES.length];drawStreetSign(ctx,0,0,c.width,c.height,{color,title,subtitle,shopKind,roof:rooftop,edition:(seed>>>0)%3,vertical:s.blade,aspect:rooftop?v.width/v.height:s.blade?s.depth/s.height:s.width/s.height,seed:(s.seed+seed)|0,style:s.style,font:s.font,saturation:s.saturation,...(highRiseCompanySign(spec.floors,seed)||{})});
    const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;const faceMat=new THREE.MeshStandardMaterial({map:tex,roughness:.8,side:THREE.DoubleSide});faceMat.userData.ownedSignMap=true;materials.push(faceMat);if(rooftop)installRooftopSignLighting(faceMat,{seed:(s.seed+seed)|0});
    if(rooftop)group.add(new THREE.Mesh(roofFaceGeometry(v,s),faceMat));
    else for(const side of [-1,1]){const face=new THREE.Mesh(new THREE.PlaneGeometry((s.blade?s.depth:s.width)*.92,s.height*.92),faceMat);if(s.blade){face.rotation.y=side*Math.PI/2;face.position.x=side*(s.width/2+.02);}else{face.rotation.y=side===1?0:Math.PI;face.position.z=side*(s.depth/2+.02);}group.add(face);}

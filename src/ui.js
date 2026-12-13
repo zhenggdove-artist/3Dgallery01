@@ -19,7 +19,7 @@ import {ART_ACCEPT} from './artwork-upload.js';
 import {bindBagDrag,reorderBag} from './bag-drag.js';
 import {PLATFORMS} from './shared/arena.js';
 import {playerArtworkAppearanceMarkup} from './art-editor-panel.js';
-import {RARITIES,SHOP_ITEMS,SHOP_WEAPON_GRADES,shopWeaponGroups,EQUIPPABLE_SLOTS,ITEMS,itemById,attackStats,shopWeaponVariant,inventoryCapacity,shopOutfitCollection,shopPrice} from './shared/catalog.js';
+import {ECONOMY,RARITIES,SHOP_ITEMS,SHOP_WEAPON_GRADES,shopWeaponGroups,EQUIPPABLE_SLOTS,ITEMS,itemById,attackStats,shopWeaponVariant,inventoryCapacity,shopOutfitCollection,shopPrice} from './shared/catalog.js';
 import {shopGroupDelisted,isRemovedShopAsset,shopQualityIds,isDelisted} from './shared/shop-retirement.js';
 import {SOUND_PROFILES} from './game-audio.js';
 import {pvpShotDamage} from './shared/combat-balance.js';
@@ -1151,7 +1151,14 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
   renderBuild(profile){const ownBombs=(this.world?.customArtworks||[]).filter(a=>a.owner===this.self?.key);
     const list=`<div class="build-art-list">${ownBombs.map(a=>`<div class="build-art-manage-row"><button type="button" class="build-art-row" data-own-artwork="${escape(a.id)}"><span><b>${escape(a.title)}</b><small>${escape(a.author||'')}</small></span><span>EDIT</span></button><button type="button" class="build-art-delete" data-own-artwork-delete="${escape(a.id)}" aria-label="Delete ${escape(a.title)}">DELETE</button></div>`).join('')||'<small>No uploaded artworks.</small>'}</div>`;
     const upload=!profile.wanted?.name?`<p>Register in the Wanted List before uploading artwork.</p><button type="button" class="panel-button" data-build-wanted>REGISTER IN WANTED LIST</button>`:`<form data-form="art-bomb-upload"><label>Artwork Title<input type="text" name="title" maxlength="100" required placeholder="Artwork Title"></label><label>Artist Name<input type="text" name="author" maxlength="100" value="${escape(profile.wanted?.name||'')}" placeholder="Artist Name"></label><label class="build-inline">Label Background<input type="color" name="labelBackground" value="#000000"></label><label>YOUR ARTWORK<input type="file" name="artwork" accept="${ART_ACCEPT}" multiple required></label><label><input type="checkbox" name="audioEnabled"> Enable video sound (video only)</label><label>Initial size<input type="range" name="size" min="1" max="${ARTWORK_MAX_SCALE}" step=".1" value="1"></label><button class="panel-button" type="submit">UPLOAD → PLACE</button><small>8 MB<br>${GIF_LIMIT_LABEL}</small></form>`;
-    this.content.innerHTML=`<nav class="build-tabs" aria-label="BUILD functions"><button data-build-tab="upload">UPLOAD</button><button data-build-tab="manage">MY ART (${ownBombs.length})</button></nav><section data-build-page="upload">${upload}</section><section data-build-page="manage">${list}</section>`;
+    this.content.innerHTML=`<nav class="build-tabs" aria-label="BUILD functions"><button data-build-tab="upload">UPLOAD</button><button data-build-tab="manage">MY ART (${ownBombs.length})</button><button data-build-tab="stuff">Stuff</button></nav><section data-build-page="upload">${upload}</section><section data-build-page="manage">${list}</section>
+    <section data-build-page="stuff">
+     <div class="stuff-options">
+      <button type="button" data-stuff="cube"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#dbcaef" d="M3 8 16 2 29 8 16 15Z"/><path fill="#a78ac7" d="M3 8 16 15V30L3 23Z"/><path fill="#775595" d="M16 15 29 8V23L16 30Z"/></svg><b>BLOCK</b><span>${ECONOMY.buildCosts.cube} <span>COINS</span></span></button>
+      <button type="button" data-stuff="house"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#f4d9b5" d="M4 12H28V29H4Z"/><path fill="#b8716c" d="M1 13 7 4H25L31 13Z"/><path fill="#6b8f8c" d="M7 17H15V24H7Z M19 17H25V29H19Z"/></svg><b>HOUSE</b><span>${ECONOMY.buildCosts.house} <span>COINS</span></span></button>
+     </div>
+     <div class="stuff-seed"><label for="stuff-seed">House seed</label><input id="stuff-seed" type="text" inputmode="numeric" maxlength="9" placeholder="${translateUi('Random',uiLanguage())}" autocomplete="off"><button type="button" data-ruin-export title="GGR1">↓ <span>Ruins</span></button></div>
+    </section>`;
     this.applyBuildTab();
   }
   applyBuildTab(){for(const b of this.content.querySelectorAll('[data-build-tab]'))b.setAttribute('aria-pressed',String(b.dataset.buildTab===this.buildTab));for(const page of this.content.querySelectorAll('[data-build-page]'))page.hidden=page.dataset.buildPage!==this.buildTab;}
@@ -1204,7 +1211,14 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     if(button.dataset.gmArtworkDelete&&this.isGM()){const id=button.dataset.gmArtworkDelete,a=gmArtworkGroups(this.world).flatMap(g=>g.works).find(a=>a.id===id);if(a&&confirm('Permanently delete artwork: '+a.title+'? This applies to all players.')){button.disabled=true;this.emit('gm-remove-artworks',{ids:[id],button});}return;}
     if(button.hasAttribute('data-gm-delete-artworks')){if(!this.isGM())return;const ids=[...this.content.querySelectorAll('[data-delete-artwork]:checked')].map(n=>n.value);if(!ids.length)return this.toast('Select artworks first');if(confirm('Delete the '+ids.length+' selected artworks? This applies to all players.'))this.emit('gm-remove-artworks',{ids});return;}
     if(button.hasAttribute('data-build-wanted')){this.openPanel('wanted',false,true);return;}
-    if(button.dataset.buildTab){if(['upload','manage'].includes(button.dataset.buildTab)){this.buildTab=button.dataset.buildTab;this.applyBuildTab();}return;}
+    if(button.hasAttribute('data-ruin-export')){this.emit('export-ruins',{button});return;}
+    if(button.dataset.stuff){
+     const kind=button.dataset.stuff,raw=this.content.querySelector('#stuff-seed').value.trim();
+     if(kind==='house'&&raw&&!/^[0-9]{1,9}$/.test(raw))return this.toast('Enter 1–9 digits');
+     const seed=kind==='house'?(raw?Number(raw):Math.floor(Math.random()*1000000)):undefined;
+     this.emit('build-stuff',{kind,seed});return;
+    }
+    if(button.dataset.buildTab){if(['upload','manage','stuff'].includes(button.dataset.buildTab)){this.buildTab=button.dataset.buildTab;this.applyBuildTab();}return;}
     if(button.dataset.ownArtworkDelete){const id=button.dataset.ownArtworkDelete,record=(this.world?.customArtworks||[]).find(a=>a.id===id&&a.owner===this.self?.key);if(record&&confirm('Permanently delete your artwork: '+record.title+'?')){button.disabled=true;this.emit('own-artwork-delete',{id,button});}return;}
     if(button.dataset.ownArtwork){this.emit('own-artwork-select',{id:button.dataset.ownArtwork});return;}
     if(button.hasAttribute('data-open-shop-prices')){if(!this.isGM())return;this.openPanel('shop-prices');return;}

@@ -34,7 +34,7 @@ export function updateStructureInstanceBases(mesh,hashText){
   const hidden=!!d.signIds&&(record.signDamage?.[d.signIds[i]]??42)<=0;
   if(s.wear[i]!==wear||s.hidden[i]!==hidden||!bases[i]||!colors[i]){
    const base=(bases[i]??=new THREE.Matrix4()).copy(d.pristineMatrices[i]);
-   if(wear){
+   if(wear&&!(d.parts&&record.kind==='house')){
     base.decompose(position,rotation,scale);
     const direction=hashText(record.id)%2?1:-1;
     rotation.multiply(wearRotation.setFromEuler(euler.set(wear*.11,0,wear*.28*direction)));

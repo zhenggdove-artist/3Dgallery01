@@ -280,7 +280,7 @@ export class PlayerController{
     const p=this.root.position,nx=p.x+dx,nz=p.z+dz;
     // All discs are walkable tops without invisible side colliders.
     // Keep only real build collision and the outer arena limit.
-    const permitted=(x,z)=>Math.hypot(x,z)<=ARENA_RADIUS-1&&!this.arena.blocked(x,z,p.y)&&(!this.arena.world?.spacePaint?.length||this.arena.spacePaintClip(p.toArray(),[x,p.y,z])===1);
+    const permitted=(x,z)=>Math.hypot(x,z)<=ARENA_RADIUS-1&&!this.arena.blocked(x,z,p.y,p.x,p.z)&&(!this.arena.world?.spacePaint?.length||this.arena.spacePaintClip(p.toArray(),[x,p.y,z])===1);
     if(permitted(nx,nz)){p.x=nx;p.z=nz;}
     else{
       if(permitted(nx,p.z))p.x=nx;

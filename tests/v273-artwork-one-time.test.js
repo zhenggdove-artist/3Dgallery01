@@ -47,3 +47,16 @@ test('near active artworks need no residency work; far, pending and dormant stil
  assert.equal(needsArtworkResidencyPass({farSince:0,dormant:false},false),true);
  assert.equal(needsArtworkResidencyPass({farSince:null,dormant:true},false),true);
 });
+
+test('exact 206 upload probe reaches EOF without cancelling a successful response',async()=>{
+ let cancelled=false,reads=0;
+ const stream=new ReadableStream({
+  pull(controller){
+   if(++reads===1)controller.enqueue(Uint8Array.from([1,2,3,4]));
+   else controller.close();
+  },cancel(){cancelled=true;}
+ },{highWaterMark:0});
+ const response=new Response(stream,{status:206,headers:{'Content-Length':'4'}});
+ assert.deepEqual(await readArtworkPrefix(response,4),Uint8Array.of(1,2,3,4));
+ assert.equal(reads,2);assert.equal(cancelled,false);
+});

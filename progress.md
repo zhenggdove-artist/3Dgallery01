@@ -926,3 +926,36 @@ no heart drops, and a monster remaining inside the newly protected art area.
   frost building hits, and one normal channel stop. Frost maximum frame
   1332 to 83 ms and world GPU p95 16.4 to 10.8 ms in the recorded runs.
   All 278 pose packets were acknowledged. HTTP round trips can still vary.
+
+## V362 preview · GGTEMPLE
+- Preserve the V361 release and V356 preview ancestry. Distribute meadow tufts by jittered equal-area sectors, preserving counts, flower seeds and artist controls.
+- Pack offline facade light in existing tile alpha. Keep original city batches, sign and paint geometry. Reuse existing instancing and Build placement for plain cubes and houses. First pass caught an artwork retry fixture missing kind, now using explicit Stuff whitelist.
+- Local syntax and unit tests pass (1563). Mobile meadow at 100% length: 1376 vs 5542 empty one-metre cells out of 24436. WebGL city-2 keeps 14 calls, 80796 triangles and 7 textures. Twelve mixed Stuff units share one instanced box batch. Pending owner visual check on preview and phone profiling. Keep main unchanged.
+- V363 R511. Local connected guest selected a house, rotated and cancelled, then moved out and placed a 140 HP cube. Worker replay accepted one build per request for both types. Compact buttons verified at two viewport widths. One ground draw offsets the Stuff batch in the measured scene. At 960x540 the mobile grass view was 7 calls / 206333 triangles in V361, 6 / 204892 in V363, and 7 / 205036 with 12 Stuff records. No phone frame-time claim.
+
+### V364 R512 · Preview only
+- Replaced city sign artwork with industry-specific bank, technology, food, trades, service and retail layouts. Reused 372 atlas panels for 1463 references, 3072 x 3328 vs 3840 x 3552. Kept authored lots, paint transforms, attachments and roof lighting.
+- Built the district directly into pre-sized typed buffers. A matched compact-mobile Node run used 164592 KiB process peak vs V360 600124 KiB, 584604 vs 679392 triangles. Identical SHA256 of all geometry arrays before/after the allocation change. This is an isolated build comparison, not total Safari memory.
+- Stuff houses now use individual structural parts with staged HP damage and collapse in one shared instanced batch. Stuff-only edits keep unrelated geometry. Desktop grouped meadow experiment lost frame time despite fewer triangles, so retained V360 platform selection.
+- Preview build freezes the public gallery with original media, LOD and public presentation metadata. No production identity, room data or runtime bindings. Local Worker verified 52 items, 118866354 original bytes and 12 LODs with full hashes, layout checks and video range reads. Optional ?perf=1 shows submitted FPS, skipped GPU frames, recent action response and installed artwork count.
+- Browser smoke ran the real local game with 52 custom and 13 built-in works, and controlled street and damage fixtures. Verify on physical iPhone 12 mini before promoting. No device stability claim. Original V360 tree 1616a5c06ed157fc1d486fc12eb7767224cbc17c restored and compared offline, 1218 matching blobs.
+
+### V365 R513 · Seeded homes and digital ruin archive
+- BUILD / Stuff accepts 1–9 decimal digits including 0. Empty input picks a number and shows it during placement. Client ghost, server build validation, collision, combat bounds, smoke and live models use the same bounded plan table. Legacy unseeded structures keep their original dimensions.
+- Use the existing smoke and fire layers, including a lethal first hit. Leave non-blocking, stackable foundations, frames, fallen slabs and broken walls. All placements and demolition events share the existing room authority. Voluntary removal does not generate a destroyed house.
+- Append every destruction to private room SQLite pages within the original mutation transaction. Only ruinCount rides on the normal snapshot. The binary endpoint requires a room session. The GGR1 download has a four-byte header, then ten bytes per destruction in order (little-endian uint32 seed, int16 x and z centimetres, int16 yaw milliradians). No identities. Original records are never removed by rebuilding, visibility merging or resetting city damage.
+- Static render batches are frustum-culled. Repeated coincident footing and equivalent layers share geometry, while binary history retains every entry. No simulation ticks for ruins. A local 2077-row SQLite fixture checked every page boundary and incremental read. Browser checks covered 1/2/3 storeys, burning, repeated ruins, live seed entry and ghost. Physical iPhone 12 mini is still unverified.
+
+### V366 R514
+- V365 local checks and all 1,567 node tests passed. Miniflare stored 2,077 events as 20,770 payload bytes. Three seeded houses in the controlled WebGL scene used four draws including fire and five with ruins. Physical iPhone memory remains unverified.
+- Keep equal-area placement and splayed blades scoped to denseGroundCover (enabled in play). The legacy path retains V207 pixel parity coverage. Use an ordinary starter for the mobile tap receipt test before its independent camera fixture, and version the matched game candidate for V366.
+
+### V367 R515 and V368 R516
+- Legacy V207 meadow pixel parity passed after restoring its moss color in the non-dense path. V367 verified all 52 preview assets (118,866,354 bytes) including layouts and video ranges. The isolated Worker validated auth, one-shot destruction and retry deduplication.
+- Same-location same-yaw seeded history with 100 to 100,000 events stayed at 59 instanced parts in one batch in a controlled test. 100,000 records export as 1,000,004 bytes including GGR1. Different sites and orientations still have a cost.
+- Browser smoke intermittently saw an aborted request for a successful uploaded image. Finish the bounded 206 readback stream at EOF. Retain cancellation on full 200 fallback and keep strict network-error assertions.
+
+### V369 R517
+- Player houses use the street ten-tier clock, four roof corner samples, city support heights, pooled plume and splinter effects. No independent falling shell or individual debris simulation. Archive silhouettes remain nonblocking.
+- Shared placement checks use the yaw of each footprint against WRITE and active built-in/custom exhibit anchors, including moved and scaled work. Empty stands, streets, buildings and other occupants no longer reserve house sites. A player can walk out of a new house.
+- Verified staged collapse in the original batch, occupant exit, placement and archive tests. V368 passed all preview workflows before this follow-up.

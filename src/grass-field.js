@@ -7,11 +7,24 @@ import {TERRAIN_DEFAULTS,terrainStyle,terrainColorDelta} from './shared/terrain-
 
 // Instanced GPU vegetation; shared wind and player positions, no per-plant objects.
 // All meshes and wind/trample rules are generated in JS; no external assets.
-export function grassPositions(count=97500,seed=17331,inner=11,outer=CITY_INNER_RADIUS-2){
+export function grassPositions(count=97500,seed=17331,inner=11,outer=CITY_INNER_RADIUS-2,stratified=false){
  const points=new Float32Array(count*2),heights=new Float32Array(count),angles=new Float32Array(count),phases=new Float32Array(count),shades=new Float32Array(count);
  let state=seed>>>0;const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+ // Equal-area cells in independently rotated annuli. Keep the same six
+ // random draws per tuft and leave wildflower scatter completely unchanged.
+ const area=outer*outer-inner*inner,step=Math.sqrt(Math.PI*area/count);
+ let end=0,sectors=0,turn=0;
  for(let i=0;i<count;i++){
-  const r=Math.sqrt(inner*inner+(outer*outer-inner*inner)*rand()),a=rand()*Math.PI*2;
+  if(stratified&&i===end){
+   const radius=Math.sqrt(inner*inner+area*i/count);
+   sectors=Math.max(1,Math.round(Math.PI*(2*radius+step)/step));
+   if(count-i<1.5*sectors)sectors=count-i;
+   end+=sectors;turn+=2.39996323;
+  }
+  const u=rand(),v=rand();
+  const fraction=stratified?(end-sectors*(.86-.72*u))/count:u;
+  const r=Math.sqrt(inner*inner+area*fraction);
+  const a=stratified?turn+(end-i-.5+(v-.5)*.72)*(2*Math.PI/sectors):v*Math.PI*2;
   points[i*2]=Math.cos(a)*r;points[i*2+1]=Math.sin(a)*r;
   const patch=.5+.5*Math.sin(points[i*2]*.19+Math.sin(points[i*2+1]*.23)*1.4);
   const h=rand();
@@ -22,12 +35,12 @@ export function grassPositions(count=97500,seed=17331,inner=11,outer=CITY_INNER_
  return {points,heights,angles,phases,shades};
 }
 // Tapered, curved leaves with staggered crowns and distinct blade silhouettes.
-function bladeGeometry({segments=3,blades=4}={}){
+function bladeGeometry({segments=3,blades=4,dense=false}={}){
  const positions=[],indices=[],uvs=[],coarse=[];
  for(let j=0;j<blades;j++){
   const phi=j*2.39996,cs=Math.cos(phi),sn=Math.sin(phi);
-  const lean=.19+.23*(.5+.5*Math.sin(j*4.17)),yScale=[.52,.79,1.05,.66][j%4];
-  const spread=.06+.07*(j%3);
+  const lean=(dense ? .15 : .19)+(dense ? .22 : .23)*(.5+.5*Math.sin(j*4.17)),yScale=[.52,.79,1.05,.66][j%4];
+  const spread=dense ? .115+.068*(j%3) : .06+.07*(j%3);
   const base=positions.length/3;
   if(segments===3){const mid=base+4;coarse.push(base,base+1,mid,base+1,mid+1,mid,mid,mid+1,base+6);}
   else if(segments===2)coarse.push(base,base+1,base+4);
@@ -423,7 +436,7 @@ class GrassVisibility{
 }
 // One tileable mipmapped texture encodes soil granules, compacted earth,
 // small stones, moss and dry plant fibres. Generated once, never per frame.
-export function meadowGroundTexture(size=512){
+export function meadowGroundTexture(size=512,understory=false){
  const bytes=new Uint8Array(size*size*4);
  const hash=(x,y)=>{let h=Math.imul(x+17,374761393)^Math.imul(y+91,668265263);h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295;};
  // Evaluate each deterministic lattice point and axis weight once, not
@@ -453,14 +466,44 @@ export function meadowGroundTexture(size=512){
   bytes[i+2]=Math.round(255*Math.min(1,stone+fibre));
   bytes[i+3]=255;
  }
+ // Bake short interlocking leaf strokes directly into the existing 2 m
+ // ground repeat. Integer wrapping keeps every stroke continuous at seams.
+ // Reuse the light channel; stone masks and the two samples stay intact.
+ if(understory&&size===512){
+  let state=7193;
+  const rand=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)>>>8)/16777216;
+  for(let i=0;i<5400;i++){
+   const x=rand()*512,y=rand()*512,dx=rand()*2-1,dy=rand()*2-1;
+   const n=6+(rand()*17|0),delta=(rand()-.47)*126;
+   for(let j=0;j<n;j++){
+    const k=((((y+j*dy)&511)<<9)|((x+j*dx)&511))*4;
+    bytes[k]=Math.max(0,Math.min(255,bytes[k]+delta));
+   }
+  }
+ }
  const t=new THREE.DataTexture(bytes,size,size,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
+}
+// Same two surfaces and 1 mm height offset. Only position and indices
+// are used by the shader, so do not upload unused normals or UVs.
+function joinMeadowGround(inner,ring){
+ const p=inner.attributes.position,q=ring.attributes.position;
+ const xyz=new Float32Array(p.array.length+q.array.length);
+ xyz.set(p.array);xyz.set(q.array,p.array.length);
+ for(let i=p.array.length+2;i<xyz.length;i+=3)xyz[i]=.001;
+ const ids=new Uint16Array(inner.index.count+ring.index.count);
+ ids.set(inner.index.array);
+ for(let i=0;i<ring.index.count;i++)ids[inner.index.count+i]=p.count+ring.index.array[i];
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.BufferAttribute(xyz,3));
+ g.setIndex(new THREE.BufferAttribute(ids,1));
+ inner.dispose();ring.dispose();return g;
 }
 export class GrassField{
  constructor(scene,{mobile=false,count,lod=false,stable=false,stableInner=false,distantMeadow=false,groupedMeadow=false,denseGroundCover=false}={}){
   this.count=count??(mobile?MEADOW_COUNTS.mobile:MEADOW_COUNTS.desktop);
   this.distantMeadow=distantMeadow;this.denseGroundCover=denseGroundCover;
   this.meadowFade={value:new THREE.Vector2()};
-  const geo=bladeGeometry(),seed=grassPositions(this.count);
+  const geo=bladeGeometry({dense:denseGroundCover}),seed=grassPositions(this.count,17331,11,CITY_INNER_RADIUS-2,denseGroundCover);
   this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner,groupedMeadow);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,
@@ -472,8 +515,8 @@ export class GrassField{
   // backed by an unbroken green canopy, so the sandy ground never leaks out.
   // Instanced GPU rendering keeps all 432 collision buildings intact.
   this.outerCount=mobile?MEADOW_COUNTS.outerMobile:MEADOW_COUNTS.outerDesktop;
-  const cityGeo=bladeGeometry({segments:2,blades:3}),city=grassPositions(this.outerCount,73917,
-   CITY_INNER_RADIUS-.5,CITY_OUTER_RADIUS+.5);
+  const cityGeo=bladeGeometry({segments:2,blades:3,dense:denseGroundCover}),city=grassPositions(this.outerCount,73917,
+   CITY_INNER_RADIUS-.5,CITY_OUTER_RADIUS+.5,denseGroundCover);
   this.outerVisibility=new GrassVisibility(cityGeo,city,this.outerCount,lod,stable,groupedMeadow);
   this.outerMesh=new THREE.Mesh(cityGeo,material);
   this.outerMesh.name='Dense living wind-blown city grass - full ruined district';
@@ -484,7 +527,7 @@ export class GrassField{
    uFlowerYellow:{value:new THREE.Vector3()},uFlowerPurple:{value:new THREE.Vector3()},uFlowerBlue:{value:new THREE.Vector3()}};
   const flowerMaterial=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:flowerFragment,side:THREE.DoubleSide,depthWrite:true,uniforms:flowerUniforms});
   const addFlowers=(count,seed,inner,outer)=>{
-   const g=flowerGeometry(),samples=grassPositions(count,seed,inner,outer);
+   const g=flowerGeometry(),samples=grassPositions(count,seed,inner,outer,false);
    for(let i=0;i<count;i++){const shade=samples.shades[i];samples.heights[i]=(.38+samples.heights[i]*.75)*(shade>=.3333&&shade<.6667?1.12:.82);}
    const visibility=new GrassVisibility(g,samples,count,false,stable),mesh=new THREE.Mesh(g,flowerMaterial);
    mesh.name='Interactive instanced wildflowers';mesh.frustumCulled=false;scene.add(mesh);return {mesh,visibility};
@@ -494,12 +537,15 @@ export class GrassField{
   this.flowerMesh=innerFlowers.mesh;this.flowerVisibility=innerFlowers.visibility;
   this.outerFlowerMesh=outerFlowers.mesh;this.outerFlowerVisibility=outerFlowers.visibility;
   // Continuous terrain underneath the 3D meadow, with naturally exposed soil.
-  this.groundTexture=meadowGroundTexture();
+  this.groundTexture=meadowGroundTexture(512,denseGroundCover);
   this.canopy=new THREE.Mesh(new THREE.CircleGeometry(CITY_INNER_RADIUS,128),new THREE.ShaderMaterial({
-   uniforms:{uMeadowDelta:{value:new THREE.Vector3()},uFloorDelta:{value:new THREE.Vector3()},uGround:{value:this.groundTexture},uSoilExposure:{value:.4},uGroundCoverBias:{value:0},uDistanceFogColor:material.uniforms.uDistanceFogColor,uDistanceFogDensity:material.uniforms.uDistanceFogDensity,uMeadowFade:this.meadowFade,uGrassDelta:material.uniforms.uGrassDelta,uDistantCover:{value:0}},
-   vertexShader:`varying vec2 grassPoint;varying float vFogDepth;void main(){grassPoint=position.xy;vec4 eye=modelViewMatrix*vec4(position,1.);vFogDepth=-eye.z;gl_Position=projectionMatrix*eye;}`,
-   fragmentShader:`precision highp float;varying vec2 grassPoint;uniform vec3 uMeadowDelta;uniform vec3 uFloorDelta;uniform sampler2D uGround;uniform float uGroundCoverBias;
-    uniform vec2 uMeadowFade;uniform vec3 uGrassDelta;uniform float uDistantCover;
+   uniforms:{uMeadowDelta:{value:new THREE.Vector3()},uFloorDelta:{value:new THREE.Vector3()},uGround:{value:this.groundTexture},uSoilExposure:{value:.4},uGroundCoverBias:{value:0},uOuterCover:{value:new THREE.Vector2()},uDistanceFogColor:material.uniforms.uDistanceFogColor,uDistanceFogDensity:material.uniforms.uDistanceFogDensity,uMeadowFade:this.meadowFade,uGrassDelta:material.uniforms.uGrassDelta,uDistantCover:{value:0}},
+   vertexShader:`varying vec2 grassPoint;varying float vFogDepth;
+    uniform float uGroundCoverBias,uDistantCover;uniform vec2 uOuterCover;varying vec2 vCover;
+    void main(){grassPoint=position.xy;
+     vCover=position.z>0.?uOuterCover:vec2(uGroundCoverBias,uDistantCover);vec4 eye=modelViewMatrix*vec4(position,1.);vFogDepth=-eye.z;gl_Position=projectionMatrix*eye;}`,
+   fragmentShader:`precision highp float;varying vec2 grassPoint;uniform vec3 uMeadowDelta;uniform vec3 uFloorDelta;uniform sampler2D uGround;varying vec2 vCover;
+    uniform vec2 uMeadowFade;uniform vec3 uGrassDelta;
     varying float vFogDepth;
 uniform vec3 uDistanceFogColor;
 uniform float uDistanceFogDensity;
@@ -507,14 +553,14 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
     void main(){
      vec3 fine=texture2D(uGround,grassPoint*.48).rgb;
      vec3 macro=texture2D(uGround,grassPoint*.047+vec2(.37,.19)).rgb;
-     float cover=smoothstep(.33,.67,mix(fine.g,macro.g,.62)+uGroundCoverBias);
+     float cover=smoothstep(.33,.67,mix(fine.g,macro.g,.62)+vCover.x);
      vec3 soil=mix(vec3(.105,.074,.043),vec3(.43,.32,.20),fine.r);
      soil=mix(soil,vec3(.48,.44,.35),fine.b*.65)+uFloorDelta;
-     vec3 moss=mix(vec3(.065,.12,.034),vec3(.24,.32,.10),fine.r)+uMeadowDelta;
+     vec3 moss=mix(${denseGroundCover?'vec3(.048,.115,.041),vec3(.265,.416,.136)':'vec3(.065,.12,.034),vec3(.24,.32,.10)'},fine.r)+uMeadowDelta;
      vec3 col=mix(soil,moss,cover);
-     if(uDistantCover>0.){
+     if(vCover.y>0.){
       float distanceToEye=length(grassPoint-vec2(cameraPosition.x,-cameraPosition.z));
-      float fade=smoothstep(uMeadowFade.x,uMeadowFade.y,distanceToEye)*uDistantCover;
+      float fade=smoothstep(uMeadowFade.x,uMeadowFade.y,distanceToEye)*vCover.y;
       vec3 distantMoss=mix(vec3(.11,.24,.065),vec3(.29,.43,.16),mix(fine.r,macro.r,.65))+uMeadowDelta+uGrassDelta*.5;
       col=mix(col,mix(soil,distantMoss,.58+cover*.36),fade);
      }
@@ -522,15 +568,24 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
     }`,side:THREE.DoubleSide,depthWrite:true}));
   this.canopy.name='Continuous dense grass canopy';
   this.canopy.rotation.x=-Math.PI/2;this.canopy.position.y=.006;scene.add(this.canopy);
-  this.outerCanopy=new THREE.Mesh(new THREE.RingGeometry(CITY_INNER_RADIUS-.25,CITY_OUTER_RADIUS+1,192),this.canopy.material);
-  this.outerCanopy.name='Full city meadow and textured natural soil';
-  this.outerCanopy.rotation.x=-Math.PI/2;this.outerCanopy.position.y=.007;scene.add(this.outerCanopy);
-  for(const [ground,grass] of [[this.canopy,this.mesh],[this.outerCanopy,this.outerMesh]])ground.onBeforeRender=()=>{
-   const material=ground.material;
-   material.uniforms.uDistantCover.value=this.distantMeadow&&grass.visible?this.grassDensity:0;
-   material.uniforms.uGroundCoverBias.value=grass.visible?this.groundCoverBias:this.originalGroundCoverBias;
-   material.uniformsNeedUpdate=true;
+  const ring=new THREE.RingGeometry(CITY_INNER_RADIUS-.25,CITY_OUTER_RADIUS+1,192);
+  if(denseGroundCover){
+   this.canopy.geometry=joinMeadowGround(this.canopy.geometry,ring);
+  }else{
+   this.outerCanopy=new THREE.Mesh(ring,this.canopy.material);
+   this.outerCanopy.name='Full city meadow and textured natural soil';
+   this.outerCanopy.rotation.x=-Math.PI/2;this.outerCanopy.position.y=.007;scene.add(this.outerCanopy);
+  }
+  const applyGround=grass=>{
+   const m=this.canopy.material,u=m.uniforms;
+   u.uDistantCover.value=this.distantMeadow&&grass.visible?this.grassDensity:0;
+   u.uGroundCoverBias.value=grass.visible?this.groundCoverBias:this.originalGroundCoverBias;
+   u.uOuterCover.value.set(this.outerMesh.visible?this.groundCoverBias:this.originalGroundCoverBias,
+    this.distantMeadow&&this.outerMesh.visible?this.grassDensity:0);
+   m.uniformsNeedUpdate=true;
   };
+  this.canopy.onBeforeRender=()=>applyGround(this.mesh);
+  if(this.outerCanopy)this.outerCanopy.onBeforeRender=()=>applyGround(this.outerMesh);
   // The grass edge meets the full-sphere nebula directly. No ocean or horizon mesh.
   this.influenceRevision=0;this.tileInfluence={players:positions,count:0,radius:0,basePad:0,perPlayerPad:0,revision:0};
   this.visibilityPairs=[[this.mesh,this.innerVisibility],[this.outerMesh,this.outerVisibility],[this.flowerMesh,this.flowerVisibility],[this.outerFlowerMesh,this.outerFlowerVisibility]];
@@ -600,7 +655,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   // Fold visual ground cover into the existing blend offset once per setting.
   // Same two texture reads, fragment expression, opaque mesh and blade counts.
   this.originalGroundCoverBias=(.4-s.soilExposure)*.55;
-  this.groundCoverBias=this.originalGroundCoverBias+(this.denseGroundCover ? .32*s.grassDensity*(1-s.soilExposure) : 0);
+  this.groundCoverBias=this.originalGroundCoverBias+(this.denseGroundCover ? .39*s.grassDensity*(1-s.soilExposure) : 0);
   canopy.uGroundCoverBias.value=this.groundCoverBias;
  }
  update(time,roots){
@@ -616,5 +671,5 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   uniform.uPlayerCount.value=i;uniform.uPlayerBounds.value.set(i?minX:0,i?minZ:0,i?maxX:0,i?maxZ:0);
  }
  visibilityDiagnostics(){return this.visibilityPairs.map(([mesh,d])=>({name:mesh.name,instances:mesh.visible?d.instances:0,tiles:d.boxes.length,pushTiles:d.pushTiles,sourceBytes:d.packed.byteLength,streamBytes:d.buffer.array.byteLength,filterBytes:d.filtered?.byteLength||0,simplifiedInstances:d.simplifiedInstances||0,submittedTriangles:mesh.visible?(d.submittedTriangles??d.instances*mesh.geometry.index.count/3):0,...d.stats}));}
- dispose(){for(const [,data] of this.visibilityPairs)data.disposeLod();this.flowerMesh.removeFromParent();this.flowerMesh.geometry.dispose();this.outerFlowerMesh.removeFromParent();this.outerFlowerMesh.geometry.dispose();this.flowerMesh.material.dispose();this.mesh.removeFromParent();this.mesh.geometry.dispose();this.outerMesh.removeFromParent();this.outerMesh.geometry.dispose();this.mesh.material.dispose();this.canopy.removeFromParent();this.canopy.geometry.dispose();this.outerCanopy.removeFromParent();this.outerCanopy.geometry.dispose();this.canopy.material.dispose();this.groundTexture.dispose();}
+ dispose(){for(const [,data] of this.visibilityPairs)data.disposeLod();this.flowerMesh.removeFromParent();this.flowerMesh.geometry.dispose();this.outerFlowerMesh.removeFromParent();this.outerFlowerMesh.geometry.dispose();this.flowerMesh.material.dispose();this.mesh.removeFromParent();this.mesh.geometry.dispose();this.outerMesh.removeFromParent();this.outerMesh.geometry.dispose();this.mesh.material.dispose();this.canopy.removeFromParent();this.canopy.geometry.dispose();this.outerCanopy?.removeFromParent();this.outerCanopy?.geometry.dispose();this.canopy.material.dispose();this.groundTexture.dispose();}
 }

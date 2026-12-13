@@ -352,3 +352,138 @@ export function rooftopBillboardFaces(v){
  }
  return out;
 }
+
+
+// Draw directly into the shared atlas once. Shop fascias, perpendicular lightboxes
+// and rooftop boards have separate lettering grids and independent aspect ratios.
+export function drawStreetSign(g,x,y,w,h,{title,subtitle='',shopKind:k,color,seed=0,vertical=false,roof=false,edition=0,aspect=0}){
+ const ivory='#fff5d9',ink='#17212a',red='#be241e',gold='#ffce50',white='#fffefa';
+ const food=['noodle','streetfood','tea','fish','rice','fruit'].includes(k),pro=['repair','barber','hardware','tailor','grocery','shoes'].includes(k);
+ const a=edition%2,H=vertical?240:100;
+ const W=vertical?(aspect>.5?130:96):roof?Math.max(166,Math.min(256,aspect*100)):Math.max(400,Math.min(1000,aspect*100));
+ const palettes={
+  noodle:[a?'#9f211a':'#f9cd44',a?ivory:'#a61810','牛肉麵　餛飩　小菜','麵食'],
+  streetfood:[a?red:'#211a18',gold,'炭火直烤　・　宵夜','串燒'],
+  tea:[a?'#ffe9ac':'#084b3e',a?'#0c493c':ivory,'手搖鮮茶　每日現煮','茶飲'],
+  fish:['#0b4777',white,'漁港直送　活海鮮','海鮮'],rice:['#f4dfb2','#6a301c','台灣好米　產地直送','米行'],
+  fruit:['#ffdc31','#15532c','當季鮮果　現切果盤','水果'],
+  pharmacy:['#f8fff7','#006a4c','健保特約　慢箋調劑','藥局'],clinic:['#e5f9ff','#085785','家庭牙醫　齒列矯正','牙醫'],
+  barber:[ivory,'#1c3358','男士剪髮　修面','理髮'],repair:['#072d60',white,'保養　換油　輪胎','機車'],
+  hardware:['#ffbf21',ink,'工具　水電　建材','五金'],pawn:['#8e0714','#ffe58e','汽機車借款','當'],
+  fortune:['#620c12','#ffda72','卜卦　命理　擇日','問事'],motel:['#371430','#ffd9e7','HOTEL　•　24H','旅社'],
+  flower:['#fae8dd','#483c34','FLORIST','花藝'],tailor:['#392433','#ffe2cf','修改衣服・訂製','裁縫'],
+  tattoo:['#161616','#eee7cd','INK STUDIO','刺青'],laundry:['#007eaf',white,'自助洗脫烘','洗衣'],
+  printing:[white,ink,'影印　輸出　裝訂','影印'],shipping:['#ff6b18',ink,'宅配　寄件','快遞'],
+  internet:['#190e35','#6fffe8','GAMING　24H','網咖'],electronics:['#142341',gold,'家電　冷氣','電器'],
+  grocery:[ivory,'#af252a','菸酒　飲料　食品','雜貨'],shoes:['#de3120',white,'運動鞋　皮鞋','鞋行'],
+  bank:[a?'#faf6e9':color,a?color:ivory,'ATM','銀行'],technology:[a?'#e7ecf1':'#091c38',a?'#142f51':white,'','科技']
+ };
+ const [bg,fg,strap,short]=palettes[k]||[color||ink,ivory,subtitle,title];
+ const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h);};
+ const disc=(x,y,r,c)=>{g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=c;g.fill();};
+ const poly=(c,...p)=>{g.beginPath();for(let i=0;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);g.closePath();g.fillStyle=c;g.fill();};
+ const type=(s,cx,cy,width,size,c,f='hei',edge=null)=>{
+  if(!s)return;
+  g.save();g.translate(cx,cy);g.font='900 '+size+'px '+FONTS[f];g.fillStyle=c;
+  g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';
+  g.scale(Math.min(1.45,width/Math.max(1,g.measureText(s).width)),1);
+  if(edge){g.strokeStyle=edge;g.lineWidth=size*.095;g.strokeText(s,0,0);}
+  g.fillText(s,0,0);g.restore();
+ };
+ const logo=(x,y,s)=>{
+  g.save();g.translate(x,y);g.scale(s/80,s/80);
+  if(k==='bank'){
+   const metal=a?'#b18437':'#f8d078';
+   if(/海岳|東衡/.test(title)){
+    disc(0,0,35,metal);poly(bg,-35,10,-10,-18,0,-6,10,-18,35,10,8,-2,0,8,-8,-2);
+    rect(-24,15,48,4,bg);
+   }else if(/華遠|永辰/.test(title)){
+    for(let j=0;j<6;j++){g.rotate(Math.PI/3);poly(metal,0,-7,-10,-24,0,-39,10,-24);}
+   }else{
+    g.rotate(Math.PI/4);rect(-28,-28,56,56,metal);rect(-17,-17,34,34,bg);
+    rect(-9,-9,18,18,metal);rect(-30,-3,25,6,bg);rect(5,-3,25,6,bg);
+   }
+  }else if(k==='technology'){
+   if(/微島|聯星/.test(title)){
+    for(let j=0;j<8;j++){g.rotate(Math.PI/4);rect(-5,-38,10,21,j%2?'#008acf':'#23c2af');}
+   }else if(/天穹|光磊/.test(title)){
+    for(let i=-2;i<=2;i++){const h=68-20*Math.abs(i);rect(i*14-5,-h/2,10,h,i<0?'#168aca':'#4ed6cb');}
+   }else for(let j=0;j<3;j++){const v=j*20-36;poly(['#167dd1','#14bac8','#58c9f6'][j],v,-4,v+25,-30,v+40,-30,v+2,25,v-13,25);}
+  }else if(k==='clinic'||k==='pharmacy'){
+   disc(0,0,38,fg);rect(-23,-8,46,16,white);rect(-8,-23,16,46,white);
+  }else if(food||pro&&edition===0){
+   if(!food||!drawFoodHead(g,seed,-43,-43,86,86,1))occupationPortrait(g,k,seed,-37,-44,74,88,false,1);
+  }else{disc(0,0,36,ivory);g.scale(1.25,1.25);shopGraphic(g,k);}
+  g.restore();
+ };
+ g.save();g.translate(x,y);g.scale(w/W,h/H);g.beginPath();g.rect(0,0,W,H);g.clip();rect(0,0,W,H,bg);
+ if(vertical){
+  if(W>96){rect(0,0,6,H,fg);rect(W-6,0,6,H,fg);g.translate((W-96)/2,0);}
+  if(k==='pawn'||k==='fortune'){
+   rect(6,5,84,230,fg);rect(9,8,78,224,bg);
+   type(title.slice(0,2),48,31,68,26,fg,'ming');disc(48,115,39,fg);type(short,48,116,71,62,bg,'kai');type(k==='pawn'?'合法立案':'命理擇日',48,207,72,20,fg);
+  }else if(k==='motel'||k==='tattoo'||k==='internet'){
+   for(let j=8;j<240;j+=14){disc(6,j,2.4,gold);disc(90,j,2.4,gold);}
+   [...short].forEach((v,i)=>type(v,48,68+i*80,65,67,bg,'ming',fg));type('24H',48,211,64,25,fg);
+  }else{
+   logo(48,40,68);
+   const text=k==='bank'||k==='technology'?title.slice(0,2)+short:short;
+   [...text].forEach((v,i)=>type(v,48,78+(i+.5)*138/text.length,74,132/text.length,fg,food?'kai':'hei'));
+   rect(0,218,96,22,k==='bank'?color:red);type(k==='bank'?'ATM':title.slice(0,2),48,229,78,17,white);
+  }
+ }else if(roof&&W<200){
+  const label=k==='bank'||k==='technology'?title:short;
+  if(['pawn','fortune','motel','tattoo','flower'].includes(k)){
+   g.strokeStyle=fg;g.lineWidth=3;g.strokeRect(6,6,W-12,88);type(label,W/2,51,W-23,65,fg,'ming');
+  }else{
+   logo(42,48,73);
+   if(label.length<=2)type(label,(W+79)/2,51,W-87,52,fg,'kai');
+   else{type(label.slice(0,2),(W+79)/2,30,W-88,36,fg);type(label.slice(2),(W+79)/2,71,W-88,36,fg);}
+  }
+ }else if(k==='bank'){
+  rect(0,92,W,8,a?color:'#d1ac60');logo(46,45,70);
+  const end=roof?W:W-86;
+  type(title,(end+85)/2,34,end-95,50,fg,'ming');type(subtitle,(end+85)/2,75,end-100,17,fg);
+  if(!roof){rect(W-80,0,80,92,a?color:'#fff3d2');type('ATM',W-40,40,65,30,a?white:color);type('24 小時',W-40,67,60,15,a?white:color);}
+ }else if(k==='technology'||k==='internet'||k==='electronics'){
+  const c=k==='electronics'?'#f48427':'#00aace';
+  for(let j=0;j<4;j++)poly(c,W-56+j*15,100,W-8+j*15,0,W+j*15,0,W-48+j*15,100);
+  logo(47,49,72);const cx=(W+40)/2;
+  type(roof?title:subtitle.split(' ').slice(0,2).join(' '),cx,36,W-142,43,fg);
+  rect(92,64,W-158,2,c);type(roof?subtitle.split(' ').slice(0,2).join(' '):title,cx,81,W-136,18,fg);
+ }else if(food){
+  const band=k==='noodle'&&!a||k==='fruit'?red:k==='streetfood'?red:'#733416';
+  const faceRight=k==='tea'||k==='rice'||a;
+  const left=faceRight?4:98,cx=left+(W-102)/2;
+  rect(left,72,W-102,28,band);
+  if(k==='fish')for(let j=4;j<W;j+=22)disc(j,99,10,'#2081a9');
+  const word=roof?(k==='streetfood'?'火車頭烤肉':title.slice(0,2)+short):W>=650?Array.from(title).join(' '):title;
+  type(word,cx,39,W-112,55,fg,k==='tea'?'rounded':'kai',fg===ivory||fg===white?ink:ivory);
+  type(strap,cx,86,W-116,21,ivory);
+  logo(faceRight?W-50:50,50,94);
+ }else if(k==='pharmacy'||k==='clinic'){
+  logo(48,50,76);type(title,(W+92)/2,36,W-109,53,fg);
+  rect(92,70,W-92,30,fg);type(strap,(W+92)/2,85,W-96,21,white);
+ }else if(k==='pawn'||k==='fortune'){
+  for(const m of [4,9]){g.strokeStyle=fg;g.lineWidth=m===4?3:1;g.strokeRect(m,m,W-m*2,100-m*2);}
+  disc(51,50,34,fg);type(short,51,51,58,47,bg,'kai');type(title,(W+74)/2,52,W-118,60,fg,'ming');
+ }else if(['motel','tattoo','flower','tailor'].includes(k)){
+  if(k==='motel')for(let j=6;j<W;j+=13){disc(j,6,2.6,gold);disc(j,94,2.6,gold);}
+  if(k==='flower'||k==='tailor')logo(43,50,65);
+  const offset=k==='flower'||k==='tailor'?72:0;
+  type(title,(W+offset)/2,40,W-32-offset,54,fg,'ming');type(strap,(W+offset)/2,79,W-55-offset,18,fg,'ming');
+ }else{
+  if(k==='barber'||k==='hardware'||k==='shipping'){
+   for(let i=-6;i<W/21+1;i++){const v=i*21;poly(i%2?(k==='barber'?red:ink):bg,v,0,v+13,0,v+3,14,v-10,14);}
+  }
+  if(k==='printing')for(let j=0;j<4;j++)rect(j*W/4,0,W/4,12,['#00b0d7','#e72b82','#ffdf00',ink][j]);
+  if(k==='laundry'){disc(44,49,42,white);disc(44,49,37,'#10527b');type('24H',44,50,65,34,white);}
+  else logo(43,54,77);
+  const end=roof?W:W-104;
+  type(roof?title.slice(0,2)+short:W>600?Array.from(title).join(' '):title,(end+85)/2,56,end-98,61,fg);
+  if(!roof){rect(end,18,102,77,fg);type(strap.slice(0,2),end+51,40,82,31,bg);type(strap.slice(-2),end+51,74,82,31,bg);}
+ }
+ // Lightbox lip and weather shading, baked into the same pixels as the lettering.
+ const shade=g.createLinearGradient(0,0,0,H);shade.addColorStop(0,'#0005');shade.addColorStop(.08,'#ffffff0a');shade.addColorStop(.84,'#0000');shade.addColorStop(1,'#0003');
+ rect(0,0,W,H,shade);g.restore();
+}
