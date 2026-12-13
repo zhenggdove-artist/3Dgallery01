@@ -1377,3 +1377,11 @@ body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 /* V348: compact placement toolbar; event-scheduled placement avoids the actual HUD rectangles. */
 #hud #build-mode{box-sizing:border-box;left:50%;right:auto;transform:translateX(-50%);bottom:92px;width:max-content;max-width:min(390px,calc(100% - 16px));flex-wrap:wrap;justify-content:center;gap:4px;padding:5px}
 #hud #build-mode button{flex:0 1 auto;padding:3px 7px;min-height:32px;white-space:nowrap}
+
+/* Win98 starter picker: only the new entry window is styled. */
+#entry .starter-weapon-window{background:#c0c0c0;border:2px solid;border-color:#fff #404040 #404040 #fff;padding:2px;margin:6px 0;min-width:0}
+#entry .starter-weapon-window[hidden]{display:none!important}
+#entry .starter-weapon-body{padding:7px;display:grid;gap:5px}
+#entry .starter-weapon-body select{display:block;box-sizing:border-box;width:100%;max-width:100%;min-height:72px;padding:3px;color:#111;background:#fff;border:2px solid;border-color:#777 #fff #fff #777;border-radius:0;font:12px/1.4 Tahoma,Arial,sans-serif}
+#entry .starter-weapon-body option{padding:4px}
+#entry .starter-weapon-body small{font:11px/1.3 Tahoma,Arial,sans-serif;color:#333}
