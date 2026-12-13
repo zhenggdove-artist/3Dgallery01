@@ -33,7 +33,7 @@ try{
     let green=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i+1]>pixels[i]+8&&pixels[i+1]>pixels[i+2]+8)green++;
     return {green,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,error:gl.getError()};
    };
-   const newBias=f.groundCoverBias;f.groundCoverBias=f.originalGroundCoverBias;const groundBase=groundFrame();f.groundCoverBias=newBias;const groundDense=groundFrame();
+   const groundBase=groundFrame();f.denseGroundCover=true;f.terrainSignature=null;f.setTerrainStyle({});const groundDense=groundFrame();
    renderer.setRenderTarget(null);groundTarget.dispose();
    f.canopy.visible=f.outerCanopy.visible=f.outerMesh.visible=f.flowerMesh.visible=f.outerFlowerMesh.visible=false;
    camera.position.set(0,3,28);camera.lookAt(0,1,48);camera.updateMatrixWorld(true);
