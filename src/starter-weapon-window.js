@@ -2,7 +2,7 @@ import {STARTER_WEAPON_CHOICES,itemById} from './shared/catalog.js';
 import {isDelisted} from './shared/shop-retirement.js';
 import {tunedEquipment,weaponManaQuote,weaponManaLabel} from './shared/equipment-tuning.js';
 import {explainWeapon} from './shared/weapon-info.js';
-import {itemPreviewUrl} from './item-preview.js';
+import {itemPreviewUrl,itemPreview} from './item-preview.js';
 
 // Use only the same already-baked PNGs as BAG and SHOP. No render loop,
 // duplicate asset cache, auxiliary WebGL context or scene is created here.
@@ -19,18 +19,18 @@ export function bindStarterWeaponWindow({world,choose,lock}){
    if(dialog.open){dialog.close();options.replaceChildren();selected=null;error.textContent='';lock(false);}
    return;
   }
-  lock(true);
   if(dialog.open)return;
+  lock(true);
   selected=null;error.textContent='';confirm.disabled=true;options.replaceChildren();
   for(const choice of STARTER_WEAPON_CHOICES){
    const item=itemById(choice.id),effective=tunedEquipment(state,item);
    const card=document.createElement('button');card.type='button';card.className='starter-option';card.dataset.starterWeapon=choice.id;
    card.setAttribute('aria-pressed','false');card.disabled=isDelisted(state,choice.id);
-   const img=document.createElement('img');img.alt=choice.label;img.decoding='async';const url=itemPreviewUrl(item);if(url)img.src=url;
+   const img=document.createElement('img');img.alt=choice.label;img.decoding='async';const url=itemPreviewUrl(item);if(url)img.src=url;else void itemPreview(item).then(src=>{if(src&&img.isConnected)img.src=src;});
    const details=document.createElement('span'),name=document.createElement('strong'),description=document.createElement('span'),mana=document.createElement('small');
    name.textContent=choice.label+' · '+item.rarity.toUpperCase();
    description.textContent=explainWeapon(effective);
-   mana.textContent=weaponManaLabel(weaponManaQuote(state,effective));
+   mana.textContent=choice.id==='black-cat'?'No ultimate · scope aim required':weaponManaLabel(weaponManaQuote(state,effective));
    details.append(name,description,mana);card.append(img,details);options.append(card);
   }
   dialog.showModal();
@@ -42,10 +42,10 @@ export function bindStarterWeaponWindow({world,choose,lock}){
  });
  confirm.addEventListener('click',async()=>{
   if(!selected||busy)return;
-  busy=true;confirm.disabled=true;error.textContent='';
+  const id=selected;busy=true;confirm.disabled=true;error.textContent='';
   try{
-   const result=await choose(selected);
-   if(result?.starterSelected!==selected)throw Error('Weapon selection not confirmed');
+   const result=await choose(id);
+   if(result?.starterSelected!==id)throw Error('Weapon selection not confirmed');
    sync();
   }catch(e){if(dialog.open)error.textContent=e.message||'Please retry';}
   finally{busy=false;confirm.disabled=!selected;}
