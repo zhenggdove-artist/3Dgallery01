@@ -42,7 +42,8 @@ import {ARTWORK_DISCS,discGroundHeight} from './shared/artwork-discs.js';
 import {samplePanBlastPosition} from './shared/pan-blast-flight.js';
 import {gmHouseBlocked} from './shared/arena.js';
 import {spacePaintMoveFraction,spacePaintFloor} from './shared/space-paint-collision.js';
-import {originalBuildSizes,buildGeometry,buildMaterial,stuffMaterial,facadeMaterial,facadeBox,createGmHouseMesh,disposeGmHouseMesh,retireUnusedBuildTextures,buildTextureCount} from './build-style.js';
+import {stuffBatch,fallParts} from './stuff-house.js';
+import {originalBuildSizes,buildGeometry,buildMaterial,facadeMaterial,facadeBox,createGmHouseMesh,disposeGmHouseMesh,retireUnusedBuildTextures,buildTextureCount} from './build-style.js';
 import {inPlaceLocomotion} from './locomotion-clips.js';
 import {updateStructureInstanceBases,animateStructureInstanceHits} from './structure-instance-visuals.js';
 
@@ -282,7 +283,13 @@ export class TempleArena{
    const now=performance.now();
    this.structureHitTimes.set(event.structureId,{start:now,until:now+550});
    // Every hit sheds small chips; a final sign hit throws colored sign fragments.
-   this.showStructureBreak({...event,id:'chips-'+event.id,minor:!event.partDestroyed});
+   const home=this.world?.structures?.find(s=>s.stuff&&s.kind==='house'&&s.id===event.structureId);
+   let position=event.position;
+   if(home){
+    const [x,y,z]=home.position,angle=home.rotation||0;
+    position=[x+Math.sin(angle)*1.95,y+.56,z+Math.cos(angle)*1.95];
+   }
+   this.showStructureBreak({...event,position,id:'chips-'+event.id,minor:!event.partDestroyed});
   }
   animateStructureHits(){
    const now=performance.now();
@@ -317,7 +324,11 @@ export class TempleArena{
     if(this.collapsingShells.length>=12)disposeVisual(this.collapsingShells.shift());
     const shell=new THREE.Group(),base=buildMaterial(event.surface||null);
     shell.name='Collapsing '+(event.kind||'structure');
-    for(const part of previewMeshes(event.kind,base,!!event.stuff)){
+    if(event.stuff&&event.kind==='house'){
+      const pieces=stuffBatch([{...event,position:[0,0,0],rotation:0}],hashText);
+      pieces.material.transparent=true;pieces.frustumCulled=false;fallParts(pieces,0);
+      shell.userData.fallingHouse=true;shell.add(pieces);
+    }else for(const part of previewMeshes(event.kind,base,!!event.stuff)){
       part.material.transparent=true;
       part.material.depthWrite=false;
       shell.add(part);
@@ -637,10 +648,24 @@ export class TempleArena{
    // Geometry/placement identity is independent of HP. Previous code
    // disposed EVERY structure mesh/material and recreated its GL resources
    // after a single damage tick, forcing shader rebuilds and long GPU stalls.
-   signature=JSON.stringify(structures.map(s=>[s.id,s.kind,s.surface,s.variant,s.position,s.rotation,s.house])),
+   signature=JSON.stringify(structures.map(s=>[s.id,s.kind,s.surface,s.variant,s.stuff,s.position,s.rotation,s.house])),
    health=JSON.stringify(structures.map(s=>[s.id,s.hp,s.maxHp,s.signDamage]));
-   if(signature===this.structureSignature){
-    if(health===this.structureHealthSignature)return;
+   const sameGeometry=signature===this.structureSignature;
+   let onlyStuffChanged=false;
+   if(!sameGeometry){
+    const fixed=JSON.stringify(structures.filter(s=>!s.stuff).map(s=>[s.id,s.kind,s.surface,s.variant,s.position,s.rotation,s.house]));
+    onlyStuffChanged=fixed===this.fixedStructureSignature;
+    this.fixedStructureSignature=fixed;
+   }
+   if(onlyStuffChanged){
+    // Keep every unrelated buffer, material and sign when a player builds.
+    const prior=this.structureGroup.children.find(mesh=>mesh.userData.parts);
+    if(prior){prior.removeFromParent();prior.dispose();prior.geometry.dispose();prior.material.dispose();}
+    const stuff=structures.filter(s=>s.stuff);if(stuff.length)this.addStuffInstances(stuff);
+    this.structureSignature=signature;
+   }
+   if(sameGeometry||onlyStuffChanged){
+    if(sameGeometry&&health===this.structureHealthSignature)return;
     this.structureHealthSignature=health;
     const byId=new Map(structures.map(record=>[record.id,record]));
     for(const mesh of this.structureGroup.children){
@@ -674,25 +699,26 @@ export class TempleArena{
    for(const [key,list] of kinds){
     if(key==='stuff'){this.addStuffInstances(list);continue;}
     const kind=list[0].kind;if(kind==='tree'){this.addTreeInstances(list);continue;}if(kind==='house'){this.addHouseInstances(list);this.addLegacyHouseSigns(list);continue;}const mesh=new THREE.InstancedMesh(buildGeometry(kind),buildMaterial(list[0].surface),list.length);list.forEach((structure,index)=>{const dimensions=originalBuildSizes[structure.kind]||[2,2,2],variant=structure.variant||0,temp=1+(variant%3)*.08;tempPosition.set(structure.position[0],structure.position[1]+dimensions[1]*temp/2,structure.position[2]);tempQuaternion.setFromEuler(new THREE.Euler(0,structure.rotation||0,0));tempScale.set(dimensions[0]*temp,dimensions[1]*temp,dimensions[2]);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);mesh.setMatrixAt(index,tempMatrix);});mesh.instanceMatrix.needsUpdate=true;mesh.userData.records=list;mesh.userData.baseMatrices=list.map((_,i)=>{const m=new THREE.Matrix4();mesh.getMatrixAt(i,m);return m;});list.forEach((_,i)=>mesh.setColorAt(i,new THREE.Color('#ffffff')));mesh.instanceColor.needsUpdate=true;mesh.name=`${kind} structures`;this.structureGroup.add(mesh);}this.registerStructureMeshes();}
-  addStuffInstances(list){
-   const mesh=new THREE.InstancedMesh(facadeBox(new THREE.BoxGeometry(),4),stuffMaterial(),list.length);
-   mesh.userData.records=list;mesh.name='Stuff';
-   const tint=new THREE.Color(),euler=new THREE.Euler();
-   list.forEach((s,i)=>{
-    const home=s.kind==='house',dims=BUILD_COLLISION_DIMS[s.kind];
-    tempPosition.fromArray(s.position);tempPosition.y+=dims[1]*.5;
-    tempQuaternion.setFromEuler(euler.set(0,s.rotation||0,0));
-    tempMatrix.compose(tempPosition,tempQuaternion,tempScale.fromArray(dims));
-    mesh.setMatrixAt(i,tempMatrix);mesh.setColorAt(i,tint.set(home?'#f0deca':'#c6a5dc'));
-   });
-   this.structureGroup.add(mesh);
-  }
+  addStuffInstances(list){this.structureGroup.add(stuffBatch(list,hashText));}
   updateGmHouseHealth(mesh,structure){for(const child of mesh.children)if(child.userData.houseSignId)child.visible=(structure.signDamage?.[child.userData.houseSignId]??42)>0;const wear=THREE.MathUtils.clamp(1-structure.hp/structure.maxHp,0,1);for(const m of mesh.userData.gmHouseMaterials||[]){m.userData.baseColor??=m.color.clone();m.color.copy(m.userData.baseColor).lerp(new THREE.Color('#3a302c'),wear*.55);m.userData.damageColor??=m.color.clone();m.userData.damageColor.copy(m.color);}}
   addLegacyHouseSigns(list){
    for(const index of [0,1]){
     const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.8}),list.length);
     mesh.userData.records=list;mesh.userData.signIds=[];
-    list.forEach((s,i)=>{const sign=structureSignSpecs(s)[index];mesh.userData.signIds.push(sign.id);const p=signWorldPosition({x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0},sign);tempPosition.fromArray(p);tempQuaternion.setFromEuler(new THREE.Euler(0,s.rotation||0,0));tempScale.set(sign.width,sign.height,sign.depth);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);mesh.setMatrixAt(i,tempMatrix);mesh.setColorAt(i,new THREE.Color(sign.color));});
+    const signs=this.outerCity?.signs,panels=signs?.userData.panels?.[index];
+    if(panels?.length){
+     const rects=new Float32Array(list.length*4);
+     list.forEach((s,i)=>rects.set(panels[hashText(s.id)%panels.length],i*4));
+     mesh.geometry.setAttribute('signRect',new THREE.InstancedBufferAttribute(rects,4));
+     mesh.material.map=signs.material.map;
+     mesh.material.onBeforeCompile=shader=>{
+      shader.vertexShader='attribute vec4 signRect;\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+       vec2 panelUv=abs(normal.${index?'z':'x'})>.5?uv:vec2(.012,.09);
+       vMapUv=signRect.xy+panelUv*signRect.zw;`);
+     };
+     mesh.material.customProgramCacheKey=()=> 'legacy-street-sign-'+index;
+    }
+    list.forEach((s,i)=>{const sign=structureSignSpecs(s)[index];mesh.userData.signIds.push(sign.id);const p=signWorldPosition({x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0},sign);tempPosition.fromArray(p);tempQuaternion.setFromEuler(new THREE.Euler(0,s.rotation||0,0));tempScale.set(sign.width,sign.height,sign.depth);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);mesh.setMatrixAt(i,tempMatrix);mesh.setColorAt(i,new THREE.Color(panels?.length?'#ffffff':sign.color));});
     mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;this.structureGroup.add(mesh);
    }
   }
@@ -777,6 +803,11 @@ export class TempleArena{
     for(let burstIndex=this.debrisBursts.length-1;burstIndex>=0;burstIndex--){const burst=this.debrisBursts[burstIndex];burst.userData.age+=dt;burst.userData.pieces.forEach((piece,index)=>{piece.velocity.y-=12*dt;piece.position.addScaledVector(piece.velocity,dt);if(piece.position.y<.12){piece.position.y=.12;piece.velocity.y*=-.28;piece.velocity.x*=.72;piece.velocity.z*=.72;}tempPosition.copy(piece.position);tempQuaternion.setFromEuler(tempEuler.set(piece.spin.x*burst.userData.age,piece.spin.y*burst.userData.age,piece.spin.z*burst.userData.age));tempScale.setScalar(Math.max(.05,1-burst.userData.age/2.6));tempMatrix.compose(tempPosition,tempQuaternion,tempScale);burst.setMatrixAt(index,tempMatrix);});burst.instanceMatrix.needsUpdate=true;burst.material.opacity=Math.max(0,1-burst.userData.age/2.6);if(burst.userData.age>=2.6){burst.removeFromParent();burst.dispose();burst.geometry.dispose();burst.material.dispose();this.debrisBursts.splice(burstIndex,1);}}
     for(let i=this.collapsingShells.length-1;i>=0;i--){
       const shell=this.collapsingShells[i],age=shell.userData.age+=dt,t=Math.min(1,age/1.6);
+      if(shell.userData.fallingHouse){
+       fallParts(shell.children[0],t);
+       if(t>=1){disposeVisual(shell);this.collapsingShells.splice(i,1);}
+       continue;
+      }
       const ease=t*t*(3-2*t);
       shell.rotation.z=shell.userData.direction*ease*.85;
       shell.rotation.x=ease*.18;
@@ -1038,7 +1069,7 @@ export class TempleArena{
 function direction(name){return {east:[1,0],west:[-1,0],north:[0,-1],south:[0,1]}[name]||[1,0];}
 function hashText(value){let hash=2166136261;for(const char of String(value)){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619);}return hash>>>0;}
 function setDropMatrix(mesh,drop,index,shape,time,hidden=false){tempPosition.set(...drop.position);tempPosition.y+=(shape==='cash'?.85:.55)+Math.sin(time*2+index)*.12;if(shape==='cash')tempQuaternion.setFromEuler(tempEuler.set(.20+Math.sin(time*1.1+index)*.13,time*.7+index,.15));else tempQuaternion.setFromEuler(tempEuler.set(time*.25,time*.85+index,0));tempScale.setScalar(hidden?0:shape==='coin'?1.6:shape==='weapon'?.9:1);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);mesh.setMatrixAt(index,tempMatrix);}
-function previewMeshes(kind,material,stuff=true){const mesh=(geometry,x=0,y=0,z=0)=>{const value=new THREE.Mesh(geometry,material.clone());value.position.set(x,y,z);return value;};if(kind==='art-bomb')return [mesh(new THREE.BoxGeometry(3,3,.16),0,1.5,0)];if(kind==='tree')return [mesh(new THREE.CylinderGeometry(.28,.42,3.2,7),0,1.6,0),mesh(new THREE.IcosahedronGeometry(1.4,1),0,3.7,0)];if(kind==='house')return stuff?[mesh(new THREE.BoxGeometry(5,3.8,4),0,1.9,0)]:[mesh(new THREE.BoxGeometry(4.8,3.4,3.8),0,1.7,0),mesh(new THREE.ConeGeometry(3.45,1.7,4),0,4.25,0)];const dimensions=originalBuildSizes[kind]||[2,2,2];return [mesh(kind==='cylinder'?new THREE.CylinderGeometry(dimensions[0]/2,dimensions[0]/2,dimensions[1],24):new THREE.BoxGeometry(...dimensions),0,dimensions[1]/2,0)];}
+function previewMeshes(kind,material,stuff=true){const mesh=(geometry,x=0,y=0,z=0)=>{const value=new THREE.Mesh(geometry,material.clone());value.position.set(x,y,z);return value;};if(kind==='art-bomb')return [mesh(new THREE.BoxGeometry(3,3,.16),0,1.5,0)];if(kind==='tree')return [mesh(new THREE.CylinderGeometry(.28,.42,3.2,7),0,1.6,0),mesh(new THREE.IcosahedronGeometry(1.4,1),0,3.7,0)];if(kind==='house')return stuff?[stuffBatch([{kind,id:'ghost',position:[0,0,0]}],()=>0,material)]:[mesh(new THREE.BoxGeometry(4.8,3.4,3.8),0,1.7,0),mesh(new THREE.ConeGeometry(3.45,1.7,4),0,4.25,0)];const dimensions=originalBuildSizes[kind]||[2,2,2];return [mesh(kind==='cylinder'?new THREE.CylinderGeometry(dimensions[0]/2,dimensions[0]/2,dimensions[1],24):new THREE.BoxGeometry(...dimensions),0,dimensions[1]/2,0)];}
 function disposeChildren(group){for(const child of [...group.children]){group.remove(child);disposeArtworkRoot(child);}}
 function seededRandom(seed){let state=seed||1;return()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};}
 function fitObject(object,height){const box=new THREE.Box3().setFromObject(object),size=box.getSize(new THREE.Vector3()),scale=height/Math.max(.001,size.y);object.scale.multiplyScalar(scale);box.setFromObject(object);const center=box.getCenter(new THREE.Vector3());object.position.x-=center.x;object.position.z-=center.z;object.position.y-=box.min.y;return object;}

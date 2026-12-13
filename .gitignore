@@ -10,3 +10,4 @@
 
 /dist-preview/
 /cloudflare/preview-assets.generated.js
+/cloudflare/preview-collect.generated.js

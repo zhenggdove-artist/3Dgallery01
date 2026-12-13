@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {damagePart} from './stuff-house.js';
 import {flushStableRanges} from './visible-spans.js';
 
 // Weak ownership: removing a mesh also releases its indexing metadata.
@@ -34,7 +35,8 @@ export function updateStructureInstanceBases(mesh,hashText){
   const hidden=!!d.signIds&&(record.signDamage?.[d.signIds[i]]??42)<=0;
   if(s.wear[i]!==wear||s.hidden[i]!==hidden||!bases[i]||!colors[i]){
    const base=(bases[i]??=new THREE.Matrix4()).copy(d.pristineMatrices[i]);
-   if(wear){
+   if(wear&&d.parts&&record.kind==='house')damagePart(base,d.parts[i],record,wear);
+   else if(wear){
     base.decompose(position,rotation,scale);
     const direction=hashText(record.id)%2?1:-1;
     rotation.multiply(wearRotation.setFromEuler(euler.set(wear*.11,0,wear*.28*direction)));

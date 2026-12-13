@@ -43,10 +43,29 @@ test('City inserts share the original tile, with no new vertices or paint surfac
 test('Twelve mixed Stuff objects share one draw and release it on removal',()=>{
  const arena=Object.create(TempleArena.prototype);arena.structureGroup=new T.Group();
  arena.world=createInitialWorld(now);arena.syncStructures();const n=arena.structureGroup.children.length;
- const seed=arena.world.structures.slice();
+ const retained=arena.structureGroup.children.slice(),seed=arena.world.structures.slice();
  for(let i=0;i<12;i++)arena.world.structures.push({stuff:true,kind:i%2?'cube':'house',id:'new'+i,rotation:0,position:[70,0,i*9],hp:i%2?140:220});
  arena.syncStructures();assert.equal(arena.structureGroup.children.length,n+1);
- assert.equal(arena.structureGroup.children.at(-1).count,12);
+ assert.ok(retained.every(m=>m.parent===arena.structureGroup));
+ const mesh=arena.structureGroup.children.at(-1);
+ assert.equal(new Set(mesh.userData.records.map(s=>s.id)).size,12);
+ assert.ok(mesh.count>12&&mesh.count<320);
+ const hp=arena.world.structures.find(s=>s.id==='new0');
+ const intact=mesh.instanceMatrix.array.slice(),matrix=new T.Matrix4();let lost=0;
+ for(const fraction of [.16,.38,.6,.8]){
+  hp.hp=220*(1-fraction);arena.syncStructures();
+  assert.equal(arena.structureGroup.children.at(-1),mesh);
+  let gone=0;
+  mesh.userData.records.forEach((r,i)=>{
+   mesh.getMatrixAt(i,matrix);
+   if(r.id==='new0'){if(!matrix.determinant())gone++;}
+   else assert.deepEqual(mesh.instanceMatrix.array.slice(i*16,i*16+16),intact.slice(i*16,i*16+16));
+  });
+  assert.ok(gone>lost);lost=gone;
+ }
+ hp.hp=220;arena.syncStructures();assert.deepEqual(mesh.instanceMatrix.array,intact);
+ arena.scene=new T.Scene();arena.collapsingShells=[];arena.startStructureCollapse(hp);
+ assert.ok(arena.collapsingShells[0].children[0].isInstancedMesh);
  arena.world.structures=seed;arena.syncStructures();assert.equal(arena.structureGroup.children.length,n);
 });
 test('One-metre cells with no roots decline at equal inner meadow budgets',()=>{

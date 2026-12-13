@@ -1746,6 +1746,23 @@ function scheduleRenderMaintenance(now){
   maintenanceHandle=setTimeout(()=>{const remaining=Math.max(0,8-(performance.now()-last));runRenderMaintenance({didTimeout:remaining<4&&performance.now()-lastMaintenanceAt>=1000,timeRemaining:()=>remaining});},0);
  }
 }
+// Optional preview readout. Reuse actual successful frame counts and the
+// existing action-response history. No additional probes or rendering loop.
+if(window.TEMPLE_CONFIG?.preview&&new URLSearchParams(location.search).get('perf')==='1'){
+ const hud=document.createElement('output');
+ hud.id='preview-performance';
+ hud.style.cssText='position:fixed;left:6px;bottom:6px;z-index:2147483001;background:#09171ee6;color:#baffdf;padding:5px 8px;pointer-events:none;font:12px monospace;white-space:pre';
+ document.body.append(hud);
+ let prior=0;
+ setInterval(()=>{
+  if(document.hidden)return;
+  const works=world?.customArtworks||[],action=network.actionTimings.at(-1);
+  const installed=works.reduce((n,a)=>n+Number(arena.artworks.has(a.id)),0);
+  const skipped=gpuFrames.skipped-prior;prior=gpuFrames.skipped;
+  const response=action&&Date.now()-action.at<15000?action.elapsedMs+' ms':'—';
+  hud.textContent=Math.round(fps)+' FPS   GPU 略過 '+skipped+' 幀   操作回應 '+response+'   展品 '+installed+'/'+works.length;
+ },1000);
+}
 function summarizeFrameIntervals(samples=frameSamples){
  const n=samples.length;if(!n)return {samples:0,p50Ms:0,p95Ms:0,p99Ms:0,maxMs:0,over33Ms:0,over50Ms:0};
  const ordered=samples.slice().sort((a,b)=>a-b),round=v=>Math.round(v*100)/100;

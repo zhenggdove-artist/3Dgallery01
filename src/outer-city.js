@@ -1,12 +1,12 @@
 import {markMergedUpdateRange} from './visible-spans.js';
 import * as THREE from 'three';
 import {CITY_INNER_RADIUS,CITY_OUTER_RADIUS,CITY_SHOP_STYLES,CITY_LOTS,
- cityLots,citySignSpecs,cityShopSignSpec,citySignArtOptions,cityRooftopVisual,highRiseCompanySign,cityStage,cityDamageTier,cityCollapseProgress,cityCollapsePosition,cityBlocked,cityRoofHeight,CITY_MAX_HP} from './shared/city-layout.js';
+ cityLots,citySignSpecs,cityShopSignSpec,cityRooftopVisual,highRiseCompanySign,cityStage,cityDamageTier,cityCollapseProgress,cityCollapsePosition,cityBlocked,cityRoofHeight,CITY_MAX_HP} from './shared/city-layout.js';
 export {CITY_INNER_RADIUS,CITY_OUTER_RADIUS,CITY_SHOP_STYLES,cityLots} from './shared/city-layout.js';
 import {buildDetachableFixture,buildBrokenStructure,installFacadeCracks,installAttachedFlash,createPlumeResources,CityImpactPlumes,packRubble,packStaticRubblePiece,packedRubbleMaterial} from './city-ruins-vfx.js';
-import {drawSignArtwork,drawRooftopSignArtwork,rooftopSignMode,installRooftopSignLighting,updateRooftopSignClock,rooftopBillboardParts,rooftopBillboardFaces} from './sign-art.js';
+import {drawStreetSign,rooftopSignMode,installRooftopSignLighting,updateRooftopSignClock,rooftopBillboardParts,rooftopBillboardFaces} from './sign-art.js';
 import {CityWallPaint} from './city-wall-paint.js';
-import {paintAtlasBands,useStablePaintPixels} from './paint-texture-source.js';
+import {copyFlippedRows,rgbaTexture,useStablePaintPixels} from './paint-texture-source.js';
 import {CityFireField} from './city-fire-field.js';
 import {CitySplinterField} from './city-splinter-field.js';
 import {CityVisibleIndices} from './city-visible-indices.js';
@@ -41,39 +41,60 @@ function compactedSand(){
 }
 const roofVisual=cityRooftopVisual;
 export function batchGeometry(lots,mobile,compactTile=false){
- const position=[],normal=[],color=[],indices=[],lotRanges=new Map(),partRanges=new Map(),lotIds=[],localPoints=[],tilePoints=[],tileFlags=compactTile?[]:null;
- let category='core',current=-1;
+ // Count faces without allocating vertices, then write directly to the final
+ // typed GPU sources. Avoid overlapping growing JS arrays and their full copies
+ // when the gallery and district are being prepared on a memory-limited phone.
+ const lotRanges=new Map(),partRanges=new Map(),colors=new Map(),stride=compactTile?2:3;
+ let category='core',current=-1,vertex=0,index=0,capacity=0,sizing=true;
+ let position,normal,color,lotIds,localPoints,tilePoints,tileFlags,indices;
  const face=(corners,n,col,lot,locals,axis,insert)=>{
-  const at=position.length/3,c=rgb(col);
-  for(let i=0;i<corners.length;i++){position.push(...corners[i]);normal.push(...n);color.push(...c);
-   lotIds.push(lot.index??-1);localPoints.push(...(locals?.[i]||[0,0,0]));const p=locals?.[i]||[0,0,0];if(insert>=0){
-    const u=((insert&1)*128+3+(i===1||i===2?122:0))/512;
-    const v=((insert<2?128:0)+3+(i>=2?122:0))/256;
-    tilePoints.push(u,v);if(tileFlags)tileFlags.push(2);else tilePoints.push(2);
-    continue;
+  let c=colors.get(col);
+  if(!c){c=rgb(col);colors.set(col,c);}
+  const at=vertex;
+  const shade=n[2]>.3&&(category==='core'||insert>=0||category==='storefront')?.64:1;
+  for(let i=0;i<4;i++,vertex++){
+   const off=vertex*3,uv=vertex*stride,p=locals[i],factor=i>=2?shade:1;
+   position.set(corners[i],off);normal.set(n,off);localPoints.set(p,off);
+   color[off]=c[0]*factor;color[off+1]=c[1]*factor;color[off+2]=c[2]*factor;
+   lotIds[vertex]=lot.index??-1;
+   if(insert>=0){
+    tilePoints[uv]=((insert&1)*128+3+(i===1||i===2?122:0))/512;
+    tilePoints[uv+1]=((insert<2?128:0)+3+(i>=2?122:0))/256;
+   }else{
+    tilePoints[uv]=(axis===0?p[2]:p[0])/2.4;tilePoints[uv+1]=p[1]/1.2;
    }
-   const enabled=category==='core'&&lot.index>=0&&axis!==1?1:0;tilePoints.push((axis===0?p[2]:p[0])/2.4,p[1]/1.2);if(tileFlags)tileFlags.push(enabled);else tilePoints.push(enabled);}
-  indices.push(at,at+1,at+2,at,at+2,at+3);
+   const flag=insert>=0?2:category==='core'&&lot.index>=0&&axis!==1?1:0;
+   if(tileFlags)tileFlags[vertex]=flag;else tilePoints[uv+2]=flag;
+  }
+  indices[index++]=at;indices[index++]=at+1;indices[index++]=at+2;
+  indices[index++]=at;indices[index++]=at+2;indices[index++]=at+3;
  };
  const box=(lot,x,y,z,w,h,d,c,rotation=0,insert=-1)=>{
   if(w<=0||h<=0||d<=0)return;
-  const at=position.length/3;
+  const frontOnly=category==='window-scars'&&d<.04;
+  const flush=insert>=0||category==='window-scars'||category==='storefront';
+  if(sizing){capacity+=frontOnly?4:flush?20:24;return;}
+  const at=vertex;
   const locals=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],
    [-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(([a,b,k])=>rotation?[x+a*w/2*Math.cos(rotation)-b*h/2*Math.sin(rotation),y+a*w/2*Math.sin(rotation)+b*h/2*Math.cos(rotation),z+k*d/2]:[x+a*w/2,y+b*h/2,z+k*d/2]);
   const vertices=locals.map(([vx,vy,vz])=>{const q=localToWorld(lot,vx,vz);return [q[0],vy,q[1]];});
   const cs=Math.cos(lot.yaw),sn=Math.sin(lot.yaw);
   for(const [ids,n] of [[[4,5,6,7],[0,0,1]],[[1,0,3,2],[0,0,-1]],
    [[5,1,2,6],[1,0,0]],[[0,4,7,3],[-1,0,0]],[[7,6,2,3],[0,1,0]],[[0,1,5,4],[0,-1,0]]]){
+    // Flush backing panels are never viewed from inside the masonry.
+    if(n[2]===-1&&flush)continue;
+    if(frontOnly&&n[2]!==1)continue;
     const nx=rotation?n[0]*Math.cos(rotation)-n[1]*Math.sin(rotation):n[0],ny=rotation?n[0]*Math.sin(rotation)+n[1]*Math.cos(rotation):n[1];
     face(ids.map(i=>vertices[i]),[nx*cs+n[2]*sn,ny,-nx*sn+n[2]*cs],c,lot,ids.map(i=>locals[i]),Math.abs(n[0])>.5?0:Math.abs(n[1])>.5?1:2,n[2]===1?insert:-1);
   }
   if(current>=0&&category!=='core'){
    const key=current+':'+category,group=partRanges.get(key)||[];
-   group.push([at,position.length/3]);partRanges.set(key,group);
+   group.push([at,vertex]);partRanges.set(key,group);
   }
  };
+ function district(){
  for(const lot of lots){
-  const begin=position.length/3,r=random(lot.index*551+15),w=lot.width,d=lot.depth,h=lot.height,floorH=h/lot.floors;
+  const begin=vertex,r=random(lot.index*551+15),w=lot.width,d=lot.depth,h=lot.height,floorH=h/lot.floors;
   const frontage=d/2;
   current=lot.index;category='core';
   // Solid, six-faced volumes: cubes, deep rectangular blocks, offsets and
@@ -91,38 +112,64 @@ export function batchGeometry(lots,mobile,compactTile=false){
    category='pillars-'+(side<0?0:1);
    box(lot,side*(w/2-.18),h/2,frontage+.1,.22,h,.25,lot.trim);
   }
-  category='windows';
+  const business=highRiseCompanySign(lot.floors,lot.index)?.shopKind||lot.style[0];
+  const glassShop=['bank','technology','clinic','pharmacy','laundry','flower','motel'].includes(business);
+  const openShop=['streetfood','tea','fish','fruit','noodle','grocery'].includes(business);
+  // Keep each address and damage group. Follow the actual setbacks on each
+  // floor, with recessed glazing, deep reveals, sun shades and balcony edges.
   for(let level=0;level<lot.floors;level++){
    const y=level*floorH+floorH*.49;
-   const count=3;
-   for(let k=0;k<count;k++){
-    const x=(k-(count-1)/2)*w/(count+1);
-    const windowWidth=w/(count+2),windowHeight=Math.min(1.3,floorH*.53);
-    // A window hole, warped frame and rusted mullion are integral masonry:
-    // knocking off a pane must NOT expose a featureless solid-color block.
+   const width=level&&lot.silhouette%3===0?w*.79:w;
+   const shift=level?lot.offset*(level%2?1:-.4):0;
+   const z=frontage*(level&&lot.silhouette%5===0?.86:1)+(level&&lot.silhouette%4===0?(level%2?.8:-.4):0);
+   for(let k=0;k<3;k++){
+    const x=shift+(k-1)*width*.292,bay=width*.267,wh=Math.min(1.65,floorH*.61);
+    const balcony=level>0&&(lot.index+level+k)%3===1;
     category='window-scars';
-    box(lot,x,y,frontage+.015,windowWidth*.96,windowHeight*.93,.035,'#272b2a');
-    box(lot,x-windowWidth*.49,y,frontage+.12,.065,windowHeight,.09,lot.trim);
-    box(lot,x+windowWidth*.49,y,frontage+.12,.065,windowHeight,.09,lot.trim);
-    box(lot,x,y,frontage+.125,.04,windowHeight,.075,lot.trim);
+    box(lot,x,y,z+.015,bay,wh,.035,'#272b2a');
+    if(level>0){
+     for(const side of [-1,1])box(lot,x+side*bay*.49,y,z+.12,.095,wh+.08,.25,lot.detail);
+    }
     category='windows-'+level+'-'+k;
-    const windowColor=(k+level+lot.index)%4===0?'#ffe5bc':'#d3e4e3';
-    box(lot,x,y,frontage+.06,windowWidth,windowHeight,.13,windowColor,0,(lot.index+level*3+k*k)%5<2?0:1);
-    box(lot,x,y+Math.min(.42,floorH*.13),frontage+.16,windowWidth+.08,.08,.13,lot.detail);
-    if((k+lot.index)%2===0)box(lot,x,y-.1,frontage+.18,.065,.75,.1,lot.trim);
+    const glass=(k+level+lot.index)%4===0?'#ffe5bc':'#d3e4e3';
+    if(level===0){
+     // At street level each detachable bay is an actual shop opening.
+     const high=Math.min(2.18,floorH*.83);
+     const door=k===(glassShop?1:lot.index%3);
+     if(glassShop){
+      box(lot,x,.16+high/2,z+.065,bay,high,.11,door?'#d3e4e3':'#c6d5cf',0,door?2:1);
+      box(lot,x,1.06,z+.14,bay,.085,.1,lot.style[3]);
+      box(lot,x,.16+high/2,z+.15,.052,high,.14,'#777b78');
+     }else if(openShop){
+      box(lot,x,.16+high/2,z+.065,bay,high,.11,door?'#ffebc8':'#ffe5bc',0,2);
+      if(!door){
+       box(lot,x,.55,z+.33,bay,.75,.64,lot.detail);
+       box(lot,x,.95,z+.38,bay+.06,.082,.79,'#777b78');
+       box(lot,x,high-.12,z+.15,bay,.56,.12,'#c6d5cf',0,3);
+      }
+     }else{
+      box(lot,x,.16+high/2,z+.065,bay,high,.11,door?'#ffebc8':'#c6d5cf',0,door?2:3);
+      if(!door)box(lot,x,.29,z+.16,bay,.10,.13,'#4d534f');
+     }
+     box(lot,x,.23+high,z+.18,bay+.08,.16,.36,lot.trim);
+     continue;
+    }
+    box(lot,x,y,z+.05,bay-.06,wh,.096,glass,0,(lot.index+level+k)%3===0?0:1);
+    box(lot,x,y+wh*.5,z+.27,bay+.16,.12,.56,lot.detail);
+    box(lot,x,y-wh*.49,z+(balcony?.46:.19),bay+.12,.15,balcony?.96:.4,lot.trim);
+    if(balcony){
+     box(lot,x,y-wh*.5+.32,z+.88,bay+.1,.53,.11,lot.detail);
+     box(lot,x,y-wh*.5+.66,z+.88,bay+.12,.06,.12,'#4d534f');
+    }else if(k===1)box(lot,x,y,z+.17,.048,wh,.16,lot.trim);
    }
   }
-  // Retail fronts remain intact when an upstairs window is knocked free.
   category='storefront';
-  // Retail fronts retain distinctive bilingual shop signs and equipment.
-  box(lot,0,1.1,frontage+.17,w*.83,1.8,.18,lot.trim);
-  box(lot,-w*.24,.96,frontage+.32,w*.27,1.5,.06,'#ffebc8',0,lot.index%4===1?3:2);
-  box(lot,w*.20,1.12,frontage+.31,w*.32,1.18,.09,'#c6d5cf',0,lot.index%4===1?2:3);
+  for(const n of [-1.5,-.5,.5,1.5])box(lot,n*w*.292,1.26,frontage+.23,w*.032,2.52,.48,lot.detail);
+  box(lot,0,.115,frontage+.42,w*.96,.23,.88,lot.trim);
   category='sheets-awning';
   box(lot,0,2.58,frontage+.58,w*1.03,.17,1.1,lot.style[3]);
-  for(let k=0;k<(mobile?4:8);k++){
-   box(lot,-w*.44+k*w*.12,2.52,frontage+1.04,w*.11,.12,.24,k%2?lot.detail:lot.style[3]);
-  }
+  const panels=mobile?4:8;
+  for(let k=0;k<panels;k++)box(lot,w*((k+.5)/panels-.5),2.46,frontage+1.08,w/panels,.2,.1,k%2?lot.detail:lot.style[3]);
   const flatSign=cityShopSignSpec(lot);if(flatSign){category='sign';box(lot,flatSign.x,flatSign.y,flatSign.z,flatSign.width,flatSign.height,flatSign.depth,flatSign.color);for(const p of flatSign.supports)box(lot,p.x,p.y,p.z,p.width,p.height,p.depth,lot.trim);}
   for(const sign of citySignSpecs(lot)){
    category=sign.id;
@@ -148,24 +195,25 @@ export function batchGeometry(lots,mobile,compactTile=false){
     box(lot,pipeX,(clampIndex+.5)*h/3,frontage+.32,.20,.055,.17,'#4d534f');
   }
   category='masonry';
-  // Material-specific relief (timber planks, irregular stone and brick courses)
-  // together with broken cladding, exposed supports and ripped-out shutters.
-  for(let k=0;k<(mobile?5:16);k++){
-   const side=k%2?1:-1,xx=(r()-.5)*w*.9,yy=.5+r()*(h-.7);
-   const wood=lot.material==='timber',brick=lot.material==='red-brick';
-   const ww=wood?.10:brick?.52:.2+r()*.6,hh=wood?1+r():brick?.14:.22+r()*.35;
-   box(lot,xx,yy,side*(frontage+.075),ww,hh,.14,k%3?lot.detail:lot.trim);
+  // Condenser cabinets with a recessed vent and a service line. Replace
+  // scattered front blocks, keep the rear masonry relief away from paint.
+  if(lot.floors>1){
+   const cx=w*(lot.index%2?.37:-.37),cy=floorH+.28;
+   box(lot,cx,cy,frontage+.41,.88,.52,.52,'#c6d5cf');
+   box(lot,cx-.09,cy,frontage+.68,.54,.39,.03,'#4d534f');
+   box(lot,cx,cy-.31,frontage+.38,.97,.09,.77,lot.trim);
+   for(let j=0;j<(mobile?2:4);j++)box(lot,cx-.09,cy-.12+j*(mobile?.2:.08),frontage+.71,.54,.028,.04,'#c6d5cf');
   }
-  for(let k=0;k<(mobile?2:5);k++){
-   const x=(r()-.5)*w*.73;
-   box(lot,x,.37,frontage+1+r()*.9,.5+r()*.7,.56,.55,k%2?lot.trim:lot.detail);
+  for(let k=0;k<(mobile?2:6);k++){
+   const x=(r()-.5)*w*.76,y=.5+r()*(h-.7);
+   box(lot,x,y,-frontage-.06,.9,.19,.14,k%3?lot.detail:lot.trim);
   }
   // Pre-existing damage ranges from exposed broken windows to missing parapets.
   if(lot.decay>.45){
    box(lot,w*.29,h-.25,frontage+.34,w*.34,.3,.66,'#51483c');
    if(lot.decay>.72)box(lot,-w*.25,h-.5,frontage+.38,w*.3,.37,.65,'#342f29');
   }
-  lotRanges.set(lot.index,[begin,position.length/3]);
+  if(!sizing)lotRanges.set(lot.index,[begin,vertex]);
  }
  current=-1;
  // Visibly tilted, broken power poles and corrugated roofs built from solid geometry rather than planes.
@@ -175,59 +223,77 @@ export function batchGeometry(lots,mobile,compactTile=false){
   box(pole,(i%2?1:-1)*.8,3.3,0,.24,6.6,.24,'#5e5b54');
   box(pole,0,6.1,0,2.5,.2,.3,'#514b44');
  }
+ }
+ district();
+ position=new Float32Array(capacity*3);normal=new Float32Array(capacity*3);
+ color=new Float32Array(capacity*3);localPoints=new Float32Array(capacity*3);
+ lotIds=new Int16Array(capacity);tilePoints=new Float32Array(capacity*stride);
+ if(compactTile)tileFlags=new Uint8Array(capacity);
+ indices=capacity>=65536?new Uint32Array(capacity*1.5):new Uint16Array(capacity*1.5);
+ sizing=false;district();
+ if(vertex!==capacity||index!==indices.length)throw Error('District buffer size mismatch');
  const geo=new THREE.BufferGeometry();
- geo.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
- geo.setAttribute('normal',new THREE.Float32BufferAttribute(normal,3));
- geo.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
+ geo.setAttribute('position',new THREE.BufferAttribute(position,3));
+ geo.setAttribute('normal',new THREE.BufferAttribute(normal,3));
+ geo.setAttribute('color',new THREE.BufferAttribute(color,3));
  // Signed lot IDs are integral (-1 sentinel, 0..431). Non-normalized SHORT
  // converts exactly to the existing float shader attribute; no pixel change.
- geo.setAttribute('cityLotId',new THREE.Int16BufferAttribute(lotIds,1));
- geo.setAttribute('cityLocal',new THREE.Float32BufferAttribute(localPoints,3));
+ geo.setAttribute('cityLotId',new THREE.BufferAttribute(lotIds,1));
+ geo.setAttribute('cityLocal',new THREE.BufferAttribute(localPoints,3));
  // Preserve the exact Float32 UVs and integral tile flag. No quantization.
- geo.setAttribute('cityTile',new THREE.Float32BufferAttribute(tilePoints,compactTile?2:3));
- if(tileFlags)geo.setAttribute('cityTileEnabled',new THREE.Uint8BufferAttribute(tileFlags,1));
- geo.setIndex(indices);geo.computeBoundingSphere();
+ geo.setAttribute('cityTile',new THREE.BufferAttribute(tilePoints,compactTile?2:3));
+ if(tileFlags)geo.setAttribute('cityTileEnabled',new THREE.BufferAttribute(tileFlags,1));
+ geo.setIndex(new THREE.BufferAttribute(indices,1));geo.computeBoundingSphere();
  const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97,metalness:.02,side:THREE.FrontSide}));
  mesh.name='Batched solid concrete, timber, red-brick, stone and ochre ruined homes';
  mesh.userData.lotRanges=lotRanges;mesh.userData.partRanges=partRanges;
  return mesh;
 }
 export function signAtlas(lots,stablePixels=false){
- // Three separately designed layouts, packed under the 4096px texture limit.
- const columns=40,tile=96,slots=new Map(),entries=[];
- // Allocate only artwork actually referenced by the geometry, at the original resolution.
- for(const lot of lots){
-  const signs=citySignSpecs(lot),flat=cityShopSignSpec(lot),roof=signs.find(s=>!s.blade);
-  for(const [variant,sign] of [[0,flat],[1,signs.find(s=>s.blade)],[2,roof]]){
+ const slots=new Map(),unique=new Map(),width=3072,bands=[];
+ let height=0;
+ for(const [variant,w,h] of [[0,384,72],[2,256,112],[1,96,208]]){
+  const columns=width/w;
+  let count=0;
+  for(const lot of lots){
+   const sign=variant===0?cityShopSignSpec(lot):citySignSpecs(lot).find(s=>!!s.blade===(variant===1));
    if(!sign)continue;
-   slots.set(lot.index*3+variant,entries.length);entries.push({lot,variant,sign});
+   const panel=variant===2?roofVisual(lot,sign):sign;
+   const aspect=variant===1?sign.depth/sign.height:panel.width/(variant===0?.78:panel.height);
+   const format=variant===0?(aspect<7?6:aspect<9?8:10):variant===1?(aspect<.5?.4:.6):(aspect<1.7?1.45:2.34);
+   const [shopKind,title,subtitle,color]=lot.style;
+   const company=highRiseCompanySign(lot.floors,lot.index);
+   const edition=(Math.imul(lot.index+57,2654435761)>>>24)%2;
+   const id=[variant,company?.title||title,format,edition].join('/');
+   if(!unique.has(id)){
+    if(count%columns===0){bands.push({y:height,h,tiles:[]});height+=h;}
+    const band=bands.at(-1);
+    const t={x:count++%columns*w,y:band.y,w,h,opts:{shopKind,title,subtitle,color,seed:lot.index,edition,aspect:format,vertical:variant===1,roof:variant===2,...company}};
+    unique.set(id,t);band.tiles.push(t);
+   }
+   slots.set(lot.index*3+variant,unique.get(id));
   }
  }
- const rows=Math.max(1,Math.ceil(entries.length/columns));
- const draw=(g,i,x,y)=>{
-  const {lot,variant,sign}=entries[i];
-  (variant===2?drawRooftopSignArtwork:drawSignArtwork)(g,x,y,tile,tile,{color:variant===2?sign.color||lot.style[3]:lot.style[3],title:variant===2?lot.style[1]:lot.shopName,subtitle:variant===2?lot.style[2]:lot.enName,shopKind:lot.style[0],vertical:variant===1,aspect:variant===1?.5:variant===2?roofVisual(lot,sign).width/roofVisual(lot,sign).height:sign.width/sign.height,...citySignArtOptions(lot,variant),...(variant===2?{seed:lot.index}:{}),...(highRiseCompanySign(lot.floors,lot.index)||{})});
- };
- let map;
- if(stablePixels){
-  try{map=paintAtlasBands(THREE,columns,rows,tile,entries.length,draw);}
-  catch(error){console.warn('Banded city sign atlas unavailable; original upload retained',error);}
+ height=Math.max(1,height);
+ const canvas=document.createElement('canvas');canvas.width=width;canvas.height=stablePixels?224:height;
+ const g=canvas.getContext('2d',{willReadFrequently:stablePixels});
+ const pixels=stablePixels?new Uint8Array(width*height*4):null;
+ for(const band of bands){
+  if(pixels)g.clearRect(0,0,width,band.h);
+  for(const t of band.tiles)drawStreetSign(g,t.x,pixels?0:t.y,t.w,t.h,t.opts);
+  if(pixels)copyFlippedRows(g.getImageData(0,0,width,band.h).data,width,band.h,pixels,width,0,height-band.y-band.h);
  }
- if(!map){
-  const canvas=document.createElement('canvas');canvas.width=columns*tile;canvas.height=rows*tile;
-  const g=canvas.getContext('2d');if(!g)throw Error('City sign atlas canvas unavailable');
-  entries.forEach((_,i)=>draw(g,i,i%columns*tile,Math.floor(i/columns)*tile));
-  map=new THREE.CanvasTexture(canvas);
- }
+ const map=pixels?rgbaTexture(THREE,pixels,width,height):new THREE.CanvasTexture(canvas);
+ if(pixels){canvas.width=canvas.height=0;map.generateMipmaps=true;map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;}
  map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=2;
- return {map,columns,rows,tile,slots};
+ return {map,width,height,slots};
 }
 function buildShopSigns(lots,stablePixels=false){
  const atlas=signAtlas(lots,stablePixels),p=[],uv=[],ids=[],lotIds=[],roofLights=[],ranges=new Map(),partRanges=new Map();
  const quad=(lot,points,variant)=>{
   const base=p.length/3;for(const [x,y,z] of points){const q=localToWorld(lot,x,z);p.push(q[0],y,q[1]);lotIds.push(lot.index);}
-  const i=atlas.slots.get(lot.index*3+variant),col=i%atlas.columns,row=Math.floor(i/atlas.columns),mx=.8/(atlas.columns*atlas.tile),my=.8/(atlas.rows*atlas.tile);
-  const l=col/atlas.columns+mx,r=(col+1)/atlas.columns-mx,t=1-(row+1)/atlas.rows+my,b=1-row/atlas.rows-my;
+  const {x,y,w,h}=atlas.slots.get(lot.index*3+variant);
+  const l=(x+1)/atlas.width,r=(x+w-1)/atlas.width,t=1-(y+h-1)/atlas.height,b=1-(y+1)/atlas.height;
   uv.push(l,t,r,t,r,b,l,b);ids.push(base,base+1,base+2,base,base+2,base+3);
    const mode=variant===2?rooftopSignMode(lot.index)+1:0,phase=variant===2?(lot.index%97)*.73:0;
    for(const u of [0,1,1,0])roofLights.push(mode,phase,u);
@@ -244,7 +310,19 @@ function buildShopSigns(lots,stablePixels=false){
   ranges.set(lot.index,[begin,p.length/3]);
  }
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setAttribute('cityLotId',new THREE.Int16BufferAttribute(lotIds,1));geo.setAttribute('roofSignLight',new THREE.Float32BufferAttribute(roofLights,3));geo.setIndex(ids);geo.computeVertexNormals();
- const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:atlas.map,side:THREE.DoubleSide}));mesh.name='Unique bilingual shop sign atlas';mesh.userData.lotRanges=ranges;mesh.userData.partRanges=partRanges;return mesh;
+ const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:atlas.map,side:THREE.DoubleSide}));mesh.name='Unique bilingual shop sign atlas';
+ // The two existing legacy sign batches borrow UV rectangles, never a second atlas.
+ mesh.userData.panels=[[],[]];
+ const used=new Set();
+ for(const tile of atlas.slots.values()){
+  const {x,y,w,h,opts}=tile;
+  if(!opts.roof&&!opts.vertical)continue;
+  const key=opts.title+opts.roof;
+  if(used.has(key))continue;
+  used.add(key);
+  mesh.userData.panels[Number(opts.roof)].push([(x+1)/atlas.width,1-(y+h-1)/atlas.height,(w-2)/atlas.width,(h-2)/atlas.height]);
+ }
+ mesh.userData.lotRanges=ranges;mesh.userData.partRanges=partRanges;return mesh;
 }
 function buildWallGraffiti(lots){
  const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;
