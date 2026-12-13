@@ -456,9 +456,9 @@ export function meadowGroundTexture(size=512){
  const t=new THREE.DataTexture(bytes,size,size,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
 export class GrassField{
- constructor(scene,{mobile=false,count,lod=false,stable=false,stableInner=false,distantMeadow=false,groupedMeadow=false}={}){
+ constructor(scene,{mobile=false,count,lod=false,stable=false,stableInner=false,distantMeadow=false,groupedMeadow=false,denseGroundCover=false}={}){
   this.count=count??(mobile?MEADOW_COUNTS.mobile:MEADOW_COUNTS.desktop);
-  this.distantMeadow=distantMeadow;
+  this.distantMeadow=distantMeadow;this.denseGroundCover=denseGroundCover;
   this.meadowFade={value:new THREE.Vector2()};
   const geo=bladeGeometry(),seed=grassPositions(this.count);
   this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner,groupedMeadow);
@@ -600,7 +600,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   // Fold visual ground cover into the existing blend offset once per setting.
   // Same two texture reads, fragment expression, opaque mesh and blade counts.
   this.originalGroundCoverBias=(.4-s.soilExposure)*.55;
-  this.groundCoverBias=this.originalGroundCoverBias+(this.distantMeadow ? .32*s.grassDensity*(1-s.soilExposure) : 0);
+  this.groundCoverBias=this.originalGroundCoverBias+(this.denseGroundCover ? .32*s.grassDensity*(1-s.soilExposure) : 0);
   canopy.uGroundCoverBias.value=this.groundCoverBias;
  }
  update(time,roots){
