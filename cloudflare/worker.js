@@ -12,6 +12,8 @@ import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm}
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
 import {resetPlayerArtworks} from '../src/shared/art-bomb.js';
 import {DurableObject} from 'cloudflare:workers';
+import {isStarterWeaponChoice} from '../src/shared/catalog.js';
+import {isDelisted} from '../src/shared/shop-retirement.js';
 import {applyAction,createInitialWorld,ensureProfile,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
@@ -287,6 +289,10 @@ export class TempleRoom extends DurableObject{
         existing=world.profiles[profileKey];
       }
     }
+    // Never use an entry selection to grant items to a returning account or GM.
+    const starterChoice=!existing&&!admin?body.starterWeaponId:undefined;
+    if(starterChoice!==undefined&&(!isStarterWeaponChoice(starterChoice)||isDelisted(world,starterChoice)))
+      return json({error:'Choose an available starter weapon'},400);
     const name=existing?.wanted?.useName?existing.wanted.name:admin?'Ely':existing?.name||body.name;
     const color=existing?.color||body.color;
     if(!validName(name)||!validColor(color))
@@ -303,7 +309,7 @@ export class TempleRoom extends DurableObject{
     if(seat===undefined)return json({error:'Temple is full (4 fighters + 100 spectators)'},409);
     const id=crypto.randomUUID(),expires=now+SESSION_MS;
     const profile=ensureProfile(world,profileKey,existing?null:name,
-      existing?null:color,now,admin);
+      existing?null:color,now,admin,starterChoice);
     if(admin&&!profile.wanted?.useName)profile.name='Ely';
     for(const row of this.sql.exec('SELECT id FROM sessions WHERE profile_key=?',profileKey).toArray())
       this.disconnectSession(row.id,false);
