@@ -19,7 +19,7 @@ import {ART_ACCEPT} from './artwork-upload.js';
 import {bindBagDrag,reorderBag} from './bag-drag.js';
 import {PLATFORMS} from './shared/arena.js';
 import {playerArtworkAppearanceMarkup} from './art-editor-panel.js';
-import {RARITIES,SHOP_ITEMS,SHOP_WEAPON_GRADES,shopWeaponGroups,EQUIPPABLE_SLOTS,ITEMS,itemById,attackStats,shopWeaponVariant,inventoryCapacity,shopOutfitCollection,shopPrice} from './shared/catalog.js';
+import {STARTER_WEAPON_CHOICES,RARITIES,SHOP_ITEMS,SHOP_WEAPON_GRADES,shopWeaponGroups,EQUIPPABLE_SLOTS,ITEMS,itemById,attackStats,shopWeaponVariant,inventoryCapacity,shopOutfitCollection,shopPrice} from './shared/catalog.js';
 import {shopGroupDelisted,isRemovedShopAsset,shopQualityIds,isDelisted} from './shared/shop-retirement.js';
 import {SOUND_PROFILES} from './game-audio.js';
 import {pvpShotDamage} from './shared/combat-balance.js';
@@ -64,6 +64,10 @@ export class TempleUI extends EventTarget{
   constructor(){
     super();this.photoMode=false;this.world=null;this.players=[];this.self=null;this.panelName='';this.toastTimer=0;this.near=null;this.chat=[];this.buildKind='';this.selectedPlant=null;this.saveCode='';this.platformDeleteMode=false;this.gmPresenceData=null;this.gmPresenceError='';this.gmPresenceLoading=false;this.lastWingDraw=null;this.wingPaymentStatus=null;this.firebaseIdToken='';this.googleAuthenticated=false;this.authMode='firebase';this.pendingLoginMode='firebase';this.joining=false;this.selectedQuickSlot=null;this.quickBarSignature='';this.shopQuantities={};
     this.entry=$('entry');this.form=$('entry-form');this.hud=$('hud');this.panel=$('panel');this.content=$('panel-content');this.buildFloat=new FloatingGmEditorPanel(this.panel,{force:true,storageKey:'temple-build-floating-v1'});this.buildTab='upload';
+    for(const window of this.entry.querySelectorAll('[data-starter-window]')){
+      const select=window.querySelector('select');
+      select.replaceChildren(...STARTER_WEAPON_CHOICES.map(choice=>new Option(choice.label+' — '+choice.description,choice.id)));
+    }
     bindBagDrag(this);this.chatLayout=bindChatLayout();this.operationPrompts=new OperationPromptLayout(this);this.controlLayout=new ControlLayout(this);addEventListener('resize',()=>{this.scheduleRosterLayout();this.layoutArtworkPrompt();});
     this.bind();
     initUiLanguage();
@@ -219,14 +223,14 @@ export class TempleUI extends EventTarget{
        $('guest-error').textContent='';
        this.pendingLoginMode='guest';
       this.emit('join',{name:$('guest-name').value.trim(),color:$('guest-color').value,
-        mode:'guest',...(window.TEMPLE_CONFIG.preview?{previewGmKey:$('preview-admin-key')?.value||''}:{}),backendUrl:window.TEMPLE_CONFIG.backendUrl});
+        mode:'guest',starterWeaponId:$('guest-starter-weapon')?.value,...(window.TEMPLE_CONFIG.preview?{previewGmKey:$('preview-admin-key')?.value||''}:{}),backendUrl:window.TEMPLE_CONFIG.backendUrl});
     });
     this.form.addEventListener('submit',event=>{
       event.preventDefault();$('entry-error').textContent='';
       this.pendingLoginMode='firebase';
       if(!this.firebaseIdToken)return this.joinError('Select a Google account first.');
       this.emit('join',{name:$('player-name').value.trim(),color:$('clothing-color').value,
-        firebaseIdToken:this.firebaseIdToken,backendUrl:window.TEMPLE_CONFIG.backendUrl});
+        firebaseIdToken:this.firebaseIdToken,...(!this.entryExistingProfile?{starterWeaponId:$('player-starter-weapon')?.value}:{}),backendUrl:window.TEMPLE_CONFIG.backendUrl});
     });
     bindAttackInput($('attack-button'),{emit:type=>this.emit(type)});
     const jump=document.querySelector('[data-action=jump]');
@@ -390,6 +394,7 @@ export class TempleUI extends EventTarget{
     this.firebaseIdToken=token;
     const existing=!!profile;
     this.entryExistingProfile=existing;
+    const starterWindow=this.form.querySelector('[data-starter-window]');starterWindow.hidden=existing;starterWindow.querySelector('select').disabled=existing;
     $('account-login-status').textContent=existing?
       'Account verified. Enter your character.':
       'Account verified. Create your character.';
@@ -407,6 +412,8 @@ export class TempleUI extends EventTarget{
     $('enter-button').disabled=value;
     $('enter-button').textContent=value?'Connecting…':this.entryExistingProfile?'Enter Game':'Create & Enter';
     $('guest-enter').disabled=value;
+    $('guest-starter-weapon').disabled=value;
+    $('player-starter-weapon').disabled=value||!!this.entryExistingProfile;
     $('guest-enter').textContent=value&&this.pendingLoginMode==='guest'?'Connecting…':'Enter as Guest';
   }
   joinGalleryProgress(done,total){
