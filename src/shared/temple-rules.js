@@ -412,8 +412,8 @@ export function prepareStarterChoice(profile){
  profile.starterChoicePending=true;
 }
 export function applyAction(world,actor,body,context={}){
-  // A new character enters the room unarmed. The persisted pending flag is
-  // the sole grant authority; returning characters cannot obtain another.
+  // New characters enter unarmed; existing characters keep all saved gear.
+  // The persisted pending flag is the sole one-time selection authority.
   const starterProfile=world.profiles?.[actor.key];
   if(body.action==='choose-starter'){
    const id=body.itemId;
@@ -435,6 +435,7 @@ export function applyAction(world,actor,body,context={}){
     if(!starterProfile.starterWeaponId)starterProfile.starterWeaponId=id;
    }
    starterProfile.starterSelectionId=id;starterProfile.starterChoicePending=false;
+   refreshStats(world,starterProfile,context.now??Date.now());starterProfile.updatedAt=context.now??Date.now();
    world.revision=(world.revision||0)+1;
    return {starterSelected:id};
   }
