@@ -125,6 +125,9 @@ try{
    const picker=page.locator('#starter-weapon-dialog');
    await picker.waitFor({state:'visible'});
    assert.equal(await picker.locator('[data-starter-weapon]').count(),3);
+   assert.equal(await picker.locator('.collect-zalgo i').count(),4);
+   const zalgo=await picker.locator('.collect-zalgo-top').evaluate(node=>({name:getComputedStyle(node,'::before').animationName,image:getComputedStyle(node,'::before').backgroundImage,pointer:getComputedStyle(node.parentElement).pointerEvents}));
+   assert.equal(zalgo.name,'collect-zalgo-x');assert.ok(zalgo.image.includes('collect-zalgo-h.svg'));assert.equal(zalgo.pointer,'none');
    await page.waitForFunction(()=>[...document.querySelectorAll('#starter-weapon-options img')].every(i=>i.complete&&i.naturalWidth>0));
    assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),0);
    assert.equal(await page.evaluate(()=>templeTest.controller().enabled),false);
