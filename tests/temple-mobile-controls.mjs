@@ -18,6 +18,9 @@ try {
  await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,
   null,{timeout:180000});
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'TouchScopeCI',color:'#43b59a',backendUrl:window.TEMPLE_CONFIG.backendUrl}));
+ await page.locator('#starter-weapon-dialog [data-starter-weapon="black-cat"]').click({timeout:180000});
+ await page.locator('#starter-weapon-confirm').click();
+ await page.locator('#starter-weapon-dialog').waitFor({state:'hidden',timeout:30000});
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>templeTest.controller()?.enabled&&
   JSON.parse(window.render_game_to_text()).connected,null,{timeout:25000});
