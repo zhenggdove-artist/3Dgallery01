@@ -16,7 +16,7 @@ import {renderOriginalBag} from './bag-view.js';
 import {patchShopContent} from './bag-dom.js';
 import {weaponRangeClass} from './reletter/odd-weapons.js';
 import {ART_ACCEPT} from './artwork-upload.js';
-import {bindBagDrag} from './bag-drag.js';
+import {bindBagDrag,reorderBag} from './bag-drag.js';
 import {PLATFORMS} from './shared/arena.js';
 import {playerArtworkAppearanceMarkup} from './art-editor-panel.js';
 import {RARITIES,SHOP_ITEMS,SHOP_WEAPON_GRADES,shopWeaponGroups,EQUIPPABLE_SLOTS,ITEMS,itemById,attackStats,shopWeaponVariant,inventoryCapacity,shopOutfitCollection,shopPrice} from './shared/catalog.js';
@@ -128,6 +128,7 @@ export class TempleUI extends EventTarget{
     });$('gm-help').onclick=()=>this.openPanel('help');const gmTitle=$('gm-title');const openGmTitle=()=>{if(this.photoMode){this.setPhotoMode(false);return;}if(this.isGM()&&!this.self.gmSpectatorPreview)this.openPanel('gm');};gmTitle.addEventListener('click',openGmTitle);gmTitle.addEventListener('keydown',e=>{if(gmTitle.getAttribute('role')==='button'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.stopPropagation();if(!e.repeat)openGmTitle();}});this.content.addEventListener('dragstart',e=>{const cell=e.target.closest('[data-bag-item]');if(cell&&this.panelName==='bag'&&cell.dataset.inventoryIndex!==undefined){
      e.dataTransfer.setData('text/plain',cell.dataset.bagItem);
      e.dataTransfer.setData('application/x-temple-slot',cell.dataset.inventoryIndex);
+     e.dataTransfer.setData('application/x-temple-uid',cell.dataset.bagKey||'');
      e.dataTransfer.effectAllowed=this.bagFusionMode?'copyMove':'move';
     }});this.content.addEventListener('dragover',e=>{if(this.panelName==='bag')e.preventDefault();});this.content.addEventListener('drop',e=>{if(this.panelName!=='bag')return;e.preventDefault();
     const target=e.target.closest('[data-inventory-index]');
@@ -137,7 +138,7 @@ export class TempleUI extends EventTarget{
     const sourceId=this.world?.profile?.inventory?.[sourceIndex],targetId=target.dataset.bagItem;
     if(this.bagFusionMode){
      if(sourceId&&targetId&&sourceIndex!==Number(target.dataset.inventoryIndex)){const targetIndex=Number(target.dataset.inventoryIndex),ids=this.world?.profile?.inventoryInstances||[];this.emit('server-action',{action:'fuse',sourceId,targetId,sourceIndex,targetIndex,sourceInstanceUid:ids[sourceIndex]?.uid,targetInstanceUid:ids[targetIndex]?.uid,requestId:crypto.randomUUID()});}
-    }else this.emit('server-action',{action:'swap-inventory',fromIndex:sourceIndex,toIndex:Number(target.dataset.inventoryIndex)});
+    }else reorderBag(this,sourceIndex,Number(target.dataset.inventoryIndex),e.dataTransfer.getData('application/x-temple-uid'));
    });
     $('function-toggle').onclick=()=>{const open=this.hud.classList.toggle('functions-open');$('function-toggle').setAttribute('aria-expanded',String(open));};
     // A single IME Return commits and sends the completed text.
