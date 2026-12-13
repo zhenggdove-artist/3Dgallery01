@@ -48,14 +48,37 @@ function roofSolidGeometry(parts,s){
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(norm,3));g.setIndex(ids);return g;
 }
 function roofFaceGeometry(v,s){const p=[],uv=[],ids=[];for(const points of rooftopBillboardFaces(v)){const at=p.length/3;for(const q of points)p.push(q[0]-s.x,q[1]-s.y,q[2]-s.z);uv.push(0,0,1,0,1,1,0,1);ids.push(at,at+1,at+2,at,at+2,at+3);}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(ids);g.computeVertexNormals();return g;}
+// Static opaque boxes share a draw call per material. Bake their existing
+// local transforms into indexed geometry, without changing faces, UVs,
+// normals, material parameters, or the separately destructible sign groups.
+function addHouseBoxBatches(root,batches){
+ if(!batches.size)return;
+ const unit=new THREE.BoxGeometry(1,1,1);
+ const p=unit.attributes.position.array,n=unit.attributes.normal.array,uv=unit.attributes.uv.array,index=unit.index.array,vertices=unit.attributes.position.count;
+ for(const [material,parts] of batches){
+  if(parts.length===1){const [x,y,z,a,b,c]=parts[0];const mesh=new THREE.Mesh(new THREE.BoxGeometry(a,b,c),material);mesh.position.set(x,y,z);root.add(mesh);continue;}
+  const positions=new Float32Array(p.length*parts.length),normals=new Float32Array(n.length*parts.length),uvs=new Float32Array(uv.length*parts.length),indices=new (vertices*parts.length>65535?Uint32Array:Uint16Array)(index.length*parts.length);
+  for(let i=0;i<parts.length;i++){
+   const [x,y,z,a,b,c]=parts[i],offset=i*p.length;
+   for(let j=0;j<p.length;j+=3){positions[offset+j]=Math.fround(p[j]*a)+x;positions[offset+j+1]=Math.fround(p[j+1]*b)+y;positions[offset+j+2]=Math.fround(p[j+2]*c)+z;}
+   normals.set(n,i*n.length);uvs.set(uv,i*uv.length);
+   for(let j=0;j<index.length;j++)indices[i*index.length+j]=i*vertices+index[j];
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));geometry.setAttribute('normal',new THREE.BufferAttribute(normals,3));geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geometry.setIndex(new THREE.BufferAttribute(indices,1));
+  root.add(new THREE.Mesh(geometry,material));
+ }
+ unit.dispose();
+}
 export function createGmHouseMesh(spec,{preview=false,seed=0}={}){
  const root=new THREE.Group(),{width:w,depth:d,height:h,floors,windows,signs,pipes,metal}=spec;
  const tile=houseWallMaterial(spec.wallColor||'#b4a395'),roofMat=new THREE.MeshStandardMaterial({color:spec.roofColor||'#8b8073',roughness:.96}),trim=new THREE.MeshStandardMaterial({color:'#8b8073',roughness:.96}),glass=new THREE.MeshStandardMaterial({color:'#465c60',roughness:.42,metalness:.12}),steel=new THREE.MeshStandardMaterial({color:'#83837e',roughness:.78,metalness:.25}),sign=new THREE.MeshStandardMaterial({color:'#964b42',roughness:.8}),black=new THREE.MeshStandardMaterial({color:spec.doorColor||'#292b2b'});
- const materials=[tile,roofMat,trim,glass,steel,sign,black],box=(x,y,z,a,b,c,m)=>{const geo=new THREE.BoxGeometry(a,b,c);if(m===tile){const uv=geo.attributes.uv;for(let face=0;face<6;face++){const su=(face<2?c:a)/2.4,sv=(face<4?b:c)/1.2;for(let k=0;k<4;k++){const i=face*4+k;uv.setXY(i,uv.getX(i)*su,uv.getY(i)*sv);}}}const mesh=new THREE.Mesh(geo,m);mesh.position.set(x,y,z);root.add(mesh);return mesh;};
+ const materials=[tile,roofMat,trim,glass,steel,sign,black],batches=new Map(),box=(x,y,z,a,b,c,m)=>{if(!preview&&(m===trim||m===glass||m===steel)){let parts=batches.get(m);if(!parts)batches.set(m,parts=[]);parts.push([x,y,z,a,b,c]);return;}const geo=new THREE.BoxGeometry(a,b,c);if(m===tile){const uv=geo.attributes.uv;for(let face=0;face<6;face++){const su=(face<2?c:a)/2.4,sv=(face<4?b:c)/1.2;for(let k=0;k<4;k++){const i=face*4+k;uv.setXY(i,uv.getX(i)*su,uv.getY(i)*sv);}}}const mesh=new THREE.Mesh(geo,m);mesh.position.set(x,y,z);root.add(mesh);return mesh;};
  box(0,h/2,0,w,h,d,tile);box(0,h+.07,0,w+.18,.14,d+.18,roofMat);box(0,Math.min(1,h*.24),d/2+.04,Math.min(1.4,w*.24),Math.min(2,h*.48),.10,black);
  for(let level=0;level<floors;level++){const y=(level+.53)*h/floors;for(let i=0;i<windows;i++){const x=(i-(windows-1)/2)*w/(windows+1),ww=Math.min(1.45,w/(windows+2)),wh=Math.min(1.35,h/floors*.46);for(const z of [-d/2-.035,d/2+.035]){box(x,y,z,ww+.12,wh+.12,.075,trim);box(x,y,z+Math.sign(z)*.055,ww,wh,.045,glass);box(x,y,z+Math.sign(z)*.085,.045,wh,.04,trim);}}}
  if(pipes)for(const side of [-1,1]){box(side*(w/2-.16),h*.47,d/2+.17,.12,h*.88,.12,steel);box(side*(w/2-.29),h*.9,d/2+.17,.38,.12,.12,steel);}
  if(metal){box(0,Math.min(2.6,h-.2),d/2+.45,w+.12,.12,.85,steel);const count=Math.min(32,Math.ceil(w*4));for(let i=0;i<count;i++)box(-w/2+(i+.5)*w/count,Math.min(2.67,h-.13),d/2+.45,.045,.065,.86,trim);}
+ addHouseBoxBatches(root,batches);
  const houseSigns=houseSignSpecs({...spec,bladeCount:spec.bladeCount??0,roofCount:spec.roofCount??0});
  for(const s of houseSigns){
   const group=new THREE.Group();group.name=s.id;group.userData.houseSignId=s.id;group.position.set(s.x,s.y,s.z);root.add(group);
