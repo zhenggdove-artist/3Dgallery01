@@ -2,37 +2,47 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {STARTER_WEAPON_CHOICES,isStarterWeaponChoice,itemById,STARTER_LOADOUT} from '../src/shared/catalog.js';
-import {createInitialWorld,ensureProfile} from '../src/shared/temple-rules.js';
+import {createInitialWorld,ensureProfile,applyAction,worldProfileView} from '../src/shared/temple-rules.js';
 const now=12_000_000;
-test('each chosen starter is an existing weapon, granted once and equipped authoritatively',()=>{
+const actor=key=>({key,name:'Visitor',color:'#abcdee',role:'fighter',position:[0,0,0]});
+test('new characters enter unarmed, choose one existing weapon, and keep its UID on reconnect',()=>{
  const w=createInitialWorld(now),choices=STARTER_WEAPON_CHOICES.map(x=>x.id);
  assert.deepEqual(choices,['tide-2','white-cat','black-cat']);
  for(const id of choices){
   assert.equal(itemById(id).slot,'weapon');assert.equal(isStarterWeaponChoice(id),true);
-  const p=ensureProfile(w,id,'Visitor','#abcdee',now,false,id);
-  assert.equal(p.starterWeaponId,id);assert.equal(p.equipment.weapon,id);assert.deepEqual(p.inventory,[id]);
+  const p=ensureProfile(w,id,'Visitor','#abcdee',now,false,true);
+  assert.equal(p.starterChoicePending,true);assert.equal(p.starterWeaponId,null);assert.equal(p.equipment.weapon,null);assert.deepEqual(p.inventory,[]);
+  ensureProfile(w,id,'Visitor','#abcdee',now+1);
+  assert.deepEqual(p.inventory,[]);assert.equal(worldProfileView(w,id,now).starterChoicePending,true);
+  assert.ok(applyAction(w,actor(id),{action:'choose-starter',itemId:'saber-5'},{now}).error);
+  assert.ok(applyAction(w,actor(id),{action:'attack'},{now}).error);
+  assert.equal(applyAction(w,actor(id),{action:'choose-starter',itemId:id},{now}).starterSelected,id);
+  assert.equal(p.starterChoicePending,false);assert.equal(p.starterWeaponId,id);assert.equal(p.equipment.weapon,id);assert.deepEqual(p.inventory,[id]);
   assert.equal(p.inventoryInstances.length,1);assert.equal(p.equippedInstanceIds.weapon,p.inventoryInstances[0].uid);
   const uid=p.inventoryInstances[0].uid;
-  ensureProfile(w,id,'Visitor','#abcdee',now+1,false,choices.find(x=>x!==id));
+  assert.equal(applyAction(w,actor(id),{action:'choose-starter',itemId:id},{now}).starterSelected,id);
+  assert.ok(applyAction(w,actor(id),{action:'choose-starter',itemId:choices.find(x=>x!==id)},{now}).error);
+  ensureProfile(w,id,'Visitor','#abcdee',now+2,false,true);
   assert.deepEqual(p.inventory,[id]);assert.equal(p.equipment.weapon,id);assert.equal(p.inventoryInstances[0].uid,uid);
  }
 });
-test('legacy clients and GM remain compatible; unknown IDs cannot become starters',()=>{
+test('legacy clients and GM retain saved loadouts; retired choices are refused',()=>{
  const w=createInitialWorld(now);
- for(const id of [undefined,'saber-5','__proto__',{}]){
-  assert.equal(isStarterWeaponChoice(id),false);
-  const p=ensureProfile(w,'legacy'+String(id),'Visitor','#abcdee',now,false,id);
-  assert.equal(p.starterWeaponId,STARTER_LOADOUT.weapon);
- }
- const gm=ensureProfile(w,'gm','Ely','#abcdee',now,true,'black-cat');
- assert.equal(gm.starterWeaponId,STARTER_LOADOUT.weapon);assert.equal(gm.equipment.weapon,STARTER_LOADOUT.weapon);
+ const p=ensureProfile(w,'legacy','Visitor','#abcdee',now);
+ assert.equal(p.starterWeaponId,STARTER_LOADOUT.weapon);
+ ensureProfile(w,'legacy','Visitor','#abcdee',now+1,false,true);
+ assert.equal(p.starterChoicePending,false);assert.deepEqual(p.inventory,[STARTER_LOADOUT.weapon]);
+ const gm=ensureProfile(w,'gm','Ely','#abcdee',now,true,true);
+ assert.equal(gm.starterWeaponId,STARTER_LOADOUT.weapon);assert.equal(gm.starterChoicePending,false);
+ const pending=ensureProfile(w,'retired','Visitor','#abcdee',now,false,true);
+ w.delistedShopItems={'black-cat':now};
+ assert.ok(applyAction(w,actor('retired'),{action:'choose-starter',itemId:'black-cat'},{now}).error);assert.deepEqual(pending.inventory,[]);
 });
-test('both entry routes expose the same catalog choices and Worker rejects unavailable choices',()=>{
+test('picker appears only after world entry and uses canonical descriptions and shared PNGs',()=>{
  const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
- const html=read('index.html'),ui=read('src/ui.js'),network=read('src/network.js'),worker=read('cloudflare/worker.js');
- for(const id of ['guest-starter-weapon','player-starter-weapon'])assert.ok(html.includes('id="'+id+'"'));
- assert.match(ui,/STARTER_WEAPON_CHOICES.map/);assert.match(ui,/starterWindow.hidden=existing/);
- assert.match(network,/starterWeaponChoiceV360!==true/);
- assert.match(worker,/!existing&&!admin\?body.starterWeaponId/);
- assert.match(worker,/!isStarterWeaponChoice\(starterChoice\)\|\|isDelisted\(world,starterChoice\)/);
+ const html=read('index.html'),main=read('src/main.js'),picker=read('src/starter-weapon-window.js'),worker=read('cloudflare/worker.js');
+ assert.ok(html.includes('id="starter-weapon-dialog"'));assert.doesNotMatch(html,/id="(?:guest|player)-starter-weapon"/);
+ assert.match(main,/roomSceneReady=true;starterWindow.sync\(\)/);
+ assert.match(picker,/itemPreviewUrl\(item\)/);assert.match(picker,/explainWeapon\(effective\)/);
+ assert.match(worker,/!existing&&!admin&&body.chooseStarterAfterEntry===true/);
 });
