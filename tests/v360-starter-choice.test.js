@@ -46,3 +46,12 @@ test('picker appears only after world entry and uses canonical descriptions and 
  assert.match(picker,/itemPreviewUrl\(item\)/);assert.match(picker,/explainWeapon\(effective\)/);
  assert.match(worker,/!existing&&!admin&&body.chooseStarterAfterEntry===true/);
 });
+
+test('starter modal shares Collect static Zalgo strips with no separate render loop',()=>{
+ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+ const modal=read('index.html').split('id="starter-weapon-dialog"')[1].split('</dialog>')[0];
+ for(const side of ['top','right','bottom','left'])assert.ok(modal.includes('collect-zalgo-'+side));
+ const css=read('wanted-list.css');assert.ok(css.includes('#starter-weapon-dialog .collect-zalgo'));assert.ok(css.includes('collect-zalgo-h.svg'));assert.ok(css.includes('collect-zalgo-v.svg'));
+ assert.ok(read('fidelity-ui.css').includes('#starter-weapon-dialog:not([open]) .collect-zalgo{display:none}'));
+ assert.doesNotMatch(read('src/starter-weapon-window.js'),/requestAnimationFrame|setInterval|mountWantedFrame/);
+});
