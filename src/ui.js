@@ -66,7 +66,7 @@ export class TempleUI extends EventTarget{
     this.entry=$('entry');this.form=$('entry-form');this.hud=$('hud');this.panel=$('panel');this.content=$('panel-content');this.buildFloat=new FloatingGmEditorPanel(this.panel,{force:true,storageKey:'temple-build-floating-v1'});this.buildTab='upload';
     for(const window of this.entry.querySelectorAll('[data-starter-window]')){
       const select=window.querySelector('select');
-      select.replaceChildren(...STARTER_WEAPON_CHOICES.map(choice=>new Option(choice.label+' — '+choice.description,choice.id)));
+      select.replaceChildren(...STARTER_WEAPON_CHOICES.map((choice,i)=>new Option(choice.label+' — '+choice.description,choice.id,i===0,i===0)));
     }
     bindBagDrag(this);this.chatLayout=bindChatLayout();this.operationPrompts=new OperationPromptLayout(this);this.controlLayout=new ControlLayout(this);addEventListener('resize',()=>{this.scheduleRosterLayout();this.layoutArtworkPrompt();});
     this.bind();
