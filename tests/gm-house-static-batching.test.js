@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGmHouseMesh,disposeGmHouseMesh} from '../src/build-style.js';
-import {GM_HOUSE_DEFAULT} from '../src/shared/arena.js';
+import {GM_HOUSE_DEFAULT,gmHouseBlocked} from '../src/shared/arena.js';
 
 const withoutSigns={...GM_HOUSE_DEFAULT,signs:0,bladeCount:0,roofCount:0};
 function compareSolid(root,reference){
@@ -59,4 +59,23 @@ test('GM signs remain separately hideable and materials have independent ownersh
   solid.geometry.addEventListener('dispose',()=>disposed++);
   disposeGmHouseMesh(a);released=true;assert.equal(disposed,1);
  }finally{if(!released)disposeGmHouseMesh(a);disposeGmHouseMesh(b);}
+});
+
+test('GM house broad-phase preserves exact rotated collisions',()=>{
+ const original=(structures,x,z,y,margin=.22)=>{
+  for(const s of structures){if(!s.gmHouse||!s.house||s.hp<=0||y<s.position[1]-.2||y>=s.position[1]+s.house.height+.14)continue;
+   const dx=x-s.position[0],dz=z-s.position[2],c=Math.cos(s.rotation||0),q=Math.sin(s.rotation||0);
+   if(Math.abs(dx*c-dz*q)<s.house.width/2+margin&&Math.abs(dx*q+dz*c)<s.house.depth/2+margin)return true;
+  }return false;
+ };
+ let seed=32019;
+ const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+ for(let j=0;j<64;j++){
+  const s={gmHouse:true,hp:j%9?240:0,position:[random()*400-200,random()*5,random()*400-200],rotation:random()*Math.PI*2-Math.PI,house:{width:2+random()*22,depth:2+random()*22,height:2+random()*38}};
+  const structures=[s];
+  for(let i=0;i<256;i++){
+   const x=s.position[0]+random()*64-32,z=s.position[2]+random()*64-32,y=s.position[1]+random()*(s.house.height+1)-.5;
+   for(const margin of [.218,.22,.35])assert.equal(gmHouseBlocked(structures,x,z,y,margin),original(structures,x,z,y,margin));
+  }
+ }
 });
