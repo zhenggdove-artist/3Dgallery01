@@ -212,6 +212,14 @@ export const ECONOMY = Object.freeze({
   buildCosts:Object.freeze({cube:80,bar:110,cylinder:110,wall:80,column:110,platform:170,tree:95,house:240})
 });
 
+// New character choice. The legacy loadout remains the fallback for old
+// clients and historical saves; these IDs are the existing catalog items.
+export const STARTER_WEAPON_CHOICES=Object.freeze([
+ Object.freeze({id:'tide-2',label:'Tide Staff',description:'Water magic'}),
+ Object.freeze({id:'white-cat',label:'White Cat SMG',description:'Rapid fire'}),
+ Object.freeze({id:'black-cat',label:'Black Cat Sniper Rifle',description:'Scope-only precision'})
+]);
+export const isStarterWeaponChoice=id=>STARTER_WEAPON_CHOICES.some(choice=>choice.id===id);
 export const STARTER_LOADOUT = Object.freeze({weapon:'saber-2',head:null,outfit:null,shield:null,wings:null}); // Green uncommon Dawn Starlight saber.
 
 export function weightedChoice(entries,rng=Math.random){
