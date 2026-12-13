@@ -949,3 +949,8 @@ no heart drops, and a monster remaining inside the newly protected art area.
 ### V366 R514
 - V365 local checks and all 1,567 node tests passed. Miniflare stored 2,077 events as 20,770 payload bytes. Three seeded houses in the controlled WebGL scene used four draws including fire and five with ruins. Physical iPhone memory remains unverified.
 - Keep equal-area placement and splayed blades scoped to denseGroundCover (enabled in play). The legacy path retains V207 pixel parity coverage. Use an ordinary starter for the mobile tap receipt test before its independent camera fixture, and version the matched game candidate for V366.
+
+### V367 R515 and V368 R516
+- Legacy V207 meadow pixel parity passed after restoring its moss color in the non-dense path. V367 verified all 52 preview assets (118,866,354 bytes) including layouts and video ranges. The isolated Worker validated auth, one-shot destruction and retry deduplication.
+- Same-location same-yaw seeded history with 100 to 100,000 events stayed at 59 instanced parts in one batch in a controlled test. 100,000 records export as 1,000,004 bytes including GGR1. Different sites and orientations still have a cost.
+- Browser smoke intermittently saw an aborted request for a successful uploaded image. Finish the bounded 206 readback stream at EOF. Retain cancellation on full 200 fallback and keep strict network-error assertions.

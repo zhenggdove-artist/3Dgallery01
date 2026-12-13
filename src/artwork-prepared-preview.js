@@ -28,6 +28,11 @@ export async function readArtworkPrefix(response,length){
    const chunk=next.value.subarray(0,length-offset);
    out.set(chunk,offset);offset+=chunk.length;
   }
+  // A complete bounded verification range may still be waiting for the
+  // stream's final done signal in Chromium. Never drain a full-file 200.
+  if(!done&&response.status===206&&response.headers.get('Content-Length')===String(length)){
+   done=(await reader.read()).done;
+  }
   return out.subarray(0,offset);
  }finally{
   if(!done){try{await reader.cancel();}catch{}}
