@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import {createInitialWorld,ensureProfile,applyAction,canPlaceStuff} from '../src/shared/temple-rules.js';
 import {CITY_LOTS} from '../src/shared/city-layout.js';
-import {grassPositions,MEADOW_COUNTS} from '../src/grass-field.js';
+import {GrassField,grassPositions,MEADOW_COUNTS} from '../src/grass-field.js';
 import {batchGeometry} from '../src/outer-city.js';
 import {houseTileTexture} from '../src/build-style.js';
 globalThis.matchMedia??=()=>({matches:false});
@@ -64,4 +64,22 @@ test('One-metre cells with no roots decline at equal inner meadow budgets',()=>{
   const before=holes(false),after=holes(true);
   console.log('meadow',n,before,after);assert.ok(after.empty<before.empty*.65);
  }
+});
+
+test('Dense ground uses one draw, preserves both layers and separate medium quality settings',()=>{
+ const scene=new T.Scene(),field=new GrassField(scene,{mobile:true,denseGroundCover:true});
+ try{
+  const {canopy}=field,g=canopy.geometry;
+  assert.equal(g.index.count,3*(128+384));
+  assert.equal(g.attributes.position.count,130+386);
+  assert.deepEqual(Object.keys(g.attributes),['position']);
+  assert.equal(g.attributes.position.getZ(0),0);
+  assert.ok(Math.abs(g.attributes.position.getZ(130)-.001)<1e-8);
+  field.setSceneQuality({innerGrass:true,outerGrass:false,flowers:false});
+  canopy.onBeforeRender();
+  const u=canopy.material.uniforms;
+  assert.equal(u.uGroundCoverBias.value,field.groundCoverBias);
+  assert.equal(u.uOuterCover.value.x,field.originalGroundCoverBias);
+ }finally{field.dispose();}
+ assert.equal(scene.children.length,0);
 });
