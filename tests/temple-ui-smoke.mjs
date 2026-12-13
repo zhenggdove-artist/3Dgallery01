@@ -57,6 +57,9 @@ try{
  await page.locator('#guest-form').waitFor({state:'visible'});
  await page.locator('#guest-name').fill('CIBrowser');
  await page.locator('#guest-enter').click();
+ await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click({timeout:180000});
+ await page.locator('#starter-weapon-confirm').click();
+ await page.locator('#starter-weapon-dialog').waitFor({state:'hidden',timeout:30000});
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>window.templeTest?.controller()&&JSON.parse(window.render_game_to_text()).connected);
  // Startup must initialize the actual live scene buffers before entry.
@@ -274,7 +277,7 @@ try{
  await page.locator('[data-category="weapons"]').click();
  assert.equal(await page.locator('[data-category="weapons"]').getAttribute('aria-pressed'),'true');
  for(const type of ['near','mid','far'])assert.equal(await page.locator('[data-category="'+type+'"]').count(),0,'Returning to Weapons must not expose '+type);
- assert.ok(await page.locator('#bag-items [data-bag-item="saber-2"]').count()>0,'The current green starter saber must appear in Weapons');
+ assert.ok(await page.locator('#bag-items [data-bag-item="tide-2"]').count()>0,'The selected green Tide staff must appear in Weapons');
  await page.screenshot({path:output+'/weapons.png'});
  await page.locator('#panel-close').click();
  // Browser geometry regression: blue-heart shield stat never overlaps HP, wallet or LV.

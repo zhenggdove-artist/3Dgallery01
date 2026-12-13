@@ -86,6 +86,7 @@ try{
    assert.equal(joins.length,1,'existing GM/player must join after explicit Google selection');
    assert.equal(joins[0].body.name,'ExistingGMProfile');
    assert.equal(joins[0].body.color,'#b58bb5');
+   assert.equal(joins[0].body.starterWeaponId,undefined,'returning accounts never request starter grants');
    await page.evaluate(()=>{
     const ui=templeTest.ui;
     ui.setSelf({...ui.self,profile:{...ui.self.profile,admin:true}});
@@ -114,11 +115,27 @@ try{
     'A stale guest form cannot downgrade a verified Google login');
    assert.equal(joins.length,0,'new profile must wait for explicit name and submit');
    await page.locator('#player-name').fill('NewGoogleCharacter');
+   assert.equal(await page.locator('#starter-weapon-dialog').isVisible(),false);
    await page.locator('#entry-form').evaluate(form=>form.requestSubmit());
    await page.waitForFunction(()=>window.render_game_to_text&&JSON.parse(window.render_game_to_text()).mode==='play',
     null,{timeout:30000});
    assert.equal(joins.length,1);
    assert.equal(joins[0].body.name,'NewGoogleCharacter');
+   assert.equal(joins[0].body.chooseStarterAfterEntry,true);
+   const picker=page.locator('#starter-weapon-dialog');
+   await picker.waitFor({state:'visible'});
+   assert.equal(await picker.locator('[data-starter-weapon]').count(),3);
+   assert.equal(await picker.locator('.collect-zalgo i').count(),4);
+   const zalgo=await picker.locator('.collect-zalgo-top').evaluate(node=>({name:getComputedStyle(node,'::before').animationName,image:getComputedStyle(node,'::before').backgroundImage,pointer:getComputedStyle(node.parentElement).pointerEvents}));
+   assert.equal(zalgo.name,'collect-zalgo-x');assert.ok(zalgo.image.includes('collect-zalgo-h.svg'));assert.equal(zalgo.pointer,'none');
+   await page.waitForFunction(()=>[...document.querySelectorAll('#starter-weapon-options img')].every(i=>i.complete&&i.naturalWidth>0));
+   assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),0);
+   assert.equal(await page.evaluate(()=>templeTest.controller().enabled),false);
+   await picker.locator('[data-starter-weapon="black-cat"]').click();
+   await picker.locator('#starter-weapon-confirm').click();
+   await picker.waitFor({state:'hidden'});
+   assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.equipment.weapon),'black-cat');
+   assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),1);
   }
   assert.equal(profiles.length,1,'Google token must be verified by profile endpoint exactly once');
   assert.equal(profiles[0],'Bearer ci-firebase-token');

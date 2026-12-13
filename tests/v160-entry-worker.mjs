@@ -11,6 +11,16 @@ try{
  const initial=await checked(call('/api/entry-settings'));assert.equal(initial.loadingOpacity,100);assert.equal(initial.loginOpacity,100);
  const gm=await checked(call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only'}));assert.equal(gm.self.profile.admin,true);
  const guest=await checked(call('/api/join',{mode:'guest',name:'Visitor',color:'#abcdee'}));assert.equal(guest.self.profile.admin,false);
+ for(const itemId of ['tide-2','white-cat','black-cat']){
+  const joined=await checked(call('/api/join',{mode:'guest',name:'Starter',color:'#abcdee',chooseStarterAfterEntry:true}));
+  assert.equal(joined.world.profile.starterChoicePending,true);assert.deepEqual(joined.world.profile.inventory,[]);
+  const act=(itemId)=>call('/api/action',{action:'choose-starter',itemId,requestId:crypto.randomUUID()},joined.token);
+  assert.equal((await act('saber-5')).status,400);
+  const chosen=await checked(act(itemId)),p=chosen.world.profile;
+  assert.equal(p.starterChoicePending,false);assert.equal(p.starterWeaponId,itemId);assert.equal(p.equipment.weapon,itemId);assert.deepEqual(p.inventory,[itemId]);
+  const retry=await checked(act(itemId));assert.deepEqual(retry.world.profile.inventory,[itemId]);
+  assert.equal((await act(itemId==='black-cat'?'tide-2':'black-cat')).status,400);
+ }
  const patch={guide:'中文操作說明\n<純文字>',guideEn:'New instructions\n<plain text>',loadingSize:{desktop:{width:620,height:210},mobile:{width:280,height:0}},loadingOpacity:52,loginOpacity:76};
  assert.equal((await call('/api/gm/entry-settings',patch)).status,401);
  assert.equal((await call('/api/gm/entry-settings',patch,guest.token)).status,403);
