@@ -51,6 +51,8 @@ try{
    assert.match(await page.locator('#entry-version').textContent(),candidate?/V360\b/:/V305\b/,'test must boot the intended real release');
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' ready');
    await page.evaluate(({rows,layouts})=>{const a=templeTest.arena,load=a.loadCustomArtworks.bind(a);a.loadCustomArtworks=(records,base,options)=>load([...(records||[]).filter(r=>!r.id.startsWith('v306-ci-root-')),...rows],base,{...options,layouts:{...(options?.layouts||a.world?.artworkLayout||{}),...layouts}});},{rows:fixtures,layouts:fixtureLayouts});
+   // Compare the same historical starter loadout on both releases. The new picker is tested in the separate entry smoke.
+   await context.route('**/api/join',route=>{if(route.request().method()!=='POST')return route.continue();const body=JSON.parse(route.request().postData());delete body.chooseStarterAfterEntry;return route.continue({postData:JSON.stringify(body)});});
    const name='JPEGCI'+(++sequence);await page.locator('#guest-form').waitFor({state:'visible',timeout:30000});await page.locator('#guest-name').fill(name);await page.locator('#guest-enter').click();
    await page.waitForFunction(()=>templeTest.controller()?.enabled&&window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&JSON.parse(window.render_game_to_text()).connected&&JSON.parse(window.render_game_to_text()).mode==='play',null,{timeout:180000});
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' entered');
