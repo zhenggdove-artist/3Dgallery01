@@ -18,6 +18,9 @@ try{
  // Current boot contract: all 13 built-in artworks are prepared before READY.
  assert.deepEqual(await gallery(),[13,0],'READY missing prepared built-in gallery');
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'IdleCI',color:'#43b59a',backendUrl:'http://127.0.0.1:8787'}));
+ await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click({timeout:180000});
+ await page.locator('#starter-weapon-confirm').click();
+ await page.locator('#starter-weapon-dialog').waitFor({state:'hidden',timeout:30000});
  await page.waitForFunction(()=>window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&templeTest.controller()?.enabled,null,{timeout:180000});
  assert.deepEqual(await gallery(),[13,0],'room missing gallery at first frame');
  const first=await snapshot('first-world-frame');await wait(90000);const last=await snapshot('room-90s');
