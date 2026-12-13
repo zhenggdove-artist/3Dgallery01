@@ -87,6 +87,10 @@ try{
    assert.equal(joins[0].body.name,'ExistingGMProfile');
    assert.equal(joins[0].body.color,'#b58bb5');
    assert.equal(joins[0].body.starterWeaponId,undefined,'returning accounts never request starter grants');
+   // The mocked Firebase profile is backed by a fresh local Worker identity.
+   await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click();
+   await page.locator('#starter-weapon-confirm').click();
+   await page.locator('#starter-weapon-dialog').waitFor({state:'hidden'});
    await page.evaluate(()=>{
     const ui=templeTest.ui;
     ui.setSelf({...ui.self,profile:{...ui.self.profile,admin:true}});
