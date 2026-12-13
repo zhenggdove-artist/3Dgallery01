@@ -29,7 +29,7 @@ export class TempleNetwork extends EventTarget{
     this.ensureConfigured();
     const health=await this.request('/health',{auth:false,timeoutMs:6000});
     if(health?.service==='Temple'&&(health.features?.wearableCatalog!==SHOP_CATALOG_REVISION||health.cityLayoutSignature!==CITY_LAYOUT_SIGNATURE))throw Error('Temple server is updating. Client/server city and shop versions must match.');
-    if(health?.service==='Temple'&&health.features?.starterWeaponChoiceV360!==true)throw Error('Starter selection is updating on the server. Retry your connection.');
+    if(health?.service==='Temple'&&health.features?.starterWeaponChoiceV361!==true)throw Error('Starter selection is updating on the server. Retry your connection.');
     if(mode==='guest'&&firebaseIdToken)throw Error('Cannot use guest mode after Google authentication');
     if(this.config.preview){
       if(new URL(this.base).origin!==location.origin)throw Error('Preview backend origin mismatch');

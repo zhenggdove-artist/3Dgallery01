@@ -21,6 +21,11 @@ try{
   const retry=await checked(act(itemId));assert.deepEqual(retry.world.profile.inventory,[itemId]);
   assert.equal((await act(itemId==='black-cat'?'tide-2':'black-cat')).status,400);
  }
+ const gmChoice=await checked(call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only',chooseStarterAfterEntry:true}));
+ assert.equal(gmChoice.world.profile.starterChoicePending,true);
+ const gmBefore=gmChoice.world.profile.inventoryInstances.map(x=>x.uid);
+ const gmSelected=await checked(call('/api/action',{action:'choose-starter',itemId:'black-cat',requestId:crypto.randomUUID()},gmChoice.token));
+ assert.deepEqual(gmSelected.world.profile.inventoryInstances.map(x=>x.uid),gmBefore);
  const patch={guide:'中文操作說明\n<純文字>',guideEn:'New instructions\n<plain text>',loadingSize:{desktop:{width:620,height:210},mobile:{width:280,height:0}},loadingOpacity:52,loginOpacity:76};
  assert.equal((await call('/api/gm/entry-settings',patch)).status,401);
  assert.equal((await call('/api/gm/entry-settings',patch,guest.token)).status,403);

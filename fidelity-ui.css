@@ -1396,3 +1396,5 @@ body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 #starter-weapon-dialog #starter-weapon-confirm:disabled{color:#777}
 #starter-weapon-dialog #starter-weapon-error{color:#900;margin:5px 0}
 @media(max-width:420px){#starter-weapon-dialog .starter-option{grid-template-columns:62px minmax(0,1fr);padding:6px;gap:8px}#starter-weapon-dialog .starter-option img{width:62px;height:62px}}
+
+#starter-weapon-dialog .starter-keep{display:block;text-align:center}
