@@ -307,13 +307,6 @@
         <label for="guest-color">Outfit Color
           <input id="guest-color" type="color" value="#43b59a" aria-label="Guest outfit color">
         </label>
-        <section class="starter-weapon-window" data-starter-window aria-label="Choose starter weapon">
-          <div class="temple-win98-titlebar"><strong>Choose Your Starter Weapon</strong></div>
-          <div class="starter-weapon-body"><label for="guest-starter-weapon">Select one weapon</label>
-            <select id="guest-starter-weapon" name="starterWeaponId" size="3" required></select>
-            <small>One weapon is granted when you create your character.</small>
-          </div>
-        </section>
         <button id="guest-enter" type="submit">Enter as Guest</button>
         <p id="guest-error" role="alert"></p>
         <p class="temple-guest-notice" lang="zh-Hant">訪客無須 Google 帳號即可遊玩，但無法恢復角色進度。</p>
@@ -326,13 +319,6 @@
         <label for="clothing-color">Outfit Color
           <input id="clothing-color" type="color" value="#43b59a" aria-label="Outfit color">
         </label>
-        <section class="starter-weapon-window" data-starter-window aria-label="Choose starter weapon">
-          <div class="temple-win98-titlebar"><strong>Choose Your Starter Weapon</strong></div>
-          <div class="starter-weapon-body"><label for="player-starter-weapon">Select one weapon</label>
-            <select id="player-starter-weapon" name="starterWeaponId" size="3" required></select>
-            <small>One weapon is granted when you create your character.</small>
-          </div>
-        </section>
         <button id="enter-button" type="submit">Create & Enter</button>
         <p id="entry-error" role="alert"></p>
       </form>
@@ -341,6 +327,15 @@
     <span id="entry-version" aria-label="Game version V360" style="position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));font:12px/1 monospace;color:#fff;background:none;border:0;box-shadow:none;padding:0;pointer-events:none;z-index:2">GGTEMPLE V360</span>
   </main>
 
+  <dialog id="starter-weapon-dialog" aria-labelledby="starter-weapon-title" lang="en">
+    <header class="starter-titlebar"><strong id="starter-weapon-title">GGTEMPLE — Choose Your Starter Weapon</strong></header>
+    <div class="starter-window-body">
+      <p>Select one weapon to begin. Your choice is permanent for this character.</p>
+      <div id="starter-weapon-options" role="group" aria-label="Starter weapons"></div>
+      <p id="starter-weapon-error" role="alert"></p>
+      <button id="starter-weapon-confirm" type="button" disabled>CONFIRM WEAPON</button>
+    </div>
+  </dialog>
   <section id="hud" hidden>
     <button id="gm-help" hidden aria-label="GM editing shortcuts">!</button>
     <button id="gm-spectator-test-exit" type="button" hidden>END SPECTATOR TEST · RETURN TO GM</button>
