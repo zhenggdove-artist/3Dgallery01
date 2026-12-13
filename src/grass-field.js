@@ -7,7 +7,7 @@ import {TERRAIN_DEFAULTS,terrainStyle,terrainColorDelta} from './shared/terrain-
 
 // Instanced GPU vegetation; shared wind and player positions, no per-plant objects.
 // All meshes and wind/trample rules are generated in JS; no external assets.
-export function grassPositions(count=97500,seed=17331,inner=11,outer=CITY_INNER_RADIUS-2,stratified=true){
+export function grassPositions(count=97500,seed=17331,inner=11,outer=CITY_INNER_RADIUS-2,stratified=false){
  const points=new Float32Array(count*2),heights=new Float32Array(count),angles=new Float32Array(count),phases=new Float32Array(count),shades=new Float32Array(count);
  let state=seed>>>0;const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
  // Equal-area cells in independently rotated annuli. Keep the same six
@@ -35,12 +35,12 @@ export function grassPositions(count=97500,seed=17331,inner=11,outer=CITY_INNER_
  return {points,heights,angles,phases,shades};
 }
 // Tapered, curved leaves with staggered crowns and distinct blade silhouettes.
-function bladeGeometry({segments=3,blades=4}={}){
+function bladeGeometry({segments=3,blades=4,dense=false}={}){
  const positions=[],indices=[],uvs=[],coarse=[];
  for(let j=0;j<blades;j++){
   const phi=j*2.39996,cs=Math.cos(phi),sn=Math.sin(phi);
-  const lean=.15+.22*(.5+.5*Math.sin(j*4.17)),yScale=[.52,.79,1.05,.66][j%4];
-  const spread=.115+.068*(j%3);
+  const lean=(dense ? .15 : .19)+(dense ? .22 : .23)*(.5+.5*Math.sin(j*4.17)),yScale=[.52,.79,1.05,.66][j%4];
+  const spread=dense ? .115+.068*(j%3) : .06+.07*(j%3);
   const base=positions.length/3;
   if(segments===3){const mid=base+4;coarse.push(base,base+1,mid,base+1,mid+1,mid,mid,mid+1,base+6);}
   else if(segments===2)coarse.push(base,base+1,base+4);
@@ -503,7 +503,7 @@ export class GrassField{
   this.count=count??(mobile?MEADOW_COUNTS.mobile:MEADOW_COUNTS.desktop);
   this.distantMeadow=distantMeadow;this.denseGroundCover=denseGroundCover;
   this.meadowFade={value:new THREE.Vector2()};
-  const geo=bladeGeometry(),seed=grassPositions(this.count);
+  const geo=bladeGeometry({dense:denseGroundCover}),seed=grassPositions(this.count,17331,11,CITY_INNER_RADIUS-2,denseGroundCover);
   this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner,groupedMeadow);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,
@@ -515,8 +515,8 @@ export class GrassField{
   // backed by an unbroken green canopy, so the sandy ground never leaks out.
   // Instanced GPU rendering keeps all 432 collision buildings intact.
   this.outerCount=mobile?MEADOW_COUNTS.outerMobile:MEADOW_COUNTS.outerDesktop;
-  const cityGeo=bladeGeometry({segments:2,blades:3}),city=grassPositions(this.outerCount,73917,
-   CITY_INNER_RADIUS-.5,CITY_OUTER_RADIUS+.5);
+  const cityGeo=bladeGeometry({segments:2,blades:3,dense:denseGroundCover}),city=grassPositions(this.outerCount,73917,
+   CITY_INNER_RADIUS-.5,CITY_OUTER_RADIUS+.5,denseGroundCover);
   this.outerVisibility=new GrassVisibility(cityGeo,city,this.outerCount,lod,stable,groupedMeadow);
   this.outerMesh=new THREE.Mesh(cityGeo,material);
   this.outerMesh.name='Dense living wind-blown city grass - full ruined district';
