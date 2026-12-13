@@ -25,7 +25,7 @@ import {applyStatus,tickStatus,effectActive,applyElementalHit} from './combat-st
 import {playerStats,refreshStats,refreshMana,manaCapacity,ultimateManaCost,levelXpRequired} from './player-stats.js';
 import {fuseOriginal,equippedItem} from './fusion-adapter.js';
 import {fuseTemple} from './temple-fusion.js';
-import {ensureFusionIdentity,ensureWeaponAffixes,appendInventoryInstance,appendInventoryInstances,removeInventoryInstance,selectEquipmentInstance,swapInventoryInstances,removeInventoryInstances} from './fusion-instances.js';
+import {ensureFusionIdentity,ensureWeaponAffixes,appendInventoryInstance,appendInventoryInstances,removeInventoryInstance,selectEquipmentInstance,swapInventoryInstances,reorderInventoryInstances,removeInventoryInstances} from './fusion-instances.js';
 import {sniperMaterialStat} from './fusion-balance.js';
 import {advanceIslandEnemy,ISLAND_ENEMIES,ENEMY_HEIGHT,ENEMY_RADIUS} from './island-combat.js';
 import {spawnMonsterPack,spawnGmTestMonster,MONSTER_PACK_SIZE} from './monster-pack.js';
@@ -895,7 +895,11 @@ export function applyAction(world,actor,body,context={}){
          from>=profile.inventory.length||to>=profile.inventory.length)
        return {error:'Invalid inventory slot'};
       if(from===to)return {notice:'Inventory unchanged'};
-      swapInventoryInstances(profile,from,to);
+      if(body.expectedCount!==undefined&&(body.expectedCount!==profile.inventory.length||body.sourceUid!==profile.inventoryInstances?.[from]?.uid||body.targetUid!==profile.inventoryInstances?.[to]?.uid))
+       return {error:'Inventory changed; drag again'};
+      if(body.order!==undefined){
+       if(!reorderInventoryInstances(profile,body.order,from,to))return {error:'Invalid inventory order'};
+      }else swapInventoryInstances(profile,from,to);
       result={inventoryReordered:true,fromIndex:from,toIndex:to};
       break;
      }
