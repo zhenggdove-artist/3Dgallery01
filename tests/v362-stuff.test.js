@@ -17,7 +17,7 @@ for(const [kind,hp,cost] of [['house',220,240],['cube',140,80]])test('Stuff '+ki
  for(const bad of [{position:[0,0,0]},{position:[70,1,0]},{position:[200,0,0]},{surface:'untrusted'},{rotation:Infinity}]){
   assert.ok(put(bad).error);
  }
- assert.ok(put({},[{position:action.position,role:'fighter'}]).error);
+ assert.equal(canPlaceStuff(w,actor.position,action.position,kind,[{position:action.position,role:'fighter'}],0),kind==='house');
  assert.ok(applyAction(w,{...actor,role:'spectator'},action,{now}).error);
  assert.equal(p.wallet,cost);
  const made=put();assert.ok(made.structure,made.error);assert.equal(p.wallet,0);
@@ -30,7 +30,7 @@ for(const [kind,hp,cost] of [['house',220,240],['cube',140,80]])test('Stuff '+ki
  }
  assert.ok(broken);assert.ok(!w.structures.includes(s));assert.ok(put().error);
  const lot=CITY_LOTS[0],pos=[lot.x,0,lot.z];
- assert.equal(canPlaceStuff(w,[lot.x+6,0,lot.z],pos,kind),false);
+ assert.equal(canPlaceStuff(w,[lot.x+6,0,lot.z],pos,kind),kind==='house');
 });
 test('City inserts share the original tile, with no new vertices or paint surfaces',()=>{
  const t=houseTileTexture();assert.equal(t.image.data.byteLength,512*256*4);

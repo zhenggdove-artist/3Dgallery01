@@ -1,3 +1,4 @@
+import {cityRoofHeightAtHp} from './city-layout.js';
 import {ART_DISPLAY_DISCS} from './artwork-discs.js';
 export const ARENA_RADIUS = 244; // Playable outer edge encloses the doubled-surface-area ruined district.
 // Covers every fighter spawn as well as the central writing plant.
@@ -70,11 +71,24 @@ export function stuffPlan(seed){
  return plans[key]={floors,layout,variant,width,height,depth,radius:Math.hypot(width,depth)*.5};
 }
 export function seededHouse(s){return s.stuff&&s.kind==='house'&&validHouseSeed(s.seed);}
-export function gmHouseBlocked(structures,x,z,y,margin=.22){
+export function stuffHeight(s){
+ const plan=stuffPlan(s.seed);
+ return s.hp==null||s.hp>=(s.maxHp||220)?plan.height:cityRoofHeightAtHp(plan,s.hp,s.maxHp||220)-.13;
+}
+export function gmHouseBlocked(structures,x,z,y,margin=.22,fromX,fromZ){
  for(const s of structures||[]){
   const home=s.gmHouse?s.house:seededHouse(s)?stuffPlan(s.seed):null;
   if(!home||s.hp<=0||y<s.position[1]-.2||y>=s.position[1]+home.height+.14)continue;
   const dx=x-s.position[0],dz=z-s.position[2],c=Math.cos(s.rotation||0),q=Math.sin(s.rotation||0);
-  if(Math.abs(dx*c-dz*q)<home.width/2+margin&&Math.abs(dx*q+dz*c)<home.depth/2+margin)return true;
+  if(Math.abs(dx*c-dz*q)>=home.width/2+margin||Math.abs(dx*q+dz*c)>=home.depth/2+margin)continue;
+  if(!s.gmHouse){
+   if(y>=s.position[1]+stuffHeight(s)+.14)continue;
+   // A new house can surround an occupant. Let them exit that same house.
+   if(fromX!=null){
+    const a=fromX-s.position[0],b=fromZ-s.position[2];
+    if(Math.abs(a*c-b*q)<home.width/2+margin&&Math.abs(a*q+b*c)<home.depth/2+margin)continue;
+   }
+  }
+  return true;
  }return false;
 }

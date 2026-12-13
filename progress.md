@@ -954,3 +954,8 @@ no heart drops, and a monster remaining inside the newly protected art area.
 - Legacy V207 meadow pixel parity passed after restoring its moss color in the non-dense path. V367 verified all 52 preview assets (118,866,354 bytes) including layouts and video ranges. The isolated Worker validated auth, one-shot destruction and retry deduplication.
 - Same-location same-yaw seeded history with 100 to 100,000 events stayed at 59 instanced parts in one batch in a controlled test. 100,000 records export as 1,000,004 bytes including GGR1. Different sites and orientations still have a cost.
 - Browser smoke intermittently saw an aborted request for a successful uploaded image. Finish the bounded 206 readback stream at EOF. Retain cancellation on full 200 fallback and keep strict network-error assertions.
+
+### V369 R517
+- Player houses use the street ten-tier clock, four roof corner samples, city support heights, pooled plume and splinter effects. No independent falling shell or individual debris simulation. Archive silhouettes remain nonblocking.
+- Shared placement checks use the yaw of each footprint against WRITE and active built-in/custom exhibit anchors, including moved and scaled work. Empty stands, streets, buildings and other occupants no longer reserve house sites. A player can walk out of a new house.
+- Verified staged collapse in the original batch, occupant exit, placement and archive tests. V368 passed all preview workflows before this follow-up.

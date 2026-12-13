@@ -1,7 +1,7 @@
 import {recordRuin} from './ruin-record.js';
 import {validControlLayout,CONTROL_DEVICES} from './control-layout.js';
 import {normalizeEntrySettings} from './entry-settings.js';
-import {validateGmHouse,gmHouseBlocked,seededHouse,stuffPlan,validHouseSeed} from './arena.js';
+import {validateGmHouse,gmHouseBlocked,seededHouse,stuffPlan,stuffHeight,validHouseSeed} from './arena.js';
 import {isDelisted,reclaimDelisted,retireShopItem,relistShopItem,removeShopAsset} from './shop-retirement.js';
 import {validateDiscPaint} from './disc-paint.js';
 import {applySpacePaint,SPACE_PAINT_ACTIONS,canSpacePaint} from './space-paint.js';
@@ -1609,7 +1609,7 @@ function build(world,profile,actor,body,now,rng,actors){
   if(seeded&&body.seed!==undefined&&!validHouseSeed(body.seed))return {error:'Invalid house seed'};
   const seed=seeded?(body.seed??Math.floor(rng()*1000000000)):undefined;
   const position=stuff&&insideArena(body.position)?body.position.map(n=>+n.toFixed(2)):body.position;
-  if(stuff?!canPlaceStuff(world,actor.position,position,kind,actors,seed):!validBuildPosition(world,actor,position))return {error:'Invalid build position'};
+  if(stuff?!canPlaceStuff(world,actor.position,position,kind,actors,seed,body.rotation??0):!validBuildPosition(world,actor,position))return {error:'Invalid build position'};
   if(!spend(profile,cost,world))return {error:'Not enough coins'};const structure={id:id(),kind,surface:typeof body.surface==='string'?body.surface:null,...(stuff&&body.stuff===true?{stuff:true,variant:0,...(seeded?{seed}:{})}:{variant:Math.floor(rng()*4)}),position:position.map(n=>+n.toFixed(2)),rotation:+(Number(body.rotation)||0).toFixed(3),owner:actor.key,hp:kind==='house'?220:kind==='tree'?90:140,maxHp:kind==='house'?220:kind==='tree'?90:140,createdAt:now};world.structures.push(structure);
   return {notice:`Built ${kind}`,structure};
 }
@@ -1657,21 +1657,49 @@ export function canBuildAt(world,actorPosition,position){
   return true;
 }
 
-// Shared by the placement ghost and the authoritative action. Use the
-// circumradius so a rotated corner cannot bury a sign or trap a player.
-export function canPlaceStuff(world,origin,p,kind,actors,seed){
-  if((kind!=='house'&&kind!=='cube')||!canBuildAt(world,origin,p)||p[1]!==0)return false;
-  const plan=kind==='house'&&validHouseSeed(seed)?stuffPlan(seed):null;
-  const r=plan?plan.radius+.3:kind==='house'?3.55:1.7;
-  if(Math.hypot(p[0],p[2])<SAFE_ZONE.radius+r||Math.hypot(p[0],p[2])>ARENA_RADIUS-r||
-     distance2d(origin,p)<r+.35||cityBlocked(p[0],p[2],0,world.cityDamage,r+.35))return false;
-  for(const s of world.structures||[])if(distance2d(s.position,p)<r+structureRadius(s))return false;
-  for(const a of actors||[])if(a.role!=='spectator'&&a.position&&distance2d(a.position,p)<r+.35)return false;
-  for(const a of world.customArtworks||[]){
-    const q=world.artworkLayout?.[a.id]?.position||a.position;
-    if(q&&q[1]<(plan?Math.max(6,plan.height+1):6)&&distance2d(q,p)<r+1)return false;
-  }
-  return true;
+// A building site is a rotated rectangle, not the old street/stand buffer.
+// Only test the saved exhibit anchors. Empty platforms carry no reservation.
+function houseSiteFree(world,p,seed,rotation){
+ const plan=validHouseSeed(seed)?stuffPlan(seed):null;
+ const w=(plan?.width??5)/2,d=(plan?.depth??4)/2;
+ const c=Math.cos(rotation),s=Math.sin(rotation);
+ function overlaps(x,z,r){
+  const dx=x-p[0],dz=z-p[2];
+  if(Math.abs(dx)>w+d+r||Math.abs(dz)>w+d+r)return false;
+  const u=Math.max(0,Math.abs(dx*c-dz*s)-w),v=Math.max(0,Math.abs(dx*s+dz*c)-d);
+  return u*u+v*v<r*r;
+ }
+ if(overlaps(SAFE_ZONE.x,SAFE_ZONE.z,SAFE_ZONE.radius))return false;
+ function occupied(a){
+  if(world.removedArtworkIds?.includes(a.id))return false;
+  const layout=world.artworkLayout?.[a.id],q=layout?.position||a.artPosition||a.position;
+  if(!q)return false;
+  const scale=layout?.scale,aspect=a.width>0&&a.height>0?a.width/a.height:1;
+  // Normalized models and player artwork are 3 m at unit scale. Reserve
+  // their ground projection even when the artwork is mounted above eye level.
+  const r=1.5*Math.max((scale?.[0]??1)*aspect,scale?.[2]??1);
+  return overlaps(q[0],q[2],r);
+ }
+ for(const a of PLATFORMS)if(occupied(a))return false;
+ for(const a of world.customArtworks||[])if(occupied(a))return false;
+ return true;
+}
+export function canPlaceStuff(world,origin,p,kind,actors,seed,rotation=0){
+ if(kind==='house'){
+  if(!insideArena(p)||p[1]!==0||distance2d(origin,p)>12||!Number.isFinite(rotation))return false;
+  return houseSiteFree(world,p,seed,+rotation.toFixed(3));
+ }
+ if(kind!=='cube'||!canBuildAt(world,origin,p)||p[1]!==0)return false;
+ const r=1.7;
+ if(Math.hypot(p[0],p[2])<SAFE_ZONE.radius+r||Math.hypot(p[0],p[2])>ARENA_RADIUS-r||
+    distance2d(origin,p)<r+.35||cityBlocked(p[0],p[2],0,world.cityDamage,r+.35))return false;
+ for(const s of world.structures||[])if(distance2d(s.position,p)<r+structureRadius(s))return false;
+ for(const a of actors||[])if(a.role!=='spectator'&&a.position&&distance2d(a.position,p)<r+.35)return false;
+ for(const a of world.customArtworks||[]){
+  const q=world.artworkLayout?.[a.id]?.position||a.position;
+  if(q&&q[1]<6&&distance2d(q,p)<r+1)return false;
+ }
+ return true;
 }
 function validBuildPosition(world,actor,position){return canBuildAt(world,actor.position,position);}
 
@@ -1978,7 +2006,7 @@ export function structureSignHits(world,origin,direction,range,area,damage,now,d
  return hits;
 }
 function structureRadius(structure){if(seededHouse(structure))return stuffPlan(structure.seed).radius;if(structure.gmHouse)return Math.hypot(structure.house.width,structure.house.depth)/2;return structure.kind==='house'?3.4:structure.kind==='tree'?1.4:['wall','bar'].includes(structure.kind)?3.3:1.7;}
-function structureHeight(structure){if(seededHouse(structure))return stuffPlan(structure.seed).height;if(structure.gmHouse)return structure.house.height;return structure.kind==='house'?3.8:structure.kind==='tree'?4:structure.kind==='column'?4:structure.kind==='platform'?.7:2;}
+function structureHeight(structure){if(seededHouse(structure))return stuffHeight(structure);if(structure.gmHouse)return structure.house.height;return structure.kind==='house'?3.8:structure.kind==='tree'?4:structure.kind==='column'?4:structure.kind==='platform'?.7:2;}
 function structureEvent(structure,now){return {id:structure.id,...(structure.stuff?{stuff:true,ruined:structure.hp<=0,...(seededHouse(structure)?{seed:structure.seed}:{})}:{}),kind:structure.kind,variant:structure.variant||0,position:[...structure.position],rotation:structure.rotation||0,surface:structure.surface||null,time:now};}
 // The Worker owns every city's health and four independent component pools.
 const CITY_PART_HEALTH=Object.freeze({windows:36,pillars:74,sheets:48,sign:SIGN_HP,masonry:105});
@@ -2014,7 +2042,7 @@ const destructibleStructure=s=>s.hp>0&&(s.owner!=='temple'||s.kind==='house');
 const returningStructureWeapon=w=>w.id==='giraffe'||w.family==='wave';
 function structureBoxes(s){
  const plan=seededHouse(s)?stuffPlan(s.seed):s.gmHouse?s.house:null;
- const dims=plan?[plan.width,plan.height,plan.depth]:
+ const dims=plan?[plan.width,seededHouse(s)?stuffHeight(s):plan.height,plan.depth]:
   ({house:[5,3.8,4],cube:[2,2,2],bar:[6,2,2],wall:[5,2.5,.45],column:[1.4,4,1.4],platform:[4,.7,4],tree:[2.8,4,2.8],cylinder:[2,2,2]}[s.kind]||[2,2,2]);
  return [{x:s.position[0],z:s.position[2],bottom:s.position[1],top:s.position[1]+dims[1],w:dims[0],d:dims[2],yaw:s.rotation||0}];
 }

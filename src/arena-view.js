@@ -42,7 +42,7 @@ import {ARTWORK_DISCS,discGroundHeight} from './shared/artwork-discs.js';
 import {samplePanBlastPosition} from './shared/pan-blast-flight.js';
 import {gmHouseBlocked,seededHouse,stuffPlan} from './shared/arena.js';
 import {spacePaintMoveFraction,spacePaintFloor} from './shared/space-paint-collision.js';
-import {stuffBatch,fallParts} from './stuff-house.js';
+import {stuffBatch,syncHomeTiers} from './stuff-house.js';
 import {originalBuildSizes,buildGeometry,buildMaterial,facadeMaterial,facadeBox,createGmHouseMesh,disposeGmHouseMesh,retireUnusedBuildTextures,buildTextureCount} from './build-style.js';
 import {inPlaceLocomotion} from './locomotion-clips.js';
 import {updateStructureInstanceBases,animateStructureInstanceHits} from './structure-instance-visuals.js';
@@ -53,9 +53,9 @@ const EMPTY_CITY_DAMAGE=Object.freeze({}),EMPTY_PLANTS=Object.freeze([]),STATIC_
 const DEFAULT_PICKUP_REACH=Object.freeze(artworkPickupReach(null));
 const BUILD_COLLISION_DIMS=Object.freeze({cube:[2,2,2],bar:[6,2,2],cylinder:[2,2,2],wall:[5,2.5,.45],column:[1.4,4,1.4],platform:[4,.7,4],house:[5,3.8,4],tree:[1.2,4,1.2]});
 const BUILD_COLLISION_FALLBACK=Object.freeze([2,2,2]),BUILD_COLLISION_RADIUS=3+.35;
-export function localBuildBlocked(structures,x,z,y){
+export function localBuildBlocked(structures,x,z,y,fromX,fromZ){
  // GM houses use their own rotated, variable-width predicate first.
- if(gmHouseBlocked(structures,x,z,y,.35))return true;
+ if(gmHouseBlocked(structures,x,z,y,.35,fromX,fromZ))return true;
  // Maximum authored half-width is 3m (bar); use the existing conservative
  // cell query, then the original strict axis and height checks unchanged.
  for(const s of nearbySnapshotRows(structures,x,z,BUILD_COLLISION_RADIUS)){
@@ -289,6 +289,11 @@ export class TempleArena{
     const [x,y,z]=home.position,angle=home.rotation||0;
     const reach=seededHouse(home)?stuffPlan(home.seed).depth/2:1.95;
     position=[x+Math.sin(angle)*reach,y+.56,z+Math.cos(angle)*reach];
+    const lot=this.stuffMesh?.userData.homes.get(home.id);
+    if(lot&&this.outerCity?.splinters){
+     this.outerCity.splinters.burst(lot,lot.tier,position,hashText(event.id),touch?3:6);
+     return;
+    }
    }
    this.showStructureBreak({...event,position,id:'chips-'+event.id,minor:!event.partDestroyed});
   }
@@ -309,6 +314,14 @@ export class TempleArena{
     if(!event?.position||this.destroyedEffects.has(event.id))return;
     this.destroyedEffects.add(event.id);
     if(this.destroyedEffects.size>80)this.destroyedEffects.delete(this.destroyedEffects.values().next().value);
+    if(event.stuff&&event.kind==='house'){
+     if(event.ruined){
+      this.outerCity?.fireField?.finalHome?.(event);
+      const lot=this.stuffMesh?.userData.homes.get(event.id);
+      if(lot&&lot.tier<10)this.outerCity?.beginCollapse?.(lot,lot.tier,10,event);
+     }
+     return;
+    }
     const count=event.minor?(touch?3:6):(touch?12:24),geometry=event.kind==='house-sign'?new THREE.BoxGeometry(.21,.28,.08):new THREE.BoxGeometry(.34,.28,.32);
     const material=new THREE.MeshStandardMaterial({color:event.kind==='house-sign'?event.signColor||'#964b42':event.kind==='tree'?'#536344':'#777064',roughness:.9,transparent:true});
     const mesh=new THREE.InstancedMesh(geometry,material,count),random=seededRandom(hashText(event.id)),pieces=[];
@@ -325,12 +338,7 @@ export class TempleArena{
     if(this.collapsingShells.length>=12)disposeVisual(this.collapsingShells.shift());
     const shell=new THREE.Group(),base=buildMaterial(event.surface||null);
     shell.name='Collapsing '+(event.kind||'structure');
-    if(event.stuff&&event.kind==='house'){
-      if(event.ruined)this.outerCity?.fireField?.finalHome?.(event);
-      const pieces=stuffBatch([{...event,position:[0,0,0],rotation:0}],hashText);
-      pieces.material.transparent=true;pieces.frustumCulled=false;fallParts(pieces,0);
-      shell.userData.fallingHouse=true;shell.add(pieces);
-    }else for(const part of previewMeshes(event.kind,base,!!event.stuff)){
+    for(const part of previewMeshes(event.kind,base,!!event.stuff)){
       part.material.transparent=true;
       part.material.depthWrite=false;
       shell.add(part);
@@ -646,11 +654,26 @@ export class TempleArena{
   syncStructures(){
    const revision=this.world?.revision??-1;
    for(const [id,pending] of this.fastStructureRecords||[])if(pending.revision<=revision)this.fastStructureRecords.delete(id);
-   const structures=(this.world?.structures||[]).map(s=>this.fastStructureRecords?.has(s.id)?this.fastStructureRecords.get(s.id).record:s).filter(Boolean),
+   const structures=(this.world?.structures||[]).map(s=>this.fastStructureRecords?.has(s.id)?this.fastStructureRecords.get(s.id).record:s).filter(Boolean);
+   // Keep a dying home's existing slots until the shared street motion ends.
+   // Nothing here enters the world snapshot, collision or permanent archive.
+   const city=this.outerCity,ruinCount=this.world?.ruinCount||0;
+   if(this.stuffMesh&&city?.collapseAnimations){
+    const live=new Set(structures.map(s=>s.id));
+    for(const lot of this.stuffMesh.userData.homes.values()){
+     if(live.has(lot.id))continue;
+     if(ruinCount>this.lastRuinCount&&lot.tier<10)city.beginCollapse(lot,lot.tier,10);
+     if(city.collapseAnimations.get(lot.id)?.target===10){
+      const s=this.stuffMesh.userData.records[lot.first];
+      structures.push(s.hp===0?s:{...s,hp:0});
+     }
+    }
+   }
+   this.lastRuinCount=ruinCount;
    // Geometry/placement identity is independent of HP. Previous code
    // disposed EVERY structure mesh/material and recreated its GL resources
    // after a single damage tick, forcing shader rebuilds and long GPU stalls.
-   signature=JSON.stringify(structures.map(s=>[s.id,s.kind,s.surface,s.variant,s.stuff,s.seed,s.position,s.rotation,s.house])),
+   const signature=JSON.stringify(structures.map(s=>[s.id,s.kind,s.surface,s.variant,s.stuff,s.seed,s.position,s.rotation,s.house])),
    health=JSON.stringify(structures.map(s=>[s.id,s.hp,s.maxHp,s.signDamage]));
    if(health!==this.structureHealthSignature)this.outerCity?.fireField?.syncHomes?.(structures);
    const sameGeometry=signature===this.structureSignature;
@@ -660,6 +683,7 @@ export class TempleArena{
     onlyStuffChanged=fixed===this.fixedStructureSignature;
     this.fixedStructureSignature=fixed;
    }
+   if(!sameGeometry)this.stuffMesh=null;
    if(onlyStuffChanged){
     // Keep every unrelated buffer, material and sign when a player builds.
     const prior=this.structureGroup.children.find(mesh=>mesh.userData.parts);
@@ -702,7 +726,7 @@ export class TempleArena{
    for(const [key,list] of kinds){
     if(key==='stuff'){this.addStuffInstances(list);continue;}
     const kind=list[0].kind;if(kind==='tree'){this.addTreeInstances(list);continue;}if(kind==='house'){this.addHouseInstances(list);this.addLegacyHouseSigns(list);continue;}const mesh=new THREE.InstancedMesh(buildGeometry(kind),buildMaterial(list[0].surface),list.length);list.forEach((structure,index)=>{const dimensions=originalBuildSizes[structure.kind]||[2,2,2],variant=structure.variant||0,temp=1+(variant%3)*.08;tempPosition.set(structure.position[0],structure.position[1]+dimensions[1]*temp/2,structure.position[2]);tempQuaternion.setFromEuler(new THREE.Euler(0,structure.rotation||0,0));tempScale.set(dimensions[0]*temp,dimensions[1]*temp,dimensions[2]);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);mesh.setMatrixAt(index,tempMatrix);});mesh.instanceMatrix.needsUpdate=true;mesh.userData.records=list;mesh.userData.baseMatrices=list.map((_,i)=>{const m=new THREE.Matrix4();mesh.getMatrixAt(i,m);return m;});list.forEach((_,i)=>mesh.setColorAt(i,new THREE.Color('#ffffff')));mesh.instanceColor.needsUpdate=true;mesh.name=`${kind} structures`;this.structureGroup.add(mesh);}this.registerStructureMeshes();}
-  addStuffInstances(list){this.structureGroup.add(stuffBatch(list,hashText));}
+  addStuffInstances(list){this.stuffMesh=stuffBatch(list,hashText);this.structureGroup.add(this.stuffMesh);}
   updateGmHouseHealth(mesh,structure){for(const child of mesh.children)if(child.userData.houseSignId)child.visible=(structure.signDamage?.[child.userData.houseSignId]??42)>0;const wear=THREE.MathUtils.clamp(1-structure.hp/structure.maxHp,0,1);for(const m of mesh.userData.gmHouseMaterials||[]){m.userData.baseColor??=m.color.clone();m.color.copy(m.userData.baseColor).lerp(new THREE.Color('#3a302c'),wear*.55);m.userData.damageColor??=m.color.clone();m.userData.damageColor.copy(m.color);}}
   addLegacyHouseSigns(list){
    for(const index of [0,1]){
@@ -727,6 +751,7 @@ export class TempleArena{
   }
   registerStructureMeshes(){
    for(const mesh of this.structureGroup.children)if(mesh.isInstancedMesh&&Array.isArray(mesh.userData.records))updateStructureInstanceBases(mesh,hashText);
+   if(this.stuffMesh)syncHomeTiers(this.stuffMesh,this.outerCity);
   }
   addTreeInstances(list){const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.28,.42,3.2,7),new THREE.MeshStandardMaterial({color:'#43382b',roughness:1}),list.length),crowns=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.4,1),new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.95,vertexColors:false}),list.length),color=new THREE.Color();list.forEach((structure,index)=>{const variant=structure.variant||0,height=1+(variant%4)*.12;tempPosition.set(structure.position[0],structure.position[1]+1.6*height,structure.position[2]);tempQuaternion.setFromEuler(new THREE.Euler(0,structure.rotation||0,0));tempScale.set(1,height,1);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);trunks.setMatrixAt(index,tempMatrix);tempPosition.y=structure.position[1]+3.65*height;tempScale.set(1+(variant%2)*.22,1.25+(variant%3)*.18,1+(variant%2)*.22);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);crowns.setMatrixAt(index,tempMatrix);crowns.setColorAt(index,color.set(['#465b3d','#596a3b','#3f6249','#66704a'][variant%4]));});trunks.instanceMatrix.needsUpdate=crowns.instanceMatrix.needsUpdate=true;if(crowns.instanceColor)crowns.instanceColor.needsUpdate=true;trunks.userData.records=list;crowns.userData.records=list;this.structureGroup.add(trunks,crowns);}
   addHouseInstances(list){const walls=new THREE.InstancedMesh(facadeBox(new THREE.BoxGeometry(1,1,1),4),facadeMaterial(),list.length),roofs=new THREE.InstancedMesh(new THREE.ConeGeometry(3.45,1.7,4),new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.9,vertexColors:false}),list.length),doors=new THREE.InstancedMesh(facadeBox(new THREE.BoxGeometry(1,1,1),2),facadeMaterial('#ffebc8'),list.length),color=new THREE.Color();list.forEach((structure,index)=>{const variant=structure.variant||0,width=4.7+(variant%2)*.65,depth=3.8+(variant%3)*.3,height=3.4+(variant%2)*.45,yaw=structure.rotation||0;tempQuaternion.setFromEuler(new THREE.Euler(0,yaw,0));tempPosition.set(structure.position[0],structure.position[1]+height/2,structure.position[2]);tempScale.set(width,height,depth);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);walls.setMatrixAt(index,tempMatrix);walls.setColorAt(index,color.set(['#f0dbc3','#edd3c2','#c9dfd9','#e5dfd3'][variant%4]));tempPosition.y=structure.position[1]+height+.8;tempQuaternion.setFromEuler(new THREE.Euler(0,yaw+Math.PI/4,0));tempScale.set(width/5.4,1,depth/5.4);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);roofs.setMatrixAt(index,tempMatrix);roofs.setColorAt(index,color.set(['#666f73','#9d5142','#477775','#71645c'][variant%4]));tempQuaternion.setFromEuler(new THREE.Euler(0,yaw,0));const forward=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));tempPosition.set(structure.position[0]+forward.x*(depth/2+.03),structure.position[1]+1.05,structure.position[2]+forward.z*(depth/2+.03));tempScale.set(.85,2.1,.12);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);doors.setMatrixAt(index,tempMatrix);});for(const mesh of [walls,roofs,doors])mesh.instanceMatrix.needsUpdate=true;if(walls.instanceColor)walls.instanceColor.needsUpdate=true;if(roofs.instanceColor)roofs.instanceColor.needsUpdate=true;for(const mesh of [walls,roofs,doors])mesh.userData.records=list;this.structureGroup.add(walls,roofs,doors);}
@@ -806,11 +831,6 @@ export class TempleArena{
     for(let burstIndex=this.debrisBursts.length-1;burstIndex>=0;burstIndex--){const burst=this.debrisBursts[burstIndex];burst.userData.age+=dt;burst.userData.pieces.forEach((piece,index)=>{piece.velocity.y-=12*dt;piece.position.addScaledVector(piece.velocity,dt);if(piece.position.y<.12){piece.position.y=.12;piece.velocity.y*=-.28;piece.velocity.x*=.72;piece.velocity.z*=.72;}tempPosition.copy(piece.position);tempQuaternion.setFromEuler(tempEuler.set(piece.spin.x*burst.userData.age,piece.spin.y*burst.userData.age,piece.spin.z*burst.userData.age));tempScale.setScalar(Math.max(.05,1-burst.userData.age/2.6));tempMatrix.compose(tempPosition,tempQuaternion,tempScale);burst.setMatrixAt(index,tempMatrix);});burst.instanceMatrix.needsUpdate=true;burst.material.opacity=Math.max(0,1-burst.userData.age/2.6);if(burst.userData.age>=2.6){burst.removeFromParent();burst.dispose();burst.geometry.dispose();burst.material.dispose();this.debrisBursts.splice(burstIndex,1);}}
     for(let i=this.collapsingShells.length-1;i>=0;i--){
       const shell=this.collapsingShells[i],age=shell.userData.age+=dt,t=Math.min(1,age/1.6);
-      if(shell.userData.fallingHouse){
-       fallParts(shell.children[0],t);
-       if(t>=1){disposeVisual(shell);this.collapsingShells.splice(i,1);}
-       continue;
-      }
       const ease=t*t*(3-2*t);
       shell.rotation.z=shell.userData.direction*ease*.85;
       shell.rotation.x=ease*.18;
@@ -1066,7 +1086,7 @@ export class TempleArena{
     const memo=this.groundMemo??={};memo.x=x;memo.z=z;memo.y=y;memo.discs=discs;memo.damage=damage;memo.paint=paint;memo.height=height;return height;
   }
   spacePaintClip(from,to){return spacePaintMoveFraction(this.world?.spacePaint,from,to);}
-  blocked(x,z,y=0){return cityBlocked(x,z,y,this.world?.cityDamage||this.outerCity?.damage||EMPTY_CITY_DAMAGE)||localBuildBlocked(this.world?.structures,x,z,y);}
+  blocked(x,z,y=0,fromX,fromZ){return cityBlocked(x,z,y,this.world?.cityDamage||this.outerCity?.damage||EMPTY_CITY_DAMAGE)||localBuildBlocked(this.world?.structures,x,z,y,fromX,fromZ);}
 }
 
 function direction(name){return {east:[1,0],west:[-1,0],north:[0,-1],south:[0,1]}[name]||[1,0];}

@@ -1,3 +1,5 @@
+import {cityCollapsePosition,cityDamageTier} from './shared/city-layout.js';
+import {markMergedUpdateRange} from './visible-spans.js';
 import {seededHouse,stuffPlan} from './shared/arena.js';
 import * as THREE from 'three';
 import {stuffMaterial} from './build-style.js';
@@ -135,14 +137,19 @@ function place(p){
  transform.position.set(p.x,p.y,p.z);transform.rotation.set(0,p.yaw,0);transform.scale.set(p.w,p.h,p.d);
 }
 export function stuffBatch(list,hash,ghost=null){
- const parts=[],records=[];
+ const parts=[],records=[],homes=new Map();
  for(const s of list){
   const kit=seededHouse(s)?seededParts(s):s.kind==='house'?kits[hash(s.id)%kits.length]:block;
+  if(!ghost&&s.kind==='house'){
+   const plan=seededHouse(s)?stuffPlan(s.seed):{width:5,depth:4,height:3.8,floors:2};
+   homes.set(s.id,{...plan,index:s.seed??hash(s.id),id:s.id,playerHome:true,
+    x:s.position[0],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length});
+  }
   for(const p of kit){parts.push(p);records.push(s);}
  }
  const g=new THREE.BoxGeometry(),mesh=new THREE.InstancedMesh(g,ghost||stuffMaterial(),parts.length);
  if(!ghost)g.setAttribute('bay',new THREE.InstancedBufferAttribute(Float32Array.from(parts,p=>p.slot),1));
- mesh.name='Stuff';mesh.userData={records,parts};
+ mesh.name='Stuff';mesh.userData={records,parts,homes};
  for(let i=0;i<parts.length;i++){
   const p=parts[i],s=records[i];
   if(i===0||s!==records[i-1])parent.makeRotationY(s.rotation||0).setPosition(...s.position);
@@ -151,51 +158,49 @@ export function stuffBatch(list,hash,ghost=null){
  }
  return mesh;
 }
-const hinge=new THREE.Matrix4(),pivot=new THREE.Matrix4();
-export function damagePart(base,p,s,wear){
- if(wear>=p.loss){
-  // Reuse heavy panels as tilted rubble. Smaller hardware disappears.
-  if(p.w*p.h>.45&&p.z>0){
-   rubble(p);transform.updateMatrix();
-   base.makeRotationY(s.rotation||0).setPosition(...s.position).multiply(transform.matrix);
-  }else base.scale(transform.scale.setScalar(0));
-  return;
+
+// Sample the real city roof at four corners. A single affine transform per
+// existing panel approximates the continuous vertex deformation of a street lot.
+export function poseHome(lot,tier){
+ const mesh=lot.mesh,d=mesh.userData,c=Math.cos(lot.yaw),s=Math.sin(lot.yaw);
+ const w=lot.width/2,h=lot.height+.13,z=lot.depth/2;
+ function roof(x,y){
+  return Math.max(.15,cityCollapsePosition(lot,lot.x+c*x+s*y,h,lot.z-s*x+c*y,tier,true)[1]);
  }
- // Shift the upper floor around a surviving corner, in building coordinates.
- if(wear<.31||p.y<1.8||p.h>2||p.y<.15)return;
- const sag=(wear-.31)*.68;
- hinge.makeRotationY(s.rotation||0).setPosition(...s.position);
- pivot.copy(hinge).invert();
- transform.position.set(-sag*.32,-sag*1.8,sag*.49);
- transform.rotation.set(sag*.28,0,-sag);transform.scale.setScalar(1);transform.updateMatrix();
- base.premultiply(hinge.multiply(transform.matrix).multiply(pivot));
-}
-export function fallParts(mesh,t){
- const {parts}=mesh.userData;
- for(let i=0;i<parts.length;i++){
-  const p=parts[i];
-  if(p.loss<.75){
-   if(p.w*p.h>.45&&p.z>0){rubble(p);transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix);}
-   else mesh.setMatrixAt(i,hinge.makeScale(0,0,0));
-   continue;
+ const a=roof(-w,-z),b=roof(w,-z),e=roof(-w,z),f=roof(w,z);
+ const tiltX=(b+f-a-e)/(4*w),tiltZ=(e+f-a-b)/(4*z);
+ for(let i=lot.first;i<lot.end;i++){
+  const p=d.parts[i],m=d.baseMatrices[i].copy(d.pristineMatrices[i]),v=m.elements;
+  if(tier>=10||tier>=Math.max(1,Math.round(p.loss*10))){
+   m.makeScale(0,0,0);
+  }else if(tier>0&&p.y>.1){
+   const u=p.x/(2*w)+.5,t=p.z/(2*z)+.5;
+   const k=((1-t)*(a+(b-a)*u)+t*(e+(f-e)*u))/h;
+   v[13]=Math.max(.08,p.y*k);v[5]*=k;
+   // Tilt slabs and rails to follow the broken supports. Keep posts upright.
+   if(p.h<.55){
+    v[1]=(tiltX*(c*v[0]-s*v[2])+tiltZ*(s*v[0]+c*v[2]))*p.y/h;
+    v[9]=(tiltX*(c*v[8]-s*v[10])+tiltZ*(s*v[8]+c*v[10]))*p.y/h;
+   }
   }
-  place(p);damagePartLocal(p);
-  const u=Math.max(0,t-.025*(i%6)),drop=9*u*u;
-  transform.position.y=Math.max(.08,transform.position.y-drop);
-  transform.position.x+=u*(i%2?1:-1)*.92;transform.position.z+=u*(i%3-1)*1.34;
-  transform.rotation.z+=u*(i%2?-1:1)*1.52;transform.rotation.x+=u*(i%3-1)*1.2;
-  transform.scale.y*=1-u*.7;
-  transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix);
+  mesh.setMatrixAt(i,m);
  }
- mesh.instanceMatrix.needsUpdate=true;mesh.material.opacity=1-t*t;
-}
-function damagePartLocal(p){
- if(p.y<1.8)return;
- transform.position.y-=.54+p.x*.28;transform.rotation.z=-.3;
+ lot.visible=tier;
+ markMergedUpdateRange(mesh.instanceMatrix,lot.first*16,(lot.end-lot.first)*16);
 }
 
-function rubble(p){
- transform.position.set(p.x*.87,.22+p.loss*.22,1.23+(p.loss-.4)*.75);
- transform.rotation.set(1.25+p.loss*.61,p.x*.11,p.loss*1.13-.58);
- transform.scale.set(p.w*.52,p.h*.47,Math.min(.18,p.d));
+// Rebind after another player's build changes the batch. Joining a damaged
+// street restores its pose directly, without replaying old debris.
+export function syncHomeTiers(mesh,city){
+ for(const lot of mesh.userData.homes.values()){
+  const s=mesh.userData.records[lot.first],tier=cityDamageTier(s.hp,s.maxHp||220);
+  lot.mesh=mesh;
+  const active=city?.collapseAnimations?.get(lot.id);
+  if(active){lot.visible=active.home.visible;active.home=lot;}
+  if(lot.tier===tier&&lot.hp===s.hp)continue;
+  lot.hp=s.hp;
+  if(lot.tier!=null&&tier>lot.tier&&city?.beginCollapse)city.beginCollapse(lot,lot.tier,tier);
+  if(tier>0||lot.tier>0)poseHome(lot,city?.collapseAnimations?.has(lot.id)?lot.visible??lot.tier:tier);
+  lot.tier=tier;
+ }
 }

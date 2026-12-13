@@ -1,3 +1,4 @@
+import {poseHome} from './stuff-house.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import * as THREE from 'three';
 import {CITY_INNER_RADIUS,CITY_OUTER_RADIUS,CITY_SHOP_STYLES,CITY_LOTS,
@@ -980,26 +981,35 @@ export class OuterCity{
  // Strong weapons can cross multiple boundaries in one hit; animate all rapidly.
  beginCollapse(lot,previousTier,nextTier,event=null){
   if(nextTier<=previousTier)return;
-  const visible=this.renderedTiers.get(lot.index)??previousTier;
-  let motion=this.collapseAnimations.get(lot.index);
+  const key=lot.playerHome?lot.id:lot.index;
+  const visible=lot.playerHome?(lot.visible??previousTier):(this.renderedTiers.get(key)??previousTier);
+  let motion=this.collapseAnimations.get(key);
   // Out-of-order snapshots may already have displayed the fully collapsed
   // structure before the late final-hit event. Never animate BACKWARDS and
   // temporarily regrow a storey that has already vanished.
   if(!motion&&visible>=nextTier-.001){
-   if(nextTier===10)this.createChunks(lot,3,false);
+   if(nextTier===10&&!lot.playerHome)this.createChunks(lot,3,false);
    return;
   }
-  this.prepareChunks(lot);
+  if(!lot.playerHome)this.prepareChunks(lot);
   if(!motion){
    const start=Math.max(previousTier,Math.floor(visible));
    motion={tier:Math.max(0,start),elapsed:0,target:nextTier,triggered:0,event,lastWallAt:performance.now()};
-   this.collapseAnimations.set(lot.index,motion);
+   if(lot.playerHome)motion.home=lot;
+   this.collapseAnimations.set(key,motion);
   }else{
    motion.target=Math.max(nextTier,motion.target);
    if(event)motion.event=event;
   }
  }
  emitCollapseStep(lot,tier,event){
+  if(lot.playerHome){
+   // The pooled street emitters already own all the required fragments.
+   const point=[lot.x,Math.max(.35,lot.height*(1-cityCollapseProgress(tier))*.7),lot.z];
+   const seed=lot.index*131+tier*499;
+   this.spawnPlume(point,seed);this.splinters?.burst(lot,tier,point,seed,this.mobile?4:7);
+   return;
+  }
   const sequence=['windows-0-0','pipes','sign','sheets-awning','timber',
    'tiles',`windows-${Math.min(1,lot.floors-1)}-2`,'pillars-0','sheets-roof','stone'];
   const part=sequence[Math.min(9,tier-1)];
@@ -1156,7 +1166,7 @@ export class OuterCity{
   for(const index of this.collapseAnimations.keys())animated.add(index);
   for(const index of this.shakes.keys())animated.add(index);
   for(const index of animated){
-   const lot=this.lots[index],motion=this.collapseAnimations.get(index),shake=this.shakes.get(index);
+   const motion=this.collapseAnimations.get(index),lot=motion?.home||this.lots[index],shake=this.shakes.get(index);
    if(!lot)continue;
    let visibleTier=this.renderedTiers.get(index)??this.damage[lot.id]?.tier??0;
    if(motion){
@@ -1175,7 +1185,7 @@ export class OuterCity{
       motion.tier++;motion.elapsed=0;visibleTier=motion.tier;
       if(motion.tier>=motion.target){
        this.collapseAnimations.delete(index);
-       if(motion.tier===10)this.createChunks(lot,3,true);
+       if(motion.tier===10&&!lot.playerHome)this.createChunks(lot,3,true);
       }
      }
     }else this.collapseAnimations.delete(index);
@@ -1188,7 +1198,8 @@ export class OuterCity{
     shakeZ=Math.cos(shake.age*87+index*.17)*shake.power*fade;
     if(shake.age>=.45)this.shakes.delete(index);
    }
-   this.collapseLot(index,visibleTier,shakeX,shakeZ);
+   if(lot.playerHome)poseHome(lot,visibleTier);
+   else this.collapseLot(index,visibleTier,shakeX,shakeZ);
   }
   this.fireField?.update(time);
   this.splinters?.update(dt);
