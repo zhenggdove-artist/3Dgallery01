@@ -556,7 +556,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
      float cover=smoothstep(.33,.67,mix(fine.g,macro.g,.62)+vCover.x);
      vec3 soil=mix(vec3(.105,.074,.043),vec3(.43,.32,.20),fine.r);
      soil=mix(soil,vec3(.48,.44,.35),fine.b*.65)+uFloorDelta;
-     vec3 moss=mix(vec3(.048,.115,.041),vec3(.265,.416,.136),fine.r)+uMeadowDelta;
+     vec3 moss=mix(${denseGroundCover?'vec3(.048,.115,.041),vec3(.265,.416,.136)':'vec3(.065,.12,.034),vec3(.24,.32,.10)'},fine.r)+uMeadowDelta;
      vec3 col=mix(soil,moss,cover);
      if(vCover.y>0.){
       float distanceToEye=length(grassPoint-vec2(cameraPosition.x,-cameraPosition.z));
