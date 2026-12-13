@@ -1,13 +1,15 @@
+import {seededHouse,stuffPlan} from './shared/arena.js';
 import * as THREE from 'three';
 import {stuffMaterial} from './build-style.js';
 
 // Coordinates are local to the existing 5 x 3.8 x 4 collision hull. Each box
 // carries the wear fraction at which it gives way. The same kit drives ghost,
 // damage, and collapse, without adding scene nodes, colliders, or room state.
-function home(variant){
- const [wall,edge,awning]=[
+const finishes=[
   ['#d8c7ae','#897460','#347363'],['#d5ddd7','#6b807f','#944639'],['#dcaf92','#906354','#355d7b']
- ][variant];
+ ];
+function home(variant){
+ const [wall,edge,awning]=finishes[variant];
  const dark='#292f31',steel='#586367',parts=[],flip=variant===1?-1:1;
  const add=(x,y,z,w,h,d,c,loss=2,slot=-1,yaw=0)=>parts.push({x:x*flip,y,z,w,h,d,c,loss,slot,yaw:yaw*flip});
  add(0,.08,0,4.96,.16,4,edge);
@@ -45,6 +47,88 @@ function home(variant){
  add(1.45,2.65,1.74,.51,.36,.042,steel,.14);
  return parts;
 }
+// Only build the pieces when placing or changing a batch. Every floor uses
+// the same box and the same four existing facade insets.
+export function seededParts(s,plan=stuffPlan(s.seed)){
+ const {width:w,depth:d,height:h,layout,variant,floors}=plan;
+ const [wall,edge,awning]=finishes[variant],steel='#545f62',dark='#303638';
+ const parts=[],front=d/2,side=w/2-.14,level=(h-.32)/floors;
+ const add=(x,y,z,a,b,c,t,loss=2,slot=-1,yaw=0,tilt=0)=>parts.push({x,y,z,w:a,h:b,d:c,c:t,loss,slot,yaw,tilt});
+ const slab=(y,t,loss)=>add(0,y,0,w,.15,d,t,loss);
+ slab(.08,edge);
+ if(s.ruin){
+  // Freeze only the surviving pieces. No physics, no collision, no timer.
+  const form=s.form,dir=(s.seed+s.ordinal)%3===0?1:-1;
+  const post=(x,z,height)=>add(x,height/2,z,.23,height,.23,edge);
+  if(form===1){
+   const top=Math.min(h-.35,2*level);
+   for(const x of [-side,side])for(const z of [front-.24,-front+.24])post(x,z,top);
+   for(const z of [front-.24,-front+.24])add(0,top,z,w,.21,.24,wall);
+   add(-side,top,0,.24,.2,d,edge);
+   add(side,.45,0,.18,.9,d*.74,dark);
+  }else if(form===2){
+   const top=Math.min(h-.3,level*1.4);
+   add(-dir*side,top/2,0,.2,top,d-.1,wall);
+   add(0,top*.36,-front+.16,w-.3,top*.72,.22,edge);
+   add(0,.36+w*.15,0,w*.96,.21,d*.84,wall,2,-1,0,-dir*.31);
+   post(dir*side,front-.21,.64);
+  }else if(form===3){
+   add(0,level*.45,-front+.12,w-.09,level*.9,.19,wall);
+   post(side,front-.23,level*.62);post(-side,front-.23,level*.93);
+   add(-side*.46,.47,0,w*.45,.83,d*.72,edge);
+   add(0,.48,front-.36,w*.78,.16,.25,dark,2,-1,0,-.13);
+  }
+  for(let j=0;j<3;j++){
+   const v=(((s.seed^Math.imul(s.ordinal+1,2654435761))>>>(j*4))&15)/15;
+   add((j-1)*w*.28,.21+v*.09,(v-.5)*d*.65,w*(.11+.08*v),.14+.11*v,.45,j===1?edge:wall,2,-1,v*2,.18-v*.36);
+  }
+  return parts;
+ }
+ const rise=h-.4;
+ add(0,rise/2,-front+.11,w-.1,rise,.2,wall);
+ for(const dir of [-1,1]){
+  add(side*dir,rise/2,-.32,.21,rise,d-.68,wall,dir===1?.79:2);
+  add(side*dir,rise/2,front-.23,.26,rise,.38,edge,dir===1?.69:2);
+  add(dir*(w/2-.03),level*.56,-.46,d*.35,level*.46,.055,'#bbcdcb',.47,1,dir*Math.PI/2);
+ }
+ const span=w-.56;
+ // Wide roller shutter with side entry, centred entry with two shop windows,
+ // or a deep recessed arcade with two equal bays.
+ const bays=layout===1?[.32,.36,.32]:layout===2?[.5,.5]:[.68,.32];
+ let left=-span/2;
+ for(let j=0;j<bays.length;j++){
+  const width=bays[j]*span,x=left+width/2,entry=layout===1?j===1:j===(variant===1?0:1);
+  const inset=layout===2?1.08:entry?.69:.42;
+  if(j)add(left,level*.5,front-.65,.13,level,.91,edge,.54);
+  if(!entry&&layout===1)add(x,.41,front-.39,width,.54,.33,wall,.49);
+  add(x,level*.5+.04,front-inset,width-.055,level-.29,.13,entry?'#ffe3b7':'#c3d0d3',entry?.43:.25,entry?2:layout===1?0:3);
+  left+=width;
+ }
+ add(0,level*.94,front-.4,span,.17,.7,layout===1?steel:awning,.19);
+ for(let floor=1;floor<floors;floor++){
+  const y=level*floor,balcony=layout===2||floor%2===layout;
+  slab(y,edge,.82);
+  const z=front-(balcony?.72:.28);
+  add(0,y+level*.21,z,span,level*.37,.22,wall,.62);
+  for(const dir of [-1,1])add(dir*span*.25,y+level*.66,z,span*.48,level*.52,.14,variant===2?'#ffe1ae':'#cfdee1',dir<0?.12:.35,dir<0?1:0);
+  add(0,y+level*.67,z+.06,.12,level*.58,.21,edge,.51);
+  if(balcony){
+   add(0,y+.33,front-.16,span,.44,.115,wall,.28);
+   add(0,y+.66,front-.16,span,.07,.11,steel,.16);
+  }else add(0,y+level*.41,front-.19,span,.115,.38,edge,.29);
+ }
+ slab(h-.34,wall);
+ if(layout===0)add(0,h-.14,front-.16,w-.1,.26,.23,edge,.73);
+ else{
+  const x=(layout===1?1:-1)*w*.19;
+  add(x,h-.13,-d*.19,w*.57,.24,d*.48,awning,.57);
+  add(0,h-.17,-front+.14,w-.15,.22,.26,edge,.75);
+ }
+ add(-side+.17,rise/2,front-.07,.065,rise,.07,steel,.56);
+ if(floors>1)add(side-.54,level*1.77,front-.19,.79,.42,.37,'#dfdacb',.17);
+ return parts;
+}
+
 const kits=[home(0),home(1),home(2)],block=[{x:0,y:1,z:0,w:2,h:2,d:2,c:'#c6a5dc',slot:-1,yaw:0}];
 const transform=new THREE.Object3D(),parent=new THREE.Matrix4(),color=new THREE.Color();
 function place(p){
@@ -53,7 +137,7 @@ function place(p){
 export function stuffBatch(list,hash,ghost=null){
  const parts=[],records=[];
  for(const s of list){
-  const kit=s.kind==='house'?kits[hash(s.id)%kits.length]:block;
+  const kit=seededHouse(s)?seededParts(s):s.kind==='house'?kits[hash(s.id)%kits.length]:block;
   for(const p of kit){parts.push(p);records.push(s);}
  }
  const g=new THREE.BoxGeometry(),mesh=new THREE.InstancedMesh(g,ghost||stuffMaterial(),parts.length);
@@ -78,7 +162,7 @@ export function damagePart(base,p,s,wear){
   return;
  }
  // Shift the upper floor around a surviving corner, in building coordinates.
- if(wear<.31||p.y<1.8||p.z<0&&p.h>2)return;
+ if(wear<.31||p.y<1.8||p.h>2||p.y<.15)return;
  const sag=(wear-.31)*.68;
  hinge.makeRotationY(s.rotation||0).setPosition(...s.position);
  pivot.copy(hinge).invert();

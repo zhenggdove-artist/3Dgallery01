@@ -1,3 +1,4 @@
+import {RuinView,exportRuins} from './ruin-view.js';
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {installGeometryCapture} from './geometry-capture.js';
 import {prepareGalleryMedia} from './artwork-media-cache.js';
@@ -1237,7 +1238,15 @@ function updateKnockdowns(){
  }
 }
 let lastSyncedWorld=null;
-function syncWorld(){gmCursor.sync();if(!world)return;iphoneDiag?.once('first-world-sync',world.customArtworks?.length||0,world.plants?.length||0);playerSocial.sync(world);artworkComments.sync(world);
+const ruinView=new RuinView(scene);
+ui.addEventListener('export-ruins',async({detail:{button}})=>{
+ if(!world?.ruinCount)return ui.toast('No ruins yet');
+ button.disabled=true;
+ try{await exportRuins(network,world.ruinCount);}catch(e){ui.toast(e.message);}finally{button.disabled=false;}
+});
+function syncWorld(){gmCursor.sync();if(!world)return;
+ if(world.ruinCount>ruinView.count)ruinView.sync(network,world.ruinCount);
+ iphoneDiag?.once('first-world-sync',world.customArtworks?.length||0,world.plants?.length||0);playerSocial.sync(world);artworkComments.sync(world);
  const previous=lastSyncedWorld;lastSyncedWorld=world;
  if(!previous||world.removedShopAssets!==previous.removedShopAssets)setRemovedPreviewAssets(world.removedShopAssets||{});
  if(skyColorPreview===null&&(!previous||world.environment!==previous.environment))applySkyColor(savedSkyColor());
@@ -1303,23 +1312,23 @@ if(localRoot&&profile){syncLevel(localRoot,profile);if(self.name!==profile.name)
 
 async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(action)){const error=new Error('GM tools are disabled in mobile preview');if(options.throwOnError)throw error;ui.toast(error.message);return null;}const inventoryAction=['buy','sell','sell-bulk','equip','unequip','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-equipment-tuning','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear'].includes(action);if(!joined||!controller&&!inventoryAction&&action!=='focus-mode'){if(inventoryAction)ui.toast('CONNECT TO TEMPLE FIRST');return null;}try{const result=await network.action(action,data,{preferHttp:action==='attack'});if(result.contactDamage)receiveCombatDamage(result.contactDamage);if(result.contactStructures)arena.applyStructureEvents(result.contactStructures.hits,result.contactStructures.broken);if(result.purchased){const purchased=itemById(result.purchased.itemId);ui.purchaseNotice(purchased?.name||result.purchased.itemId,result.purchased.quantity);}if(inventoryAction){ui.inventoryActionError='';ui.inventoryActionNotice=result.sold?`SOLD ${result.sold.count} · BAG ${result.sold.remaining}/${result.sold.capacity}`:'';}if(action==='swap-inventory'&&result.inventoryReordered&&data.order)ui.bagSort='manual';if(result.world)acceptWorldView(result.world,true);else if(action!=='attack'&&action!=='set-artwork-layout'&&Number.isFinite(result.worldRevision)){const authoritative=network.wireWorld;if(authoritative?.revision>=result.worldRevision){if(queuedWorld?.revision<=authoritative.revision)queuedWorld=null;acceptWorldView(authoritative);}}if(inventoryAction&&['bag','shop','shop-prices'].includes(ui.panelName)){document.activeElement?.blur();if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel();}if(!result.purchased&&result.notice)ui.toast(result.notice);if(result.resetMessages)ui.clearChat();if(['gm-wing-draw','wing-draw'].includes(action)&&result.wingDraw)ui.showWingDraw(result.wingDraw);if(['gm-wing-remove','gm-wing-set-rate'].includes(action)&&ui.panelName==='wing-manage')ui.renderPanel();if(action==='fuse'&&result.fusion){ui.fusionFeedback(!!result.fusion.success,result.notice);audio.play(result.fusion.success?'fusion-success':'fusion-fail',1);}if(result.attackEvent)showAttack(result.attackEvent);if(result.throwEvent)showThrowPulse(result.throwEvent);if(action==='pickup-coin'||action==='pickup-drop')audio.play('coin');for(const hit of result.structureHits||(result.structureHit?[result.structureHit]:[]))arena.showStructureHit(hit);for(const broken of result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[]))arena.showStructureBreak(broken);if(result.hit?.defeated)ui.toast(`DEFEATED · ${result.hit.lostCoins} COINS DROPPED`);return result;}catch(error){if(['gm-wing-draw','wing-draw'].includes(action))ui.cancelWingDraw();if(options.throwOnError)throw error;if(/^Weapon is recovering$/i.test(error.message||''))return null;if(action==='fuse')ui.fusionFeedback(false,error.message);if(['buy','sell','sell-bulk','equip'].includes(action)){ui.inventoryActionNotice='';ui.inventoryActionError=String(error.message||'Transaction failed');const status=ui.content.querySelector('[data-inventory-error]');if(status){status.textContent=ui.inventoryActionError;status.hidden=false;}if(action==='buy'&&/item is not sold|invalid weapon quality|unknown action/i.test(ui.inventoryActionError)){void network.request('/health',{auth:false,timeoutMs:5000}).then(health=>{if(health?.features?.wearableCatalog!==SHOP_CATALOG_REVISION){ui.inventoryActionError='SERVER CATALOG OUT OF DATE · '+String(error.message);const node=ui.content.querySelector('[data-inventory-error]');if(node){node.textContent=ui.inventoryActionError;node.hidden=false;}}}).catch(()=>{});}}if((action==='pickup-artwork'||!/^Move closer to (?:the )?(?:artwork|coin|drop)/i.test(error.message||''))&&performance.now()-toastErrorAt>400){toastErrorAt=performance.now();ui.toast(error.message);}return null;}}
 
-ui.addEventListener('build-stuff',({detail:{kind}})=>{
+ui.addEventListener('build-stuff',({detail:{kind,seed}})=>{
  if(!controller||buildPlacement||artworkWork||artBombUploading||!['cube','house'].includes(kind))return;
  if(self?.role!=='fighter')return ui.toast('SPECTATORS CANNOT BUILD');
  ui.closePanel();
- startBuildPlacement(null,kind);
+ startBuildPlacement(null,kind,seed);
 });
-function startBuildPlacement(artwork,kind='art-bomb'){if(self?.role!=='fighter')return ui.toast('SPECTATORS CANNOT BUILD');arena.clearBuildPreview();buildPlacement={kind,artwork,requestId:crypto.randomUUID(),publishing:false,rotation:(controller?.root.rotation.y||0)+(kind==='house'?Math.PI:0),position:controller?.buildPosition(3.2,true)||[0,0,0],valid:false};ui.buildKind=kind;document.getElementById('build-kind').textContent=artwork?'YOUR ARTWORK':kind==='cube'?'BLOCK':'HOUSE';document.getElementById('build-mode').hidden=false;ui.layoutArtworkPrompt();document.activeElement?.blur();if(!writer.active&&!artEditor.mode)controller?.setEnabled(true);if(artwork)ui.toast('MOVE WITH YOUR ARTWORK · R ROTATE · E / PLACE');}
+function startBuildPlacement(artwork,kind='art-bomb',seed){if(self?.role!=='fighter')return ui.toast('SPECTATORS CANNOT BUILD');arena.clearBuildPreview();buildPlacement={kind,artwork,seed,requestId:crypto.randomUUID(),publishing:false,rotation:(controller?.root.rotation.y||0)+(kind==='house'?Math.PI:0),position:controller?.buildPosition(3.2,true)||[0,0,0],valid:false};ui.buildKind=kind;document.getElementById('build-kind').textContent=artwork?'YOUR ARTWORK':kind==='cube'?'BLOCK':'HOUSE #'+seed;document.getElementById('build-mode').hidden=false;ui.layoutArtworkPrompt();document.activeElement?.blur();if(!writer.active&&!artEditor.mode)controller?.setEnabled(true);if(artwork)ui.toast('MOVE WITH YOUR ARTWORK · R ROTATE · E / PLACE');}
 function updateBuildPlacement(draft){
  if(draft.publishing)return;
  const art=draft.kind==='art-bomb',origin=controller.root.position.toArray();
  const p=controller.buildPosition(art?3.2:draft.kind==='house'?5.4:3.2,art);
  if(!art){
   p[0]=Math.round(p[0]*100)/100;p[2]=Math.round(p[2]*100)/100;
-  draft.valid=canPlaceStuff(world,origin,p,draft.kind,players);
+  draft.valid=canPlaceStuff(world,origin,p,draft.kind,players,draft.seed);
  }else draft.valid=canPlaceArtworkAt(world,origin,p)&&p[1]+1.5*(draft.artwork?.size||1)<=30;
  draft.position=p;
- arena.setBuildPreview(draft.kind,p,draft.rotation,draft.valid,draft.artwork?.size||1,draft.artwork?.previewFile||null);
+ arena.setBuildPreview(draft.kind,p,draft.rotation,draft.valid,draft.artwork?.size||1,draft.artwork?.previewFile||null,draft.seed);
 }
 function rotateBuildPlacement(){if(!buildPlacement||buildPlacement.publishing)return;buildPlacement.rotation+=Math.PI/4;}
 async function confirmBuildPlacement(){
@@ -1329,7 +1338,7 @@ async function confirmBuildPlacement(){
  draft.publishing=true;const button=document.getElementById('build-confirm');if(button)button.disabled=true;
  if(draft.kind==='cube'||draft.kind==='house'){
   try{
-   const result=await sendAction('build',{kind:draft.kind,stuff:true,requestId:draft.requestId,position:draft.position,rotation:draft.rotation});
+   const result=await sendAction('build',{kind:draft.kind,stuff:true,seed:draft.seed,requestId:draft.requestId,position:draft.position,rotation:draft.rotation});
    if(result?.structure&&buildPlacement===draft){draft.publishing=false;cancelBuildPlacement();}
   }finally{draft.publishing=false;if(button)button.disabled=false;}
   return;

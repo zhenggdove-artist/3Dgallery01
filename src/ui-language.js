@@ -184,6 +184,11 @@ UPLOAD|上傳
 Stuff|Stuff 建造
 BLOCK|方塊
 HOUSE|房屋
+House seed|房屋種子
+Random|隨機
+Ruins|殘骸
+Enter 1–9 digits|請輸入 1 至 9 位數字
+No ruins yet|目前還沒有殘骸
 Both can be destroyed.|方塊和房屋都可被破壞。
 MY ART|我的作品
 My Art|我的作品

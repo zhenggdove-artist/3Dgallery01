@@ -524,7 +524,7 @@ export class OuterCity{
    this.renderedTiers=new Map();this.poseCache=new Map();this.collapseAnimations=new Map();this.shakes=new Map();this.seenCityEvents=new Set();
   this.plumeResources=createPlumeResources();this.partsHidden=new Set();
   this.impactPlumes=new CityImpactPlumes(this.root,this.plumeResources,mobile);
-  this.fireField=new CityFireField(this.root,this.lots,this.plumeResources,mobile);
+  this.fireField=new CityFireField(this.root,this.lots,this.plumeResources,mobile,80);
   this.splinters=new CitySplinterField(this.root,mobile);
   this.preparedChunks=new Map();this.preparingChunks=new Map();this.chunkBuildQueue=[];this.rubblePacking={pieces:0,sourceMeshes:0,triangles:0,sourceBytes:0,packedBytes:0};
   this.pendingEjections=[];this.pendingEjectionKeys=new Set();

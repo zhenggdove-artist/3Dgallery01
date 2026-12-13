@@ -40,7 +40,7 @@ import {createPlantInsects} from './reletter/plant-insects.js';
 import artworkDelivery from '../artwork-delivery.json' with {type:'json'};
 import {ARTWORK_DISCS,discGroundHeight} from './shared/artwork-discs.js';
 import {samplePanBlastPosition} from './shared/pan-blast-flight.js';
-import {gmHouseBlocked} from './shared/arena.js';
+import {gmHouseBlocked,seededHouse,stuffPlan} from './shared/arena.js';
 import {spacePaintMoveFraction,spacePaintFloor} from './shared/space-paint-collision.js';
 import {stuffBatch,fallParts} from './stuff-house.js';
 import {originalBuildSizes,buildGeometry,buildMaterial,facadeMaterial,facadeBox,createGmHouseMesh,disposeGmHouseMesh,retireUnusedBuildTextures,buildTextureCount} from './build-style.js';
@@ -59,7 +59,7 @@ export function localBuildBlocked(structures,x,z,y){
  // Maximum authored half-width is 3m (bar); use the existing conservative
  // cell query, then the original strict axis and height checks unchanged.
  for(const s of nearbySnapshotRows(structures,x,z,BUILD_COLLISION_RADIUS)){
-  if(s.gmHouse)continue;
+  if(s.gmHouse||seededHouse(s))continue;
   const dims=BUILD_COLLISION_DIMS[s.kind]||BUILD_COLLISION_FALLBACK;
   if(y<dims[1]&&Math.abs(x-s.position[0])<dims[0]/2+.35&&Math.abs(z-s.position[2])<dims[2]/2+.35)return true;
  }
@@ -221,7 +221,7 @@ export class TempleArena{
    if(label)disposeNameSprite(label);
    root.removeFromParent();
   }
-  setBuildPreview(kind,position,rotation=0,valid=true,size=1,previewFile=null){if(!this.buildPreview||this.buildPreview.userData.kind!==kind){this.clearBuildPreview();const group=new THREE.Group();group.userData.kind=kind;const material=new THREE.MeshStandardMaterial({color:'#85d9bd',transparent:true,opacity:.34,depthWrite:false,roughness:.5,emissive:'#2c705c',emissiveIntensity:.3});for(const mesh of previewMeshes(kind,material))group.add(mesh);
+  setBuildPreview(kind,position,rotation=0,valid=true,size=1,previewFile=null,seed){if(!this.buildPreview||this.buildPreview.userData.kind!==kind||this.buildPreview.userData.seed!==seed){this.clearBuildPreview();const group=new THREE.Group();group.userData.kind=kind;group.userData.seed=seed;const material=new THREE.MeshStandardMaterial({color:'#85d9bd',transparent:true,opacity:.34,depthWrite:false,roughness:.5,emissive:'#2c705c',emissiveIntensity:.3});for(const mesh of previewMeshes(kind,material,true,seed))group.add(mesh);
    if(kind==='art-bomb'&&previewFile?.type?.startsWith('image/')&&previewFile.type!=='image/gif'&&!/\.gif$/i.test(previewFile.name||'')){
     const url=URL.createObjectURL(previewFile);
     new THREE.TextureLoader().load(url,texture=>{
@@ -287,7 +287,8 @@ export class TempleArena{
    let position=event.position;
    if(home){
     const [x,y,z]=home.position,angle=home.rotation||0;
-    position=[x+Math.sin(angle)*1.95,y+.56,z+Math.cos(angle)*1.95];
+    const reach=seededHouse(home)?stuffPlan(home.seed).depth/2:1.95;
+    position=[x+Math.sin(angle)*reach,y+.56,z+Math.cos(angle)*reach];
    }
    this.showStructureBreak({...event,position,id:'chips-'+event.id,minor:!event.partDestroyed});
   }
@@ -325,6 +326,7 @@ export class TempleArena{
     const shell=new THREE.Group(),base=buildMaterial(event.surface||null);
     shell.name='Collapsing '+(event.kind||'structure');
     if(event.stuff&&event.kind==='house'){
+      if(event.ruined)this.outerCity?.fireField?.finalHome?.(event);
       const pieces=stuffBatch([{...event,position:[0,0,0],rotation:0}],hashText);
       pieces.material.transparent=true;pieces.frustumCulled=false;fallParts(pieces,0);
       shell.userData.fallingHouse=true;shell.add(pieces);
@@ -648,8 +650,9 @@ export class TempleArena{
    // Geometry/placement identity is independent of HP. Previous code
    // disposed EVERY structure mesh/material and recreated its GL resources
    // after a single damage tick, forcing shader rebuilds and long GPU stalls.
-   signature=JSON.stringify(structures.map(s=>[s.id,s.kind,s.surface,s.variant,s.stuff,s.position,s.rotation,s.house])),
+   signature=JSON.stringify(structures.map(s=>[s.id,s.kind,s.surface,s.variant,s.stuff,s.seed,s.position,s.rotation,s.house])),
    health=JSON.stringify(structures.map(s=>[s.id,s.hp,s.maxHp,s.signDamage]));
+   if(health!==this.structureHealthSignature)this.outerCity?.fireField?.syncHomes?.(structures);
    const sameGeometry=signature===this.structureSignature;
    let onlyStuffChanged=false;
    if(!sameGeometry){
@@ -1069,7 +1072,7 @@ export class TempleArena{
 function direction(name){return {east:[1,0],west:[-1,0],north:[0,-1],south:[0,1]}[name]||[1,0];}
 function hashText(value){let hash=2166136261;for(const char of String(value)){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619);}return hash>>>0;}
 function setDropMatrix(mesh,drop,index,shape,time,hidden=false){tempPosition.set(...drop.position);tempPosition.y+=(shape==='cash'?.85:.55)+Math.sin(time*2+index)*.12;if(shape==='cash')tempQuaternion.setFromEuler(tempEuler.set(.20+Math.sin(time*1.1+index)*.13,time*.7+index,.15));else tempQuaternion.setFromEuler(tempEuler.set(time*.25,time*.85+index,0));tempScale.setScalar(hidden?0:shape==='coin'?1.6:shape==='weapon'?.9:1);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);mesh.setMatrixAt(index,tempMatrix);}
-function previewMeshes(kind,material,stuff=true){const mesh=(geometry,x=0,y=0,z=0)=>{const value=new THREE.Mesh(geometry,material.clone());value.position.set(x,y,z);return value;};if(kind==='art-bomb')return [mesh(new THREE.BoxGeometry(3,3,.16),0,1.5,0)];if(kind==='tree')return [mesh(new THREE.CylinderGeometry(.28,.42,3.2,7),0,1.6,0),mesh(new THREE.IcosahedronGeometry(1.4,1),0,3.7,0)];if(kind==='house')return stuff?[stuffBatch([{kind,id:'ghost',position:[0,0,0]}],()=>0,material)]:[mesh(new THREE.BoxGeometry(4.8,3.4,3.8),0,1.7,0),mesh(new THREE.ConeGeometry(3.45,1.7,4),0,4.25,0)];const dimensions=originalBuildSizes[kind]||[2,2,2];return [mesh(kind==='cylinder'?new THREE.CylinderGeometry(dimensions[0]/2,dimensions[0]/2,dimensions[1],24):new THREE.BoxGeometry(...dimensions),0,dimensions[1]/2,0)];}
+function previewMeshes(kind,material,stuff=true,seed){const mesh=(geometry,x=0,y=0,z=0)=>{const value=new THREE.Mesh(geometry,material.clone());value.position.set(x,y,z);return value;};if(kind==='art-bomb')return [mesh(new THREE.BoxGeometry(3,3,.16),0,1.5,0)];if(kind==='tree')return [mesh(new THREE.CylinderGeometry(.28,.42,3.2,7),0,1.6,0),mesh(new THREE.IcosahedronGeometry(1.4,1),0,3.7,0)];if(kind==='house')return stuff?[stuffBatch([{kind,id:'ghost',stuff:true,seed,position:[0,0,0]}],()=>0,material)]:[mesh(new THREE.BoxGeometry(4.8,3.4,3.8),0,1.7,0),mesh(new THREE.ConeGeometry(3.45,1.7,4),0,4.25,0)];const dimensions=originalBuildSizes[kind]||[2,2,2];return [mesh(kind==='cylinder'?new THREE.CylinderGeometry(dimensions[0]/2,dimensions[0]/2,dimensions[1],24):new THREE.BoxGeometry(...dimensions),0,dimensions[1]/2,0)];}
 function disposeChildren(group){for(const child of [...group.children]){group.remove(child);disposeArtworkRoot(child);}}
 function seededRandom(seed){let state=seed||1;return()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};}
 function fitObject(object,height){const box=new THREE.Box3().setFromObject(object),size=box.getSize(new THREE.Vector3()),scale=height/Math.max(.001,size.y);object.scale.multiplyScalar(scale);box.setFromObject(object);const center=box.getCenter(new THREE.Vector3());object.position.x-=center.x;object.position.z-=center.z;object.position.y-=box.min.y;return object;}

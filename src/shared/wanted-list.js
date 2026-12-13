@@ -1,5 +1,5 @@
 import {normalizeZalgo,normalizeWantedAlign} from './wanted-style.js';
-import {insideArena,PLATFORMS} from './arena.js';
+import {insideArena,PLATFORMS,seededHouse,gmHouseBlocked} from './arena.js';
 import {cityBlocked,cityGroundHeight} from './city-layout.js';
 export const WANTED_PAGE_SIZE=6;
 export function normalizeWantedBackgroundCrop(value){const axis=v=>typeof v==='number'&&Number.isFinite(v)?Math.max(0,Math.min(100,v)):50;return {x:axis(value?.x),y:axis(value?.y)};}
@@ -129,7 +129,7 @@ function destinationForCandidates(world,candidates,now,allowUnavailable){
    for(const d of world.floatingPlatforms||[])if(Math.hypot(x-d.position[0],z-d.position[2])<d.radius*2&&d.position[1]<=p[1]+.5)y=Math.max(y,d.position[1]);
    const pos=[x,y,z];
    if(!pos.every(Number.isFinite)||!insideArena(pos,-2)||cityBlocked(x,z,y+.002,world.cityDamage||{},.5))continue;
-   if((world.structures||[]).some(s=>{const d=dims[s.kind]||[2,2,2];return y<d[1]&&Math.abs(x-s.position[0])<d[0]/2+.5&&Math.abs(z-s.position[2])<d[2]/2+.5;}))continue;
+   if(gmHouseBlocked(world.structures,x,z,y,.5)||(world.structures||[]).some(s=>{if(seededHouse(s))return false;const d=dims[s.kind]||[2,2,2];return y<d[1]&&Math.abs(x-s.position[0])<d[0]/2+.5&&Math.abs(z-s.position[2])<d[2]/2+.5;}))continue;
    return {id:art.id,position:pos,rotation:Math.atan2(p[0]-x,p[2]-z),lookAt:p,...(allowUnavailable&&unavailable?{savedLocation:true}:{})};
   }
  }

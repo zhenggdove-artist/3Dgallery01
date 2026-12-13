@@ -1,3 +1,4 @@
+import {persistRuins,readRuins} from './ruins.js';
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
 import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persistCollectSales} from './collect.js';
 import {getCollectThumbnail,uploadCollectThumbnail} from './collect-thumbnail.js';
@@ -47,6 +48,7 @@ export class TempleRoom extends DurableObject{
   constructor(ctx,env){
     super(ctx,env);this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.closed=new WeakSet();this.lastTick=0;this.worldBaselines=new WeakMap();
     this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS ruin_pages(page INTEGER PRIMARY KEY,data BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS world_state (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS combat_world_overlay (key TEXT PRIMARY KEY, payload TEXT);
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, profile_key TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL, role TEXT NOT NULL, seat INTEGER NOT NULL, expires INTEGER NOT NULL, state TEXT, save_code TEXT, last_code_at INTEGER NOT NULL DEFAULT 0);
@@ -109,7 +111,7 @@ export class TempleRoom extends DurableObject{
   }
   save(world,encodedPayload=null){
    const payload=encodedPayload??externalPaintCheckpoint(world);
-   this.ctx.storage.transactionSync(()=>{this.paintArchiveStore.write(world);this.sql.exec('INSERT OR REPLACE INTO world_state VALUES(1,?)',payload);this.sql.exec('DELETE FROM combat_world_overlay');});this.paintExternal=true;
+   this.ctx.storage.transactionSync(()=>{persistRuins(this.sql,world);this.paintArchiveStore.write(world);this.sql.exec('INSERT OR REPLACE INTO world_state VALUES(1,?)',payload);this.sql.exec('DELETE FROM combat_world_overlay');});this.paintExternal=true;
    this.readSnapshot=null;this.committedPayload=null;this.combatStateCache=null;this.combatRows=null;this.lastFullCheckpointAt=Date.now();return payload;
   }
   // Damage and request receipts remain durably committed together. A large
@@ -118,6 +120,7 @@ export class TempleRoom extends DurableObject{
   saveCombat(world,encoded,rows){
    if(!this.combatRows||!this.paintExternal){this.save(world,encoded.checkpointPayload);return;}
    if(!this.combatStateCache||encoded.records.get('spacePaint')!==this.combatStateCache.records.get('spacePaint')||encoded.records.get('spacePaintSurface')!==this.combatStateCache.records.get('spacePaintSurface'))this.paintArchiveStore.write(world);
+   persistRuins(this.sql,world);
    this.lastCombatWrite=writeCombatDelta(this.sql,this.combatRows,rows);
   }
   installCombat(world,encoded,rows){this.committedPayload=null;this.combatStateCache=encoded;this.combatRows=rows;this.readSnapshot=world;}
@@ -180,6 +183,7 @@ export class TempleRoom extends DurableObject{
       if(path.startsWith('/api/wanted/media/')&&request.method==='GET')return withCors(request,wantedMedia(this.sql,path.slice(18)),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='GET')return withCors(request,await getCollectThumbnail(this,path.slice(19)),this.env);
       const token=this.token(request,url),session=this.session(token);if(!session)return withCors(request,json({error:'Session expired'},401),this.env);
+      if(path==='/api/ruins'&&request.method==='GET')return withCors(request,readRuins(this.sql,url,this.readWorld().ruinCount||0),this.env);
       if(path==='/api/player-social'&&['GET','POST'].includes(request.method))return withCors(request,await playerSocialApi(this,request,session,url),this.env);
       if(path==='/api/collect'&&['GET','POST'].includes(request.method))return withCors(request,collectApi(this,request,session,url),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='POST')return withCors(request,await uploadCollectThumbnail(this,request,session,path.slice(19)),this.env);

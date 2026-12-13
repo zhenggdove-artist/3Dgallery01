@@ -1157,7 +1157,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       <button type="button" data-stuff="cube"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#dbcaef" d="M3 8 16 2 29 8 16 15Z"/><path fill="#a78ac7" d="M3 8 16 15V30L3 23Z"/><path fill="#775595" d="M16 15 29 8V23L16 30Z"/></svg><b>BLOCK</b><span>${ECONOMY.buildCosts.cube} <span>COINS</span></span></button>
       <button type="button" data-stuff="house"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#f4d9b5" d="M4 12H28V29H4Z"/><path fill="#b8716c" d="M1 13 7 4H25L31 13Z"/><path fill="#6b8f8c" d="M7 17H15V24H7Z M19 17H25V29H19Z"/></svg><b>HOUSE</b><span>${ECONOMY.buildCosts.house} <span>COINS</span></span></button>
      </div>
-     <small>Both can be destroyed.</small>
+     <div class="stuff-seed"><label for="stuff-seed">House seed</label><input id="stuff-seed" type="text" inputmode="numeric" maxlength="9" placeholder="${translateUi('Random',uiLanguage())}" autocomplete="off"><button type="button" data-ruin-export title="GGR1">↓ <span>Ruins</span></button></div>
     </section>`;
     this.applyBuildTab();
   }
@@ -1211,7 +1211,13 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     if(button.dataset.gmArtworkDelete&&this.isGM()){const id=button.dataset.gmArtworkDelete,a=gmArtworkGroups(this.world).flatMap(g=>g.works).find(a=>a.id===id);if(a&&confirm('Permanently delete artwork: '+a.title+'? This applies to all players.')){button.disabled=true;this.emit('gm-remove-artworks',{ids:[id],button});}return;}
     if(button.hasAttribute('data-gm-delete-artworks')){if(!this.isGM())return;const ids=[...this.content.querySelectorAll('[data-delete-artwork]:checked')].map(n=>n.value);if(!ids.length)return this.toast('Select artworks first');if(confirm('Delete the '+ids.length+' selected artworks? This applies to all players.'))this.emit('gm-remove-artworks',{ids});return;}
     if(button.hasAttribute('data-build-wanted')){this.openPanel('wanted',false,true);return;}
-    if(button.dataset.stuff){this.emit('build-stuff',{kind:button.dataset.stuff});return;}
+    if(button.hasAttribute('data-ruin-export')){this.emit('export-ruins',{button});return;}
+    if(button.dataset.stuff){
+     const kind=button.dataset.stuff,raw=this.content.querySelector('#stuff-seed').value.trim();
+     if(kind==='house'&&raw&&!/^[0-9]{1,9}$/.test(raw))return this.toast('Enter 1–9 digits');
+     const seed=kind==='house'?(raw?Number(raw):Math.floor(Math.random()*1000000)):undefined;
+     this.emit('build-stuff',{kind,seed});return;
+    }
     if(button.dataset.buildTab){if(['upload','manage','stuff'].includes(button.dataset.buildTab)){this.buildTab=button.dataset.buildTab;this.applyBuildTab();}return;}
     if(button.dataset.ownArtworkDelete){const id=button.dataset.ownArtworkDelete,record=(this.world?.customArtworks||[]).find(a=>a.id===id&&a.owner===this.self?.key);if(record&&confirm('Permanently delete your artwork: '+record.title+'?')){button.disabled=true;this.emit('own-artwork-delete',{id,button});}return;}
     if(button.dataset.ownArtwork){this.emit('own-artwork-select',{id:button.dataset.ownArtwork});return;}
