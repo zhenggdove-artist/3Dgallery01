@@ -143,10 +143,10 @@ export function migrateWorld(raw,now=Date.now()){
   return cleanLegacyScene(world);
 }
 
-export function createProfile(key,name,color,now=Date.now(),admin=false,starterChoice){
-  const starter=!admin&&isStarterWeaponChoice(starterChoice)?starterChoice:STARTER_LOADOUT.weapon;
+export function createProfile(key,name,color,now=Date.now(),admin=false,pendingStarter=false){
+  const starterChoicePending=!admin&&pendingStarter===true,starter=starterChoicePending?null:STARTER_LOADOUT.weapon;
   return {key,name:String(name||'Pilgrim').slice(0,24),color:validColor(color)?color:'#43b59a',admin:!!admin,
-    wallet:80,level:1,xp:0,hp:100,maxHp:100,mana:100,maxMana:100,manaAt:now,restorativeCooldowns:{health:0,mana:0},consumableCooldownUntil:0,deadUntil:0,starterWeaponId:starter,inventory:admin?ITEMS.filter(item=>item.slot!=='armor'&&!isRetiredHeadgear(item)).map(item=>item.id):[starter],quickSlots:[null,null,null],equipment:{...STARTER_LOADOUT,weapon:starter,wings:null},gmWingsInitialized:!!admin,gmInvincible:admin?true:undefined,focusMode:false,
+    wallet:80,level:1,xp:0,hp:100,maxHp:100,mana:100,maxMana:100,manaAt:now,restorativeCooldowns:{health:0,mana:0},consumableCooldownUntil:0,deadUntil:0,starterChoicePending,starterWeaponId:starter,inventory:admin?ITEMS.filter(item=>item.slot!=='armor'&&!isRetiredHeadgear(item)).map(item=>item.id):starter?[starter]:[],quickSlots:[null,null,null],equipment:{...STARTER_LOADOUT,weapon:starter,wings:null},gmWingsInitialized:!!admin,gmInvincible:admin?true:undefined,focusMode:false,
     gmAllItemsGranted:!!admin,gmKnownCustomWingIds:[],collectorSoldArtworks:{},
     fusion:{},wingTrialDraws:0,wingPaidDraws:0,wingDesignCredits:0,createdAt:now,updatedAt:now,lastAttackAt:0};
 }
@@ -164,14 +164,14 @@ function reviveProfile(profile,now,seatIndex=0){
  return profile.respawnPosition;
 }
 
-export function ensureProfile(world,key,name,color,now=Date.now(),admin=false,starterChoice){
+export function ensureProfile(world,key,name,color,now=Date.now(),admin=false,pendingStarter=false){
   if((world.customWings||[]).some(wing=>!itemById(wing.id)))registerCustomWings(world.customWings);
-  const current=world.profiles[key]??=createProfile(key,name,color,now,admin,starterChoice);
+  const current=world.profiles[key]??=createProfile(key,name,color,now,admin,pendingStarter);
   // Existing players retain their previous White Cat starter identity and
   // any personally chosen weapon. Only NEW profiles accept a starter choice.
   // The per-profile starter ID prevents a free saber from being repeatedly
   // inserted into old inventories on every join.
-  current.starterWeaponId??='white-cat';
+  if(!current.starterChoicePending)current.starterWeaponId??='white-cat';
   if(name)current.name=String(name).slice(0,24);if(validColor(color))current.color=color;current.admin=!!admin;current.updatedAt=now;
   current.wallet=Number.isFinite(current.wallet)?Math.max(0,Math.floor(current.wallet)):0;
   current.level=Math.max(1,Math.floor(current.level||1));
@@ -181,7 +181,7 @@ export function ensureProfile(world,key,name,color,now=Date.now(),admin=false,st
   current.wingDesignCredits=Number.isSafeInteger(current.wingDesignCredits)?Math.max(0,current.wingDesignCredits):0;
   if(!current.collectorSoldArtworks||typeof current.collectorSoldArtworks!=='object'||Array.isArray(current.collectorSoldArtworks))
    current.collectorSoldArtworks={};
-  current.inventory=Array.isArray(current.inventory)?current.inventory.filter(itemById):[current.starterWeaponId];
+  current.inventory=Array.isArray(current.inventory)?current.inventory.filter(itemById):current.starterChoicePending?[]:[current.starterWeaponId];
   // Existing saves above the cap remain intact; only new additions are blocked.
   // Login must NEVER discard inventory or its per-instance records.
   if(current.starterWeaponId==='fan')current.starterWeaponId=STARTER_LOADOUT.weapon;
@@ -219,7 +219,7 @@ export function ensureProfile(world,key,name,color,now=Date.now(),admin=false,st
   }
   // Repair a player's own original starter weapon unless it was deliberately
   // fused away. Never convert or overwrite a returning player's saved choice.
-  if(!isDelisted(world,current.starterWeaponId)&&!current.inventory.includes(current.starterWeaponId)&&!current.spentStarterWeapon)
+  if(!current.starterChoicePending&&!isDelisted(world,current.starterWeaponId)&&!current.inventory.includes(current.starterWeaponId)&&!current.spentStarterWeapon)
    current.inventory.unshift(current.starterWeaponId);
   current.equipment??={...STARTER_LOADOUT,weapon:current.starterWeaponId};
    if(current.admin&&!current.gmWingsInitialized)current.gmWingsInitialized=true;
@@ -286,7 +286,7 @@ export function publicProfile(profile,spacePaintSuspended=false){
 
 export function worldProfileView(world,actorKey,now){
  const profile=world.profiles[actorKey];
- return profile?{...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
+ return profile?{...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
 }
 
 export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,shareFrozenScene=false){
@@ -403,6 +403,21 @@ export function validateState(previous,next,elapsedMs,role='fighter',spawn=null,
 }
 
 export function applyAction(world,actor,body,context={}){
+  // A new character enters the room unarmed. The persisted pending flag is
+  // the sole grant authority; returning characters cannot obtain another.
+  const starterProfile=world.profiles?.[actor.key];
+  if(body.action==='choose-starter'){
+   const id=body.itemId;
+   if(!starterProfile||starterProfile.admin)return {error:'Starter selection unavailable'};
+   if(!starterProfile.starterChoicePending)return starterProfile.starterWeaponId===id?{starterSelected:id}:{error:'Starter already selected'};
+   if(!isStarterWeaponChoice(id)||isDelisted(world,id))return {error:'Choose an available starter weapon'};
+   appendInventoryInstance(starterProfile,id,'grant');
+   selectEquipmentInstance(starterProfile,'weapon',starterProfile.inventory.length-1);
+   starterProfile.starterWeaponId=id;starterProfile.starterChoicePending=false;
+   world.revision=(world.revision||0)+1;
+   return {starterSelected:id};
+  }
+  if(starterProfile?.starterChoicePending)return {error:'Choose your starter weapon first'};
   if(body.action==='gm-enemy-spawn'){
    const gm=world.profiles?.[actor.key];
    if(gm?.admin!==true||actor.admin!==true)return {error:'GM only'};
