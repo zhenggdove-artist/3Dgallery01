@@ -573,7 +573,7 @@ function baseCitySignSpecs(lot){
  cachedCitySigns.set(lot,result);return result;
 }
 export function structureSignSpecs(structure){
- if(structure.kind!=='house')return [];
+ if(structure.kind!=='house'||structure.stuff)return [];
  if(structure.gmHouse)return houseSignSpecs({...structure.house,bladeCount:structure.house.bladeCount??0,roofCount:structure.house.roofCount??0});
  const v=structure.variant||0;return houseSignSpecs({width:4.7+(v%2)*.65,depth:3.8+(v%3)*.3,height:3.4+(v%2)*.45,bladeCount:1,roofCount:1,bladeColor:CITY_SHOP_STYLES[v][3],roofSignColor:CITY_SHOP_STYLES[v+5][3],bladeSize:.85,roofSize:.85});
 }

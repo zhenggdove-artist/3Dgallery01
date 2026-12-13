@@ -424,7 +424,8 @@ export class TempleRoom extends DurableObject{
   async action(request,session,parsedBody=null){
     const body=parsedBody??await readBody(request,320_000),requestId=String(body.requestId||'');if(!/^[A-Za-z0-9:_-]{8,100}$/.test(requestId))return json({error:'Valid requestId required'},400);
     const receivedAt=Date.now();
-    if(body.action==='build')return json({error:'Block building has been removed'},403);
+    if(body.action==='build'&&(!['cube','house'].includes(body.kind)||body.surface!=null))return json({error:'Block building only supports plain blocks and houses'},403);
+    if(body.action==='build')body.stuff=true;
     if(SPACE_PAINT_ACTIONS.includes(body.action)&&this.readWorld().environment?.spacePaintSuspended===true)return json({error:'3D PAINT temporarily disabled'},403);
     const receipt=this.sql.exec('SELECT response FROM request_receipts WHERE session_id=? AND request_id=?',session.id,requestId).toArray()[0];if(receipt){const result=JSON.parse(readActionReceipt(this.sql,session.id,requestId,receipt.response));if(this.readWorld().environment?.spacePaintSuspended===true){if(result.world){result.world.spacePaint=[];result.world.spacePaintSurface={};result.world.environment={...result.world.environment,spacePaintSuspended:true};if(result.world.profile)result.world.profile.spacePaintEnabled=false;}if(result.profile)result.profile.spacePaintEnabled=false;}return json(result);}
      if(['gm-paint-3d','gm-erase-3d','gm-edit-3d'].includes(body.action)&&!this.consumeRate('paint3d:'+session.profile_key,120,60_000))return json({error:'3D painting rate limit reached'},429);

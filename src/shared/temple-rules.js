@@ -943,7 +943,7 @@ export function applyAction(world,actor,body,context={}){
      }
     case 'attack':result=attack(world,profile,actor,body,context,now);break;
     case 'monster-hit':return {error:'Use a directional weapon attack'};
-    case 'build':result=build(world,profile,actor,body,now,rng);break;
+    case 'build':result=build(world,profile,actor,body,now,rng,context.actors);break;
     case 'destroy':result=destroy(world,profile,actor,body,now);break;
     case 'remove-structure':result=removeStructure(world,profile,actor,body,now);break;
     case 'plant':result=plant(world,profile,actor,body,now);break;
@@ -1599,11 +1599,14 @@ function monsterHit(world,profile,actor,body,now,rng){
   if(isDelisted(world,profile.equipment.weapon||STARTER_LOADOUT.weapon))return {error:'Weapon is delisted'};const weapon=itemById(profile.equipment.weapon)||itemById(STARTER_LOADOUT.weapon);if(now-profile.lastAttackAt<weapon.cooldown)return {error:'Weapon is recovering'};profile.lastAttackAt=now;const result=damageMonster(world,profile,weapon.damage+(profile.fusion[weapon.id]?.bonus||0),now,rng);return result.defeated?{notice:'Monster defeated · loot dropped',monsterHit:result}:{notice:`${Math.ceil(monster.hp)} HP remaining`,monsterHit:result};
 }
 
-function build(world,profile,actor,body,now,rng){
+function build(world,profile,actor,body,now,rng,actors){
   const kind=String(body.kind||''),cost=ECONOMY.buildCosts[kind];if(!cost)return {error:'Unknown structure'};if(world.structures.length>=80)return {error:'Temple build limit reached'};
   if(world.structures.filter(entry=>entry.owner===actor.key).length>=12)return {error:'Personal build limit reached'};
-  const position=body.position;if(!validBuildPosition(world,actor,position))return {error:'Invalid build position'};
-  if(!spend(profile,cost,world))return {error:'Not enough coins'};const structure={id:id(),kind,surface:typeof body.surface==='string'?body.surface:null,variant:Math.floor(rng()*4),position:position.map(n=>+n.toFixed(2)),rotation:+(Number(body.rotation)||0).toFixed(3),owner:actor.key,hp:kind==='house'?220:kind==='tree'?90:140,maxHp:kind==='house'?220:kind==='tree'?90:140,createdAt:now};world.structures.push(structure);return {notice:`Built ${kind}`,structure};
+  const stuff=kind==='house'||kind==='cube';
+  if(stuff&&(body.surface!=null||!Number.isFinite(body.rotation??0)))return {error:'Invalid build options'};
+  const position=stuff&&insideArena(body.position)?body.position.map(n=>+n.toFixed(2)):body.position;
+  if(stuff?!canPlaceStuff(world,actor.position,position,kind,actors):!validBuildPosition(world,actor,position))return {error:'Invalid build position'};
+  if(!spend(profile,cost,world))return {error:'Not enough coins'};const structure={id:id(),kind,surface:typeof body.surface==='string'?body.surface:null,...(stuff&&body.stuff===true?{stuff:true,variant:0}:{variant:Math.floor(rng()*4)}),position:position.map(n=>+n.toFixed(2)),rotation:+(Number(body.rotation)||0).toFixed(3),owner:actor.key,hp:kind==='house'?220:kind==='tree'?90:140,maxHp:kind==='house'?220:kind==='tree'?90:140,createdAt:now};world.structures.push(structure);return {notice:`Built ${kind}`,structure};
 }
 function destroy(world,profile,actor,body,now){if(insideSafeZone(actor.position))return {error:'Combat is disabled in the central WRITE zone'};const structure=world.structures.find(entry=>entry.id===body.structureId);if(!structure)return {error:'Structure is gone'};if(distance2d(actor.position,structure.position)>12)return {error:'Move closer to the structure'};if(isDelisted(world,profile.equipment.weapon||STARTER_LOADOUT.weapon))return {error:'Weapon is delisted'};const weapon=itemById(profile.equipment.weapon)||itemById(STARTER_LOADOUT.weapon);if(now-profile.lastAttackAt<weapon.cooldown)return {error:'Weapon is recovering'};profile.lastAttackAt=now;const damage=Math.max(8,(equippedItem(profile,weapon).damage+(profile.fusion[weapon.id]?.bonus||0))*playerStats(world,profile,now).attack);structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;structure.hp=Math.max(0,structure.hp-damage);const structureHit={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage,time:now};let structureDestroyed=null;if(structure.hp<=0){structureDestroyed=structureEvent(structure,now);world.structures.splice(world.structures.indexOf(structure),1);}return {notice:structureDestroyed?'Structure destroyed':`${Math.ceil(structure.hp)} structure HP`,structureDestroyed,structureHit,attackEvent:{id:id(),owner:actor.key,origin:actor.position,direction:normalDirection(body.direction)||[0,0,-1],weapon:weapon.id,time:now}};}
 
@@ -1643,6 +1646,21 @@ export function canBuildAt(world,actorPosition,position){
   return true;
 }
 
+// Shared by the placement ghost and the authoritative action. Use the
+// circumradius so a rotated corner cannot bury a sign or trap a player.
+export function canPlaceStuff(world,origin,p,kind,actors){
+  if((kind!=='house'&&kind!=='cube')||!canBuildAt(world,origin,p)||p[1]!==0)return false;
+  const r=kind==='house'?3.55:1.7;
+  if(Math.hypot(p[0],p[2])<SAFE_ZONE.radius+r||Math.hypot(p[0],p[2])>ARENA_RADIUS-r||
+     distance2d(origin,p)<r+.35||cityBlocked(p[0],p[2],0,world.cityDamage,r+.35))return false;
+  for(const s of world.structures||[])if(distance2d(s.position,p)<r+structureRadius(s))return false;
+  for(const a of actors||[])if(a.role!=='spectator'&&a.position&&distance2d(a.position,p)<r+.35)return false;
+  for(const a of world.customArtworks||[]){
+    const q=world.artworkLayout?.[a.id]?.position||a.position;
+    if(q&&q[1]<6&&distance2d(q,p)<r+1)return false;
+  }
+  return true;
+}
 function validBuildPosition(world,actor,position){return canBuildAt(world,actor.position,position);}
 
 // Authoritative quality-scaled HP/s while flower-crown's authenticated sustained cast
@@ -1949,7 +1967,7 @@ export function structureSignHits(world,origin,direction,range,area,damage,now,d
 }
 function structureRadius(structure){if(structure.gmHouse)return Math.hypot(structure.house.width,structure.house.depth)/2;return structure.kind==='house'?3.4:structure.kind==='tree'?1.4:['wall','bar'].includes(structure.kind)?3.3:1.7;}
 function structureHeight(structure){if(structure.gmHouse)return structure.house.height;return structure.kind==='house'?3.8:structure.kind==='tree'?4:structure.kind==='column'?4:structure.kind==='platform'?.7:2;}
-function structureEvent(structure,now){return {id:structure.id,kind:structure.kind,variant:structure.variant||0,position:[...structure.position],rotation:structure.rotation||0,surface:structure.surface||null,time:now};}
+function structureEvent(structure,now){return {id:structure.id,...(structure.stuff?{stuff:true}:{}),kind:structure.kind,variant:structure.variant||0,position:[...structure.position],rotation:structure.rotation||0,surface:structure.surface||null,time:now};}
 // The Worker owns every city's health and four independent component pools.
 const CITY_PART_HEALTH=Object.freeze({windows:36,pillars:74,sheets:48,sign:SIGN_HP,masonry:105});
 function damageCityLot(world,lot,part,damage,now,position=null){

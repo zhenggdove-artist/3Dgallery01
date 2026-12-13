@@ -181,6 +181,10 @@ WING CANVAS · Double tap to design your own wings|翅膀畫布 · 雙擊設計�
 Fixed shop stats. Random 3–15% affixes are exclusive to ground loot.|商店裝備為固定數值。隨機 3–15% 詞條僅出現在地面掉落物。
 SHOP ITEMS|商店商品
 UPLOAD|上傳
+Stuff|Stuff 建造
+BLOCK|方塊
+HOUSE|房屋
+Both can be destroyed.|方塊和房屋都可被破壞。
 MY ART|我的作品
 My Art|我的作品
 Upload Artwork|上傳作品

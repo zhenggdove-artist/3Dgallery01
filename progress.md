@@ -926,3 +926,8 @@ no heart drops, and a monster remaining inside the newly protected art area.
   frost building hits, and one normal channel stop. Frost maximum frame
   1332 to 83 ms and world GPU p95 16.4 to 10.8 ms in the recorded runs.
   All 278 pose packets were acknowledged. HTTP round trips can still vary.
+
+## V362 preview · GGTEMPLE
+- Preserve the V361 release and V356 preview ancestry. Distribute meadow tufts by jittered equal-area sectors, preserving counts, flower seeds and artist controls.
+- Pack offline facade light in existing tile alpha. Keep original city batches, sign and paint geometry. Reuse existing instancing and Build placement for plain cubes and houses. First pass caught an artwork retry fixture missing kind, now using explicit Stuff whitelist.
+- Local syntax and unit tests pass (1563). Mobile meadow at 100% length: 1376 vs 5542 empty one-metre cells out of 24436. WebGL city-2 keeps 14 calls, 80796 triangles and 7 textures. Twelve mixed Stuff units share one instanced box batch. Pending owner visual check on preview and phone profiling. Keep main unchanged.

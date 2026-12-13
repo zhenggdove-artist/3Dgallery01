@@ -43,13 +43,19 @@ const roofVisual=cityRooftopVisual;
 export function batchGeometry(lots,mobile,compactTile=false){
  const position=[],normal=[],color=[],indices=[],lotRanges=new Map(),partRanges=new Map(),lotIds=[],localPoints=[],tilePoints=[],tileFlags=compactTile?[]:null;
  let category='core',current=-1;
- const face=(corners,n,col,lot,locals,axis)=>{
+ const face=(corners,n,col,lot,locals,axis,insert)=>{
   const at=position.length/3,c=rgb(col);
   for(let i=0;i<corners.length;i++){position.push(...corners[i]);normal.push(...n);color.push(...c);
-   lotIds.push(lot.index??-1);localPoints.push(...(locals?.[i]||[0,0,0]));const p=locals?.[i]||[0,0,0];const enabled=category==='core'&&lot.index>=0&&axis!==1?1:0;tilePoints.push((axis===0?p[2]:p[0])/2.4,p[1]/1.2);if(tileFlags)tileFlags.push(enabled);else tilePoints.push(enabled);}
+   lotIds.push(lot.index??-1);localPoints.push(...(locals?.[i]||[0,0,0]));const p=locals?.[i]||[0,0,0];if(insert>=0){
+    const u=((insert&1)*128+3+(i===1||i===2?122:0))/512;
+    const v=((insert<2?128:0)+3+(i>=2?122:0))/256;
+    tilePoints.push(u,v);if(tileFlags)tileFlags.push(2);else tilePoints.push(2);
+    continue;
+   }
+   const enabled=category==='core'&&lot.index>=0&&axis!==1?1:0;tilePoints.push((axis===0?p[2]:p[0])/2.4,p[1]/1.2);if(tileFlags)tileFlags.push(enabled);else tilePoints.push(enabled);}
   indices.push(at,at+1,at+2,at,at+2,at+3);
  };
- const box=(lot,x,y,z,w,h,d,c,rotation=0)=>{
+ const box=(lot,x,y,z,w,h,d,c,rotation=0,insert=-1)=>{
   if(w<=0||h<=0||d<=0)return;
   const at=position.length/3;
   const locals=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],
@@ -59,7 +65,7 @@ export function batchGeometry(lots,mobile,compactTile=false){
   for(const [ids,n] of [[[4,5,6,7],[0,0,1]],[[1,0,3,2],[0,0,-1]],
    [[5,1,2,6],[1,0,0]],[[0,4,7,3],[-1,0,0]],[[7,6,2,3],[0,1,0]],[[0,1,5,4],[0,-1,0]]]){
     const nx=rotation?n[0]*Math.cos(rotation)-n[1]*Math.sin(rotation):n[0],ny=rotation?n[0]*Math.sin(rotation)+n[1]*Math.cos(rotation):n[1];
-    face(ids.map(i=>vertices[i]),[nx*cs+n[2]*sn,ny,-nx*sn+n[2]*cs],c,lot,ids.map(i=>locals[i]),Math.abs(n[0])>.5?0:Math.abs(n[1])>.5?1:2);
+    face(ids.map(i=>vertices[i]),[nx*cs+n[2]*sn,ny,-nx*sn+n[2]*cs],c,lot,ids.map(i=>locals[i]),Math.abs(n[0])>.5?0:Math.abs(n[1])>.5?1:2,n[2]===1?insert:-1);
   }
   if(current>=0&&category!=='core'){
    const key=current+':'+category,group=partRanges.get(key)||[];
@@ -100,8 +106,8 @@ export function batchGeometry(lots,mobile,compactTile=false){
     box(lot,x+windowWidth*.49,y,frontage+.12,.065,windowHeight,.09,lot.trim);
     box(lot,x,y,frontage+.125,.04,windowHeight,.075,lot.trim);
     category='windows-'+level+'-'+k;
-    const windowColor=(k+level+lot.index)%4===0?'#6b5547':'#313a3a';
-    box(lot,x,y,frontage+.06,windowWidth,windowHeight,.13,windowColor);
+    const windowColor=(k+level+lot.index)%4===0?'#ffe5bc':'#d3e4e3';
+    box(lot,x,y,frontage+.06,windowWidth,windowHeight,.13,windowColor,0,(lot.index+level*3+k*k)%5<2?0:1);
     box(lot,x,y+Math.min(.42,floorH*.13),frontage+.16,windowWidth+.08,.08,.13,lot.detail);
     if((k+lot.index)%2===0)box(lot,x,y-.1,frontage+.18,.065,.75,.1,lot.trim);
    }
@@ -110,8 +116,8 @@ export function batchGeometry(lots,mobile,compactTile=false){
   category='storefront';
   // Retail fronts retain distinctive bilingual shop signs and equipment.
   box(lot,0,1.1,frontage+.17,w*.83,1.8,.18,lot.trim);
-  box(lot,-w*.24,.96,frontage+.32,w*.27,1.5,.06,'#303c3a');
-  box(lot,w*.20,1.12,frontage+.31,w*.32,1.18,.09,'#41504c');
+  box(lot,-w*.24,.96,frontage+.32,w*.27,1.5,.06,'#ffebc8',0,lot.index%4===1?3:2);
+  box(lot,w*.20,1.12,frontage+.31,w*.32,1.18,.09,'#c6d5cf',0,lot.index%4===1?2:3);
   category='sheets-awning';
   box(lot,0,2.58,frontage+.58,w*1.03,.17,1.1,lot.style[3]);
   for(let k=0;k<(mobile?4:8);k++){

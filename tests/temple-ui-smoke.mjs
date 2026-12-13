@@ -380,7 +380,7 @@ try{
  await page.locator('#panel-close').click();
  // Non-GM can upload and preview their own art bomb from BUILD.
  await page.evaluate(()=>templeTest.ui.openPanel('build'));
- assert.deepEqual(await page.locator('[data-build-tab]').evaluateAll(nodes=>nodes.map(n=>n.dataset.buildTab)),['upload','manage']);
+ assert.deepEqual(await page.locator('[data-build-tab]').evaluateAll(nodes=>nodes.map(n=>n.dataset.buildTab)),['upload','manage','stuff']);
  assert.equal(await page.locator('[data-build-skin],[data-build],[data-build-page="structures"]').count(),0);
  await page.locator('[data-build-tab="manage"]').click();await page.locator('[data-build-page="manage"]').waitFor({state:'visible'});
  await page.locator('[data-build-tab="upload"]').click();

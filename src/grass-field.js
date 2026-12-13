@@ -7,11 +7,24 @@ import {TERRAIN_DEFAULTS,terrainStyle,terrainColorDelta} from './shared/terrain-
 
 // Instanced GPU vegetation; shared wind and player positions, no per-plant objects.
 // All meshes and wind/trample rules are generated in JS; no external assets.
-export function grassPositions(count=97500,seed=17331,inner=11,outer=CITY_INNER_RADIUS-2){
+export function grassPositions(count=97500,seed=17331,inner=11,outer=CITY_INNER_RADIUS-2,stratified=true){
  const points=new Float32Array(count*2),heights=new Float32Array(count),angles=new Float32Array(count),phases=new Float32Array(count),shades=new Float32Array(count);
  let state=seed>>>0;const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+ // Equal-area cells in independently rotated annuli. Keep the same six
+ // random draws per tuft and leave wildflower scatter completely unchanged.
+ const area=outer*outer-inner*inner,step=Math.sqrt(Math.PI*area/count);
+ let end=0,sectors=0,turn=0;
  for(let i=0;i<count;i++){
-  const r=Math.sqrt(inner*inner+(outer*outer-inner*inner)*rand()),a=rand()*Math.PI*2;
+  if(stratified&&i===end){
+   const radius=Math.sqrt(inner*inner+area*i/count);
+   sectors=Math.max(1,Math.round(Math.PI*(2*radius+step)/step));
+   if(count-i<1.5*sectors)sectors=count-i;
+   end+=sectors;turn+=2.39996323;
+  }
+  const u=rand(),v=rand();
+  const fraction=stratified?(end-sectors*(.86-.72*u))/count:u;
+  const r=Math.sqrt(inner*inner+area*fraction);
+  const a=stratified?turn+(end-i-.5+(v-.5)*.72)*(2*Math.PI/sectors):v*Math.PI*2;
   points[i*2]=Math.cos(a)*r;points[i*2+1]=Math.sin(a)*r;
   const patch=.5+.5*Math.sin(points[i*2]*.19+Math.sin(points[i*2+1]*.23)*1.4);
   const h=rand();
@@ -26,8 +39,8 @@ function bladeGeometry({segments=3,blades=4}={}){
  const positions=[],indices=[],uvs=[],coarse=[];
  for(let j=0;j<blades;j++){
   const phi=j*2.39996,cs=Math.cos(phi),sn=Math.sin(phi);
-  const lean=.19+.23*(.5+.5*Math.sin(j*4.17)),yScale=[.52,.79,1.05,.66][j%4];
-  const spread=.06+.07*(j%3);
+  const lean=.15+.22*(.5+.5*Math.sin(j*4.17)),yScale=[.52,.79,1.05,.66][j%4];
+  const spread=.115+.068*(j%3);
   const base=positions.length/3;
   if(segments===3){const mid=base+4;coarse.push(base,base+1,mid,base+1,mid+1,mid,mid,mid+1,base+6);}
   else if(segments===2)coarse.push(base,base+1,base+4);
@@ -423,7 +436,7 @@ class GrassVisibility{
 }
 // One tileable mipmapped texture encodes soil granules, compacted earth,
 // small stones, moss and dry plant fibres. Generated once, never per frame.
-export function meadowGroundTexture(size=512){
+export function meadowGroundTexture(size=512,understory=false){
  const bytes=new Uint8Array(size*size*4);
  const hash=(x,y)=>{let h=Math.imul(x+17,374761393)^Math.imul(y+91,668265263);h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295;};
  // Evaluate each deterministic lattice point and axis weight once, not
@@ -452,6 +465,21 @@ export function meadowGroundTexture(size=512){
   bytes[i+1]=Math.round(255*Math.min(1,.18+.63*moss(x,y)+.15*grain));
   bytes[i+2]=Math.round(255*Math.min(1,stone+fibre));
   bytes[i+3]=255;
+ }
+ // Bake short interlocking leaf strokes directly into the existing 2 m
+ // ground repeat. Integer wrapping keeps every stroke continuous at seams.
+ // Reuse the light channel; stone masks and the two samples stay intact.
+ if(understory&&size===512){
+  let state=7193;
+  const rand=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)>>>8)/16777216;
+  for(let i=0;i<5400;i++){
+   const x=rand()*512,y=rand()*512,dx=rand()*2-1,dy=rand()*2-1;
+   const n=6+(rand()*17|0),delta=(rand()-.47)*126;
+   for(let j=0;j<n;j++){
+    const k=((((y+j*dy)&511)<<9)|((x+j*dx)&511))*4;
+    bytes[k]=Math.max(0,Math.min(255,bytes[k]+delta));
+   }
+  }
  }
  const t=new THREE.DataTexture(bytes,size,size,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
@@ -484,7 +512,7 @@ export class GrassField{
    uFlowerYellow:{value:new THREE.Vector3()},uFlowerPurple:{value:new THREE.Vector3()},uFlowerBlue:{value:new THREE.Vector3()}};
   const flowerMaterial=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:flowerFragment,side:THREE.DoubleSide,depthWrite:true,uniforms:flowerUniforms});
   const addFlowers=(count,seed,inner,outer)=>{
-   const g=flowerGeometry(),samples=grassPositions(count,seed,inner,outer);
+   const g=flowerGeometry(),samples=grassPositions(count,seed,inner,outer,false);
    for(let i=0;i<count;i++){const shade=samples.shades[i];samples.heights[i]=(.38+samples.heights[i]*.75)*(shade>=.3333&&shade<.6667?1.12:.82);}
    const visibility=new GrassVisibility(g,samples,count,false,stable),mesh=new THREE.Mesh(g,flowerMaterial);
    mesh.name='Interactive instanced wildflowers';mesh.frustumCulled=false;scene.add(mesh);return {mesh,visibility};
@@ -494,7 +522,7 @@ export class GrassField{
   this.flowerMesh=innerFlowers.mesh;this.flowerVisibility=innerFlowers.visibility;
   this.outerFlowerMesh=outerFlowers.mesh;this.outerFlowerVisibility=outerFlowers.visibility;
   // Continuous terrain underneath the 3D meadow, with naturally exposed soil.
-  this.groundTexture=meadowGroundTexture();
+  this.groundTexture=meadowGroundTexture(512,denseGroundCover);
   this.canopy=new THREE.Mesh(new THREE.CircleGeometry(CITY_INNER_RADIUS,128),new THREE.ShaderMaterial({
    uniforms:{uMeadowDelta:{value:new THREE.Vector3()},uFloorDelta:{value:new THREE.Vector3()},uGround:{value:this.groundTexture},uSoilExposure:{value:.4},uGroundCoverBias:{value:0},uDistanceFogColor:material.uniforms.uDistanceFogColor,uDistanceFogDensity:material.uniforms.uDistanceFogDensity,uMeadowFade:this.meadowFade,uGrassDelta:material.uniforms.uGrassDelta,uDistantCover:{value:0}},
    vertexShader:`varying vec2 grassPoint;varying float vFogDepth;void main(){grassPoint=position.xy;vec4 eye=modelViewMatrix*vec4(position,1.);vFogDepth=-eye.z;gl_Position=projectionMatrix*eye;}`,
@@ -510,7 +538,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
      float cover=smoothstep(.33,.67,mix(fine.g,macro.g,.62)+uGroundCoverBias);
      vec3 soil=mix(vec3(.105,.074,.043),vec3(.43,.32,.20),fine.r);
      soil=mix(soil,vec3(.48,.44,.35),fine.b*.65)+uFloorDelta;
-     vec3 moss=mix(vec3(.065,.12,.034),vec3(.24,.32,.10),fine.r)+uMeadowDelta;
+     vec3 moss=mix(vec3(.048,.115,.041),vec3(.265,.416,.136),fine.r)+uMeadowDelta;
      vec3 col=mix(soil,moss,cover);
      if(uDistantCover>0.){
       float distanceToEye=length(grassPoint-vec2(cameraPosition.x,-cameraPosition.z));
@@ -600,7 +628,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   // Fold visual ground cover into the existing blend offset once per setting.
   // Same two texture reads, fragment expression, opaque mesh and blade counts.
   this.originalGroundCoverBias=(.4-s.soilExposure)*.55;
-  this.groundCoverBias=this.originalGroundCoverBias+(this.denseGroundCover ? .32*s.grassDensity*(1-s.soilExposure) : 0);
+  this.groundCoverBias=this.originalGroundCoverBias+(this.denseGroundCover ? .39*s.grassDensity*(1-s.soilExposure) : 0);
   canopy.uGroundCoverBias.value=this.groundCoverBias;
  }
  update(time,roots){

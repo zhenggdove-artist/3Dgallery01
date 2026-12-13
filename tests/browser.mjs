@@ -37,7 +37,7 @@ try{
   await page.screenshot({path:fileURLToPath(new URL('arena-editor.png',output)),animations:'disabled',timeout:120_000});
   await page.locator('#panel-close').click();
   await page.locator('#dock [data-panel="build"]').click();
-  assert.deepEqual(await page.locator('[data-build-tab]').evaluateAll(nodes=>nodes.map(n=>n.dataset.buildTab)),['upload','manage']);
+  assert.deepEqual(await page.locator('[data-build-tab]').evaluateAll(nodes=>nodes.map(n=>n.dataset.buildTab)),['upload','manage','stuff']);
   assert.equal(await page.locator('[data-build-skin],[data-build],[data-build-page="structures"]').count(),0);
   await page.locator('[data-build-tab="manage"]').click();
   await page.locator('[data-build-page="manage"]').waitFor({state:'visible'});
