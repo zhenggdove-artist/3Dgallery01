@@ -12,12 +12,11 @@ import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm}
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
 import {resetPlayerArtworks} from '../src/shared/art-bomb.js';
 import {DurableObject} from 'cloudflare:workers';
-import {isDelisted} from '../src/shared/shop-retirement.js';
 import {applyAction,createInitialWorld,ensureProfile,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
 import {playerStats} from '../src/shared/player-stats.js';
-import {SHOP_CATALOG_REVISION,SHOP_CATALOG_IDS,isStarterWeaponChoice} from '../src/shared/catalog.js';
+import {SHOP_CATALOG_REVISION,SHOP_CATALOG_IDS} from '../src/shared/catalog.js';
 import {CITY_LAYOUT_SIGNATURE,CITY_BUILDING_COUNT} from '../src/shared/city-layout.js';
 import {changedWorldFields,createWorldPatch} from '../src/shared/world-patch.js';
 import {isRealtimeAction} from '../src/shared/realtime-actions.js';
@@ -289,9 +288,7 @@ export class TempleRoom extends DurableObject{
       }
     }
     // Never use an entry selection to grant items to a returning account or GM.
-    const starterChoice=!existing&&!admin?body.starterWeaponId:undefined;
-    if(starterChoice!==undefined&&(!isStarterWeaponChoice(starterChoice)||isDelisted(world,starterChoice)))
-      return json({error:'Choose an available starter weapon'},400);
+    const pendingStarter=!existing&&!admin&&body.chooseStarterAfterEntry===true;
     const name=existing?.wanted?.useName?existing.wanted.name:admin?'Ely':existing?.name||body.name;
     const color=existing?.color||body.color;
     if(!validName(name)||!validColor(color))
@@ -308,7 +305,7 @@ export class TempleRoom extends DurableObject{
     if(seat===undefined)return json({error:'Temple is full (4 fighters + 100 spectators)'},409);
     const id=crypto.randomUUID(),expires=now+SESSION_MS;
     const profile=ensureProfile(world,profileKey,existing?null:name,
-      existing?null:color,now,admin,starterChoice);
+      existing?null:color,now,admin,pendingStarter);
     if(admin&&!profile.wanted?.useName)profile.name='Ely';
     for(const row of this.sql.exec('SELECT id FROM sessions WHERE profile_key=?',profileKey).toArray())
       this.disconnectSession(row.id,false);
@@ -436,7 +433,7 @@ export class TempleRoom extends DurableObject{
      const spectatorWrite=session.role==='spectator'&&body.action==='plant';
      // Public spectators do not transmit a player pose. Only WRITE is allowed
      // to use the fixed central plant position, never combat or BUILD actions.
-     const noPoseAction=['delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode'].includes(body.action);
+     const noPoseAction=['choose-starter','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode'].includes(body.action);
      if(!state?.position&&!spectatorWrite&&!noPoseAction)return json({error:'Connect and enter the Temple first'},409);
      const artworkSave=body.action==='set-artwork-layout',compactArtworkSave=artworkSave&&body.artworkSaveV293===true;
      const paintMutation=['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface'].includes(body.action),deltaMutation=artworkSave||paintMutation||isRealtimeAction(body.action),world=deltaMutation?this.combatWorld():this.world(),actor={key:session.profile_key,name:session.name,color:session.color,role:session.role,admin:!!world.profiles[session.profile_key]?.admin,position:spectatorWrite||!state?.position?[0,0,0]:state.position},actors=this.actors();
