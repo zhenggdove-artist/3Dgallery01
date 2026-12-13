@@ -33,7 +33,7 @@ test('swap-inventory validates indexes and persists exact slot order, even with 
 test('mobile BAG scrolls naturally before long press; after hold drag auto-scrolls both directions and swaps',async()=>{
  const oldDoc=globalThis.document,oldRaf=globalThis.requestAnimationFrame,oldCancel=globalThis.cancelAnimationFrame;
  const callbacks={},docHandlers={};let frame=null;
- const cell=(index,id)=>({dataset:{inventoryIndex:String(index),bagItem:id},
+ const cell=(index,id)=>({dataset:{inventoryIndex:String(index),bagItem:id,bagKey:'u'+index},
   getBoundingClientRect:()=>({left:20,top:100,width:56,height:56}),
   cloneNode:()=>({style:{},removeAttribute(){},remove(){}}),
   closest(){return this;}});
@@ -43,7 +43,7 @@ test('mobile BAG scrolls naturally before long press; after hold drag auto-scrol
  const area={addEventListener(name,fn){callbacks[name]=fn;},
   querySelector(selector){return selector==='#bag-items:not(.equipment-view)'?grid:null;}};
  const calls=[];
- const ui={content:area,panelName:'bag',bagFusionMode:false,
+ const ui={content:area,panelName:'bag',bagFusionMode:false,world:{profile:{inventoryInstances:Array.from({length:50},(_,i)=>({uid:'u'+i}))}},
   emit(name,data){calls.push({name,data});}};
  try{
   globalThis.document={body:{append(){}},elementFromPoint:()=>b,addEventListener(name,fn){docHandlers[name]=fn;}};
@@ -75,6 +75,7 @@ test('mobile BAG scrolls naturally before long press; after hold drag auto-scrol
   assert.equal(calls[0].data.action,'swap-inventory');
   assert.equal(calls[0].data.fromIndex,5);
   assert.equal(calls[0].data.toIndex,49);
+  assert.equal(calls[0].data.sourceUid,'u5');assert.equal(calls[0].data.targetUid,'u49');
   ui.bagFusionMode=true;
   pointer={identifier:13,clientX:40,clientY:130};
   callbacks.touchstart(evt(pointer,{}));

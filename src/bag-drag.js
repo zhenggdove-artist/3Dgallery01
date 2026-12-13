@@ -3,6 +3,24 @@ import {previewLocalRect,viewScale} from './gm-mobile-preview.js';
 // stationary press lifts an item for vertical/horizontal drag. Scrolling and
 // drop target detection use the ACTUAL #bag-items viewport, not #panel-content.
 // Native HTML drag/drop remains available to desktop mouse users.
+// Visible cells can be sorted or stacked; reordering raw representative
+// indices alone would be immediately hidden by the sort or duplicate stack.
+export function bagSwapOrder(groups,from,to){
+ const a=groups.findIndex(g=>g.index===from),b=groups.findIndex(g=>g.index===to);
+ if(a<0||b<0||a===b)return null;
+ const order=groups.slice();[order[a],order[b]]=[order[b],order[a]];
+ return order.flatMap(g=>g.indices);
+}
+export function reorderBag(ui,from,to,sourceUid){
+ if(!Number.isInteger(from)||!Number.isInteger(to)||from===to)return;
+ const p=ui.world?.profile,items=p?.inventoryInstances||[];
+ if(!items[from]?.uid||!items[to]?.uid||(sourceUid&&sourceUid!==items[from].uid))return;
+ const groups=ui.bagReorderGroups;
+ const order=groups?bagSwapOrder(groups,from,to):null;
+ if(groups&&!order)return;
+ ui.emit('server-action',{action:'swap-inventory',fromIndex:from,toIndex:to,
+  sourceUid:items[from].uid,targetUid:items[to].uid,expectedCount:items.length,...(order?{order}:{})});
+}
 export function bindBagDrag(ui){
  const area=ui.content;
  let held=null,blockUntil=0;
@@ -12,7 +30,7 @@ export function bindBagDrag(ui){
   return grid&&cell&&grid.contains(cell)?cell:null;
  };
  const exchange=(source,target)=>{
-  if(!target||source.index===target.index)return;
+  if(!target||source.index===Number(target.dataset.inventoryIndex))return;
   if(ui.bagFusionMode){
    // Send actual slot and immutable instance IDs. Retries/stale drags cannot
    // inadvertently consume a different item with the same catalog ID.
@@ -23,8 +41,7 @@ export function bindBagDrag(ui){
     sourceInstanceUid:ids[sourceIndex]?.uid,targetInstanceUid:ids[targetIndex]?.uid,
     requestId:crypto.randomUUID()});
   }else{
-   ui.emit('server-action',{action:'swap-inventory',fromIndex:source.index,
-     toIndex:Number(target.dataset.inventoryIndex)});
+   reorderBag(ui,source.index,Number(target.dataset.inventoryIndex),source.uid);
   }
  };
  const clear=()=>{
@@ -60,7 +77,7 @@ export function bindBagDrag(ui){
   if(!grid||!cell||!grid.contains(cell))return;
   const t=e.changedTouches[0],r=previewLocalRect(cell.getBoundingClientRect());
   const h={id:t.identifier,itemId:cell.dataset.bagItem,
-   index:Number(cell.dataset.inventoryIndex),x:t.clientX,y:t.clientY,
+   index:Number(cell.dataset.inventoryIndex),uid:cell.dataset.bagKey,x:t.clientX,y:t.clientY,
    sx:t.clientX,sy:t.clientY,rect:r,ready:false,ghost:null,frame:0,timer:0};
   held=h;
   h.timer=setTimeout(()=>{

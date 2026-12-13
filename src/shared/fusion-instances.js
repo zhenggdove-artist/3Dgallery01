@@ -312,6 +312,17 @@ export function removeInventoryInstances(profile,indices){
  }
  return removed;
 }
+// The permutation contains only the current category's occupied inventory
+// slots. Each UID remains paired with its original catalog item and metadata.
+export function reorderInventoryInstances(profile,order,from,to){
+ if(!Array.isArray(order)||order.length<2||order.length>profile.inventory.length)return false;
+ const unique=new Set(order);
+ if(unique.size!==order.length||!unique.has(from)||!unique.has(to)||order.some(i=>!Number.isInteger(i)||i<0||i>=profile.inventory.length))return false;
+ ensureFusionIdentity(profile);
+ const slots=order.slice().sort((a,b)=>a-b),rows=order.map(i=>profile.inventoryInstances[i]);
+ for(let i=0;i<slots.length;i++){profile.inventoryInstances[slots[i]]=rows[i];profile.inventory[slots[i]]=rows[i].itemId;}
+ return true;
+}
 export function swapInventoryInstances(profile,from,to){
  ensureFusionIdentity(profile);
  [profile.inventory[from],profile.inventory[to]]=[profile.inventory[to],profile.inventory[from]];

@@ -456,9 +456,9 @@ export function meadowGroundTexture(size=512){
  const t=new THREE.DataTexture(bytes,size,size,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
 export class GrassField{
- constructor(scene,{mobile=false,count,lod=false,stable=false,stableInner=false,distantMeadow=false,groupedMeadow=false}={}){
+ constructor(scene,{mobile=false,count,lod=false,stable=false,stableInner=false,distantMeadow=false,groupedMeadow=false,denseGroundCover=false}={}){
   this.count=count??(mobile?MEADOW_COUNTS.mobile:MEADOW_COUNTS.desktop);
-  this.distantMeadow=distantMeadow;
+  this.distantMeadow=distantMeadow;this.denseGroundCover=denseGroundCover;
   this.meadowFade={value:new THREE.Vector2()};
   const geo=bladeGeometry(),seed=grassPositions(this.count);
   this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner,groupedMeadow);
@@ -496,9 +496,9 @@ export class GrassField{
   // Continuous terrain underneath the 3D meadow, with naturally exposed soil.
   this.groundTexture=meadowGroundTexture();
   this.canopy=new THREE.Mesh(new THREE.CircleGeometry(CITY_INNER_RADIUS,128),new THREE.ShaderMaterial({
-   uniforms:{uMeadowDelta:{value:new THREE.Vector3()},uFloorDelta:{value:new THREE.Vector3()},uGround:{value:this.groundTexture},uSoilExposure:{value:.4},uDistanceFogColor:material.uniforms.uDistanceFogColor,uDistanceFogDensity:material.uniforms.uDistanceFogDensity,uMeadowFade:this.meadowFade,uGrassDelta:material.uniforms.uGrassDelta,uDistantCover:{value:0}},
+   uniforms:{uMeadowDelta:{value:new THREE.Vector3()},uFloorDelta:{value:new THREE.Vector3()},uGround:{value:this.groundTexture},uSoilExposure:{value:.4},uGroundCoverBias:{value:0},uDistanceFogColor:material.uniforms.uDistanceFogColor,uDistanceFogDensity:material.uniforms.uDistanceFogDensity,uMeadowFade:this.meadowFade,uGrassDelta:material.uniforms.uGrassDelta,uDistantCover:{value:0}},
    vertexShader:`varying vec2 grassPoint;varying float vFogDepth;void main(){grassPoint=position.xy;vec4 eye=modelViewMatrix*vec4(position,1.);vFogDepth=-eye.z;gl_Position=projectionMatrix*eye;}`,
-   fragmentShader:`precision highp float;varying vec2 grassPoint;uniform vec3 uMeadowDelta;uniform vec3 uFloorDelta;uniform sampler2D uGround;uniform float uSoilExposure;
+   fragmentShader:`precision highp float;varying vec2 grassPoint;uniform vec3 uMeadowDelta;uniform vec3 uFloorDelta;uniform sampler2D uGround;uniform float uGroundCoverBias;
     uniform vec2 uMeadowFade;uniform vec3 uGrassDelta;uniform float uDistantCover;
     varying float vFogDepth;
 uniform vec3 uDistanceFogColor;
@@ -507,7 +507,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
     void main(){
      vec3 fine=texture2D(uGround,grassPoint*.48).rgb;
      vec3 macro=texture2D(uGround,grassPoint*.047+vec2(.37,.19)).rgb;
-     float cover=smoothstep(.33,.67,mix(fine.g,macro.g,.62)+( .4-uSoilExposure)*.55);
+     float cover=smoothstep(.33,.67,mix(fine.g,macro.g,.62)+uGroundCoverBias);
      vec3 soil=mix(vec3(.105,.074,.043),vec3(.43,.32,.20),fine.r);
      soil=mix(soil,vec3(.48,.44,.35),fine.b*.65)+uFloorDelta;
      vec3 moss=mix(vec3(.065,.12,.034),vec3(.24,.32,.10),fine.r)+uMeadowDelta;
@@ -528,6 +528,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   for(const [ground,grass] of [[this.canopy,this.mesh],[this.outerCanopy,this.outerMesh]])ground.onBeforeRender=()=>{
    const material=ground.material;
    material.uniforms.uDistantCover.value=this.distantMeadow&&grass.visible?this.grassDensity:0;
+   material.uniforms.uGroundCoverBias.value=grass.visible?this.groundCoverBias:this.originalGroundCoverBias;
    material.uniformsNeedUpdate=true;
   };
   // The grass edge meets the full-sphere nebula directly. No ocean or horizon mesh.
@@ -596,6 +597,11 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   canopy.uMeadowDelta.value.fromArray(terrainColorDelta(s.meadowColor,TERRAIN_DEFAULTS.meadowColor));
   canopy.uFloorDelta.value.fromArray(terrainColorDelta(s.floorColor,TERRAIN_DEFAULTS.floorColor));
   canopy.uSoilExposure.value=s.soilExposure;
+  // Fold visual ground cover into the existing blend offset once per setting.
+  // Same two texture reads, fragment expression, opaque mesh and blade counts.
+  this.originalGroundCoverBias=(.4-s.soilExposure)*.55;
+  this.groundCoverBias=this.originalGroundCoverBias+(this.denseGroundCover ? .32*s.grassDensity*(1-s.soilExposure) : 0);
+  canopy.uGroundCoverBias.value=this.groundCoverBias;
  }
  update(time,roots){
   if(!this.mesh.visible&&!this.outerMesh.visible&&!this.flowerMesh.visible&&!this.outerFlowerMesh.visible)return;
