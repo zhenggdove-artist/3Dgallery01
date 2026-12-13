@@ -600,7 +600,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   // Fold visual ground cover into the existing blend offset once per setting.
   // Same two texture reads, fragment expression, opaque mesh and blade counts.
   this.originalGroundCoverBias=(.4-s.soilExposure)*.55;
-  this.groundCoverBias=this.originalGroundCoverBias+(this.distantMeadow?.32*s.grassDensity*(1-s.soilExposure):0);
+  this.groundCoverBias=this.originalGroundCoverBias+(this.distantMeadow ? .32*s.grassDensity*(1-s.soilExposure) : 0);
   canopy.uGroundCoverBias.value=this.groundCoverBias;
  }
  update(time,roots){
