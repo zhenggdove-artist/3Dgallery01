@@ -22,6 +22,19 @@ try{
    // V358: isolate near grass silhouettes at a stable camera and compare
    // actual pixel coverage, memory capacity and submitted draw work.
    const f=after.grass;after.scene.background=new T.Color(0);
+   // V359: real ground AND vegetation, with identical geometry and textures.
+   // Compare old/new blend at the same position, wind time and draw budget.
+   camera.position.set(0,4,28);camera.lookAt(0,0,48);camera.updateMatrixWorld(true);
+   f.update(10,new Map());f.prepareVisibility(camera,null,390);
+   const groundTarget=new T.WebGLRenderTarget(390,390);
+   const groundFrame=()=>{
+    renderer.setRenderTarget(groundTarget);renderer.render(after.scene,camera);gl.finish();
+    const pixels=new Uint8Array(390*390*4);renderer.readRenderTargetPixels(groundTarget,0,0,390,390,pixels);
+    let green=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i+1]>pixels[i]+8&&pixels[i+1]>pixels[i+2]+8)green++;
+    return {green,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,error:gl.getError()};
+   };
+   const newBias=f.groundCoverBias;f.groundCoverBias=f.originalGroundCoverBias;const groundBase=groundFrame();f.groundCoverBias=newBias;const groundDense=groundFrame();
+   renderer.setRenderTarget(null);groundTarget.dispose();
    f.canopy.visible=f.outerCanopy.visible=f.outerMesh.visible=f.flowerMesh.visible=f.outerFlowerMesh.visible=false;
    camera.position.set(0,3,28);camera.lookAt(0,1,48);camera.updateMatrixWorld(true);
    const target=new T.WebGLRenderTarget(390,390),read=()=>{
@@ -34,11 +47,16 @@ try{
    const base=read();f.setTerrainStyle({terrain:{grassCoverage:1.35}});const denser=read();
    f.setTerrainStyle({});const restored=read();
    renderer.setRenderTarget(null);target.dispose();
-   return {rows,coverage:{base,denser,restored}};
+   return {rows,coverage:{base,denser,restored},ground:{base:groundBase,dense:groundDense}};
   }finally{before.grass.dispose();after.grass.dispose();renderer.dispose();renderer.forceContextLoss();}
  });
  const result=probe.rows,{base,denser,restored}=probe.coverage;
  console.log('V358_COVERAGE='+JSON.stringify(probe.coverage));
+ console.log('V359_GROUND='+JSON.stringify(probe.ground));
+ assert.ok(probe.ground.dense.green>probe.ground.base.green,'ground green coverage must improve');
+ assert.equal(probe.ground.dense.calls,probe.ground.base.calls);
+ assert.equal(probe.ground.dense.triangles,probe.ground.base.triangles);
+ assert.equal(probe.ground.dense.error,0);
  assert.ok(denser.covered>base.covered,'near coverage must actually increase');
  assert.equal(denser.bytes,base.bytes);assert.equal(denser.calls,base.calls);
  assert.ok(denser.triangles<=base.triangles*1.15,'coverage bounds must not materially increase triangle submission');
