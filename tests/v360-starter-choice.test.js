@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {STARTER_WEAPON_CHOICES,isStarterWeaponChoice,itemById,STARTER_LOADOUT} from '../src/shared/catalog.js';
-import {createInitialWorld,ensureProfile,applyAction,worldProfileView} from '../src/shared/temple-rules.js';
+import {createInitialWorld,ensureProfile,prepareStarterChoice,applyAction,worldProfileView} from '../src/shared/temple-rules.js';
 const now=12_000_000;
 const actor=key=>({key,name:'Visitor',color:'#abcdee',role:'fighter',position:[0,0,0]});
 test('new characters enter unarmed, choose one existing weapon, and keep its UID on reconnect',()=>{
@@ -33,7 +33,7 @@ test('legacy clients and GM retain saved loadouts; retired choices are refused',
  ensureProfile(w,'legacy','Visitor','#abcdee',now+1,false,true);
  assert.equal(p.starterChoicePending,false);assert.deepEqual(p.inventory,[STARTER_LOADOUT.weapon]);
  const gm=ensureProfile(w,'gm','Ely','#abcdee',now,true,true);
- assert.equal(gm.starterWeaponId,STARTER_LOADOUT.weapon);assert.equal(gm.starterChoicePending,false);
+ assert.equal(gm.starterWeaponId,STARTER_LOADOUT.weapon);assert.equal(gm.starterChoicePending,true);
  const pending=ensureProfile(w,'retired','Visitor','#abcdee',now,false,true);
  w.delistedShopItems={'black-cat':now};
  assert.ok(applyAction(w,actor('retired'),{action:'choose-starter',itemId:'black-cat'},{now}).error);assert.deepEqual(pending.inventory,[]);
@@ -44,7 +44,7 @@ test('picker appears only after world entry and uses canonical descriptions and 
  assert.ok(html.includes('id="starter-weapon-dialog"'));assert.doesNotMatch(html,/id="(?:guest|player)-starter-weapon"/);
  assert.match(main,/roomSceneReady=true;starterWindow.sync\(\)/);
  assert.match(picker,/itemPreviewUrl\(item\)/);assert.match(picker,/explainWeapon\(effective\)/);
- assert.match(worker,/!existing&&!admin&&body.chooseStarterAfterEntry===true/);
+ assert.match(worker,/if\(pendingStarter\)prepareStarterChoice\(profile\)/);
 });
 
 test('starter modal shares Collect static Zalgo strips with no separate render loop',()=>{
@@ -54,4 +54,17 @@ test('starter modal shares Collect static Zalgo strips with no separate render l
  const css=read('wanted-list.css');assert.ok(css.includes('#starter-weapon-dialog .collect-zalgo'));assert.ok(css.includes('collect-zalgo-h.svg'));assert.ok(css.includes('collect-zalgo-v.svg'));
  assert.ok(read('fidelity-ui.css').includes('#starter-weapon-dialog:not([open]) .collect-zalgo{display:none}'));
  assert.doesNotMatch(read('src/starter-weapon-window.js'),/requestAnimationFrame|setInterval|mountWantedFrame/);
+});
+
+test('V361 existing player and GM get a one-time picker without resetting saved gear',()=>{
+ const w=createInitialWorld(now);
+ const old=ensureProfile(w,'old','Visitor','#abcdee',now);const oldUid=old.inventoryInstances[0].uid;
+ prepareStarterChoice(old);assert.equal(old.starterChoicePending,true);assert.equal(old.equipment.weapon,STARTER_LOADOUT.weapon);
+ assert.equal(applyAction(w,actor('old'),{action:'choose-starter',itemId:'tide-2'},{now}).starterSelected,'tide-2');
+ assert.deepEqual(old.inventory,[STARTER_LOADOUT.weapon,'tide-2']);assert.equal(old.inventoryInstances[0].uid,oldUid);assert.equal(old.starterWeaponId,STARTER_LOADOUT.weapon);
+ prepareStarterChoice(old);assert.equal(old.starterChoicePending,false);
+ const gm=ensureProfile(w,'gm2','Ely','#abcdee',now,true);const before=gm.inventoryInstances.map(x=>x.uid);prepareStarterChoice(gm);
+ assert.equal(gm.starterChoicePending,true);assert.equal(applyAction(w,{...actor('gm2'),admin:true},{action:'choose-starter',itemId:'black-cat'},{now}).starterSelected,'black-cat');assert.deepEqual(gm.inventoryInstances.map(x=>x.uid),before);
+ const keep=ensureProfile(w,'keep','Visitor','#abcdee',now);prepareStarterChoice(keep);assert.equal(applyAction(w,actor('keep'),{action:'choose-starter',itemId:'keep-current'},{now}).starterSelected,'keep-current');assert.deepEqual(keep.inventory,[STARTER_LOADOUT.weapon]);
+ const previouslyChosen=ensureProfile(w,'v360','Visitor','#abcdee',now,false,true);applyAction(w,actor('v360'),{action:'choose-starter',itemId:'white-cat'},{now});delete previouslyChosen.starterSelectionId;prepareStarterChoice(previouslyChosen);assert.equal(previouslyChosen.starterChoicePending,false);assert.equal(previouslyChosen.starterSelectionId,'white-cat');
 });
