@@ -48,7 +48,7 @@ test('native and touch swap use the same reorder helper, manual display only aft
  assert.match(read('src/bag-view.js'),/ui.bagReorderGroups=grouped/);
 });
 test('ground visual coverage changes only precomputed blend, not grass counts or GPU resources',()=>{
- const scene=new THREE.Scene(),f=new GrassField(scene,{mobile:true,count:500,lod:true,stable:true,distantMeadow:true,groupedMeadow:true});
+ const scene=new THREE.Scene(),f=new GrassField(scene,{mobile:true,count:500,lod:true,stable:true,distantMeadow:true,groupedMeadow:true,denseGroundCover:true});
  try{
   const geo=f.mesh.geometry,tex=f.groundTexture,buf=f.innerVisibility.buffer,shader=f.canopy.material.fragmentShader;
   assert.equal((shader.match(/texture2D\(/g)||[]).length,2);
