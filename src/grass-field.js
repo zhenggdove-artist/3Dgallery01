@@ -233,14 +233,14 @@ export function tilePushCount(tile,players,count,radius){
 // Exact broad phase for the existing tilePushCount rectangle test. A blade
 // never leaves its seed tile; only tiles within the padded player rectangle
 // can contribute. Large radii use the original scan instead of a huge grid.
-export function fillTilePushCounts(tiles,index,out,players,count,radius,touched=null){
+export function fillTilePushCounts(tiles,index,out,players,count,radius,touched=null,tileSize=GRASS_TILE){
  out.fill(0);if(touched)touched.length=0;
  const finish=()=>{if(touched){touched.length=0;for(let j=0;j<out.length;j++)if(out[j])touched.push(j);}return out;};
  if(!Number.isFinite(radius)||radius<0||!Number.isInteger(count)||count<0||count>6){out.fill(6);return finish();}
  for(let i=0;i<count;i++){const p=players[i];if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)){out.fill(6);return finish();}}
  const r=radius+.02;
  for(let i=0;i<count;i++){
-  const p=players[i],x0=Math.floor((p.x-r)/GRASS_TILE),x1=Math.floor((p.x+r)/GRASS_TILE),z0=Math.floor((p.z-r)/GRASS_TILE),z1=Math.floor((p.z+r)/GRASS_TILE);
+  const p=players[i],x0=Math.floor((p.x-r)/tileSize),x1=Math.floor((p.x+r)/tileSize),z0=Math.floor((p.z-r)/tileSize),z1=Math.floor((p.z+r)/tileSize);
   if(![x0,x1,z0,z1].every(Number.isSafeInteger)||(x1-x0+1)*(z1-z0+1)>tiles.length){
    for(let j=0;j<tiles.length;j++)out[j]=tilePushCount(tiles[j],players,count,radius);
    return finish();
@@ -254,20 +254,21 @@ export function fillTilePushCounts(tiles,index,out,players,count,radius,touched=
  return out;
 }
 class GrassVisibility{
- constructor(geometry,seed,count,lod=false,stable=false,grouped=false){
+ constructor(geometry,seed,count,lod=false,stable=false,grouped=false,tileSize=GRASS_TILE){
+  this.tileSize=tileSize;
   this.geometry=geometry;this.count=count;this.stable=stable;this.lod=lod&&!!geometry.userData.coarseIndex;this.grouped=this.lod&&grouped;const tileOf=new Uint16Array(count);
   const position=geometry.getAttribute('position');this.maxT=0;this.maxR=0;
   for(let i=0;i<position.count;i++){this.maxT=Math.max(this.maxT,position.getY(i));this.maxR=Math.max(this.maxR,Math.hypot(position.getX(i),position.getZ(i)));}
   this.boxes=[];this.covered=count;
   const index=new Map();
   for(let i=0;i<count;i++){
-   const x=Math.floor(seed.points[i*2]/GRASS_TILE),z=Math.floor(seed.points[i*2+1]/GRASS_TILE),key=x+':'+z;
+   const x=Math.floor(seed.points[i*2]/tileSize),z=Math.floor(seed.points[i*2+1]/tileSize),key=x+':'+z;
    let tile=index.get(key);
    if(tile===undefined){
     tile=this.boxes.length;index.set(key,tile);
     // Bounds cover all six simultaneous maximum-strength pushes, max wind and width.
-    const box=new THREE.Box3(new THREE.Vector3(x*GRASS_TILE-GRASS_BOUND_PAD,-.1,z*GRASS_TILE-GRASS_BOUND_PAD),
-     new THREE.Vector3((x+1)*GRASS_TILE+GRASS_BOUND_PAD,4.3,(z+1)*GRASS_TILE+GRASS_BOUND_PAD));
+    const box=new THREE.Box3(new THREE.Vector3(x*tileSize-GRASS_BOUND_PAD,-.1,z*tileSize-GRASS_BOUND_PAD),
+     new THREE.Vector3((x+1)*tileSize+GRASS_BOUND_PAD,4.3,(z+1)*tileSize+GRASS_BOUND_PAD));
     this.boxes.push({box,lod:0,count:0,minX:Infinity,minZ:Infinity,maxX:-Infinity,maxZ:-Infinity,maxHeight:0});
    }
    tileOf[i]=tile;const b=this.boxes[tile];b.count++;
@@ -317,7 +318,7 @@ class GrassVisibility{
   const firstVisibility=this.exactNeeded===undefined;
   const boundsChanged=this.boundsLength!==length||this.boundsPad!==pad||this.basePad!==influence?.basePad||this.perPlayerPad!==influence?.perPlayerPad;
   const influenceChanged=this.influenceRevision!==influence?.revision||this.influenceRadius!==influence?.radius||boundsChanged;
-  if(influenceChanged){const touched=this.nextPushTouched;touched.length=0;if(!influence){this.pushCounts.fill(6);for(let i=0;i<this.boxes.length;i++)touched.push(i);}else if(influence.perPlayerPad>0)fillTilePushCounts(this.boxes,this.tileIndex,this.pushCounts,influence.players,influence.count,influence.radius,touched);else this.pushCounts.fill(0);}
+  if(influenceChanged){const touched=this.nextPushTouched;touched.length=0;if(!influence){this.pushCounts.fill(6);for(let i=0;i<this.boxes.length;i++)touched.push(i);}else if(influence.perPlayerPad>0)fillTilePushCounts(this.boxes,this.tileIndex,this.pushCounts,influence.players,influence.count,influence.radius,touched,this.tileSize);else this.pushCounts.fill(0);}
   // Immutable maximum-displacement envelope: reject entire tile groups
   // before testing their exact (possibly player-inflated) boxes.
   if(boundsChanged||!this.tileTree){
@@ -504,7 +505,11 @@ export class GrassField{
   this.distantMeadow=distantMeadow;this.denseGroundCover=denseGroundCover;
   this.meadowFade={value:new THREE.Vector2()};
   const geo=bladeGeometry({dense:denseGroundCover}),seed=grassPositions(this.count,17331,11,CITY_INNER_RADIUS-2,denseGroundCover);
-  this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner,groupedMeadow);
+  // A portrait camera near the centre used to submit entire 24 m blocks
+  // behind it. Split only the inner mobile grass. Preserve the blade count,
+  // player envelopes and projection thresholds, and reuse the same buffers.
+  const innerTile=mobile&&denseGroundCover&&groupedMeadow?8:GRASS_TILE;
+  this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner,groupedMeadow,innerTile);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,
    uniforms:{uTime:{value:0},uPlayers:{value:positions},uPlayerCount:{value:0},uPlayerBounds:{value:new THREE.Vector4()},uDistanceFogColor:{value:new THREE.Color()},uDistanceFogDensity:{value:0},uGrassLength:{value:1},uPlantWidth:{value:1},uNearCoverage:{value:1},uWindSpeed:{value:1},uWindStrength:{value:1},uPushRadius:{value:2.4},uPushStrength:{value:1},uGrassDelta:{value:new THREE.Vector3()}}});

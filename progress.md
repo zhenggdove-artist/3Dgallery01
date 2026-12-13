@@ -959,3 +959,8 @@ no heart drops, and a monster remaining inside the newly protected art area.
 - Player houses use the street ten-tier clock, four roof corner samples, city support heights, pooled plume and splinter effects. No independent falling shell or individual debris simulation. Archive silhouettes remain nonblocking.
 - Shared placement checks use the yaw of each footprint against WRITE and active built-in/custom exhibit anchors, including moved and scaled work. Empty stands, streets, buildings and other occupants no longer reserve house sites. A player can walk out of a new house.
 - Verified staged collapse in the original batch, occupant exit, placement and archive tests. V368 passed all preview workflows before this follow-up.
+
+### V370 R518
+- Post-merge V369 Chromium SwiftShader p95 exceeded the V305 reference in the centre twice. WebKit passed. V369 preview reached 54/54 on a Windows touch emulation, with turn samples 41, 41, 51 and 39 FPS. No physical iPhone result.
+- Inner mobile grass alone now uses 8 m spatial tiles. No added renderer, passes, buffers or altered blade count. The same player envelope and projected size threshold select visible detail. Additional small CPU tile records trade for fewer offscreen instances.
+- 390 x 844 test camera, 1,139 buffer height, 120 alternating views, default density. Inner grass triangles per view fell from 134,010 to 53,246 in the centre and 151,384 to 57,906 on the outer route. Dirty instance bytes fell from 97,752 to 73,752 and 151,680 to 84,216 respectively. 15 focused tests passed. Real GPU timing varies.
