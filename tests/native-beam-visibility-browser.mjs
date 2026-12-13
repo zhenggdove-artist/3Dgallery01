@@ -91,6 +91,9 @@ try{
  // End-to-end client smoke: enter the actual game, equip both weapons locally,
  // hold A through charge and fire by server-shaped channel responses.
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'BeamDebug',color:'#ffaabb',backendUrl:window.TEMPLE_CONFIG.backendUrl}));
+ await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click({timeout:180000});
+ await page.locator('#starter-weapon-confirm').click();
+ await page.locator('#starter-weapon-dialog').waitFor({state:'hidden'});
  await page.waitForFunction(()=>!document.querySelector('#hud')?.hidden&&templeTest.controller()?.enabled,null,{timeout:22000});
  const reticleOffset=await page.evaluate(()=>{
   const r=document.getElementById('crosshair').getBoundingClientRect();
