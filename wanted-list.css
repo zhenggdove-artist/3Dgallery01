@@ -148,7 +148,7 @@
 #hud.functions-open #dock #collect-button{--menu-row:4;right:136px;display:grid;place-items:center;color:#493350;font:13px sans-serif}
 
 #panel.collect-window .wanted-perimeter{display:none!important}
-#panel.collect-window .collect-zalgo{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
+#panel.collect-window .collect-zalgo,#starter-weapon-dialog .collect-zalgo{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
 .collect-zalgo i{position:absolute;display:block;overflow:hidden}
 .collect-zalgo-top,.collect-zalgo-bottom{left:0;right:0;height:var(--wanted-edge)}
 .collect-zalgo-top{top:0}.collect-zalgo-bottom{bottom:0}
