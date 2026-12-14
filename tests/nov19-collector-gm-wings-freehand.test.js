@@ -27,7 +27,7 @@ test('Collector allows one sale per player per unique artwork, persists receipts
  w.artworks[id].holder='a';
  tickWorld(w,{now:T+100,actors:[player('a',pos)],rng:()=>.6});
  assert.equal(w.lastCollectorSale.artworkId,id);
- assert.equal(a.wallet,6080);
+ assert.equal(a.wallet,7000);
  assert.equal(a.collectorSoldArtworks[id],T+100);
  assert.equal(w.collector.active,false);
  // Same art, same account, different Collector visit.
@@ -35,7 +35,7 @@ test('Collector allows one sale per player per unique artwork, persists receipts
  const second=[...w.collector.position];
  w.artworks[id].holder='a';
  tickWorld(w,{now:T+102+COLLECTOR_INTERVAL_MS,actors:[player('a',second)],rng:()=>.4});
- assert.equal(a.wallet,6080,'a duplicate must never mint coins');
+ assert.equal(a.wallet,7000,'a duplicate must never mint coins');
  assert.equal(a.hp,a.maxHp-COLLECTOR_SHOT_DAMAGE);
  assert.equal(w.artworks[id].holder,'a','duplicate should not consume the carried artwork');
  assert.equal(w.collector.active,true,'collector stays to trade with other players');
@@ -47,14 +47,14 @@ test('Collector allows one sale per player per unique artwork, persists receipts
  // Player B may sell exactly the same artwork once.
  w.artworks[id].holder='b';
  tickWorld(w,{now:T+300+COLLECTOR_INTERVAL_MS,actors:[player('b',second)],rng:()=>.2});
- assert.equal(b.wallet,2080);
+ assert.equal(b.wallet,3000);
  assert.equal(b.collectorSoldArtworks[id],T+300+COLLECTOR_INTERVAL_MS);
  // Player A still may sell a different piece.
  tickWorld(w,{now:T+300+2*COLLECTOR_INTERVAL_MS,actors:[],rng:()=>.4});
  w.artworks[other].holder='a';
  tickWorld(w,{now:T+400+2*COLLECTOR_INTERVAL_MS,actors:[player('a',w.collector.position)],rng:()=>.9});
  assert.equal(w.lastCollectorSale.artworkId,other);
- assert.equal(a.wallet,15080);
+ assert.equal(a.wallet,16000);
  const restored=migrateWorld(structuredClone(w),T+500+2*COLLECTOR_INTERVAL_MS);
  assert.equal(restored.profiles.a.collectorSoldArtworks[id],T+100);
  assert.equal(restored.profiles.a.collectorSoldArtworks[other],T+400+2*COLLECTOR_INTERVAL_MS);

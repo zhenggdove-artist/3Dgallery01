@@ -9,7 +9,7 @@ import {houseTileTexture} from '../src/build-style.js';
 globalThis.matchMedia??=()=>({matches:false});
 const {TempleArena}=await import('../src/arena-view.js');
 const now=1e8,actor={key:'p',name:'P',color:'#ffffff',position:[65,0,0],role:'fighter'};
-for(const [kind,hp,cost] of [['house',220,240],['cube',140,80]])test('Stuff '+kind+' respects guards, charges once and can break',()=>{
+for(const [kind,hp,cost] of [['house',220,200],['cube',140,50]])test('Stuff '+kind+' respects guards, charges once and can break',()=>{
  const w=createInitialWorld(now),p=ensureProfile(w,'p','P',actor.color,now);
  p.wallet=cost;
  const action={action:'build',kind,position:[70,0,0],stuff:true,rotation:0};

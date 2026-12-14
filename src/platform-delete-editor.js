@@ -62,6 +62,9 @@ export class PlatformDeleteEditor {
    if(this.mode==='edit'&&this.selectedKey&&!e.repeat&&['KeyG','KeyT',...(this.kind==='house'?['KeyR']:[])].includes(e.code)){
     e.preventDefault();e.stopImmediatePropagation();this.setGizmoMode(e.code==='KeyG'?'translate':e.code==='KeyR'?'rotate':'scale');return;
    }
+   if(this.mode==='place'&&this.kind!=='house'&&e.code==='KeyA'&&!e.ctrlKey&&!e.altKey&&!e.metaKey){
+    e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)void this.place();return;
+   }
    if(['Enter','NumpadEnter','KeyE'].includes(e.code)&&!e.repeat){
     e.preventDefault();e.stopImmediatePropagation();
     if(this.mode==='place')void this.place();
@@ -171,7 +174,7 @@ export class PlatformDeleteEditor {
   this.cancel(false);
   this.active=true;this.mode=mode;this.kind=kind;
   this.ui.platformDeleteMode=mode==='edit';
-  this.ui.platformToolMode=mode;
+  this.ui.platformToolMode=mode;this.ui.platformToolKind=kind;
   this.controller()?.setEnabled(mode==='place');
   this.overlay.hidden=false;
   if(kind==='house'){if(mode==='place'){this.draft={position:[30,0,0],rotation:0,house:{...GM_HOUSE_DEFAULT}};this.houseCommands();this.rebuildHouseProxy();this.update();}else this.overlay.innerHTML='<b>GM · 編輯房屋</b><p>點選 GM 新增的房屋。</p><button data-platform-command="close">CLOSE</button>';return;}
@@ -275,7 +278,7 @@ export class PlatformDeleteEditor {
   const wasActive=this.active;
   this.active=false;this.mode=null;this.follow=false;
   this.selectedKey=null;this.draft=null;
-  this.ui.platformDeleteMode=false;this.ui.platformToolMode='';
+  this.ui.platformDeleteMode=false;this.ui.platformToolMode='';this.ui.platformToolKind='';
   this.arena.displayPlatforms?.clearPreview();
   this.arena.displayPlatforms?.stopPlacement();
   this.arena.displayPlatforms?.select(null);

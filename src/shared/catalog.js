@@ -209,7 +209,7 @@ export const ECONOMY = Object.freeze({
   monsterCoinMin:280,
   monsterCoinMax:520,
   fusionBaseCost:0,
-  buildCosts:Object.freeze({cube:80,bar:110,cylinder:110,wall:80,column:110,platform:170,tree:95,house:240})
+  buildCosts:Object.freeze({cube:50,bar:110,cylinder:110,wall:80,column:110,platform:170,tree:95,house:200})
 });
 
 // New character choice. The legacy loadout remains the fallback for old

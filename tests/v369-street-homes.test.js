@@ -27,11 +27,11 @@ test('The real build action permits overlap and an occupant can walk out',()=>{
  const now=1e8,w=createInitialWorld(now),actor={key:'p',name:'P',position:[65,0,0],role:'fighter',color:'#555555'};
  const p=ensureProfile(w,'p','P',actor.color,now);p.wallet=1000;
  const build=()=>applyAction(w,actor,{action:'build',stuff:true,kind:'house',position:[70,0,0],rotation:0,seed:20},{now,actors:[{role:'fighter',position:[70,0,0]}]});
- assert.ok(build().structure);assert.ok(build().structure);assert.equal(p.wallet,520);
+ assert.ok(build().structure);assert.ok(build().structure);assert.equal(p.wallet,600);
  assert.ok(gmHouseBlocked(w.structures,70,0,0,.35,64,0));
  assert.equal(gmHouseBlocked(w.structures,71,0,0,.35,70,0),false);
  w.customArtworks=[{id:'saved',position:[70,2,0]}];
- assert.ok(build().error);assert.equal(p.wallet,520);
+ assert.ok(build().error);assert.equal(p.wallet,600);
 });
 test('One street clock drives 10 tiers in place including the last blow without a shell',()=>{
  const a=Object.create(TempleArena.prototype),city=Object.create(OuterCity.prototype),steps=[];

@@ -10,7 +10,7 @@ import {applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphi
 import {bindPlayerSocial} from './player-social.js';
 import {bindArtworkComments} from './artwork-comments.js';
 import {applyEntryPresentation,bindEntrySettings} from './entry-presentation.js';
-import {viewWidth,viewHeight,gmMobilePreviewActive,gmEditingEnabled,gmPreviewBlocksAction,bindGmCursorToggle} from './gm-mobile-preview.js';
+import {viewWidth,viewHeight,gmMobilePreviewActive,portraitViewActive,gmEditingEnabled,gmPreviewBlocksAction,bindGmCursorToggle} from './gm-mobile-preview.js';
 import {useStablePaintPixels} from './paint-texture-source.js';
 import {PickupScheduler} from './auto-pickup.js';
 import {residencyView,RenderMemoryManager} from './render-residency.js';
@@ -22,7 +22,7 @@ import {equippedItem} from './shared/fusion-adapter.js';
 import {mergeWingCatalog,reuseHttpSceneFields} from './shared/world-patch.js';
 import {registerCustomWings,SHOP_CATALOG_REVISION} from './shared/catalog.js';
 import {beginWingCheckout,resumeWingCheckout} from './wing-payment-client.js';
-import {primeGoogleLogin,takeGoogleChoice,prepareFirebase,signInWithGoogle} from './firebase-login.js';
+import {primeGoogleLogin,prepareFirebase,signInWithGoogle} from './firebase-login.js';
 import * as THREE from 'three';
 import {WriteCinematic} from './write-cinematic.js';
 import {ChargeTargetPreview} from './charge-target-preview.js';
@@ -164,13 +164,16 @@ function updatePlayerSpeech(now=performance.now()){
   speechPoint.set(root.position.x,root.position.y+(root.userData.chatHeadY||2.8),root.position.z).project(camera);
   const visible=speechPoint.z>=-1&&speechPoint.z<=1&&Math.abs(speechPoint.x)<=1.25&&Math.abs(speechPoint.y)<=1.25;
   entry.element.hidden=!visible;
-  if(visible){entry.element.style.left=((speechPoint.x+1)*viewWidth()/2)+'px';entry.element.style.top=((1-speechPoint.y)*viewHeight()/2-8)+'px';}
+  if(visible){entry.element.style.left=((speechPoint.x+1)*overlaySize.x/2)+'px';entry.element.style.top=((1-speechPoint.y)*overlaySize.y/2-8)+'px';}
  }
  // SUPPORT is a fully opaque Win98 window. Keep socket/inputs responsive
  // without rendering the hidden 3D scene beneath it.
  if(ui.panelName==='wing-shop')return;
 }
 const minimap=new Minimap();
+// Match the logical canvas size, including desktop portrait, without
+// forcing a layout read immediately after health and HUD writes.
+const overlaySize=new THREE.Vector2();
 const damageNumbers=createDamageNumbers(THREE),statusVisuals=new ElementalStatusVisuals();
 arena.islandEnemies.onTestRemoved=root=>statusVisuals.clear(root);
 arena.islandEnemies.onTestAdded=(root,state)=>statusVisuals.sync(root,state.effects);
@@ -313,8 +316,14 @@ async function beginArtworkWork(mode,id=null){
  }catch(error){endArtworkWork(work);throw error;}
 }
 const artEditor=new ArtworkEditor({scene,camera,canvas,arena,player:()=>localRoot,isGM:()=>gmEditingEnabled(self?.profile),ownerKey:()=>self?.key,onClose:()=>{if(artworkWork?.mode==='edit')endArtworkWork();},focusArtwork:root=>{if(!controller)return;controller.artworkEditTarget=root;if(root){controller.target.copy(root.position);controller.yaw=root.rotation.y;controller.pitch=.05;controller.updateCamera(1,true);camera.updateMatrixWorld(true);}},send:sendAction,control:enabled=>{if(controller){controller.setEnabled(enabled&&!ui.panelName&&!wasDead);controller.cameraLocked=!!artEditor.mode&&!['follow','replace'].includes(artEditor.mode);}},toast:text=>ui.toast(text)});
+addEventListener('keydown',event=>{
+ if(event.code!=='KeyA'||artEditor.mode!=='replace'||event.ctrlKey||event.altKey||event.metaKey||
+    event.target?.isContentEditable||/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName))return;
+ event.preventDefault();
+ if(!event.repeat&&!artEditor.confirmingReplace)void artEditor.confirmReplace();
+},true);
 const platformDelete=new PlatformDeleteEditor({canvas,camera,arena,ui,editor:artEditor,isGM:()=>gmEditingEnabled(self?.profile),send:sendAction,controller:()=>controller,cancelBuild:cancelBuildPlacement});
-const wallPainter=new CityWallPainter({canvas,camera,scene,arena,renderer,screenRay:(event,rect)=>vhs.screenRay(event,rect),controller:()=>controller,isGM:()=>gmEditingEnabled(world?.profile),can3D:()=>world?.environment?.spacePaintSuspended!==true&&!gmMobilePreviewActive()&&(world?.profile?.admin===true||world?.profile?.spacePaintEnabled===true),
+const wallPainter=new CityWallPainter({canvas,camera,scene,arena,renderer,screenRay:(event,rect)=>vhs.screenRay(event,rect),controller:()=>controller,isGM:()=>gmEditingEnabled(world?.profile),can3D:()=>world?.environment?.spacePaintSuspended!==true&&(!gmMobilePreviewActive()||portraitViewActive())&&(world?.profile?.admin===true||world?.profile?.spacePaintEnabled===true),
  role:()=>self?.role,ownerKey:()=>self?.key,ui,loadRaster:id=>network.spacePaintRaster(id),send:(action,data)=>sendAction(action,data,{throwOnError:true}),
  beforeStart:()=>{gun.end();ui.emit('attack-cancel');}});
 
@@ -384,14 +393,14 @@ async function warmPlayableScene(){
  if(gpuFrames.enabled){gpuFrames.canSubmit();gpuFrames.submitted();}
 }
 function lowPeakGalleryEntry(){return useStablePaintPixels()||matchMedia('(pointer:coarse)').matches;}
-async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.90}={}){
+async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.90,report=ui.setLoading.bind(ui)}={}){
  const retry=document.getElementById('loading-gallery-retry');let progress=start;
  // Retry only this startup stage, never rebuild the already warmed game.
  for(;;){
   try{
    let manifest,lastFailure;const prepareMetadata=!encodedOnly||!!arena.largeArtworkUploads;
    for(let attempt=0;attempt<3;attempt++){
-    ui.setLoading(progress,attempt?`Connecting to gallery · Retry ${attempt}/2…`:'Fetching gallery artwork list…');
+    report(progress,attempt?`Connecting to gallery · Retry ${attempt}/2…`:'Fetching gallery artwork list…');
     try{manifest=await network.request(prepareMetadata?'/api/gallery-media-manifest?prepare=1':'/api/gallery-media-manifest',{auth:false,timeoutMs:15000});if(!Array.isArray(manifest.artworks)||(prepareMetadata&&(manifest.preparationV299!==true||!manifest.layouts)))throw Error('Gallery manifest unavailable');lastFailure=null;break;}
     catch(error){lastFailure=error;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));}
    }
@@ -403,31 +412,42 @@ async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.9
    iphoneDiag?.mark('gallery-render-mode',0,manifest.artworks.length,0);
    const result=await prepareGalleryMedia(manifest.artworks,network.base,(done,total,active,failed,error)=>{
     progress=Math.max(progress,start+(end-start)*done/Math.max(1,total));detail=error||detail;
-    ui.setLoading(progress,`Artworks downloaded ${done}/${total} · Downloading ${active}${failed?' · Failed '+failed:''}`);
-   });
+    report(progress,`Artworks downloaded ${done}/${total} · Downloading ${active}${failed?' · Failed '+failed:''}`);
+   },undefined,undefined,{concurrency:lowPeakGalleryEntry()?2:3});
    timings.galleryMedia=result;
    if(result.failed)throw Error(`Artworks downloaded ${result.cached}/${result.total} · Downloading 0 · Failed ${result.failed}${detail?' · '+detail:''}`);
    // Apple/mobile must not keep the entire decoded gallery resident while
    // Google's popup and account handoff allocate browser resources.
-   if(encodedOnly&&arena.largeArtworkUploads){timings.nativeMipPrewarm=await arena.prepareNativeMipGallery(manifest.artworks,network.base,(done,total)=>ui.setLoading(end,`Preparing native artwork textures ${done}/${total}`));}
+   if(encodedOnly&&arena.largeArtworkUploads){timings.nativeMipPrewarm=await arena.prepareNativeMipGallery(manifest.artworks,network.base,(done,total)=>report(end,`Preparing native artwork textures ${done}/${total}`));}
    if(encodedOnly){retry.hidden=true;return;}
    // Desktop retains the V299 render-preparation path. Built-in images are
    // already prepared by boot on all platforms.
    const previous=arena.world;arena.world={customArtworks:manifest.artworks,artworkLayout:manifest.layouts};
    try{
     arena.failedArtworkMedia?.clear();
-    timings.galleryRender=await arena.loadCustomArtworks(manifest.artworks,network.base,{layouts:manifest.layouts,preparing:true,onProgress:(done,total,failed)=>{progress=Math.max(progress,.92+.07*(done+failed)/Math.max(1,total));ui.setLoading(progress,`Artworks downloaded ${result.cached}/${result.total} · Downloading 0 · Preparing ${done}/${total}${failed?' · Render unavailable '+failed:''}`);}});
+    timings.galleryRender=await arena.loadCustomArtworks(manifest.artworks,network.base,{layouts:manifest.layouts,preparing:true,onProgress:(done,total,failed)=>{progress=Math.max(progress,.92+.07*(done+failed)/Math.max(1,total));report(progress,`Artworks downloaded ${result.cached}/${result.total} · Downloading 0 · Preparing ${done}/${total}${failed?' · Render unavailable '+failed:''}`);}});
    }finally{arena.world=previous;}
    retry.hidden=true;return;
   }catch(error){
-   console.warn('Gallery preparation paused',error);ui.setLoading(progress,String(error?.message||error)+' · Retry downloads');retry.hidden=false;
+   console.warn('Gallery preparation paused',error);retry.hidden=false;report(progress,String(error?.message||error)+' · Retry downloads');
    await new Promise(resolve=>retry.addEventListener('click',resolve,{once:true}));retry.hidden=true;
   }
  }
 }
 async function boot(){
   const started=performance.now(),timings=window.templeLoadTimings={};iphoneDiag?.mark('boot-start');
-  try{const lowPeak=lowPeakGalleryEntry();if(lowPeak)await prepareInitialGallery(timings,{encodedOnly:true,start:0,end:.20});const setBootProgress=(value,label)=>ui.setLoading(lowPeak ? .20+value*.79 : value*.79,label);const removedAssetsRequest=network.request('/api/shop-assets',{auth:false,timeoutMs:5000}).catch(error=>{console.warn('Shop asset manifest unavailable',error);return null;});const [published,layout]=await Promise.all([fetch('./temple-layout.json').then(r=>r.ok?r.json():{}),fetch('./temple-artwork-layout.json').then(r=>r.json())]);Object.assign(settings,published.settings||{},loadEditorSettings());arena.defaultLayout=layout.artworkLayout||{};timings.configMs=performance.now()-started;const assetStart=performance.now();iphoneDiag?.mark('assets-hud-start');await Promise.all([arena.load((value,label)=>setBootProgress(value,label)),document.fonts.load('bold 48px GoldenGirdle')]);iphoneDiag?.mark('hud-context-start');vitalModels=new VitalModels(arena.coinMesh.geometry,arena.coinMesh.material);iphoneDiag?.mark('hud-context-created');try{await vitalModels.warm();}catch(error){console.warn('HUD shader preparation incomplete',error);}timings.assetsMs=performance.now()-assetStart;iphoneDiag?.mark('assets-hud-done',timings.assetsMs);setBootProgress(.9,'Preparing 00GameDevs weapon effects');const warmStart=performance.now();iphoneDiag?.mark('vfx-warm-start');timings.effects=await arena.presentation.vfx.warm(renderer,camera);timings.effectsMs=performance.now()-warmStart;iphoneDiag?.mark('vfx-warm-done',timings.effectsMs);setBootProgress(.905,'Pre-rendering complete equipment for SHOP and BAG');setOutfitPreviewCharacter(arena.characterAsset?.scene);const assetManifest=await removedAssetsRequest;if(assetManifest?.removedShopAssets&&typeof assetManifest.removedShopAssets==='object')setRemovedPreviewAssets(assetManifest.removedShopAssets);iphoneDiag?.mark('item-preview-start');timings.previews=await warmItemPreviews(ITEMS,(done,total)=>setBootProgress(.905+.032*done/Math.max(1,total),'Pre-rendering full equipment '+done+'/'+total));iphoneDiag?.mark('item-preview-done');setBootProgress(.94,'Prewarming all monster jump and dash animations');try{timings.monsterRigs=await arena.islandEnemies.warmModels(renderer,camera,awaitNativeWarmGpu);}catch(error){console.warn('Monster rig prewarm incomplete',error);}iphoneDiag?.mark('monster-rigs-done');setBootProgress(.95,'Prewarming monster landing shockwaves');try{await arena.islandEnemies.attackEffects.warm(renderer,camera);}catch(error){console.warn('Monster VFX shader prewarm incomplete',error);}applyEditorSettings({pixelRatio:settings.pixelRatio||(coarse?1:1.35),fog:settings.fog??.0008,artFloat:settings.artFloat??.17});camera.position.set(0,13,30);camera.lookAt(0,2,0);arena.prepareRoomArtworks();iphoneDiag?.mark('artwork-warm-start');setBootProgress(.98,'Preparing artwork textures');timings.artworkTextures=await arena.warmArtworkTextures();if(arena.pendingEntryImages?.length){const total=arena.pendingEntryImages.length;iphoneDiag?.mark('room-images-start',total);await arena.prepareEntryImages((done,count)=>setBootProgress(.98+.009*done/Math.max(1,count),`Preparing built-in gallery ${done}/${count}`));timings.artworkTextures+=total;arena.prepareRoomArtworks();iphoneDiag?.mark('room-images-ready',renderer.info.memory.textures);}iphoneDiag?.mark('artwork-warm-done');setBootProgress(.99,'Preparing scene shaders');const compileStart=performance.now();iphoneDiag?.mark('scene-compile-start');const finishWallArchive=lowPeak?arena.outerCity?.trackWallAttributeUploads():null;await vhs.prepareWorld(scene,camera);try{await levelUp.warm(renderer,camera);}catch(error){console.warn('Level up shader warmup',error);}await chargePreview.warm(renderer,camera);try{await arena.warmGroundDropPrograms(renderer,camera);}catch(error){console.warn('Ground loot shader prewarm incomplete',error);}try{await statusVisuals.warmModelTints(renderer,camera,scene,[...arena.islandEnemies.models.values(),arena.characterAsset.scene]);}catch(error){console.warn('Elemental filter shader prewarm incomplete',error);}try{await arena.outerCity?.warmEffects(renderer,camera);}finally{if(finishWallArchive)try{await finishWallArchive(renderer,awaitNativeWarmGpu);}catch(error){console.warn('City vertex archive unavailable',error);}}if(lowPeak)try{await arena.outerCity?.archiveSignPixels(renderer,awaitNativeWarmGpu);}catch(error){console.warn('City atlas archive unavailable; original pixels retained',error);}setBootProgress(.995,'Preparing live scene render buffers');const liveStart=performance.now();iphoneDiag?.mark('scene-compile-done');if(!lowPeak){iphoneDiag?.mark('vhs-warm-start');await warmPlayableScene();timings.liveRenderWarmMs=performance.now()-liveStart;iphoneDiag?.mark('vhs-warm-done',timings.liveRenderWarmMs);}timings.sceneCompileMs=performance.now()-compileStart;if(!lowPeak)await prepareInitialGallery(timings,{encodedOnly:true});timings.totalMs=performance.now()-started;ui.setLoading(1,timings.galleryRender?.failed?`100% · Ready · Render unavailable ${timings.galleryRender.failed}`:'100% · Ready');assetsReady=true;ui.ready();iphoneDiag?.mark('entry-ready',timings.totalMs);void initializeGoogleAuth();}
+  try{const lowPeak=lowPeakGalleryEntry();
+  // Only overlap cache-backed encoded streams. Keep GPU warmup and gallery
+  // decoding serialized, and wait for both paths before enabling login.
+  let media=0,assets=0,mediaLabel='',assetLabel='';
+  const retry=document.getElementById('loading-gallery-retry');
+  const showProgress=()=>ui.setLoading(.40*media+.59*assets,
+    !retry.hidden||assets===1||!assetLabel?mediaLabel:assetLabel);
+  const setBootProgress=(value,label)=>{assets=Math.max(assets,value);assetLabel=label;showProgress();};
+  const galleryReady=prepareInitialGallery(timings,{encodedOnly:true,start:0,end:1,
+   report:(value,label)=>{media=value;mediaLabel=label;showProgress();}
+  }).then(()=>{timings.galleryMs=performance.now()-started;});
+  const removedAssetsRequest=network.request('/api/shop-assets',{auth:false,timeoutMs:5000}).catch(error=>{console.warn('Shop asset manifest unavailable',error);return null;});const [published,layout]=await Promise.all([fetch('./temple-layout.json').then(r=>r.ok?r.json():{}),fetch('./temple-artwork-layout.json').then(r=>r.json())]);Object.assign(settings,published.settings||{},loadEditorSettings());arena.defaultLayout=layout.artworkLayout||{};timings.configMs=performance.now()-started;const assetStart=performance.now();iphoneDiag?.mark('assets-hud-start');await Promise.all([arena.load((value,label)=>setBootProgress(value,label)),document.fonts.load('bold 48px GoldenGirdle')]);iphoneDiag?.mark('hud-context-start');vitalModels=new VitalModels(arena.coinMesh.geometry,arena.coinMesh.material);iphoneDiag?.mark('hud-context-created');try{await vitalModels.warm();}catch(error){console.warn('HUD shader preparation incomplete',error);}timings.assetsMs=performance.now()-assetStart;iphoneDiag?.mark('assets-hud-done',timings.assetsMs);setBootProgress(.9,'Preparing 00GameDevs weapon effects');const warmStart=performance.now();iphoneDiag?.mark('vfx-warm-start');timings.effects=await arena.presentation.vfx.warm(renderer,camera);timings.effectsMs=performance.now()-warmStart;iphoneDiag?.mark('vfx-warm-done',timings.effectsMs);setBootProgress(.905,'Pre-rendering complete equipment for SHOP and BAG');setOutfitPreviewCharacter(arena.characterAsset?.scene);const assetManifest=await removedAssetsRequest;if(assetManifest?.removedShopAssets&&typeof assetManifest.removedShopAssets==='object')setRemovedPreviewAssets(assetManifest.removedShopAssets);iphoneDiag?.mark('item-preview-start');timings.previews=await warmItemPreviews(ITEMS,(done,total)=>setBootProgress(.905+.032*done/Math.max(1,total),'Pre-rendering full equipment '+done+'/'+total));iphoneDiag?.mark('item-preview-done');setBootProgress(.94,'Prewarming all monster jump and dash animations');try{timings.monsterRigs=await arena.islandEnemies.warmModels(renderer,camera,awaitNativeWarmGpu);}catch(error){console.warn('Monster rig prewarm incomplete',error);}iphoneDiag?.mark('monster-rigs-done');setBootProgress(.95,'Prewarming monster landing shockwaves');try{await arena.islandEnemies.attackEffects.warm(renderer,camera);}catch(error){console.warn('Monster VFX shader prewarm incomplete',error);}applyEditorSettings({pixelRatio:settings.pixelRatio||(coarse?1:1.35),fog:settings.fog??.0008,artFloat:settings.artFloat??.17});camera.position.set(0,13,30);camera.lookAt(0,2,0);arena.prepareRoomArtworks();iphoneDiag?.mark('artwork-warm-start');setBootProgress(.98,'Preparing artwork textures');timings.artworkTextures=await arena.warmArtworkTextures();if(arena.pendingEntryImages?.length){const total=arena.pendingEntryImages.length;iphoneDiag?.mark('room-images-start',total);await arena.prepareEntryImages((done,count)=>setBootProgress(.98+.009*done/Math.max(1,count),`Preparing built-in gallery ${done}/${count}`));timings.artworkTextures+=total;arena.prepareRoomArtworks();iphoneDiag?.mark('room-images-ready',renderer.info.memory.textures);}iphoneDiag?.mark('artwork-warm-done');setBootProgress(.99,'Preparing scene shaders');const compileStart=performance.now();iphoneDiag?.mark('scene-compile-start');const finishWallArchive=lowPeak?arena.outerCity?.trackWallAttributeUploads():null;await vhs.prepareWorld(scene,camera);try{await levelUp.warm(renderer,camera);}catch(error){console.warn('Level up shader warmup',error);}await chargePreview.warm(renderer,camera);try{await arena.warmGroundDropPrograms(renderer,camera);}catch(error){console.warn('Ground loot shader prewarm incomplete',error);}try{await statusVisuals.warmModelTints(renderer,camera,scene,[...arena.islandEnemies.models.values(),arena.characterAsset.scene]);}catch(error){console.warn('Elemental filter shader prewarm incomplete',error);}try{await arena.outerCity?.warmEffects(renderer,camera);}finally{if(finishWallArchive)try{await finishWallArchive(renderer,awaitNativeWarmGpu);}catch(error){console.warn('City vertex archive unavailable',error);}}if(lowPeak)try{await arena.outerCity?.archiveSignPixels(renderer,awaitNativeWarmGpu);}catch(error){console.warn('City atlas archive unavailable; original pixels retained',error);}setBootProgress(.995,'Preparing live scene render buffers');const liveStart=performance.now();iphoneDiag?.mark('scene-compile-done');if(!lowPeak){iphoneDiag?.mark('vhs-warm-start');await warmPlayableScene();timings.liveRenderWarmMs=performance.now()-liveStart;iphoneDiag?.mark('vhs-warm-done',timings.liveRenderWarmMs);}timings.sceneCompileMs=performance.now()-compileStart;setBootProgress(1,assetLabel);await galleryReady;timings.totalMs=performance.now()-started;ui.setLoading(1,timings.galleryRender?.failed?`100% · Ready · Render unavailable ${timings.galleryRender.failed}`:'100% · Ready');assetsReady=true;ui.ready();iphoneDiag?.mark('entry-ready',timings.totalMs);void initializeGoogleAuth();}
   catch(error){iphoneDiag?.mark('boot-failed');console.error(error);ui.setLoading(0,'Loading failed · reload to retry: '+error.message);ui.joinError(error.message);}
 }
 
@@ -462,19 +482,6 @@ async function initializeGoogleAuth(){
     }
     await prepareFirebase(config);
     iphoneDiag?.mark('auth-sdk-ready');
-    const early=takeGoogleChoice();
-    if(early){
-      const guest=document.getElementById('guest-form');
-      guest.hidden=true;
-      ui.setFirebaseLoginStatus(false,'等待 Google 帳號確認…');
-      let token;
-      try{token=await early;}
-      catch{guest.hidden=false;ui.setFirebaseLoginStatus(true,'請重新選擇 Google 帳號。');return;}
-      ui.confirmGoogleIdentity(token);
-      ui.googleLoginBusy=true;
-      ui.emit('firebase-login');
-      return;
-    }
     ui.setFirebaseLoginStatus(true,'Choose an account to continue.');
   }catch(error){
     iphoneDiag?.mark('auth-init-failed');
@@ -1340,7 +1347,7 @@ ui.addEventListener('build-stuff',({detail:{kind,seed}})=>{
  ui.closePanel();
  startBuildPlacement(null,kind,seed);
 });
-function startBuildPlacement(artwork,kind='art-bomb',seed){if(self?.role!=='fighter')return ui.toast('SPECTATORS CANNOT BUILD');arena.clearBuildPreview();buildPlacement={kind,artwork,seed,requestId:crypto.randomUUID(),publishing:false,rotation:(controller?.root.rotation.y||0)+(kind==='house'?Math.PI:0),position:controller?.buildPosition(3.2,true)||[0,0,0],valid:false};ui.buildKind=kind;document.getElementById('build-kind').textContent=artwork?'YOUR ARTWORK':kind==='cube'?'BLOCK':'HOUSE #'+seed;document.getElementById('build-mode').hidden=false;ui.layoutArtworkPrompt();document.activeElement?.blur();if(!writer.active&&!artEditor.mode)controller?.setEnabled(true);if(artwork)ui.toast('MOVE WITH YOUR ARTWORK · R ROTATE · E / PLACE');}
+function startBuildPlacement(artwork,kind='art-bomb',seed){if(self?.role!=='fighter')return ui.toast('SPECTATORS CANNOT BUILD');arena.clearBuildPreview();buildPlacement={kind,artwork,seed,requestId:crypto.randomUUID(),publishing:false,rotation:(controller?.root.rotation.y||0)+(kind==='house'?Math.PI:0),position:controller?.buildPosition(3.2,true)||[0,0,0],valid:false};ui.setBuildKind(kind);document.getElementById('build-kind').textContent=artwork?'YOUR ARTWORK':kind==='cube'?'BLOCK':'HOUSE #'+seed;document.getElementById('build-mode').hidden=false;ui.layoutArtworkPrompt();document.activeElement?.blur();if(!writer.active&&!artEditor.mode)controller?.setEnabled(true);if(artwork)ui.toast('MOVE WITH YOUR ARTWORK · R ROTATE · E / PLACE');}
 function updateBuildPlacement(draft){
  if(draft.publishing)return;
  const art=draft.kind==='art-bomb',origin=controller.root.position.toArray();
@@ -1503,7 +1510,7 @@ function update(dt,time,movementDt=dt,animationDt=dt){
   logicStage=recordCameraStage(4,logicStage);
   for(const [key,value] of combatVitals)if(value.revision<=(world?.revision??-1))combatVitals.delete(key);
   showFastLocalHealth();const currentVitals=combatVital(self?.key,world?.profile);
-  damageNumbers.update(camera,viewWidth(),viewHeight());if(!contextLost&&!gpuAuxSuspended)vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);
+  renderer.getSize(overlaySize);damageNumbers.update(camera,overlaySize.x,overlaySize.y);if(!contextLost&&!gpuAuxSuspended)vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);
   if(joined)minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector,ui.teamKeys,ui.teamColor,arena.artworks,world);
   logicStage=recordCameraStage(5,logicStage);
   if(joined&&controller){

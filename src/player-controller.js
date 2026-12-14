@@ -25,7 +25,7 @@ export class PlayerController{
   bind(stick){
     const {signal}=this.inputBindings=new AbortController();
     const listen=(target,type,handler,options)=>target.addEventListener(type,handler,typeof options==='boolean'?{capture:options,signal}:{...options,signal});
-    listen(globalThis,'keydown',e=>{if(!this.enabled||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName))return;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))this.wantedArtworkView=null;this.keys.add(e.code);if(e.code==='Space'&&!e.repeat)this.jump();});
+    listen(globalThis,'keydown',e=>{if((e.code==='KeyA'&&e.defaultPrevented)||!this.enabled||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName))return;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))this.wantedArtworkView=null;this.keys.add(e.code);if(e.code==='Space'&&!e.repeat)this.jump();});
     listen(globalThis,'keyup',e=>this.keys.delete(e.code));
     const reset=()=>this.resetInput();
     for(const event of ['blur','pagehide','orientationchange','gm-mobile-preview-beforechange'])listen(globalThis,event,reset);

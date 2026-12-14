@@ -978,3 +978,19 @@ no heart drops, and a monster remaining inside the newly protected art area.
 - Keep old GGR1 rows unchanged. Raised rows reuse unused yaw codes and seed bits for 10 cm heights and 320 headings. The view separates layers by elevation.
 - V371 full-gallery mobile emulation was slow on two runs. Change inner mobile cell size from 8 m to 12 m after a 24/8/12/16 sweep. This reduces CPU-side cell checks from 439 to 208 while preserving all 37,500 blades. Retest on the full snapshot.
 - Focused tests cover 2,400 rooftop state samples, rendered slab equality across damage tiers, stacking, support changes and archive decoding.
+
+### V373 R521 • Gallery startup, frame cost and player controls
+- Compared V360 and V372 using the same 54 preview artworks, Chromium, 812x375 touch viewport, cold storage and six turns after installation. Local game files with live preview media gave 137 s / 43.8 FPS and 142 s / 48.2 FPS respectively. These are workstation observations, not iPhone hardware measurements.
+- Overlap bounded cache-only gallery transfers with scene preparation. Keep the entry gate, retries, full image bytes, original GPU warmup, and a single serial thumbnail renderer. At most one thumbnail write overlaps rendering.
+- Use finer inner mobile grass cells, existing skinned bounds for avatar culling and logical canvas dimensions for HUD placement. Preserve movement, projection and content settings.
+- Set new balances to 1000 and house/block fees to 200/50. Keep seed and starter confirmation in view. Flash coin errors, use A for placement, remove the WRITE shortcut and add a 9x16 portrait checkbox to desktop settings.
+- Ran Chromium and WebKit layout/input checks at 1366x768, 812x375 and 375x812, plus focused game rules, cache, diagnostics, grass and preview tests. Real iPhone 12 mini verification remains necessary.
+
+
+### V374 R522 • Separate structure placement from movement
+- Restore desktop WASD while placing houses and blocks; physical A is not a structure confirmation. Keep E, the explicit PLACE button, mobile A, R, and ESC, and preserve artwork and non-house GM placement behavior. GM house placement uses ENTER / E / PLACE. No scene, economy or server changes.
+- Add input regression coverage for W/A/S/D, explicit confirmation, repeat suppression and unchanged artwork/GM non-house shortcuts.
+
+### V375 R523 • Google account selection only on the original entry screen
+- Remove the loading-screen Google button, status, styling and early selection handoff. Retain silent public config and Firebase SDK warmup, explicit entry click, returning profile restore, new character creation, guest isolation and retry behavior. No gallery loading or gameplay changes.
+- Browser test requires both new and returning players to use the original sign-in screen after READY, with no pre-click popup, profile or join.

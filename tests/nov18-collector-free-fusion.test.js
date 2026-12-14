@@ -33,7 +33,7 @@ test('collector purchases exactly one held artwork, pays buyer and disappears un
  tickWorld(world,{now:NOW+100,actors:[fighter('buyer',spot),fighter('other',spot)],rng:()=>.6});
  assert.equal(p.wallet-wallet,6000);
  assert.equal(world.activity.coinMinted,6000);
- assert.equal(other.wallet,80);
+ assert.equal(other.wallet,1000);
  assert.equal(world.collector.active,false);
  assert.equal(world.collector.nextSpawnAt,NOW+100+COLLECTOR_INTERVAL_MS);
  assert.equal(world.lastCollectorSale.review,COLLECTOR_REVIEWS[3]);
@@ -87,7 +87,7 @@ test('Collector price can be every integer from 1 to 9999, with inclusive endpoi
   world.artworks['platform-01'].holder='buyer';
   tickWorld(world,{now:NOW+100,actors:[fighter('buyer',world.collector.position)],rng:()=>sample});
   assert.equal(world.lastCollectorSale.price,expected,'random sample '+sample);
-  assert.equal(profile.wallet,80+expected);
+  assert.equal(profile.wallet,1000+expected);
   assert.ok(COLLECTOR_REVIEWS.includes(world.lastCollectorSale.review));
  }
 });
