@@ -1,7 +1,8 @@
-import {weaponQuality,forwardCastRadius,channelReachMultiplier,isChannelStaff,GOLDFISH_SWIM_RADIUS,sustainedSpellBalance,channelInterval,isBalancedStaff,staffBaseDps,staffBaseDamage} from './weapon-abilities.js';
+import {TIDE_DAMAGE_TICK_MS,PRISM_DAMAGE_TICK_MS,weaponQuality,forwardCastRadius,channelReachMultiplier,isChannelStaff,GOLDFISH_SWIM_RADIUS,sustainedSpellBalance,channelInterval,isBalancedStaff,staffBaseDps,staffBaseDamage} from './weapon-abilities.js';
 import {scaleUltimateFootprint} from './charge-area.js';
 import {GOLDFISH_TRAVEL_SCALE,GOLDFISH_SCHOOL_RADIUS} from './goldfish-school.js';
-import {SNIPER_RANGE} from './combat-balance.js';
+import {VORTEX_DAMAGE_INTERVAL_MS} from './vortex-flight.js';
+import {SNIPER_RANGE,contactDamageIntervalMs} from './combat-balance.js';
 import {weaponAffixTotals} from './weapon-affixes.js';
 import {itemById,shopWeaponVariant,shopPriceKey,attackStats,ITEMS,shopWeaponGroups,shopWeaponGroupKey} from './catalog.js';
 // Persist only validated numeric deviations from authored defaults, per exact grade.
@@ -60,6 +61,30 @@ function authoredDamageField(item,ultimate){
  if(isBalancedStaff(item))return ultimate&&item.family!=='ice'?staffBaseDps(item):staffBaseDamage(item,ultimate);
  return attackStats(item,ultimate?1:0).damage;
 }
+// A sustained contact and a completed charge use different clocks. For
+// one-shot casts the estimate assumes consecutive full charges without gaps.
+function repeatInterval(item){
+ if(/^prism-[1-5]$/.test(item.id))return PRISM_DAMAGE_TICK_MS;
+ if(/^tide-[1-5]$/.test(item.id))return TIDE_DAMAGE_TICK_MS;
+ if(item.family==='wave')return VORTEX_DAMAGE_INTERVAL_MS;
+ if((isChannelStaff(item)&&item.family!=='ice')||item.family==='palm'||['fan','accordion','jellybrella'].includes(item.id))return contactDamageIntervalMs(item);
+ return 0;
+}
+function ultimateCycle(item,values){
+ const repeat=repeatInterval(item);
+ return repeat?(values.ultimateIntervalMs??repeat):Math.max(values.chargeMs??item.chargeMs??1500,values.cooldown??item.cooldown??800);
+}
+// Store only the existing per-grade damage value. The derived DPS editor
+// cannot drift away from an older saved hit value or a later cadence change.
+function addUltimateControls(fields,item,world,staff){
+ const tuning=equipmentTuning(world,item),interval=repeatInterval(item),extra=[];
+ if(!staff||item.family==='ice'){
+  const hit=tuning.ultimateDamage??authoredDamageField(item,true);
+  extra.push(field('ultimateDps',interval?'大絕基礎 DPS（持續命中估算）':'大絕基礎 DPS（蓄滿連放估算）',+(hit*1000/ultimateCycle(item,tuning)).toFixed(6),0,1000000));
+ }
+ if(interval)extra.push(field('ultimateIntervalMs','大絕命中間隔 (ms，越小越快)',interval,100,4000,1));
+ fields.splice(2,0,...extra);
+}
 export function tuningFields(item,world){
  if(!item)return [];
  const f=field,defaults=qualitySkillDefaults(item),one=(k,l)=>f(k,l,defaults[k]??1,0,10);
@@ -67,6 +92,7 @@ export function tuningFields(item,world){
   const a=attackStats(item,0),b=attackStats(item,1);
   if(item.id==='black-cat')return [f('damage','普通攻擊基礎傷害',a.damage,0,100000),f('cooldown','普攻冷卻 (ms)',item.cooldown||800,70,4000,1),one('rangeScale','射程倍率')];
   const staff=isBalancedStaff(item),fields=[f('damage',staff?'普通攻擊基礎 HP／次':'普通攻擊基礎傷害',authoredDamageField(item,false),0,100000),f('ultimateDamage',staff?(item.family==='ice'?'大絕基礎 HP／次':'大絕基礎 DPS（單一目標）'):'大絕基礎傷害',authoredDamageField(item,true),0,100000),f('manaCost','大絕單次魔力消耗 (MP)',weaponManaQuote(world,item).initial,0,10000,1),f('cooldown','普攻冷卻 (ms)',item.cooldown||800,staff&&item.family==='fire'?14:70,4000,1),f('chargeMs','蓄力時間 (ms)',item.chargeMs||1500,100,60000,1),one('rangeScale','射程倍率'),one('radiusScale','技能範圍倍率'),one('effectPower','特殊效果強度倍率'),one('effectDuration','特殊效果持續時間倍率')];
+  addUltimateControls(fields,item,world,staff);
   if(staff&&item.family!=='ice'){const balance=sustainedSpellBalance(item),initial=equipmentTuning(world,item).manaCost??balance.initial;fields.push(f('channelManaPerSecond','持續施法每秒消耗 MP',balance.mpPerSecond*initial/balance.initial,0,10000));}
   if(item.family==='petal'&&!item.exotic)fields.push(f('healPerSecond','花冠每秒回血',defaults.healPerSecond,0,100));
   if(/^whip-/.test(item.id))fields.push(f('pullSpeed','牽引速度 (m/s)',4.32,0,50));
@@ -109,9 +135,12 @@ export function tunedEquipment(world,item){
 // HP hit; preserve existing quality/fusion/affix ratios and PvP balance.
 export function tuningDamageRatio(world,item,ultimate){
  const t=equipmentTuning(world,item),v=t[ultimate?'ultimateDamage':'damage'];
- if(v===undefined)return 1;
+ // Staff values are already HP per second. Scale each discrete hit
+ // with its interval. Guided streams integrate elapsed time separately.
+ const scale=ultimate&&t.ultimateIntervalMs&&isBalancedStaff(item)&&!/^prism-|^tide-/.test(item.id)?t.ultimateIntervalMs/repeatInterval(item):1;
+ if(v===undefined)return scale;
  const base=tuningVariant(item.id,item.shopTier??item.tier??1)||item;
- return v/Math.max(.001,authoredDamageField(base,ultimate));
+ return scale*v/Math.max(.001,authoredDamageField(base,ultimate));
 }
 
 export function linkedTuningVariants(item){
@@ -128,6 +157,13 @@ export function linkedEquipmentTuning(world,item,values){
  if(values===null){for(const v of variants)delete out[shopPriceKey(v)];return {overrides:out,variants};}
  const supplied=validateTuning(item,values),sourceFields=new Map(tuningFields(item,world).map(f=>[f.key,f])),defaults=new Map(tuningFields(item).map(f=>[f.key,f]));
  const sourceOld=equipmentTuning(world,item);
+ if(supplied.ultimateDps!==undefined){
+  if(supplied.ultimateDamage!==undefined)throw Error('一次請只修改大絕 DPS 或單次傷害');
+  const damage=supplied.ultimateDps*ultimateCycle(item,{...sourceOld,...supplied})/1000;
+  if(damage>sourceFields.get('ultimateDamage').max)throw Error('大絕單次傷害超過上限');
+  supplied.ultimateDamage=+damage.toFixed(6);
+  delete supplied.ultimateDps;
+ }
  for(const variant of variants){
   const key=shopPriceKey(variant),prior=equipmentTuning(world,variant),next={...world.equipmentTuning?.[key]};
   const authored=new Map(tuningFields(variant).map(f=>[f.key,f])),effective=new Map(tuningFields(variant,world).map(f=>[f.key,f]));

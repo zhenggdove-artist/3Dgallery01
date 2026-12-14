@@ -123,7 +123,7 @@ export function stuffBatch(list,hash,ghost=null){
   const kit=seededHouse(s)?seededParts(s):s.kind==='house'?kits[hash(s.id)%kits.length]:block;
   if(!ghost&&s.kind==='house'){
    const plan=seededHouse(s)?stuffPlan(s.seed):{width:5,depth:4,height:3.8,floors:2};
-   homes.set(s.id,{...plan,index:s.seed??hash(s.id),id:s.id,playerHome:true,
+   homes.set(s.id,{...plan,seed:s.seed,index:s.seed??hash(s.id),id:s.id,playerHome:true,
     x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length});
   }
   for(const p of kit){parts.push(p);records.push(s);}

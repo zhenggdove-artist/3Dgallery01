@@ -75,10 +75,17 @@ export function sustainedSpellBalance(item){
  return {...base,hit:staffBaseDamage(item,true)/weaponQuality(item).damage};
 }
 export const ICE_FREEZE_INTERVAL_MS=6000;
-export function channelInterval(item){return item?.family==='ice'?ICE_FREEZE_INTERVAL_MS:Math.max(isBalancedStaff(item)&&item.family==='fire'?14:260,Number(item?.cooldown)||700);}
+export function channelInterval(item){
+ if(item?.family==='ice')return ICE_FREEZE_INTERVAL_MS;
+ const original=Math.max(isBalancedStaff(item)&&item.family==='fire'?14:260,Number(item?.cooldown)||700);
+ // Guided streams and the continuous flame already have server-side ticks.
+ // Projectile channels also need a pulse available for a faster contact.
+ const ms=item?.gmTuning?.ultimateIntervalMs;
+ return ms&&isChannelStaff(item)&&!/^prism-|^tide-|^ember-/.test(item.id)?Math.min(ms,original):original;
+}
 // One shared duration/radius for the visible giant fish and server-owned swept hitbox.
 // Triple duration keeps the original swimming speed over the tripled reach.
 export const GOLDFISH_SWIM_MS=2400; // Twice the swimming speed, unchanged travel budget.
 export const TIDE_PUSH_INTERVAL_MS=3000,TIDE_PUSH_DURATION_MS=1000,TIDE_PUSH_DISTANCE=3;
-export const TIDE_DAMAGE_TICK_MS=200;
+export const TIDE_DAMAGE_TICK_MS=200,PRISM_DAMAGE_TICK_MS=250;
 export const GOLDFISH_SWIM_RADIUS=1.05; // Halved to follow the halved fish mesh, including collision.

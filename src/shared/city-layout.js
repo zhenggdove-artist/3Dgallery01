@@ -380,7 +380,71 @@ export function cityRaycast(origin,direction,range,damage={}){
 
 // Building facade geometry is shared by paint picking, authenticated paint
 // placement and Three.js decals. Values are stable across rebuild/reset.
-export const CITY_PAINT_WALLS=Object.freeze(['front','back','left','right']);
+const facadeSides=['front','back','left','right'];
+export const CITY_PAINT_WALLS=Object.freeze([...facadeSides,'roof']);
+// UVs follow the top-face diagonal used in the district batch. A street
+// deck uses its actual four deformed corners, including the exposed concrete
+// after the sheet detaches. Older pyramid houses share the same planar UVs.
+const roofUV=[[0,1],[1,1],[1,0],[0,0],[.5,.5]];
+const deckFaces=[0,1,2,0,2,3],hipFaces=[0,1,4,1,2,4,2,3,4,3,0,4];
+export function roofPaintSurface(lot,tier=0,bare=false){
+ const s=lot.structure,hip=s&&!s.gmHouse&&!s.stuff;
+ let w,d,h,z0=0;
+ if(hip){
+  const variant=s.variant||0,k=3.45*Math.SQRT2/5.4;
+  w=(4.7+variant%2*.65)*k;d=(3.8+variant%3*.3)*k;h=3.4+variant%2*.45-.05;
+ }else if(s?.gmHouse){
+  w=s.house.width+.18;d=s.house.depth+.18;h=s.house.height+.14;
+ }else if(s?.stuff){
+  const legacy=!Number.isInteger(s.seed);
+  w=legacy?4.98:lot.width;d=legacy?3.84:lot.depth;z0=legacy?-.08:0;h=lot.deckHeight;
+ }else{
+  w=lot.width+(bare?.35:.4);d=lot.depth+(bare?.31:.36);h=lot.height+(bare?.12:.13);
+ }
+ const cos=Math.cos(lot.yaw),sin=Math.sin(lot.yaw),vertices=[];
+ for(let i=0;i<(hip?5:4);i++){
+  const [u,v]=roofUV[i];
+  // The old cone scales along its own axes before the extra 45° rotation.
+  const x=hip?((u-v)*w+(u+v-1)*d)*.5:(u-.5)*w;
+  const z=hip?((v-u)*w+(u+v-1)*d)*.5:z0+(v-.5)*d;
+  const p=[lot.x+cos*x+sin*z,(lot.y??0)+h+(i===4?1.7:0),lot.z-sin*x+cos*z];
+  vertices.push(tier&&!s?cityCollapsePosition(lot,...p,tier,true):p);
+ }
+ return {vertices,uv:roofUV,indices:hip?hipFaces:deckFaces,width:w};
+}
+function interpolate(a,b,c,u,v){return a.map((x,i)=>x+(b[i]-x)*u+(c[i]-x)*v);}
+export function roofPaintPoint(surface,u,v){
+ const {vertices,indices,uv}=surface;
+ for(let i=0;i<indices.length;i+=3){
+  const a=indices[i],b=indices[i+1],c=indices[i+2];
+  const x=u-uv[a][0],y=v-uv[a][1],bx=uv[b][0]-uv[a][0],by=uv[b][1]-uv[a][1],cx=uv[c][0]-uv[a][0],cy=uv[c][1]-uv[a][1];
+  const det=bx*cy-by*cx,p=(x*cy-y*cx)/det,q=(y*bx-x*by)/det;
+  if(p>=-1e-8&&q>=-1e-8&&p+q<=1+1e-8)return interpolate(vertices[a],vertices[b],vertices[c],p,q);
+ }
+ return null;
+}
+const sub3=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function pickRoof(lot,origin,dir,limit,record){
+ if(dir[1]>=0||limit<=.15)return null;
+ const {vertices,indices,uv}=roofPaintSurface(lot,cityDamageTier(record?.hp,record?.maxHp),record?.parts?.['sheets-roof']<=0);
+ let best=null;
+ for(let i=0;i<indices.length;i+=3){
+  const a=indices[i],b=indices[i+1],c=indices[i+2],start=vertices[a];
+  const e=sub3(vertices[b],start),f=sub3(vertices[c],start),p=cross3(dir,f),det=dot3(e,p);
+  if(det<1e-8)continue;
+  const delta=sub3(origin,start),q=cross3(delta,e),x=dot3(delta,p)/det,y=dot3(dir,q)/det;
+  if(x<0||y<0||x+y>1)continue;
+  const distance=dot3(f,q)/det;
+  if(distance<.15||distance>=limit)continue;
+  const [u,v]=interpolate(uv[a],uv[b],uv[c],x,y);
+  best={lotId:lot.id,lotIndex:lot.index,wall:'roof',u,v,distance,position:interpolate(start,vertices[b],vertices[c],x,y)};
+  limit=distance;
+ }
+ return best;
+}
+
 export function cityFacadeFloor(lot,floor){
  const level=Math.max(0,Math.min(lot.floors-1,Math.floor(floor)));
  const floorH=lot.height/lot.floors;
@@ -393,6 +457,7 @@ export function cityFacadeFloor(lot,floor){
 }
 export function cityWallPoint(lot,wall,u,v,outset=0){
  if(!CITY_PAINT_WALLS.includes(wall)||!Number.isFinite(u)||!Number.isFinite(v)||u<0||u>1||v<0||v>1)return null;
+ if(wall==='roof'){const point=roofPaintPoint(roofPaintSurface(lot),u,v);point[1]+=outset;return point;}
  const y=Math.min(lot.height-1e-6,Math.max(0,lot.height*(1-v)));
  const floor=cityFacadeFloor(lot,Math.floor(y/(lot.height/lot.floors)));
  let x=0,z=0,nx=0,nz=0;
@@ -404,7 +469,7 @@ export function cityWallPoint(lot,wall,u,v,outset=0){
  return [lot.x+c*(x+nx*outset)+s*(z+nz*outset),y+(lot.y??0),
   lot.z-s*(x+nx*outset)+c*(z+nz*outset)];
 }
-// Returns ONLY a visible wall face (never roof or an invisible interior plane).
+// Only the nearest exterior surface is writable.
 // Destroyed facades are not editable until GM repairs the house, but existing
 // paintings remain on the collapsing mesh, and remain after repair.
 export const CITY_PAINT_DECAL_OUTSET=.033;
@@ -424,9 +489,13 @@ export function cityPaintHit(origin,direction,range=17,damage={},roofRange=range
   const hx=lot.width/2+Math.abs(lot.offset)+.5,hz=lot.depth/2+3.6;
   if(spanMisses(ox,ox+vx*limit,-hx,hx)||spanMisses(oz,oz+vz*limit,-hz,hz)||spanMisses(origin[1],origin[1]+vy*limit,-.1,lot.height+5))continue;
   const signHit=signPaintHit(lot,origin,direction,limit,damage,limit);if(signHit){best=signHit;limit=signHit.distance;}
+  if(Math.abs(dx)<=range+hx+hz&&Math.abs(dz)<=range+hx+hz){
+   const hit=pickRoof(lot,origin,direction,Math.min(limit,range),damage[lot.id]);
+   if(hit){best=hit;limit=hit.distance;}
+  }
   for(let floor=0;floor<lot.floors;floor++){
    const g=cityFacadeFloor(lot,floor);
-   for(const wall of CITY_PAINT_WALLS){
+   for(const wall of facadeSides){
     const alongX=wall==='left'||wall==='right';
     const distance=alongX?(wall==='right'?g.shift+g.w/2:g.shift-g.w/2):
       (wall==='front'?g.setback+g.d/2:g.setback-g.d/2);
@@ -737,7 +806,7 @@ export function structurePaintLot(s,plan){
  // One continuous UV chart per side. Validate reach against the current
  // envelope, including any floors supporting this house.
  const scale=cityRoofHeightAtHp(plan,s.hp,s.maxHp||220)/(plan.height+.13);
- return {...lot,width:plan.width,depth:plan.depth,height:plan.height*scale,floors:1};
+ return {...lot,width:plan.width,depth:plan.depth,height:plan.height*scale,deckHeight:(Number.isInteger(s.seed)?plan.height-.265:3.55)*scale,floors:1};
 }
 function paintSigns(lot){return lot.structure?structureSignSpecs(lot.structure):[cityShopSignSpec(lot),...citySignSpecs(lot)].filter(Boolean);}
 function paintDescriptor(lot,wall,sign,signs){
@@ -793,7 +862,17 @@ export function signPaintHit(lot,origin,direction,range,damage={},roofRange=rang
  return best;
 }
 export function structureSignPaintHit(structures,origin,direction,range=18,roofRange=range){
- let best=null;for(const structure of structures||[]){if(structure.kind!=='house'||structure.stuff||structure.hp<=0)continue;const hit=signPaintHit(structurePaintLot(structure),origin,direction,Math.min(range,best?.distance??range),{},Math.min(roofRange,best?.distance??roofRange));if(hit)best=hit;}return best;
+ let best=null;
+ for(const structure of structures||[]){
+  if(structure.kind!=='house'||structure.stuff||structure.hp<=0)continue;
+  const lot=structurePaintLot(structure);
+  const hit=signPaintHit(lot,origin,direction,Math.min(range,best?.distance??range),{},Math.min(roofRange,best?.distance??roofRange));if(hit)best=hit;
+  const bound=range+(structure.gmHouse?(structure.house.width+structure.house.depth)*.5+.2:4);
+  if(Math.abs(origin[0]-lot.x)<=bound&&Math.abs(origin[2]-lot.z)<=bound){
+   const roof=pickRoof(lot,origin,direction,Math.min(range,best?.distance??range));
+   if(roof)best=roof;
+  }
+ }return best;
 }
 
 export function rooftopSignMode(seed){return (seed>>>0)%5;}

@@ -74,7 +74,7 @@ export function explainWeapon(item,fusion=null){
  const cls=({near:'Close-Range',mid:'Mid-Range',far:'Long-Range'})[weaponClass(item)]||'Special';
  const description=(specials[item.id]||familySkills[item.family]||item.description||'Hold the attack button to charge an ultimate with a different range and damage profile.').replace('{heal}',num(bloomHealRate({equipmentTuning:{[item.id+':'+(item.shopTier??item.tier??1)]:item.gmTuning||{}}},item),2));
  const extent=item.id==='accordion'
-  ?'Ultimate collision corridor: '+num(charged.range)+' m long, '+num(charged.radius*2)+' m wide; each target can be hit at most once per second'
+  ?'Ultimate collision corridor: '+num(charged.range)+' m long, '+num(charged.radius*2)+' m wide; '+(item.gmTuning?.ultimateIntervalMs?'per-target interval '+item.gmTuning.ultimateIntervalMs+' ms':'each target can be hit at most once per second')
   :'Ultimate preview: range '+num(charged.range)+' m, approximately '+num(charged.radius)+' m radius';
  const normalRatio=isBalancedStaff(item)?(item.gmTuning?.damage??staffBaseDamage(item))/staffBaseDamage(item):1;
  const ultimateBase=isBalancedStaff(item)?(item.family==='ice'?staffBaseDamage(item,true):staffBaseDps(item)):1;

@@ -3,9 +3,9 @@ import {homeWallGeometry} from './house-wall.js';
 import {farMesh,updateResidency} from './render-residency.js';
 import {paintOwnerStrokes} from './paint-composite.js';
 import {DecalPaintRaster} from './paint-texture-source.js';
-import {CITY_LOTS,CITY_PAINT_DECAL_OUTSET,cityFacadeFloor,cityCollapsePosition,signPaintWall,signPaintDescriptor,signPaintPoint,signPaintAvailable,structurePaintLot} from './shared/city-layout.js';
+import {roofPaintSurface,CITY_PAINT_WALLS as WALLS,CITY_LOTS,CITY_PAINT_DECAL_OUTSET,cityFacadeFloor,cityCollapsePosition,signPaintWall,signPaintDescriptor,signPaintPoint,signPaintAvailable,structurePaintLot} from './shared/city-layout.js';
 
-const WALLS=['front','back','left','right'];
+
 const SIZE=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches?256:512;
 function panelPoint(lot,wall,floor,u,y){
  const g=cityFacadeFloor(lot,floor),delta=CITY_PAINT_DECAL_OUTSET;
@@ -19,6 +19,17 @@ function panelPoint(lot,wall,floor,u,y){
 }
 function paintGeometry(lot,wall){
  const positions=[],uv=[],indices=[];
+ if(wall==='roof'){
+  const deck=roofPaintSurface(lot),geometry=new THREE.BufferGeometry();
+  for(let i=0;i<deck.vertices.length;i++){
+   positions.push(...deck.vertices[i]);uv.push(deck.uv[i][0],1-deck.uv[i][1]);
+  }
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geometry.setIndex(deck.indices);geometry.computeVertexNormals();
+  geometry.userData.roofWidth=deck.width;
+  return geometry;
+ }
  if(signPaintWall(wall)){
   for(const [u,v] of [[0,1],[1,1],[1,0],[0,0]]){const p=signPaintPoint(lot,wall,u,v);if(!p)return null;positions.push(...p);uv.push(u,1-v);}
   const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geometry.setIndex([0,1,2,0,2,3]);geometry.computeVertexNormals();return geometry;
@@ -39,9 +50,9 @@ function paintGeometry(lot,wall){
  geometry.setIndex(indices);geometry.computeVertexNormals();
  return geometry;
 }
-function strokeOnCanvas(ctx,stroke,lot,wall,mode=stroke.tool==='eraser'?'destination-out':'source-over'){
+function strokeOnCanvas(ctx,stroke,lot,wall,roofWidth,mode=stroke.tool==='eraser'?'destination-out':'source-over'){
  if(!Array.isArray(stroke?.points)||!stroke.points.length)return;
- const points=stroke.points,sign=signPaintDescriptor(lot,wall),sideWidth=sign?.width||(['front','back'].includes(wall)?lot.width:lot.depth);
+ const points=stroke.points,sign=signPaintDescriptor(lot,wall),sideWidth=wall==='roof'?(roofWidth||lot.width):sign?.width||(['front','back'].includes(wall)?lot.width:lot.depth);
  const radius=Math.max(.8,Number(stroke.size||.14)*SIZE/Math.max(1,sideWidth));
  ctx.save();
  ctx.globalCompositeOperation=mode;
@@ -79,8 +90,8 @@ export class CityWallPaint{
  key(lotId,wall){return lotId+'/'+wall;}
  slot(lotId,wall){
   const key=this.key(lotId,wall);if(this.surfaces.has(key))return this.surfaces.get(key);
-  const structure=signPaintWall(wall)?this.structures.find(x=>x.id===lotId&&x.kind==='house'):null;
   const home=WALLS.includes(wall)&&this.homes?.get(lotId);
+  const structure=!home&&(signPaintWall(wall)||wall==='roof')?this.structures.find(x=>x.id===lotId&&x.kind==='house'&&!x.stuff&&x.hp>0):null;
   if(home&&!(home.hp>0))return null;
   const lot=home||(structure?structurePaintLot(structure):CITY_LOTS.find(x=>x.id===lotId));
   if(!lot||(!WALLS.includes(wall)&&!signPaintDescriptor(lot,wall)))return null;
@@ -88,7 +99,7 @@ export class CityWallPaint{
   const raster=new DecalPaintRaster(THREE,SIZE,2),texture=raster.texture;
   const original=home?null:geometry.attributes.position.array.slice();
   const material=new THREE.MeshBasicMaterial({
-   map:texture,visible:false,transparent:true,depthWrite:false,side:home?THREE.FrontSide:THREE.DoubleSide,
+   map:texture,visible:false,transparent:true,depthWrite:false,side:home||wall==='roof'?THREE.FrontSide:THREE.DoubleSide,
    polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3
   });
   const mesh=new THREE.Mesh(geometry,material);mesh.name='Wall-painted '+key;
@@ -97,7 +108,7 @@ export class CityWallPaint{
   this.surfaces.set(key,slot);
   if(home)return slot;
   const tier=this.city.renderedTiers?.get(lot.index)??this.city.damage[lot.id]?.tier??0;
-  if(!lot.structure&&tier>0)this.deform(slot,tier);
+  if(!lot.structure&&(tier>0||wall==='roof'))this.deform(slot,tier);
   this.updateSignVisibility(slot);
   return slot;
  }
@@ -105,7 +116,7 @@ export class CityWallPaint{
   slot.raster.invalidate();
   slot.mesh.material.visible=slot.raster.render(ctx=>{
    const acknowledged=new Set(slot.strokes.map(stroke=>stroke.clientId).filter(Boolean));
-   paintOwnerStrokes(ctx,[...slot.strokes,...slot.pending.filter(s=>!acknowledged.has(s.clientId)),...(slot.preview?[slot.preview]:[])],(ctx,stroke,mode)=>strokeOnCanvas(ctx,stroke,slot.lot,slot.wall,mode));
+   paintOwnerStrokes(ctx,[...slot.strokes,...slot.pending.filter(s=>!acknowledged.has(s.clientId)),...(slot.preview?[slot.preview]:[])],(ctx,stroke,mode)=>strokeOnCanvas(ctx,stroke,slot.lot,slot.wall,slot.mesh.geometry.userData.roofWidth,mode));
   },now);
  }
  preview(stroke){
@@ -162,7 +173,12 @@ export class CityWallPaint{
   }
  }
  updateSignVisibility(slot){if(!signPaintWall(slot.wall))return;const part=slot.wall.split(':')[0];slot.mesh.visible=signPaintAvailable(slot.lot,slot.wall,this.city.damage||{})&&(slot.lot.structure||!this.city.partsHidden?.has(slot.lot.index+':'+part));}
- hideSign(index,part){for(const slot of this.surfaces.values())if(!slot.lot.structure&&slot.lot.index===index&&slot.wall.startsWith(part+':'))slot.mesh.visible=false;}
+ hideSign(index,part){
+  if(part==='sheets-roof'){
+   const slot=this.surfaces.get(this.key(CITY_LOTS[index]?.id,'roof'));
+   if(slot)this.deform(slot,this.city.renderedTiers?.get(index)??0);
+  }
+  for(const slot of this.surfaces.values())if(!slot.lot.structure&&slot.lot.index===index&&slot.wall.startsWith(part+':'))slot.mesh.visible=false;}
  updateResidency(view,now,manager=null){
   for(const slot of this.surfaces.values()){
    const far=farMesh(slot.mesh,view)&&!slot.preview&&!slot.pending.length;
@@ -177,6 +193,12 @@ export class CityWallPaint{
  }
  deform(slot,tier=10,shakeX=0,shakeZ=0){
   const lot=slot.lot,attr=slot.mesh.geometry.attributes.position,arr=attr.array;if(lot.structure||lot.playerHome)return;this.updateSignVisibility(slot);
+  if(slot.wall==='roof'){
+   const bare=this.city.partsHidden?.has(lot.index+':sheets-roof');
+   const deck=roofPaintSurface(lot,tier,bare);
+   deck.vertices.forEach(([x,y,z],i)=>attr.setXYZ(i,x+shakeX,y,z+shakeZ));
+   attr.needsUpdate=true;slot.mesh.geometry.computeBoundingSphere();return;
+  }
   const original=slot.original;
   for(let i=0;i<arr.length;i+=3){
    const p=cityCollapsePosition(lot,original[i],original[i+1],original[i+2],tier);
