@@ -1,3 +1,4 @@
+import {actionFeedback} from './action-feedback.js';
 import {RuinView,exportRuins} from './ruin-view.js';
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {installGeometryCapture} from './geometry-capture.js';
@@ -20,7 +21,7 @@ import {equippedItem} from './shared/fusion-adapter.js';
 import {mergeWingCatalog,reuseHttpSceneFields} from './shared/world-patch.js';
 import {registerCustomWings,SHOP_CATALOG_REVISION} from './shared/catalog.js';
 import {beginWingCheckout,resumeWingCheckout} from './wing-payment-client.js';
-import {prepareFirebase,signInWithGoogle} from './firebase-login.js';
+import {primeGoogleLogin,takeGoogleChoice,prepareFirebase,signInWithGoogle} from './firebase-login.js';
 import * as THREE from 'three';
 import {WriteCinematic} from './write-cinematic.js';
 import {ChargeTargetPreview} from './charge-target-preview.js';
@@ -50,7 +51,7 @@ import {projectileFlightMs,SNIPER_RANGE} from './shared/combat-balance.js';
 import {chargedVisualData} from './shared/charged-visual-data.js';
 import {TempleUI} from './ui.js';
 import {PLAYER_SPAWNS,insideSafeZone} from './shared/arena.js';
-import {canPlaceStuff,canPlaceArtworkAt,previewImmediateBuildingDamage,previewActorContacts} from './shared/temple-rules.js';
+import {canPlaceStuff,canPlaceArtworkAt,previewImmediateBuildingDamage,houseVisualContact,previewActorContacts} from './shared/temple-rules.js';
 import {updateHitFlash} from './hit-flash.js';
 import {itemById,ITEMS,EQUIPPABLE_SLOTS,attackStats} from './shared/catalog.js';
 import {bindStarterWeaponWindow} from './starter-weapon-window.js';
@@ -452,7 +453,7 @@ async function initializeGoogleAuth(){
   try{
     network.setBackend(window.TEMPLE_CONFIG.backendUrl);
     iphoneDiag?.mark('auth-config-start');
-    const config=await network.firebaseConfig();
+    const config=await primeGoogleLogin(window.TEMPLE_CONFIG)||await network.firebaseConfig();
     iphoneDiag?.mark('auth-config-done',Number(config.enabled));
     if(!config.enabled){
       ui.setFirebaseLoginStatus(false,window.TEMPLE_CONFIG.preview?'Preview: use guest or the isolated GM key.':'Google sign-in is unavailable: Firebase project settings are missing.');
@@ -460,6 +461,19 @@ async function initializeGoogleAuth(){
     }
     await prepareFirebase(config);
     iphoneDiag?.mark('auth-sdk-ready');
+    const early=takeGoogleChoice();
+    if(early){
+      const guest=document.getElementById('guest-form');
+      guest.hidden=true;
+      ui.setFirebaseLoginStatus(false,'等待 Google 帳號確認…');
+      let token;
+      try{token=await early;}
+      catch{guest.hidden=false;ui.setFirebaseLoginStatus(true,'請重新選擇 Google 帳號。');return;}
+      ui.confirmGoogleIdentity(token);
+      ui.googleLoginBusy=true;
+      ui.emit('firebase-login');
+      return;
+    }
     ui.setFirebaseLoginStatus(true,'Choose an account to continue.');
   }catch(error){
     iphoneDiag?.mark('auth-init-failed');
@@ -790,7 +804,14 @@ ui.addEventListener('panel',event=>{
 });
 
 ui.addEventListener('art-bomb-appearance',async event=>{
+ const formNode=Array.from(ui.content.querySelectorAll('[data-form="art-bomb-appearance"]')).find(f=>f.querySelector('[name="id"]')?.value===event.detail.id);
+ const button=formNode?.querySelector('button[type="submit"]');
+ if(button?.disabled)return;
+ if(button)button.disabled=true;
+ const feedback=actionFeedback(button);
  const saved=await sendAction('update-art-bomb-appearance',event.detail);
+ if(button)button.disabled=false;
+ feedback(!!saved?.artworkLayout);
  if(!saved?.artworkLayout)return;
  // The BUILD form stays open after a successful colour save; refresh its
  // authoritative revision for additional edits without forcing a panel
@@ -1238,7 +1259,7 @@ function updateKnockdowns(){
  }
 }
 let lastSyncedWorld=null;
-const ruinView=new RuinView(scene);
+const ruinView=arena.ruins=new RuinView(scene,arena);
 ui.addEventListener('export-ruins',async({detail:{button}})=>{
  if(!world?.ruinCount)return ui.toast('No ruins yet');
  button.disabled=true;
@@ -1310,7 +1331,7 @@ if(localRoot&&profile){syncLevel(localRoot,profile);if(self.name!==profile.name)
  wasDead=false;ui.toast('RESPAWNED · WRITE HUB');
 }if(!profile?.starterChoicePending&&!ui.panelName&&!artEditor.mode&&!writer.active&&!platformDelete.active)controller?.setEnabled(true);ui.death(0);}if(profile&&self)self.profile=profile;if(roomSceneReady)starterWindow.sync();}
 
-async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(action)){const error=new Error('GM tools are disabled in mobile preview');if(options.throwOnError)throw error;ui.toast(error.message);return null;}const inventoryAction=['buy','sell','sell-bulk','equip','unequip','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-equipment-tuning','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear'].includes(action);if(!joined||!controller&&!inventoryAction&&action!=='focus-mode'){if(inventoryAction)ui.toast('CONNECT TO TEMPLE FIRST');return null;}try{const result=await network.action(action,data,{preferHttp:action==='attack'});if(result.contactDamage)receiveCombatDamage(result.contactDamage);if(result.contactStructures)arena.applyStructureEvents(result.contactStructures.hits,result.contactStructures.broken);if(result.purchased){const purchased=itemById(result.purchased.itemId);ui.purchaseNotice(purchased?.name||result.purchased.itemId,result.purchased.quantity);}if(inventoryAction){ui.inventoryActionError='';ui.inventoryActionNotice=result.sold?`SOLD ${result.sold.count} · BAG ${result.sold.remaining}/${result.sold.capacity}`:'';}if(action==='swap-inventory'&&result.inventoryReordered&&data.order)ui.bagSort='manual';if(result.world)acceptWorldView(result.world,true);else if(action!=='attack'&&action!=='set-artwork-layout'&&Number.isFinite(result.worldRevision)){const authoritative=network.wireWorld;if(authoritative?.revision>=result.worldRevision){if(queuedWorld?.revision<=authoritative.revision)queuedWorld=null;acceptWorldView(authoritative);}}if(inventoryAction&&['bag','shop','shop-prices'].includes(ui.panelName)){document.activeElement?.blur();if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel();}if(!result.purchased&&result.notice)ui.toast(result.notice);if(result.resetMessages)ui.clearChat();if(['gm-wing-draw','wing-draw'].includes(action)&&result.wingDraw)ui.showWingDraw(result.wingDraw);if(['gm-wing-remove','gm-wing-set-rate'].includes(action)&&ui.panelName==='wing-manage')ui.renderPanel();if(action==='fuse'&&result.fusion){ui.fusionFeedback(!!result.fusion.success,result.notice);audio.play(result.fusion.success?'fusion-success':'fusion-fail',1);}if(result.attackEvent)showAttack(result.attackEvent);if(result.throwEvent)showThrowPulse(result.throwEvent);if(action==='pickup-coin'||action==='pickup-drop')audio.play('coin');for(const hit of result.structureHits||(result.structureHit?[result.structureHit]:[]))arena.showStructureHit(hit);for(const broken of result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[]))arena.showStructureBreak(broken);if(result.hit?.defeated)ui.toast(`DEFEATED · ${result.hit.lostCoins} COINS DROPPED`);return result;}catch(error){if(['gm-wing-draw','wing-draw'].includes(action))ui.cancelWingDraw();if(options.throwOnError)throw error;if(/^Weapon is recovering$/i.test(error.message||''))return null;if(action==='fuse')ui.fusionFeedback(false,error.message);if(['buy','sell','sell-bulk','equip'].includes(action)){ui.inventoryActionNotice='';ui.inventoryActionError=String(error.message||'Transaction failed');const status=ui.content.querySelector('[data-inventory-error]');if(status){status.textContent=ui.inventoryActionError;status.hidden=false;}if(action==='buy'&&/item is not sold|invalid weapon quality|unknown action/i.test(ui.inventoryActionError)){void network.request('/health',{auth:false,timeoutMs:5000}).then(health=>{if(health?.features?.wearableCatalog!==SHOP_CATALOG_REVISION){ui.inventoryActionError='SERVER CATALOG OUT OF DATE · '+String(error.message);const node=ui.content.querySelector('[data-inventory-error]');if(node){node.textContent=ui.inventoryActionError;node.hidden=false;}}}).catch(()=>{});}}if((action==='pickup-artwork'||!/^Move closer to (?:the )?(?:artwork|coin|drop)/i.test(error.message||''))&&performance.now()-toastErrorAt>400){toastErrorAt=performance.now();ui.toast(error.message);}return null;}}
+async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(action)){const error=new Error('GM tools are disabled in mobile preview');if(options.throwOnError)throw error;ui.toast(error.message);return null;}const inventoryAction=['buy','sell','sell-bulk','equip','unequip','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-equipment-tuning','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear'].includes(action);if(!joined||!controller&&!inventoryAction&&action!=='focus-mode'){if(inventoryAction)ui.toast('CONNECT TO TEMPLE FIRST');return null;}try{const result=await network.action(action,data,{preferHttp:action==='attack'&&!network.contactFastV093});if(result.contactDamage)receiveCombatDamage(result.contactDamage);if(result.contactStructures)arena.applyStructureEvents(result.contactStructures.hits,result.contactStructures.broken);if(result.purchased){const purchased=itemById(result.purchased.itemId);ui.purchaseNotice(purchased?.name||result.purchased.itemId,result.purchased.quantity);}if(inventoryAction){ui.inventoryActionError='';ui.inventoryActionNotice=result.sold?`SOLD ${result.sold.count} · BAG ${result.sold.remaining}/${result.sold.capacity}`:'';}if(action==='swap-inventory'&&result.inventoryReordered&&data.order)ui.bagSort='manual';if(result.world)acceptWorldView(result.world,true);else if(action!=='attack'&&action!=='set-artwork-layout'&&Number.isFinite(result.worldRevision)){const authoritative=network.wireWorld;if(authoritative?.revision>=result.worldRevision){if(queuedWorld?.revision<=authoritative.revision)queuedWorld=null;acceptWorldView(authoritative);}}if(inventoryAction&&['bag','shop','shop-prices'].includes(ui.panelName)){document.activeElement?.blur();if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel();}if(!result.purchased&&result.notice)ui.toast(result.notice);if(result.resetMessages)ui.clearChat();if(['gm-wing-draw','wing-draw'].includes(action)&&result.wingDraw)ui.showWingDraw(result.wingDraw);if(['gm-wing-remove','gm-wing-set-rate'].includes(action)&&ui.panelName==='wing-manage')ui.renderPanel();if(action==='fuse'&&result.fusion){ui.fusionFeedback(!!result.fusion.success,result.notice);audio.play(result.fusion.success?'fusion-success':'fusion-fail',1);}if(result.attackEvent)showAttack(result.attackEvent);if(result.throwEvent)showThrowPulse(result.throwEvent);if(action==='pickup-coin'||action==='pickup-drop')audio.play('coin');for(const hit of result.structureHits||(result.structureHit?[result.structureHit]:[]))arena.showStructureHit(hit);for(const broken of result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[]))arena.showStructureBreak(broken);if(result.hit?.defeated)ui.toast(`DEFEATED · ${result.hit.lostCoins} COINS DROPPED`);return result;}catch(error){if(['gm-wing-draw','wing-draw'].includes(action))ui.cancelWingDraw();if(options.throwOnError)throw error;if(/^Weapon is recovering$/i.test(error.message||''))return null;if(action==='fuse')ui.fusionFeedback(false,error.message);if(['buy','sell','sell-bulk','equip'].includes(action)){ui.inventoryActionNotice='';ui.inventoryActionError=String(error.message||'Transaction failed');const status=ui.content.querySelector('[data-inventory-error]');if(status){status.textContent=ui.inventoryActionError;status.hidden=false;}if(action==='buy'&&/item is not sold|invalid weapon quality|unknown action/i.test(ui.inventoryActionError)){void network.request('/health',{auth:false,timeoutMs:5000}).then(health=>{if(health?.features?.wearableCatalog!==SHOP_CATALOG_REVISION){ui.inventoryActionError='SERVER CATALOG OUT OF DATE · '+String(error.message);const node=ui.content.querySelector('[data-inventory-error]');if(node){node.textContent=ui.inventoryActionError;node.hidden=false;}}}).catch(()=>{});}}if((action==='pickup-artwork'||!/^Move closer to (?:the )?(?:artwork|coin|drop)/i.test(error.message||''))&&performance.now()-toastErrorAt>400){toastErrorAt=performance.now();ui.toast(error.message);}return null;}}
 
 ui.addEventListener('build-stuff',({detail:{kind,seed}})=>{
  if(!controller||buildPlacement||artworkWork||artBombUploading||!['cube','house'].includes(kind))return;
@@ -1337,9 +1358,11 @@ async function confirmBuildPlacement(){
  if(!draft.valid)return ui.toast('CANNOT BUILD HERE');
  // All inputs (E, PLACE and mobile A) converge on this synchronous lock.
  draft.publishing=true;const button=document.getElementById('build-confirm');if(button)button.disabled=true;
+ const feedback=button?.dataset?actionFeedback(button,null,true):null;
  if(draft.kind==='cube'||draft.kind==='house'){
   try{
    const result=await sendAction('build',{kind:draft.kind,stuff:true,seed:draft.seed,requestId:draft.requestId,position:draft.position,rotation:draft.rotation});
+   feedback?.(!!result?.structure);
    if(result?.structure&&buildPlacement===draft){draft.publishing=false;cancelBuildPlacement();}
   }finally{draft.publishing=false;if(button)button.disabled=false;}
   return;
@@ -1351,6 +1374,7 @@ async function confirmBuildPlacement(){
  }
  try{
   const result=await sendAction('publish-art-bomb',{requestId:draft.requestId,artwork:{title:draft.artwork?.title,author:draft.artwork?.author,mediaId:draft.artwork?.mediaId,audioEnabled:draft.artwork?.audioEnabled===true,position:[draft.position[0],draft.position[1]+1.5*(draft.artwork?.size||1),draft.position[2]],appearance:{labelBackground:draft.artwork?.labelBackground||'#000000'}},size:draft.artwork?.size});
+  feedback?.(!!result);
   if(result&&buildPlacement===draft){draft.publishing=false;cancelBuildPlacement();}
  }finally{
   if(preview){delete preview.userData.publishOwner;delete preview.userData.publishKnownIds;}
@@ -1420,7 +1444,7 @@ function performAttack(charge=0,phase=null,captured=null,extra={},pendingCharge=
  if(preview||chargedPreview)beginContactPreview(inputId,item,data,startedAt);
  if(preview||chargedPreview){
   const diag=window.templeAttackInputDiagnostics??=([]);
-  const entry={id:inputId,weapon:item.id,transport:'http',inputAt:startedAt,visualAt:performance.now(),submittedAt:null,ackAt:null};diag.push(entry);if(diag.length>32)diag.shift();
+  const entry={id:inputId,weapon:item.id,transport:network.contactFastV093&&network.socket?.readyState===WebSocket.OPEN?'ws':'http',inputAt:startedAt,visualAt:performance.now(),submittedAt:null,ackAt:null};diag.push(entry);if(diag.length>32)diag.shift();
   playAttackAudio(item,1,ultimate,true);
   if(ultimate&&item.family!=='fire')audio.play('ultimate',.45);
   const reject=()=>{cancelContactPreview(inputId);arena.presentation.cancelMeleePreview(localRoot,inputId);if(chargedPreview)arena.presentation.cancelUltimatePreview(localRoot,inputId);};
@@ -1437,7 +1461,7 @@ function beginContactPreview(inputId,item,data,at){
  try{
   for(const hit of previewImmediateBuildingDamage(world,item,data))arena.previewStructureContact(hit,inputId);
   const attacks=[data,...(data.fusionEchoes||[])].map(v=>({...v,flightMs:v.flightMs||projectileFlightMs(itemById(v.weapon)||item,!!v.ultimate,v.range)}));
-  localContactPreviews.set(inputId,{at,previous:0,attacks,seen:new Set()});
+  localContactPreviews.set(inputId,{at,previous:0,attacks,seen:new Set(),house:houseVisualContact(world,attacks[0]),end:Math.max(350,...attacks.map(v=>v.flightMs+300))});
   if(localContactPreviews.size>12)cancelContactPreview(localContactPreviews.keys().next().value);
   updateContactPreviews(at);
  }catch(error){console.warn('Local contact presentation',error);}
@@ -1447,7 +1471,12 @@ function updateContactPreviews(now=performance.now()){
  if(controller?.root&&insideSafeZone(controller.root.position.toArray())){for(const id of localContactPreviews.keys())cancelContactPreview(id);return;}
  // No target scan or map allocation until a cast actually needs a sample.
  let due=false;
- for(const [id,cast] of localContactPreviews){const elapsed=Math.max(0,now-cast.at);if(elapsed>Math.max(350,...cast.attacks.map(v=>v.flightMs+300))){localContactPreviews.delete(id);continue;}if(elapsed-cast.previous>=25||elapsed===0)due=true;}
+ for(const [id,cast] of localContactPreviews){const elapsed=Math.max(0,now-cast.at);if(elapsed>cast.end){localContactPreviews.delete(id);continue;}
+  // Use the current render frame, independently of the 25 ms actor sampling.
+  if(cast.house&&elapsed>=cast.house.at){
+   arena.previewStructureContact(cast.house,id);cast.house=null;
+  }
+  if(elapsed-cast.previous>=25||elapsed===0)due=true;}
  if(!due)return;
  const targets=[];
  for(const player of players){if(player.key===self?.key||player.role!=='fighter')continue;const root=roots.get(player.key),p=combatVital(player.key,player.profile);if(root?.visible&&p&&p.hp>0)targets.push({key:player.key,kind:'player',position:root.position.toArray(),hp:p.hp,immune:player.profile?.focusMode===true||player.profile?.gmInvincible===true||player.profile?.spawnProtectedUntil>Date.now(),root});}

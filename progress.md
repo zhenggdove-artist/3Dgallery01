@@ -964,3 +964,10 @@ no heart drops, and a monster remaining inside the newly protected art area.
 - Post-merge V369 Chromium SwiftShader p95 exceeded the V305 reference in the centre twice. WebKit passed. V369 preview reached 54/54 on a Windows touch emulation, with turn samples 41, 41, 51 and 39 FPS. No physical iPhone result.
 - Inner mobile grass alone now uses 8 m spatial tiles. No added renderer, passes, buffers or altered blade count. The same player envelope and projected size threshold select visible detail. Additional small CPU tile records trade for fewer offscreen instances.
 - 390 x 844 test camera, 1,139 buffer height, 120 alternating views, default density. Inner grass triangles per view fell from 134,010 to 53,246 in the centre and 151,384 to 57,906 on the outer route. Dirty instance bytes fell from 97,752 to 73,752 and 151,680 to 84,216 respectively. 15 focused tests passed. Real GPU timing varies.
+
+## V371 R519
+- Start the single Firebase SDK from the loading screen. A tap can open the account chooser before scene setup. Hand the explicit choice to normal entry once, with guest fallback on cancellation.
+- Use negotiated realtime acknowledgements and local visual-only house contact on the existing animation clock. Authoritative events still own structural damage, fire, rewards and collapse.
+- Keep original walls, slab and columns visible through tier ten. GGR1 reuses the same matrices, materials and seed/ordinal. Hold the last live pose when the page is late, or wait for the shared street animation when early.
+- SAVE and PLACE use event-driven blue busy and confirmed states. A short receipt survives closing the panel.
+- Local WebGL staged collapse and mock login tests passed. Browser tests are not a physical iPhone test. Preview and CI must verify the release before merge.

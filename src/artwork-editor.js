@@ -1,3 +1,4 @@
+import {actionFeedback} from './action-feedback.js';
 import {previewLocalRect,viewScale} from './gm-mobile-preview.js';
 import * as THREE from 'three';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -335,6 +336,8 @@ export class ArtworkEditor{
     if(!this.canEdit(this.selected)||this.saving)return;
     if(!this.title?.trim())return this.status('Artwork title is required');
     this.saving=true;
+    const feedback=actionFeedback(this.panel,'[data-action="save"]',this.mode==='replace');
+    let confirmed=false;
     if(['follow','replace'].includes(this.mode)){this.mode=null;this.control(true);}
     this.status('Saving to server…');
     const root=this.selected,platformId=root.userData.platformId;
@@ -377,13 +380,14 @@ export class ArtworkEditor{
       delete root.userData.previewPlatformRadius;
       this.arena.displayPlatforms.sync();
       this.dirty=false;
+      confirmed=true;
       this.status('Saved · Applies to all players and future sessions');
       return result;
     }catch(error){
       const reason=error?.message||'Unknown server error';
       this.status('Save failed: '+reason);
       this.toast('Artwork save failed: '+reason);
-    }finally{this.saving=false;}
+    }finally{this.saving=false;feedback(confirmed);}
   }
   close(){const hadSelection=!!this.selected;this.endLabelMove();this.endArtworkMove();this.gizmo.detach();this.drag=null;if(this.selected){this.selected.position.fromArray(this.original.position);this.selected.rotation.set(...this.original.rotation);this.selected.scale.fromArray(this.original.scale);this.selected.userData.record.title=this.originalTitle;this.selected.userData.titleOverride=this.original.title;delete this.selected.userData.editTitleDraft;this.selected.userData.record.author=this.originalAuthor;this.selected.userData.authorOverride=this.original.author;delete this.selected.userData.editAuthorDraft;applyArtworkAppearance(this.selected,this.original.appearance);this.selected.userData.editing=false;delete this.selected.userData.previewPlatformRadius;this.arena.displayPlatforms.sync();}this.selected=null;this.pendingLayoutSave=null;this.mode=null;this.dirty=false;this.handles.hidden=this.labelHandles.hidden=this.panel.hidden=true;this.focusArtwork(null);this.control(true);if(hadSelection)this.onClose?.();}
   export(){if(!this.isGM())return;if(this.dirty)return this.toast('Save changes first');const layout={...this.arena.defaultLayout,...this.arena.world?.artworkLayout},blob=new Blob([JSON.stringify({version:1,artworkLayout:layout,floatingPlatforms:this.arena.world?.floatingPlatforms||[]},null,2)],{type:'application/json'}),link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='temple-artwork-layout.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);}

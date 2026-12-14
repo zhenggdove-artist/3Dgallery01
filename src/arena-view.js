@@ -318,7 +318,10 @@ export class TempleArena{
      if(event.ruined){
       this.outerCity?.fireField?.finalHome?.(event);
       const lot=this.stuffMesh?.userData.homes.get(event.id);
-      if(lot&&lot.tier<10)this.outerCity?.beginCollapse?.(lot,lot.tier,10,event);
+      if(lot&&lot.tier<10){
+       lot.ordinal=event.ruinOrdinal??this.lastRuinCount??0;
+       this.outerCity?.beginCollapse?.(lot,lot.tier,10,event);
+      }
      }
      return;
     }
@@ -662,10 +665,14 @@ export class TempleArena{
     const live=new Set(structures.map(s=>s.id));
     for(const lot of this.stuffMesh.userData.homes.values()){
      if(live.has(lot.id))continue;
-     if(ruinCount>this.lastRuinCount&&lot.tier<10)city.beginCollapse(lot,lot.tier,10);
-     if(city.collapseAnimations.get(lot.id)?.target===10){
+     if(ruinCount>this.lastRuinCount&&lot.tier<10){
+      lot.ordinal??=ruinCount-1;
+      city.beginCollapse(lot,lot.tier,10);
+     }
+     if(city.collapseAnimations.get(lot.id)?.target===10||
+        (this.ruins&&lot.ordinal!=null&&lot.ordinal>=this.ruins.count)){
       const s=this.stuffMesh.userData.records[lot.first];
-      structures.push(s.hp===0?s:{...s,hp:0});
+      structures.push(s.hp===0?s:{...s,hp:0,ruinOrdinal:lot.ordinal});
      }
     }
    }

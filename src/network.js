@@ -181,8 +181,7 @@ export class TempleNetwork extends EventTarget{
    const started=performance.now();
    const fastAction=this.fastActionsV087&&isRealtimeAction(action)&&this.socket?.readyState===WebSocket.OPEN;
    const paintBaseline=this.wireWorld,body={action,requestId:crypto.randomUUID(),...data,paintDeltaV118:true,...(paintBaseline?{paintGeometryRevision:paintBaseline.spacePaintRevision,paintSurfaceRevision:paintBaseline.spacePaintSurfaceRevision}:{}),...(compactCombat?{compactCombat:true}:{}),...(fastAction?{fastActionV087:true}:{})};
-   // V035 used the independent HTTP mutation path for combat. Keep motion,
-   // inventory and pickup traffic on the realtime socket; do not queue attacks behind them.
+   // Negotiated realtime contacts use the open socket. Older rooms retain HTTP.
    const socket=!options.preferHttp&&(fastAction||(compactCombat&&this.combatSocketActions))?this.socket:null;
    // Do not replay a transmitted attack after a timeout or disconnect. The
    // server may already have committed it. A new input can use HTTP until

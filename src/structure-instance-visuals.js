@@ -43,7 +43,7 @@ export function updateStructureInstanceBases(mesh,hashText){
     base.compose(position,rotation,scale);
    }
    if(hidden)base.scale(wearScale.set(0,0,0));
-   (colors[i]??=new THREE.Color()).copy(d.pristineColors[i]).lerp(damageColor,wear*.68);
+   (colors[i]??=new THREE.Color()).copy(d.pristineColors[i]).lerp(damageColor,d.parts&&record.kind==='house'?0:wear*.68);
    s.wear[i]=wear;s.hidden[i]=hidden;
   }else if(!d.lastHitIndices?.has(i))continue;
   // The old snapshot path resets any active flash to the base before the

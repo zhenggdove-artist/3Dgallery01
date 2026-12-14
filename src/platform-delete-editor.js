@@ -1,3 +1,4 @@
+import {actionFeedback} from './action-feedback.js';
 import * as THREE from 'three';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {createGmHouseMesh,disposeGmHouseMesh} from './build-style.js';
@@ -230,26 +231,30 @@ export class PlatformDeleteEditor {
  async place(){
   if(!this.active||this.mode!=='place'||this.saving)return;
   this.saving=true;
+  const feedback=actionFeedback(this.overlay,'[data-platform-command="place"]',true);
+  let confirmed=false;
   try{
-   if(this.kind==='house'){const result=await this.send('gm-create-house',this.draft);if(result?.structureId)this.cancel();else this.setStatus('PLACE FAILED');return;}
+   if(this.kind==='house'){const result=await this.send('gm-create-house',this.draft);if(result?.structureId){confirmed=true;this.cancel();}else this.setStatus('PLACE FAILED');return;}
    const result=await this.send('create-platform',{kind:this.kind,...this.draft});
-   if(result?.platformId){this.ui.toast('已固定展示物件位置');this.cancel();}
-  }finally{this.saving=false;}
+   if(result?.platformId){confirmed=true;this.ui.toast('已固定展示物件位置');this.cancel();}
+  }finally{this.saving=false;feedback(confirmed);}
  }
  async saveSelected(){
   if(!this.active||this.mode!=='edit'||!this.selectedKey||this.saving)return;
   this.saving=true;
+  const feedback=actionFeedback(this.overlay,'[data-platform-command="save"]',false);
+  let confirmed=false;
   const key=this.selectedKey;
   try{
-   if(this.kind==='house'){const result=await this.send('gm-update-house',{structureId:key,...this.draft});if(result?.structureId){this.houseCommands();this.rebuildHouseProxy();this.setStatus('SAVED');}else this.setStatus('SAVE FAILED');return;}
+   if(this.kind==='house'){const result=await this.send('gm-update-house',{structureId:key,...this.draft});if(result?.structureId){confirmed=true;this.houseCommands();this.rebuildHouseProxy();this.setStatus('SAVED');}else this.setStatus('SAVE FAILED');return;}
    const result=await this.send('update-platform',{platformId:key,...this.draft});
-   if(result?.platformId===key){
+   if(result?.platformId===key){confirmed=true;
     this.setStatus('SAVED · Changes synced to all players');
     this.refreshPreview();
    }else this.setStatus('SAVE FAILED · Changes remain local');
   }catch(error){
    this.setStatus('SAVE FAILED · '+(error?.message||'Server error'));
-  }finally{this.saving=false;}
+  }finally{this.saving=false;feedback(confirmed);}
  }
  async removeSelected(){
   if(!this.active||this.mode!=='edit'||!this.selectedKey||this.saving)return;

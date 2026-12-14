@@ -1198,7 +1198,10 @@ export class OuterCity{
     shakeZ=Math.cos(shake.age*87+index*.17)*shake.power*fade;
     if(shake.age>=.45)this.shakes.delete(index);
    }
-   if(lot.playerHome)poseHome(lot,visibleTier);
+   if(lot.playerHome){
+    poseHome(lot,visibleTier);
+    if(visibleTier===10)motion?.settled?.();
+   }
    else this.collapseLot(index,visibleTier,shakeX,shakeZ);
   }
   this.fireField?.update(time);
