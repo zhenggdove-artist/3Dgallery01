@@ -7,7 +7,7 @@ test('Mobile inner meadow culls tighter batches without discarding seeds or play
  const f=new GrassField(new T.Scene(),{mobile:true,lod:true,stable:true,distantMeadow:true,groupedMeadow:true,denseGroundCover:true});
  try{
   const v=f.innerVisibility;
-  assert.equal(v.tileSize,12);assert.ok(v.boxes.length<240);assert.equal(f.outerVisibility.tileSize,24);
+  assert.equal(v.tileSize,8);assert.ok(v.boxes.length<460);assert.equal(f.outerVisibility.tileSize,24);
   assert.equal(f.flowerVisibility.tileSize,24);
   assert.equal(v.packed.length,6*MEADOW_COUNTS.mobile);
   assert.equal(v.boxes.reduce((sum,t)=>sum+t.count,0),37500);
@@ -23,7 +23,7 @@ test('Mobile inner meadow culls tighter batches without discarding seeds or play
     for(const tile of v.boxes)assert.equal(tile.pushes,tilePushCount(tile,players,players.length,3));
     for(const g of [v.geometry,v.farMesh.geometry])triangles+=g.index.count*g.instanceCount/3;
    }
-   assert.ok(triangles/6<90000,'avoid submitting large off-screen inner batches');
+   assert.ok(triangles/6<65000,'avoid submitting large off-screen inner batches');
   }
  }finally{f.dispose();}
 });

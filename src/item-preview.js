@@ -45,7 +45,10 @@ function legacyPreviewCache(){
 const legacyPreviewKey=key=>new URL('./__temple_preview__/'+encodeURIComponent(key)+'.png',import.meta.url).href;
 export const previewAssetKey=item=>(previewVisualGenerations[item.slot]||'134')+':'+keyOf(item);
 const previewCacheKey=item=>legacyPreviewKey(previewAssetKey(item));
+// Only during boot, skip hundreds of known cache misses on a clean visit.
+let warmCacheEmpty=false,previewWrite=null;
 async function cachedPreview(item){
+ if(warmCacheEmpty)return null;
  try{const cache=await previewCache();let response=await cache?.match(previewCacheKey(item));
   if(!response&&previewVisualGenerations[item.slot]==='134'){
    const old=await legacyPreviewCache();response=await old?.match(legacyPreviewKey(keyOf(item)));
@@ -107,11 +110,15 @@ export async function warmItemPreviews(items,onProgress=()=>{}){
  if(previewCacheName&&globalThis.caches)try{
   for(const name of await globalThis.caches.keys())if(name.startsWith('ggtemple-preview-')&&name!==previewCacheName&&name!==legacyPreviewCacheName)await globalThis.caches.delete(name);
  }catch{}
+ try{
+  const [current,legacy]=await Promise.all([previewCache(),legacyPreviewCache()]);
+  warmCacheEmpty=!legacy&&!!current?.keys&&(await current.keys()).length===0;
+ }catch{}
  try{for(let i=0;i<unique.length;i++){
   await itemPreview(unique[i]);
   onProgress(i+1,unique.length);
   if(renderer&&i%3===2)await new Promise(resolve=>requestAnimationFrame(resolve));
- }}finally{warmingPreviews=false;}
+ }}finally{warmCacheEmpty=false;warmingPreviews=false;await previewWrite;previewWrite=null;}
  // Product images are encoded blobs; they do not depend on the preview GL context.
  // Release its framebuffer, program cache and GPU allocations before gameplay.
  await queue;
@@ -362,8 +369,10 @@ async function renderPreview(item){
   try{blob=await new Promise(resolve=>portrait.toBlob(resolve,'image/png'));}
   finally{if(portrait!==renderer.domElement)portrait.width=portrait.height=0;}
   if(!blob)throw Error('WebGL preview image encoding failed');
-  // Decode during loading, not when the inventory is first opened.
-  await storePreview(item,blob);
+  // Allow one encoded PNG write alongside the next render, never queue
+  // the entire catalog. The renderer is still strictly single-owner.
+  if(warmingPreviews){await previewWrite;previewWrite=storePreview(item,blob);}
+  else await storePreview(item,blob);
   const url=URL.createObjectURL(blob);
   // Keep the same full-resolution encoded image; decoding an entire catalog
   // at boot leaves hundreds of MB of unused decoded bitmaps on mobile Safari.

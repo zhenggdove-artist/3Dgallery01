@@ -41,8 +41,8 @@ async function bundle(before){
     if(f==='temple-rules.js'){
      s=tweak(s,/\[STARTER_LOADOUT\.weapon\],quickSlots/,
       `(name.startsWith('Fixture Fighter')?[STARTER_LOADOUT.weapon,'frost-5','prism-5',...Array.from({length:997},(_,i)=>['saber-2','comfort-dollar-50','comfort-dollar-100'][i%3])]:[STARTER_LOADOUT.weapon]),quickSlots`);
-     s=tweak(s,/wallet:80,level:1,xp:0,hp:100,maxHp:100,mana:100,maxMana:100/,
-      `wallet:80,level:name.startsWith('Fixture Fighter')?200:1,xp:0,hp:100,maxHp:100,mana:name.startsWith('Fixture Fighter')?10000:100,maxMana:100`);
+     s=tweak(s,/wallet:1000,level:1,xp:0,hp:100,maxHp:100,mana:100,maxMana:100/,
+      `wallet:1000,level:name.startsWith('Fixture Fighter')?200:1,xp:0,hp:100,maxHp:100,mana:name.startsWith('Fixture Fighter')?10000:100,maxMana:100`);
     }
     return {contents:s,loader:'js',resolveDir:dirname(path)};
    });

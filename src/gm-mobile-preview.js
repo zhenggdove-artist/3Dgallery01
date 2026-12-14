@@ -1,6 +1,7 @@
 import {CONTROL_DEVICES,classifyControlDevice} from './shared/control-layout.js';
-// GM-only local viewport. Keep one live world, renderer and input session.
-let active=false,device='mobile',view=null,mediaRules=[],unitRules=[],chrome=null,style=null;
+// Local viewport for GM preview or a desktop player’s portrait setting. Keep one live world, renderer and input session.
+let active=false,portrait=false,device='mobile',view=null,mediaRules=[],unitRules=[],chrome=null,style=null;
+export const portraitViewActive=()=>active&&portrait;
 export const gmMobilePreviewActive=()=>active;
 export const gmPreviewDevice=()=>active?device:null;
 export function controlDevice(){
@@ -36,6 +37,10 @@ function widePreviewDimensions(width,height,w,h){
  const scale=Math.max(.001,Math.min(1,width/w,(height-48)/h)),displayWidth=w*scale,displayHeight=h*scale;
  const left=Math.max(0,(width-displayWidth)/2),top=Math.max(0,(height-48-displayHeight)/2);
  return {width:w,height:h,offsetLeft:0,offsetTop:0,scale,displayWidth,displayHeight,frameLeft:left,frameTop:top,frameHeight:displayHeight,clientLeft:left,clientTop:top};
+}
+export function portraitDimensions(width,height){
+ const unit=Math.max(40,Math.floor(Math.min(width/9,(height-48)/16)));
+ return widePreviewDimensions(width,height,9*unit,16*unit);
 }
 export const desktopPreviewDimensions=(width,height)=>widePreviewDimensions(width,height,1280,720);
 // Reference iPad landscape game area (browser chrome excluded).
@@ -87,33 +92,33 @@ function collectRules(){
 function resizePreview(){
  if(!active)return;
  if(window.innerWidth<9||window.innerHeight<64)return;
- const dimensions=device==='mobile'?gmPreviewDimensions:device==='tablet'?tabletPreviewDimensions:desktopPreviewDimensions;
+ const dimensions=portrait?portraitDimensions:device==='mobile'?gmPreviewDimensions:device==='tablet'?tabletPreviewDimensions:desktopPreviewDimensions;
  const next=dimensions(window.innerWidth,window.innerHeight);
- if(view&&view.scale===next.scale&&view.clientLeft===next.clientLeft&&view.clientTop===next.clientTop)return;
+ if(view&&view.width===next.width&&view.height===next.height&&view.scale===next.scale&&view.clientLeft===next.clientLeft&&view.clientTop===next.clientTop)return;
  view=next;
  const {width,height,clientLeft,clientTop,scale,displayWidth,frameTop,frameHeight}=view;
  // Use existing mobile CSS, in its original cascade order, rather than copy HUD styles.
  for(const entry of mediaRules)entry.media.mediaText=gmPreviewMediaMatches(entry.original,width,height,undefined,device==='desktop'?'fine':'coarse')?'all':'not all';
  for(const {decl,name,original,priority} of unitRules)decl.setProperty(name,gmPreviewUnits(original,width,height),priority);
  style.textContent='html.gm-mobile-preview-root{background:#101010!important}html.gm-mobile-preview-root body{position:relative!important;margin:0!important;left:'+clientLeft+'px!important;top:'+clientTop+'px!important;width:'+width+'px!important;height:'+height+'px!important;transform-origin:0 0!important;transform:scale('+scale+')!important;clip-path:inset(0)!important;overflow:hidden!important}#gm-mobile-preview-exit{position:fixed!important;left:'+(clientLeft+displayWidth/2)+'px!important;top:'+(frameTop+frameHeight+8)+'px!important;transform:translateX(-50%)!important;white-space:nowrap!important;z-index:2147483647!important;padding:6px 12px!important;min-height:32px!important;color:#111!important;background:#ece9e1!important;border:1px solid #777!important;font:13px/1.3 system-ui!important;cursor:pointer!important;touch-action:manipulation!important}';
- chrome.textContent=(device==='mobile'?'9:16 · Safari ':device==='tablet'?'iPad · Landscape ':'16:9 · Desktop ')+width+' × '+height+' · 結束預覽';
+ chrome.textContent=portrait?'16:9 · Exit portrait / 退出直式':(device==='mobile'?'9:16 · Safari ':device==='tablet'?'iPad · Landscape ':'16:9 · Desktop ')+width+' × '+height+' · 結束預覽';
 }
 function restore(){
  window.removeEventListener('resize',resizePreview,true);
  for(const {media,original} of mediaRules)media.mediaText=original;
  for(const {decl,name,original,priority} of unitRules)decl.setProperty(name,original,priority);
- mediaRules=[];unitRules=[];view=null;active=false;
+ mediaRules=[];unitRules=[];view=null;active=false;portrait=false;
  document.documentElement.classList.remove('gm-mobile-preview-root');
  chrome?.remove();style?.remove();chrome=null;style=null;
 }
-export function setGmMobilePreview(enabled,nextDevice='mobile'){
+export function setGmMobilePreview(enabled,nextDevice='mobile',asPortrait=false){
  if(!CONTROL_DEVICES.includes(nextDevice))throw Error('Invalid preview device');
- if(!!enabled===active&&(!enabled||nextDevice===device))return;
+ if(!!enabled===active&&(!enabled||(nextDevice===device&&portrait===asPortrait)))return;
  if(!window.dispatchEvent(new CustomEvent('gm-mobile-preview-beforechange',{cancelable:true,detail:{active:!!enabled}})))return;
  if(!enabled){restore();window.dispatchEvent(new CustomEvent('gm-mobile-preview-change',{detail:{active:false}}));window.dispatchEvent(new Event('resize'));return;}
  if(window.innerWidth<9||window.innerHeight<64)throw Error('Viewport too small for mobile preview');
  try{
-  if(active)restore();device=nextDevice;
+  if(active)restore();device=nextDevice;portrait=asPortrait;
   collectRules();
   style=document.createElement('style');document.head.append(style);
   chrome=document.createElement('button');chrome.id='gm-mobile-preview-exit';chrome.type='button';

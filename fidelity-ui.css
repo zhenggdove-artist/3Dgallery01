@@ -1420,3 +1420,17 @@ body button[data-commit],body #build-mode #build-confirm[data-commit],#commit-re
 }
 body button[data-commit="busy"],body #build-mode #build-confirm[data-commit="busy"]{background:#183e86!important;cursor:progress}
 #commit-receipt{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;padding:9px 20px;font:bold 16px system-ui;white-space:nowrap}
+
+/* Keep the action outside the scrollable list, including landscape phones. */
+#starter-weapon-dialog .starter-actions{flex:none;background:#c0c0c0;padding:5px 10px 9px;display:flex;gap:8px;align-items:center;border-top:1px solid #888}
+#starter-weapon-dialog #starter-weapon-confirm{flex:none;margin:0 0 0 auto;min-height:38px}
+#starter-weapon-dialog #starter-weapon-error{font-size:12px;min-width:0;overflow-wrap:anywhere;max-height:48px;overflow:auto;margin:0}
+#panel.build-floating:has([data-build-page="stuff"]:not([hidden])){min-height:min(202px,calc(100dvh - 8px))!important}
+#panel.build-floating:has([data-build-page="stuff"]:not([hidden])) #panel-content{padding-bottom:0!important}
+#panel.build-floating .stuff-seed{margin:2px 0 4px;font:11px Arial}
+#panel.build-floating .stuff-options button{grid-template-columns:24px 1fr;grid-template-rows:auto auto;align-items:center;padding:4px 2px;min-height:43px}
+#panel.build-floating .stuff-options svg{grid-row:span 2}
+#panel.build-floating .stuff-options button>span{font-size:10px}
+@keyframes coin-warning{0%,100%{background:#ad0911;color:white}50%{background:#ff5353;color:#240000}}
+body #panel button[data-coin-error],body #toast.visible.coin-error{opacity:1!important;background:#ad0911;color:white;border:2px solid #fff;box-shadow:0 0 0 2px #b10000;animation:coin-warning .65s ease-in-out 3;z-index:2147483646}
+@media(prefers-reduced-motion:reduce){body #panel button[data-coin-error],body #toast.visible.coin-error{animation:none!important}}

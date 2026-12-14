@@ -62,6 +62,9 @@ export class PlatformDeleteEditor {
    if(this.mode==='edit'&&this.selectedKey&&!e.repeat&&['KeyG','KeyT',...(this.kind==='house'?['KeyR']:[])].includes(e.code)){
     e.preventDefault();e.stopImmediatePropagation();this.setGizmoMode(e.code==='KeyG'?'translate':e.code==='KeyR'?'rotate':'scale');return;
    }
+   if(this.mode==='place'&&e.code==='KeyA'&&!e.ctrlKey&&!e.altKey&&!e.metaKey){
+    e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)void this.place();return;
+   }
    if(['Enter','NumpadEnter','KeyE'].includes(e.code)&&!e.repeat){
     e.preventDefault();e.stopImmediatePropagation();
     if(this.mode==='place')void this.place();

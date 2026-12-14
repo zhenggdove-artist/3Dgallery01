@@ -17,10 +17,10 @@ export async function cachedArtworkVideoURL(url,signal){
   return URL.createObjectURL(blob);
  }catch(error){if(signal?.aborted)throw error;return null;}
 }
-// One streaming download at a time; count artworks, deduplicate media bytes.
+// Bound simultaneous encoded streams independently of texture decoding; count artworks, deduplicate media bytes.
 // Report failures separately: boot must not report 100% for missing originals.
 export function artworkRenderAliases(records){const byHash=new Map(),aliases=new Map();for(const a of records||[])if(a.renderV1===true&&/^[a-f0-9]{64}$/.test(a.renderHash||'')){if(!byHash.has(a.renderHash))byHash.set(a.renderHash,a.mediaId);aliases.set(a.mediaId,byHash.get(a.renderHash));}return aliases;}
-export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage=globalThis.caches,fetcher=globalThis.fetch,{attempts=2,timeoutMs=120000,compressed=false}={}){
+export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage=globalThis.caches,fetcher=globalThis.fetch,{attempts=2,timeoutMs=120000,compressed=false,concurrency=1}={}){
  const aliases=compressed?artworkRenderAliases(records):new Map(),retained=new Set();
  const counts=new Map();for(const a of records||[])if(typeof a.mediaId==='string'&&a.mediaId){const original=mediaURL(base,a.mediaId),derivative=renderAssetURL(base,a.mediaId);retained.add(original);if(a.renderV1===true)retained.add(derivative);const url=compressed&&a.renderV1===true?renderAssetURL(base,aliases.get(a.mediaId)||a.mediaId):original;counts.set(url,(counts.get(url)||0)+1);}
  const urls=[...counts],total=urls.reduce((n,[,count])=>n+count,0);
@@ -31,27 +31,30 @@ export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage
  // A previous exhibition must not permanently consume storage. Remove only
  // obsolete media for this backend, never other rooms or unrelated caches.
  if(typeof cache.keys==='function'&&typeof cache.delete==='function')try{const prefix=base.replace(/\/$/,'')+'/api/art-media/',renderPrefix=base.replace(/\/$/,'')+'/api/art-render/';for(const key of await cache.keys())if((key.url.startsWith(prefix)||key.url.startsWith(renderPrefix))&&!retained.has(key.url))await cache.delete(key);}catch{}
- let lastError=null;
- for(let i=0;i<urls.length;i++){
-  const [url,count]=urls[i];let complete=false,quota=false;
+ let lastError=null,next=0,active=0;
+ async function consume(){
+ while(next<urls.length){
+  const [url,count]=urls[next++];let complete=false,quota=false;
   for(let attempt=0;attempt<attempts&&!complete;attempt++){
-   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(Error('Gallery download timed out')),timeoutMs);
+   let streaming=false;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(Error('Gallery download timed out')),timeoutMs);
    try{
     const hit=await cache.match(url);
     if(hit?.status!==200){
-     onProgress(cached,total,count,failed);
+     streaming=true;active+=count;onProgress(cached,total,active,failed);
      const response=await fetcher(url,{signal:controller.signal});
      if(response.status!==200){await response.body?.cancel();throw Error('Gallery media HTTP '+response.status);}
      await cache.put(url,response);
     }
     complete=true;cached+=count;
    }catch(error){lastError=String(error?.message||error);controller.abort();quota=error?.name==='QuotaExceededError';if(quota)break;}
-   finally{clearTimeout(timer);}
+   finally{clearTimeout(timer);if(streaming)active-=count;}
   }
   if(!complete)failed+=count;
-  if(quota){failed+=urls.slice(i+1).reduce((n,[,nItems])=>n+nItems,0);onProgress(cached,total,0,failed,lastError);break;}
-  onProgress(cached,total,0,failed,failed?lastError:null);
+  if(quota){failed+=urls.slice(next).reduce((n,[,nItems])=>n+nItems,0);next=urls.length;}
+  onProgress(cached,total,active,failed,failed?lastError:null);
  }
+ }
+ await Promise.all(Array.from({length:Math.min(urls.length,3,Math.max(1,concurrency|0))},consume));
  return {total,cached,failed};
 }
 

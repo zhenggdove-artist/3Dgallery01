@@ -17,9 +17,9 @@ test('network player state accepts a valid position object and rejects teleports
 test('platform coin is meaningful, global, and cannot be claimed twice',()=>{
   const now=1_000_000,world=createInitialWorld(now),player=actor();
   const first=applyAction(world,player,{action:'pickup-coin',platformId:PLATFORMS[0].id},{now});
-  assert.equal(first.error,undefined);assert.equal(world.profiles.p1.wallet,80+ECONOMY.platformCoinValue);
+  assert.equal(first.error,undefined);assert.equal(world.profiles.p1.wallet,1000+ECONOMY.platformCoinValue);
   const second=applyAction(world,actor('p2'),{action:'pickup-coin',platformId:PLATFORMS[0].id},{now});
-  assert.equal(second.error,'Coin is unavailable');assert.equal(world.profiles.p2.wallet,80);
+  assert.equal(second.error,'Coin is unavailable');assert.equal(world.profiles.p2.wallet,1000);
   assert.equal(worldView(world,'p1',now).coins[PLATFORMS[0].id].available,false);
   assert.equal(worldView(world,'p1',now+ECONOMY.platformCoinRespawnMs).coins[PLATFORMS[0].id].available,true);
 });
@@ -27,7 +27,7 @@ test('platform coin is meaningful, global, and cannot be claimed twice',()=>{
 test('spectators cannot mutate economy',()=>{
   const now=2_000_000,world=createInitialWorld(now),spectator=actor('watcher',PLATFORMS[0].coinPosition,'spectator');
   const result=applyAction(world,spectator,{action:'pickup-coin',platformId:PLATFORMS[0].id},{now});
-  assert.match(result.error,/Spectators/);assert.equal(world.profiles.watcher.wallet,80);
+  assert.match(result.error,/Spectators/);assert.equal(world.profiles.watcher.wallet,1000);
 });
 
 test('ground equipment is removed atomically before a second pickup',()=>{

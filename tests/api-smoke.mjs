@@ -53,12 +53,12 @@ try{
   const claims=await Promise.all([action(joined[0],'pickup-coin',{platformId:PLATFORMS[0].id}),action(joined[1],'pickup-coin',{platformId:PLATFORMS[0].id})]);
   assert.deepEqual(claims.map(result=>result.status).sort(),[200,400]);
   const winner=claims[0].ok?joined[0]:joined[1],winnerResponse=claims.find(result=>result.ok);
-  assert.equal(winnerResponse.data.world.profile.wallet,80+ECONOMY.platformCoinValue);
+  assert.equal(winnerResponse.data.world.profile.wallet,1000+ECONOMY.platformCoinValue);
 
   const chat=await request('/api/chat',{method:'POST',token:winner.token,body:{text:'Temple API smoke'}});assert.equal(chat.status,200);
   const codeResponse=await request('/api/save-code',{method:'POST',token:winner.token,body:{}});assert.equal(codeResponse.status,200);assert.match(codeResponse.data.code,/^[A-Z2-9]{4}$/);
   await request('/api/disconnect',{method:'POST',token:winner.token,body:{}});winner.ws.close();
-  restored=await join(9,codeResponse.data.code);await connect(restored);assert.equal(restored.world.profile.wallet,80+ECONOMY.platformCoinValue);assert.ok(restored.world.profile.inventory.includes('tide-1'));assert.equal(restored.self.name,winner.self.name);assert.equal(restored.self.color,winner.self.color);
+  restored=await join(9,codeResponse.data.code);await connect(restored);assert.equal(restored.world.profile.wallet,1000+ECONOMY.platformCoinValue);assert.ok(restored.world.profile.inventory.includes('tide-1'));assert.equal(restored.self.name,winner.self.name);assert.equal(restored.self.color,winner.self.color);
   await request('/api/disconnect',{method:'POST',token:joined[2].token,body:{}});joined[2].ws.close();const promoted=await request('/api/role',{method:'POST',token:joined[4].token,body:{role:'fighter'}});assert.equal(promoted.status,200);assert.equal(promoted.data.role,'fighter');assert.ok(promoted.data.seat<4);
 
   // Verify the complete artwork path against actual local Wrangler + SQLite
