@@ -985,3 +985,8 @@ no heart drops, and a monster remaining inside the newly protected art area.
 - Use finer inner mobile grass cells, existing skinned bounds for avatar culling and logical canvas dimensions for HUD placement. Preserve movement, projection and content settings.
 - Set new balances to 1000 and house/block fees to 200/50. Keep seed and starter confirmation in view. Flash coin errors, use A for placement, remove the WRITE shortcut and add a 9x16 portrait checkbox to desktop settings.
 - Ran Chromium and WebKit layout/input checks at 1366x768, 812x375 and 375x812, plus focused game rules, cache, diagnostics, grass and preview tests. Real iPhone 12 mini verification remains necessary.
+
+
+### V374 R522 • Separate structure placement from movement
+- Restore desktop WASD while placing houses and blocks; physical A is not a structure confirmation. Keep E, the explicit PLACE button, mobile A, R, and ESC, and preserve artwork and non-house GM placement behavior. GM house placement uses ENTER / E / PLACE. No scene, economy or server changes.
+- Add input regression coverage for W/A/S/D, explicit confirmation, repeat suppression and unchanged artwork/GM non-house shortcuts.

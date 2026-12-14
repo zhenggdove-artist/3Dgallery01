@@ -1360,7 +1360,7 @@ ui.addEventListener('build-stuff',({detail:{kind,seed}})=>{
  ui.closePanel();
  startBuildPlacement(null,kind,seed);
 });
-function startBuildPlacement(artwork,kind='art-bomb',seed){if(self?.role!=='fighter')return ui.toast('SPECTATORS CANNOT BUILD');arena.clearBuildPreview();buildPlacement={kind,artwork,seed,requestId:crypto.randomUUID(),publishing:false,rotation:(controller?.root.rotation.y||0)+(kind==='house'?Math.PI:0),position:controller?.buildPosition(3.2,true)||[0,0,0],valid:false};ui.buildKind=kind;document.getElementById('build-kind').textContent=artwork?'YOUR ARTWORK':kind==='cube'?'BLOCK':'HOUSE #'+seed;document.getElementById('build-mode').hidden=false;ui.layoutArtworkPrompt();document.activeElement?.blur();if(!writer.active&&!artEditor.mode)controller?.setEnabled(true);if(artwork)ui.toast('MOVE WITH YOUR ARTWORK · R ROTATE · E / PLACE');}
+function startBuildPlacement(artwork,kind='art-bomb',seed){if(self?.role!=='fighter')return ui.toast('SPECTATORS CANNOT BUILD');arena.clearBuildPreview();buildPlacement={kind,artwork,seed,requestId:crypto.randomUUID(),publishing:false,rotation:(controller?.root.rotation.y||0)+(kind==='house'?Math.PI:0),position:controller?.buildPosition(3.2,true)||[0,0,0],valid:false};ui.setBuildKind(kind);document.getElementById('build-kind').textContent=artwork?'YOUR ARTWORK':kind==='cube'?'BLOCK':'HOUSE #'+seed;document.getElementById('build-mode').hidden=false;ui.layoutArtworkPrompt();document.activeElement?.blur();if(!writer.active&&!artEditor.mode)controller?.setEnabled(true);if(artwork)ui.toast('MOVE WITH YOUR ARTWORK · R ROTATE · E / PLACE');}
 function updateBuildPlacement(draft){
  if(draft.publishing)return;
  const art=draft.kind==='art-bomb',origin=controller.root.position.toArray();
