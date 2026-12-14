@@ -994,3 +994,9 @@ no heart drops, and a monster remaining inside the newly protected art area.
 ### V375 R523 • Google account selection only on the original entry screen
 - Remove the loading-screen Google button, status, styling and early selection handoff. Retain silent public config and Firebase SDK warmup, explicit entry click, returning profile restore, new character creation, guest isolation and retry behavior. No gallery loading or gameplay changes.
 - Browser test requires both new and returning players to use the original sign-in screen after READY, with no pre-click popup, profile or join.
+
+### V377 R525 • Mobile video decoder lifetime and frame pacing
+- Based on main V376. Kept the V374 WASD correction, V375 login flow and V376 house rules. Updated both stale V375 release assertions that had blocked the V376 Worker rollout.
+- Mobile decoders detach when out of playback and audio range, retaining their last native frame, original source lease, media element and clock. Wake reuses that element, with muted playback recovery and stale-frame handling. Failed video installation can retry once even without a new room snapshot.
+- SET saves a local 30/60 FPS render limit. Default 60. Controls, simulation, network and visual quality stay independent of the render limit.
+- Chromium, full 54-work preview fixture, two rounds of all ten videos. Verified every texture advanced on each visit and saw no context loss, render fault or failed artwork. Local Windows Playwright WebKit could not play even a control MP4 blob and gave black canvas reads for HTTP. Added a real MP4 pixel-change check to the existing browser regression. Device-level jetsam data for the reported crash was not available.

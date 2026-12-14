@@ -6,7 +6,7 @@ import {installGeometryCapture} from './geometry-capture.js';
 import {prepareGalleryMedia} from './artwork-media-cache.js';
 import {migrateArtworkLODs} from './artwork-lod.js';
 import {installManagedShaderCompilation} from './managed-shader-compilation.js';
-import {applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphicsQuality} from './graphics-quality.js';
+import {frameLimitGate,loadFrameLimit,applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphicsQuality} from './graphics-quality.js';
 import {bindPlayerSocial} from './player-social.js';
 import {bindArtworkComments} from './artwork-comments.js';
 import {applyEntryPresentation,bindEntrySettings} from './entry-presentation.js';
@@ -93,6 +93,7 @@ const renderer=new THREE.WebGLRenderer({canvas,antialias:!coarse,depth:false,ste
 iphoneDiag?.mark('renderer-created');
 const geometryCapture=iphoneDiag?installGeometryCapture(renderer,iphoneDiag):null;
 installManagedShaderCompilation(renderer);
+const renderClock=frameLimitGate(loadFrameLimit());
 let graphicsQuality=loadGraphicsQuality(),basePixelRatio=settings.pixelRatio||(coarse?1:1.35),graphicsResizePending=false;
 renderer.setPixelRatio(graphicsPixelRatio(graphicsQuality,devicePixelRatio,basePixelRatio));renderer.setSize(viewWidth(),viewHeight(),false);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.82;
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(55,viewWidth()/viewHeight(),.1,1000),arena=new TempleArena(scene,renderer),ui=new TempleUI(),network=new TempleNetwork();
@@ -1177,6 +1178,7 @@ ui.addEventListener('gm-remove-artworks',async event=>{
 });
 ui.addEventListener('editor-settings',event=>{if(gmEditingEnabled(self?.profile))applyEditorSettings(event.detail);});
 ui.graphicsQuality=graphicsQuality;
+ui.addEventListener('frame-limit',event=>renderClock.set(event.detail.limit));
 ui.addEventListener('graphics-quality',event=>{graphicsQuality=normalizeGraphicsQuality(event.detail.quality);graphicsResizePending=true;});
 ui.addEventListener('focus-mode',async event=>{
  try{if(event.detail.enabled){ui.dispatchEvent(new CustomEvent('attack-cancel'));}await sendAction('focus-mode',event.detail);}
@@ -1865,6 +1867,9 @@ function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=
  // A lost GPU context must not freeze the input, movement, authority or HUD lane.
  // Only actual rendering and GPU-dependent maintenance wait for restoration.
  if(contextLost){if(now-fpsAt>1000){fps=0;fpsFrames=0;fpsAt=now;}return;}
+ // The cap applies only to the render submission. Keep input, networking,
+ // gameplay and elapsed-time animation updates on their original clock.
+ if(!renderClock.due(now))return;
  const gpuPollStarted=performance.now();
  if(!gpuFrames.canSubmit()){
   iphoneDiag?.rare('gpu-backpressure',gpuFrames.pending.length,lastSuccessfulSubmissionAt?now-lastSuccessfulSubmissionAt:-1);
