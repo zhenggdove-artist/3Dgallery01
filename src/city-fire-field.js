@@ -134,11 +134,12 @@ export class CityFireField{
  }
  slotFor(s){
    let lot=this.homes.get(s.id);
+   if(lot&&lot.y!==s.position[1]){lot.y=s.position[1];this.current.delete(lot.index);}
    if(!lot){
     lot=this.slots.find(l=>!l.id&&!(l.until>this.time))||this.slots.find(l=>!l.id);
     if(!lot)return null;
     const plan=seededHouse(s)?stuffPlan(s.seed):{width:5,height:3.8,depth:4,floors:2};
-    Object.assign(lot,plan,{id:s.id,x:s.position[0],z:s.position[2],yaw:s.rotation||0,until:0});
+    Object.assign(lot,plan,{id:s.id,x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,until:0});
     lot.lastId=s.id;this.homes.set(s.id,lot);this.current.delete(lot.index);
     const cs=Math.cos(lot.yaw),sn=Math.sin(lot.yaw);
     for(const c of this.layers){
@@ -183,7 +184,7 @@ export class CityFireField{
     burn[i*3]=power;burn[i*3+1]=deathStart;burn[i*3+2]=dying?1:0;
     // Combustion emerges from remaining masonry, not from the old roof's
     // former height as the ruin descends.
-    positions[i*3+1]=Math.max(.22,Math.min(baseHeight[i],roof-.12));
+    positions[i*3+1]=(lot.y||0)+Math.max(.22,Math.min(baseHeight[i],roof-.12));
    }
    state.addUpdateRange(first*3,count*3);state.needsUpdate=true;
    pos.addUpdateRange(first*3,count*3);pos.needsUpdate=true;

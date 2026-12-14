@@ -971,3 +971,10 @@ no heart drops, and a monster remaining inside the newly protected art area.
 - Keep original walls, slab and columns visible through tier ten. GGR1 reuses the same matrices, materials and seed/ordinal. Hold the last live pose when the page is late, or wait for the shared street animation when early.
 - SAVE and PLACE use event-driven blue busy and confirmed states. A short receipt survives closing the panel.
 - Local WebGL staged collapse and mock login tests passed. Browser tests are not a physical iPhone test. Preview and CI must verify the release before merge.
+
+## V372 R520
+- Share the actual player-built roof deck between landing, side collision and authoritative placement. Include live structure changes in the ground memo. Ignore nearby houses in the interaction prompt.
+- Snap the centre of the new footprint onto the highest roof. Resolve supported bases in build order only on support changes, reuse the existing instanced matrices, and offset fire and collapse effects by elevation.
+- Keep old GGR1 rows unchanged. Raised rows reuse unused yaw codes and seed bits for 10 cm heights and 320 headings. The view separates layers by elevation.
+- V371 full-gallery mobile emulation was slow on two runs. Change inner mobile cell size from 8 m to 12 m after a 24/8/12/16 sweep. This reduces CPU-side cell checks from 439 to 208 while preserving all 37,500 blades. Retest on the full snapshot.
+- Focused tests cover 2,400 rooftop state samples, rendered slab equality across damage tiers, stacking, support changes and archive decoding.

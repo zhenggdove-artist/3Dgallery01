@@ -7,7 +7,7 @@ test('Mobile inner meadow culls tighter batches without discarding seeds or play
  const f=new GrassField(new T.Scene(),{mobile:true,lod:true,stable:true,distantMeadow:true,groupedMeadow:true,denseGroundCover:true});
  try{
   const v=f.innerVisibility;
-  assert.equal(v.tileSize,8);assert.equal(f.outerVisibility.tileSize,24);
+  assert.equal(v.tileSize,12);assert.ok(v.boxes.length<240);assert.equal(f.outerVisibility.tileSize,24);
   assert.equal(f.flowerVisibility.tileSize,24);
   assert.equal(v.packed.length,6*MEADOW_COUNTS.mobile);
   assert.equal(v.boxes.reduce((sum,t)=>sum+t.count,0),37500);

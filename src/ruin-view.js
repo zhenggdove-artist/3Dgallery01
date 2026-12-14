@@ -15,20 +15,20 @@ export class RuinView{
  append(data){
   const dirty=new Map(),object=new THREE.Object3D(),base=new THREE.Matrix4(),color=new THREE.Color();
   for(let i=0;i<data.byteLength/RUIN_BYTES;i++){
-   const s=readRuin(data,i,this.count++),[x,,z]=s.position;
+   const s=readRuin(data,i,this.count++),[x,y,z]=s.position;
    // Repeated layers share the footing. Keep every distinct structural
    // silhouette per site and orientation, including all four fracture types.
    const plan=stuffPlan(s.seed);
-   const site=Math.round(x*2)*1024+Math.round(z*2);
+   const site=Math.round(y*10)*1048576+Math.round(x*2)*1024+Math.round(z*2);
    const bit=1<<(s.form+4*(Math.round(s.rotation*4/Math.PI)&3)+(plan.floors===3?16:0));
    const mask=this.layers.get(site)||0;
    if(mask&bit)continue;
    this.layers.set(site,mask|bit);
    const key=Math.floor(x/SIDE)*32+Math.floor(z/SIDE);
    let mesh=this.cells.get(key);
-   base.makeRotationY(s.rotation).setPosition(x,0,z);
+   base.makeRotationY(s.rotation).setPosition(x,y,z);
    const parts=seededParts(s,plan);
-   const deform=homeDeformation({...plan,x,z,index:s.seed,yaw:s.rotation,form:s.form},10);
+   const deform=homeDeformation({...plan,x,y,z,index:s.seed,yaw:s.rotation,form:s.form},10);
    for(let j=mask?1:0;j<parts.length;j++){
     if(!mesh||mesh.count===CAPACITY){
      if(!this.geometry){

@@ -21,7 +21,8 @@ test('Seeded houses have reproducible geometry, rotated footprints and bounded s
    assert.ok(b.y+b.h/2<=p.height+.001);
   }
   s.rotation=Math.PI/2;
-  assert.ok(gmHouseBlocked([s],70,0,p.height-.1));
+  assert.ok(gmHouseBlocked([s],70,0,p.height-.4));
+  assert.ok(!gmHouseBlocked([s],70,0,p.height-.265));
   assert.ok(!gmHouseBlocked([s],70+p.depth/2+.4,0,0));
  }
  assert.deepEqual([levels.size,widths.size,plans.size],[3,4,3]);

@@ -124,7 +124,7 @@ export function stuffBatch(list,hash,ghost=null){
   if(!ghost&&s.kind==='house'){
    const plan=seededHouse(s)?stuffPlan(s.seed):{width:5,depth:4,height:3.8,floors:2};
    homes.set(s.id,{...plan,index:s.seed??hash(s.id),id:s.id,playerHome:true,
-    x:s.position[0],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length});
+    x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length});
   }
   for(const p of kit){parts.push(p);records.push(s);}
  }
@@ -161,9 +161,11 @@ export function homeDeformation(lot,tier){
    m.makeScale(0,0,0);
   }else if(tier>0&&p.y>.1){
    const u=p.x/(2*w)+.5,t=p.z/(2*z)+.5;
-   const k=(.72*centre+.28*((1-t)*(a+(b-a)*u)+t*(e+(f-e)*u)))/h;
+   // Match the flat walking surface at every live tier.
+   const rooftop=p.y>lot.height-.5&&p.d>lot.depth*.9;
+   const k=rooftop?centre/h:(.72*centre+.28*((1-t)*(a+(b-a)*u)+t*(e+(f-e)*u)))/h;
    v[13]=Math.max(.08,p.y*k);v[5]*=k;
-   if(p.h<.55){
+   if(p.h<.55&&!rooftop){
     v[1]=(tiltX*(c*v[0]-s*v[2])+tiltZ*(s*v[0]+c*v[2]))*p.y/h;
     v[9]=(tiltX*(c*v[8]-s*v[10])+tiltZ*(s*v[8]+c*v[10]))*p.y/h;
    }
@@ -194,6 +196,7 @@ export function homeDeformation(lot,tier){
     v[8]*=1+end*(sz-1);v[10]*=1+end*(sz-1);
     v[12]+=end*(dx*c+dz*s);v[14]+=end*(dz*c-dx*s);
    }
+   v[13]+=lot.y||0;
   }
   return m;
  };
@@ -216,10 +219,15 @@ export function syncHomeTiers(mesh,city){
   lot.mesh=mesh;lot.ordinal=s.ruinOrdinal??lot.ordinal;
   const active=city?.collapseAnimations?.get(lot.id);
   if(active){lot.visible=active.home.visible;lot.ordinal=active.home.ordinal??lot.ordinal;active.home=lot;}
-  if(lot.tier===tier&&lot.hp===s.hp)continue;
+  const dy=s.position[1]-lot.y;
+  if(!dy&&lot.tier===tier&&lot.hp===s.hp)continue;
+  if(dy){
+   lot.y=s.position[1];
+   for(let i=lot.first;i<lot.end;i++)mesh.userData.pristineMatrices[i].elements[13]+=dy;
+  }
   lot.hp=s.hp;
   if(lot.tier!=null&&tier>lot.tier&&city?.beginCollapse)city.beginCollapse(lot,lot.tier,tier);
-  if(tier>0||lot.tier>0)poseHome(lot,city?.collapseAnimations?.has(lot.id)?lot.visible??lot.tier:tier);
+  if(dy||tier>0||lot.tier>0)poseHome(lot,city?.collapseAnimations?.has(lot.id)?lot.visible??lot.tier:tier);
   lot.tier=tier;
  }
 }

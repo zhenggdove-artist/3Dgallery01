@@ -508,7 +508,7 @@ export class GrassField{
   // A portrait camera near the centre used to submit entire 24 m blocks
   // behind it. Split only the inner mobile grass. Preserve the blade count,
   // player envelopes and projection thresholds, and reuse the same buffers.
-  const innerTile=mobile&&denseGroundCover&&groupedMeadow?8:GRASS_TILE;
+  const innerTile=mobile&&denseGroundCover&&groupedMeadow?12:GRASS_TILE;
   this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner,groupedMeadow,innerTile);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,

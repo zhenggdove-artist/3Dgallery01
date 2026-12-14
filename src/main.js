@@ -1,3 +1,4 @@
+import {houseBuildY} from './shared/arena.js';
 import {actionFeedback} from './action-feedback.js';
 import {RuinView,exportRuins} from './ruin-view.js';
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
@@ -1346,7 +1347,7 @@ function updateBuildPlacement(draft){
  const p=controller.buildPosition(art?3.2:draft.kind==='house'?5.4:3.2,art);
  if(!art){
   p[0]=Math.round(p[0]*100)/100;p[2]=Math.round(p[2]*100)/100;
-  if(draft.kind==='house')p[1]=0;
+  if(draft.kind==='house')p[1]=houseBuildY(world,p[0],p[2]);
   draft.valid=canPlaceStuff(world,origin,p,draft.kind,players,draft.seed,draft.rotation);
  }else draft.valid=canPlaceArtworkAt(world,origin,p)&&p[1]+1.5*(draft.artwork?.size||1)<=30;
  draft.position=p;
