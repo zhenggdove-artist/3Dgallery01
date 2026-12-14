@@ -51,15 +51,6 @@ const $=id=>document.getElementById(id),escape=value=>String(value??'').replace(
 // cell and open description while NEW is removed in place.
 function setHudText(id,value){const node=$(id);const localized=translateUi(value,uiLanguage(),id==='weapon');if(node.textContent!==localized)node.textContent=localized;}
 function setHudMeter(node,max,value){if(node.max!==max)node.max=max;if(node.value!==value)node.value=value;}
-export function inventoryPanelSignature(profile,panel='shop'){
- if(panel==='wing-shop')return String(Math.max(0,Number(profile?.wingDesignCredits)||0));
- return JSON.stringify([
-  profile?.inventory,profile?.equipment,profile?.equippedInstanceIds,panel==='bag'?null:profile?.wallet,profile?.fusion,profile?.inventoryCapacity,profile?.admin,
-  profile?.wingDesignCredits,profile?.quickSlots,profile?.level,
-  (profile?.inventoryInstances||[]).map(row=>[row.uid,row.itemId,row.shopTier])
- ]);
-}
-
 // Linked inputs share one stored value. Only the last explicitly edited
 // damage unit is submitted, so rounding the preview never rewrites a hit.
 function syncUltimateInputs(input){
@@ -86,6 +77,16 @@ function ultimateHint(fields,tuning){
  const units=get('ultimateDps')!==undefined?'大絕傷害與 DPS 自動換算。':'調整間隔時維持基礎 DPS。';
  return '<small>'+timing+' <b data-ultimate-rate>'+ +(1000/ms).toFixed(2)+' 次／秒</b>。'+units+'實際傷害會受命中、屬性與防禦影響。</small>';
 }
+
+export function inventoryPanelSignature(profile,panel='shop'){
+ if(panel==='wing-shop')return String(Math.max(0,Number(profile?.wingDesignCredits)||0));
+ return JSON.stringify([
+  profile?.inventory,profile?.equipment,profile?.equippedInstanceIds,panel==='bag'?null:profile?.wallet,profile?.fusion,profile?.inventoryCapacity,profile?.admin,
+  profile?.wingDesignCredits,profile?.quickSlots,profile?.level,
+  (profile?.inventoryInstances||[]).map(row=>[row.uid,row.itemId,row.shopTier])
+ ]);
+}
+
 export class TempleUI extends EventTarget{
   constructor(){
     super();this.photoMode=false;this.world=null;this.players=[];this.self=null;this.panelName='';this.toastTimer=0;this.near=null;this.chat=[];this.buildKind='';this.selectedPlant=null;this.saveCode='';this.platformDeleteMode=false;this.gmPresenceData=null;this.gmPresenceError='';this.gmPresenceLoading=false;this.lastWingDraw=null;this.wingPaymentStatus=null;this.firebaseIdToken='';this.googleAuthenticated=false;this.authMode='firebase';this.pendingLoginMode='firebase';this.joining=false;this.selectedQuickSlot=null;this.quickBarSignature='';this.shopQuantities={};
