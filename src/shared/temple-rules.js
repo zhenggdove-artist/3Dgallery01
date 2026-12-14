@@ -1601,8 +1601,8 @@ function monsterHit(world,profile,actor,body,now,rng){
 }
 
 function build(world,profile,actor,body,now,rng,actors){
-  const kind=String(body.kind||''),cost=ECONOMY.buildCosts[kind];if(!cost)return {error:'Unknown structure'};if(world.structures.length>=80)return {error:'Temple build limit reached'};
-  if(world.structures.filter(entry=>entry.owner===actor.key).length>=12)return {error:'Personal build limit reached'};
+  const kind=String(body.kind||''),cost=ECONOMY.buildCosts[kind];if(!cost)return {error:'Unknown structure'};if(kind!=='house'&&world.structures.length>=80)return {error:'Temple build limit reached'};
+  if(kind!=='house'&&world.structures.filter(entry=>entry.owner===actor.key).length>=12)return {error:'Personal build limit reached'};
   const stuff=kind==='house'||kind==='cube';
   if(stuff&&(body.surface!=null||!Number.isFinite(body.rotation??0)))return {error:'Invalid build options'};
   const seeded=body.stuff===true&&kind==='house';
