@@ -294,7 +294,7 @@ export class CityWallPainter{
   this.consume(event);
   if(this.mode3D){if(this.tool==='eyedropper'){this.pick3DColor(event);return;}this.space.down(event,{tool:this.tool,color:this.color,size:this.size,thickness:this.thickness,distance:this.distance},capture);return;}
   const hit=startHit===undefined?this.pick(event):startHit;
-  if(!hit){this.ui.toast('Aim at a nearby wall, sign, pink disc or 3D surface');return;}
+  if(!hit){this.ui.toast('Aim at a nearby wall, roof, sign, pink disc or 3D surface');return;}
   this.pointer=event.pointerId;
   if(capture)this.canvas.setPointerCapture(event.pointerId);
   this.start(hit);

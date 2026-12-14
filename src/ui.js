@@ -51,6 +51,33 @@ const $=id=>document.getElementById(id),escape=value=>String(value??'').replace(
 // cell and open description while NEW is removed in place.
 function setHudText(id,value){const node=$(id);const localized=translateUi(value,uiLanguage(),id==='weapon');if(node.textContent!==localized)node.textContent=localized;}
 function setHudMeter(node,max,value){if(node.max!==max)node.max=max;if(node.value!==value)node.value=value;}
+// Linked inputs share one stored value. Only the last explicitly edited
+// damage unit is submitted, so rounding the preview never rewrites a hit.
+function syncUltimateInputs(input){
+ const field=input.dataset.gmTuningField,form=input.closest('.gm-equipment-tuning');
+ if(!form||!['ultimateDamage','ultimateDps','ultimateIntervalMs','chargeMs','cooldown'].includes(field))return;
+ const byKey=key=>form.querySelector('[data-gm-tuning-field="'+key+'"]');
+ const interval=byKey('ultimateIntervalMs'),hit=byKey('ultimateDamage'),dps=byKey('ultimateDps');
+ if(!hit)return;
+ const ms=interval?interval.valueAsNumber:Math.max(byKey('chargeMs').valueAsNumber,byKey('cooldown').valueAsNumber);
+ const rate=form.querySelector('[data-ultimate-rate]');
+ if(rate)rate.textContent=Number.isFinite(ms)&&ms>0?+(1000/ms).toFixed(2)+' 次／秒':'—';
+ if(!dps)return;
+ if(field==='ultimateDamage'||field==='ultimateDps')form.dataset.damageUnit=field;
+ const fromDps=form.dataset.damageUnit==='ultimateDps',source=fromDps?dps:hit,target=fromDps?hit:dps;
+ if(!(ms>0)||!Number.isFinite(ms)||!Number.isFinite(source.valueAsNumber))return;
+ const value=source.valueAsNumber*(fromDps?ms/1000:1000/ms);
+ target.value=String(+value.toFixed(6));
+}
+function ultimateHint(fields,tuning){
+ const get=key=>tuning[key]??fields.find(f=>f.key===key)?.value;
+ if(get('ultimateDamage')===undefined)return '';
+ const interval=get('ultimateIntervalMs'),ms=interval??Math.max(get('chargeMs'),get('cooldown'));
+ const timing=interval?'同一目標的命中上限':'蓄滿連放上限，受蓄力與冷卻限制';
+ const units=get('ultimateDps')!==undefined?'大絕傷害與 DPS 自動換算。':'調整間隔時維持基礎 DPS。';
+ return '<small>'+timing+' <b data-ultimate-rate>'+ +(1000/ms).toFixed(2)+' 次／秒</b>。'+units+'實際傷害會受命中、屬性與防禦影響。</small>';
+}
+
 export function inventoryPanelSignature(profile,panel='shop'){
  if(panel==='wing-shop')return String(Math.max(0,Number(profile?.wingDesignCredits)||0));
  return JSON.stringify([
@@ -99,6 +126,7 @@ export class TempleUI extends EventTarget{
       if(event.detail===0)quickUse(event);
     });
     this.content.addEventListener('input',event=>{
+     if(event.target.dataset.gmTuningField){syncUltimateInputs(event.target);return;}
      const input=event.target.closest('[data-shop-quantity]');
      if(!input||this.panelName!=='shop')return;
      const card=input.closest('.item'),buyButton=card?.querySelector('[data-buy]'),
@@ -1004,7 +1032,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
        ${this.isGM()&&!this.self.gmSpectatorPreview?`<button type="button" data-shop-gift="${escape(selected.id)}" ${selected.shopTier?`data-shop-tier="${selected.shopTier}"`:''}>贈送</button>`:''}
      </div>`;
      const canPrice=SHOP_ITEMS.some(i=>i.id===selected.id),tuning=equipmentTuning(this.world,selected),fields=tuningFields(selected,this.world),gradeAttr=selected.shopTier?`data-shop-tier="${selected.shopTier}"`:'';
-     const edit=editing?(canPrice?`<section class="shop-price-editor"><strong>${shopGroupDelisted(this.world,selected.id)?'全部品質已下架':'全服商品回收'}</strong>${shopGroupDelisted(this.world,selected.id)?`<button type="button" data-gm-relist="${escape(selected.id)}">重新上架全部品質</button><small>恢復商店販售及地面／怪物掉落，不補發已回收的副本。</small>`:`<button type="button" data-gm-delist="${escape(selected.id)}">下架並回收全部品質</button><small>一次回收同商品所有品質與所有玩家副本，不退還金幣。</small>`}<button type="button" data-gm-remove-asset="${escape(selected.id)}">永久移除商品資產（全部品質）</button><small>不可由後台重新上架；之後啟動不再預渲染此商品。</small></section>`:'')+(canPrice?`<section class="shop-price-editor"><label>UNIT PRICE (COINS)<input type="number" inputmode="numeric" min="1" max="100000000" step="1" data-gm-price-input value="${price}"></label><div class="shop-price-actions"><button type="button" data-gm-price-save="${escape(selected.id)}" ${selected.shopTier?`data-shop-tier="${selected.shopTier}"`:''}>SAVE PRICE</button><button type="button" data-gm-price-reset="${escape(selected.id)}" ${selected.shopTier?`data-shop-tier="${selected.shopTier}"`:''}>RESET DEFAULT</button></div><small>Applies to this exact quality / style for every player.</small></section>`:'')+`<section class="gm-equipment-tuning"><h3>裝備數值測試</h3><small>修改任一品質後按套用，同系列品質按目前比例同步調整。售價仍獨立。魔力欄位分別控制大絕首次消耗與持續施法每秒消耗（如適用）。</small><div class="gm-tuning-grid">${fields.map(f=>`<label>${escape(f.label)}<input type="number" inputmode="decimal" data-gm-tuning-field="${f.key}" data-current-value="${tuning[f.key]??f.value}" min="${f.min}" max="${f.max}" step="${f.step===1?1:'any'}" value="${tuning[f.key]??f.value}"></label>`).join('')}</div><div class="shop-price-actions"><button type="button" data-gm-tuning-save="${escape(selected.id)}" ${gradeAttr}>套用數值</button><button type="button" data-gm-tuning-reset="${escape(selected.id)}" ${gradeAttr}>恢復預設</button></div></section>`:'';
+     const edit=editing?(canPrice?`<section class="shop-price-editor"><strong>${shopGroupDelisted(this.world,selected.id)?'全部品質已下架':'全服商品回收'}</strong>${shopGroupDelisted(this.world,selected.id)?`<button type="button" data-gm-relist="${escape(selected.id)}">重新上架全部品質</button><small>恢復商店販售及地面／怪物掉落，不補發已回收的副本。</small>`:`<button type="button" data-gm-delist="${escape(selected.id)}">下架並回收全部品質</button><small>一次回收同商品所有品質與所有玩家副本，不退還金幣。</small>`}<button type="button" data-gm-remove-asset="${escape(selected.id)}">永久移除商品資產（全部品質）</button><small>不可由後台重新上架；之後啟動不再預渲染此商品。</small></section>`:'')+(canPrice?`<section class="shop-price-editor"><label>UNIT PRICE (COINS)<input type="number" inputmode="numeric" min="1" max="100000000" step="1" data-gm-price-input value="${price}"></label><div class="shop-price-actions"><button type="button" data-gm-price-save="${escape(selected.id)}" ${selected.shopTier?`data-shop-tier="${selected.shopTier}"`:''}>SAVE PRICE</button><button type="button" data-gm-price-reset="${escape(selected.id)}" ${selected.shopTier?`data-shop-tier="${selected.shopTier}"`:''}>RESET DEFAULT</button></div><small>Applies to this exact quality / style for every player.</small></section>`:'')+`<section class="gm-equipment-tuning"><h3>裝備數值測試</h3><small>修改任一品質後按套用，同系列品質按目前比例同步調整。售價仍獨立。魔力欄位分別控制大絕首次消耗與持續施法每秒消耗（如適用）。</small>${ultimateHint(fields,tuning)}<div class="gm-tuning-grid">${fields.map(f=>`<label>${escape(f.label)}<input type="number" inputmode="decimal" data-gm-tuning-field="${f.key}" data-current-value="${tuning[f.key]??f.value}" min="${f.min}" max="${f.max}" step="${f.step===1?1:'any'}" value="${tuning[f.key]??f.value}"></label>`).join('')}</div><div class="shop-price-actions"><button type="button" data-gm-tuning-save="${escape(selected.id)}" ${gradeAttr}>套用數值</button><button type="button" data-gm-tuning-reset="${escape(selected.id)}" ${gradeAttr}>恢復預設</button></div></section>`:'';
      return itemCard({...tunedEquipment(this.world,selected),name:selected.name,manaQuote:weaponManaQuote(this.world,selected),gmDamageRatio:tuningDamageRatio(this.world,selected,false)},selection+(editing?edit:actions));
     });
     const shopMarkup=`<div class="armory-balance"><span>Equipment · ${(profile.inventory?.length||0).toLocaleString('en-US')}/${inventoryCapacity(profile).toLocaleString('en-US')} BAG</span><b>${profile.admin?'∞':profile.wallet} coins</b></div>
@@ -1250,10 +1278,15 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     if(button.dataset.gmTuningSave||button.dataset.gmTuningReset){
      if(!this.isGM())return;
      const reset=!!button.dataset.gmTuningReset,values={};
-     if(!reset)for(const input of button.closest('.gm-equipment-tuning').querySelectorAll('[data-gm-tuning-field]')){
+     const form=button.closest('.gm-equipment-tuning');
+     if(!reset)for(const input of form.querySelectorAll('[data-gm-tuning-field]')){
       if(!input.value.trim()||!input.checkValidity())return this.toast('請輸入有效數值 · '+input.dataset.gmTuningField);
-      if(Number(input.value)!==Number(input.dataset.currentValue))values[input.dataset.gmTuningField]=Number(input.value);
+      const field=input.dataset.gmTuningField;
+      if(field==='ultimateDps'&&form.dataset.damageUnit!=='ultimateDps'||field==='ultimateDamage'&&form.dataset.damageUnit==='ultimateDps')continue;
+      if(Number(input.value)!==Number(input.dataset.currentValue))values[field]=Number(input.value);
      }
+     if(!reset&&form.dataset.damageUnit==='ultimateDps'&&['ultimateIntervalMs','chargeMs','cooldown'].some(k=>k in values))
+      values.ultimateDps=form.querySelector('[data-gm-tuning-field="ultimateDps"]').valueAsNumber;
      if(!reset&&!Object.keys(values).length)return this.toast('數值未變更');button.blur();this.emit('server-action',{action:'gm-equipment-tuning',itemId:button.dataset.gmTuningSave||button.dataset.gmTuningReset,values:reset?null:values,...(button.dataset.shopTier?{qualityTier:Number(button.dataset.shopTier)}:{})});return;
     }
     if(button.dataset.gmRelist){if(!this.isGM())return;const item=itemById(button.dataset.gmRelist);if(!item||!window.confirm('重新上架 '+item.name+' 全部品質？恢復商店與掉落，不補發先前回收的物品。'))return;button.blur();this.emit('server-action',{action:'gm-shop-relist',itemId:item.id});return;}

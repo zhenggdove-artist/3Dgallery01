@@ -20,7 +20,7 @@ import {publishArtBomb,resizeArtBomb,updateArtBombAppearance,resetPlayerArtworks
 import {addArtwork,artworkDefinitions,artworkPickupReach,validateAppearance,isArtwork22,labelStyleOnly,LABEL_STYLE_BATCH_FIELDS,ARTWORK_MAX_SCALE,ARTWORK_LAYOUT_BOUNDS} from './artwork-library.js';
 import {ECONOMY,ITEMS,SHOP_ITEMS,STARTER_LOADOUT,isStarterWeaponChoice,EQUIPPABLE_SLOTS,attackStats,itemById,shopWeaponVariant,inventoryCapacity,isRetiredHeadgear,shopPrice,shopPriceKey,shopPurchaseVariant,shopResalePrice,registerCustomWings,groundDropRoll,monsterDropRoll,isRestorativeDrop} from './catalog.js';
 import {ARENA_RADIUS,GROUND_DROP_POINTS,MONSTER_SPAWNS,PLATFORMS,PLAYER_SPAWNS,SAFE_ZONE,distance2d,insideArena,insideSafeZone} from './arena.js';
-import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityBlocked,cityWallPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
+import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityBlocked,cityWallPoint,roofPaintSurface,roofPaintPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
 import layoutDefaults from '../../temple-artwork-layout.json' with {type:'json'};
 import {applyStatus,tickStatus,effectActive,applyElementalHit} from './combat-status.js';
 import {playerStats,refreshStats,refreshMana,manaCapacity,ultimateManaCost,levelXpRequired} from './player-stats.js';
@@ -35,7 +35,7 @@ import {calicoPellets,shotgunDistanceScale} from './calico-pellets.js';
 import {pvpShotDamage,projectileFlightMs,sniperHitsHead,contactDamageIntervalMs,visibleCollisionLifetimeMs,SNIPER_RANGE,PALM_STORM_DURATION_MS,PALM_STORM_TICK_MS} from './combat-balance.js';
 import {normalMeleeFootprint} from './melee-contact.js';
 import {weaponAffixTotals} from './weapon-affixes.js';
-import {isChannelStaff,weaponQuality,channelVisualRadius,forwardCastRadius,channelReachMultiplier,ICE_FREEZE_INTERVAL_MS,GOLDFISH_SWIM_MS,GOLDFISH_SWIM_RADIUS,TIDE_PUSH_INTERVAL_MS,TIDE_PUSH_DURATION_MS,TIDE_PUSH_DISTANCE,TIDE_DAMAGE_TICK_MS,WHIP_PULL_SPEED,whipPullDurationMs,sustainedSpellBalance,channelInterval,isBalancedStaff,staffBaseDamage,isNovaStaff,normalCastRadius,STAFF_ORB_SHELL_RADIUS,STAFF_ORB_SHELL_PULSE,staffOrbVisualScale} from './weapon-abilities.js';
+import {isChannelStaff,weaponQuality,channelVisualRadius,forwardCastRadius,channelReachMultiplier,ICE_FREEZE_INTERVAL_MS,GOLDFISH_SWIM_MS,GOLDFISH_SWIM_RADIUS,TIDE_PUSH_INTERVAL_MS,TIDE_PUSH_DURATION_MS,TIDE_PUSH_DISTANCE,TIDE_DAMAGE_TICK_MS,PRISM_DAMAGE_TICK_MS,WHIP_PULL_SPEED,whipPullDurationMs,sustainedSpellBalance,channelInterval,isBalancedStaff,staffBaseDamage,isNovaStaff,normalCastRadius,STAFF_ORB_SHELL_RADIUS,STAFF_ORB_SHELL_PULSE,staffOrbVisualScale} from './weapon-abilities.js';
 import {recordTempleDamage} from './damage-events.js';
 import {validPromptLayout} from './operation-prompt.js';
 import {advanceHomingVortex,vortexSpinPoint,VORTEX_FLIGHT_MS,VORTEX_DAMAGE_INTERVAL_MS,VORTEX_SPIN_MS,VORTEX_SPIN_LOCK_MS,vortexSegmentDistance} from './vortex-flight.js';
@@ -685,10 +685,10 @@ export function applyAction(world,actor,body,context={}){
    if(actor.role!=='fighter')return {error:'Spectators cannot paint'};
    if(profile.hp<=0||profile.deadUntil>now)return {error:'Cannot paint while defeated'};
    const bodyStroke=body.stroke||{};
-   const signSurface=signPaintWall(bodyStroke.wall);
+   const signSurface=signPaintWall(bodyStroke.wall),roof=bodyStroke.wall==='roof';
    const street=CITY_LOTS.find(item=>item.id===bodyStroke.lotId);
-   const structure=!street&&(world.structures||[]).find(s=>s.id===bodyStroke.lotId&&s.kind==='house'&&s.hp>0&&(signSurface||s.stuff));
-   const lot=street||(structure&&structurePaintLot(structure,signSurface?null:walkableHouse(structure)));
+   const structure=!street&&(world.structures||[]).find(s=>s.id===bodyStroke.lotId&&s.kind==='house'&&s.hp>0&&(signSurface||roof||s.stuff));
+   const lot=street||(structure&&structurePaintLot(structure,signSurface||!structure.stuff?null:walkableHouse(structure)));
    if(!lot||(!signSurface&&!CITY_PAINT_WALLS.includes(bodyStroke.wall)))return {error:'Invalid building wall'};
    if(signSurface&&!signPaintAvailable(lot,bodyStroke.wall,world.cityDamage||{}))return {error:'Sign is missing or detached'};
    if(cityStage(world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)===3)
@@ -700,12 +700,14 @@ export function applyAction(world,actor,body,context={}){
    if(!Number.isFinite(size)||size<.04||size>.95)return {error:'Invalid brush size'};
    const points=bodyStroke.points;
    if(!Array.isArray(points)||points.length<1||points.length>130)return {error:'Invalid stroke length'};
+   const record=world.cityDamage?.[lot.id];
+   const deck=roof?roofPaintSurface(lot,cityDamageTier(record?.hp,record?.maxHp),record?.parts?.['sheets-roof']<=0):null;
    const verified=[];
    for(const p of points){
     if(!Array.isArray(p)||p.length!==2||!p.every(x=>Number.isFinite(x)&&x>=0&&x<=1))
      return {error:'Invalid paint coordinates'};
     const u=+p[0].toFixed(4),v=+p[1].toFixed(4);
-    const location=signSurface?signPaintPoint(lot,bodyStroke.wall,u,v):cityWallPoint(lot,bodyStroke.wall,u,v);
+    const location=deck?roofPaintPoint(deck,u,v):signSurface?signPaintPoint(lot,bodyStroke.wall,u,v):cityWallPoint(lot,bodyStroke.wall,u,v);
     if(!paintPointInReach(actor.position,location,bodyStroke.wall))
      return {error:'Paint within reach of your character'};
     verified.push([u,v]);
@@ -1425,13 +1427,13 @@ function attack(world,profile,actor,body,context,now){
   if(tidalChannel){
    // Three authenticated homing streams, each intentionally weaker than the
    // single-target prism; regular water taps still use their original ray.
-   profile.tidalChannelStats={range:stats.range,housePulse:{at:now,origin:[...origin],damage:stats.damage,bonus,tuningRatio},
+   profile.tidalChannelStats={intervalMs:tuning.ultimateIntervalMs,range:stats.range,housePulse:{at:now,origin:[...origin],damage:stats.damage,bonus,tuningRatio},
     monsterDps:sustained?stats.damage*1000/TIDE_DAMAGE_TICK_MS:stats.damage*.30,pvpDps:sustained?pvpDamage*1000/TIDE_DAMAGE_TICK_MS:pvpDamage*.35,direction:[...direction]};
   }
   if(prismChannel){
    // Damage and direction are server-owned; each channel pulse renews
    // this source without restarting the current target's power ramp.
-   profile.prismChannelStats={range:stats.range,housePulse:{at:now,origin:[...origin],damage:stats.damage,bonus,tuningRatio},monsterDps:sustained?stats.damage*1000/PRISM_DAMAGE_TICK_MS:stats.damage,pvpDps:sustained?pvpDamage*1000/PRISM_DAMAGE_TICK_MS:pvpDamage,
+   profile.prismChannelStats={intervalMs:tuning.ultimateIntervalMs,range:stats.range,housePulse:{at:now,origin:[...origin],damage:stats.damage,bonus,tuningRatio},monsterDps:sustained?stats.damage*1000/PRISM_DAMAGE_TICK_MS:stats.damage,pvpDps:sustained?pvpDamage*1000/PRISM_DAMAGE_TICK_MS:pvpDamage,
     direction:[...direction]};
   }
   const returningGiraffe=weapon.id==='giraffe'&&stats.ultimate;
@@ -2461,7 +2463,7 @@ function blastDirection(center,position,fallback=[0,0,1]){
 }
 
 
-export const PRISM_DAMAGE_TICK_MS=250;
+export {PRISM_DAMAGE_TICK_MS};
 export function prismDamageMultiplier(durationMs){
  // Each complete second permanently adds 20% to the LOCKED victim's DPS,
  // compounded as requested, with an absolute 5x ceiling.
@@ -2532,10 +2534,11 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random){
   if(drift>.02){lock.position=[...target.point];changed=true;}
   lock.range=range;
   const elapsed=now-lock.lastHitAt;
-  if(elapsed<PRISM_DAMAGE_TICK_MS)continue;
+  const interval=params.intervalMs??PRISM_DAMAGE_TICK_MS;
+  if(elapsed<interval)continue;
   // Limit the backlog from a suspended tab: the beam cannot cause multiple
   // seconds of invisible retroactive damage on a single frame.
-  const sample=Math.min(elapsed,500);
+  const sample=Math.min(elapsed,Math.max(500,interval));
   lock.lastHitAt=now;
   const t=equipmentTuning(world,tunedEquipment(world,equippedItem(profile,weapon)));
   const rawMultiplier=t.ramp===undefined&&t.rampCap===undefined?prismDamageMultiplier(now-lock.since):Math.min(t.rampCap??5,(t.ramp??1.2)**Math.max(0,Math.floor((now-lock.since)/1000)));const multiplier=1+(rawMultiplier-1)*(t.effectPower??1);
@@ -2635,12 +2638,13 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random){
   for(let i=0;i<targets.length;i++){
    const target=selected[i],lock=targets[i];
    const elapsed=now-lock.lastHitAt;
-   if(elapsed<TIDE_DAMAGE_TICK_MS)continue;
-   const count=Math.min(2,Math.floor(elapsed/TIDE_DAMAGE_TICK_MS));
-   // Advance by exact 200ms increments instead of accumulating packet jitter.
-   lock.lastHitAt=elapsed>400?now-(elapsed%TIDE_DAMAGE_TICK_MS):lock.lastHitAt+count*TIDE_DAMAGE_TICK_MS;
+   const interval=stats.intervalMs??TIDE_DAMAGE_TICK_MS;
+   if(elapsed<interval)continue;
+   const count=Math.min(2,Math.floor(elapsed/interval));
+   // Keep the fractional remainder and cap backlog at two contacts.
+   lock.lastHitAt=elapsed>2*interval?now-(elapsed%interval):lock.lastHitAt+count*interval;
    const dps=Math.max(0,Number(target.kind==='monster'?stats.monsterDps:stats.pvpDps)||0);
-   const amount=dps*TIDE_DAMAGE_TICK_MS/1000;
+   const amount=dps*interval/1000;
    if(amount<=0)continue;
    for(let pulse=0;pulse<count;pulse++){
     if(target.kind==='monster'){
@@ -2718,10 +2722,11 @@ function tickPersistentAttacks(world,actors,now,rng){
    const panBlast=!fx.echo&&/^pan-[1-5]$/.test(weapon.id)&&fx.charge>=1;
    const palmStorm=/^palm-[1-5]$/.test(weapon.id)&&fx.charge>=1&&fx.area?.mode==='area';
    const alreadyHit=new Set(fx.hits||[]);
+   const contactMs=(fx.charge>=1?fx.gmTuning?.ultimateIntervalMs:null)??(palmStorm?PALM_STORM_TICK_MS:contactDamageIntervalMs(weapon));
    changed=advancePrimaryHouseContacts(world,fx,weapon,now,prev,next,flight,panBlast,palmStorm)||changed;
    if(fx.echo||weapon.id==='jellybrella'&&fx.charge>=1){
     const damage=fx.damageRatio===0?0:fx.damage;
-    const area=fx.area,interval=palmStorm?PALM_STORM_TICK_MS:contactDamageIntervalMs(weapon);
+    const area=fx.area,interval=contactMs;
     if(area?.mode==='area'){
      const ready=fx.iceGround?now>=fx.createdAt+280:weapon.id==='jellybrella'||palmStorm||next>=1;
      if(ready&&now<fx.expiresAt&&now>=(fx.nextBuildingScanAt||0)){
@@ -2745,7 +2750,7 @@ function tickPersistentAttacks(world,actors,now,rng){
     if(enemy.key===fx.owner||(isPlayer&&insideSafeZone(enemy.position)))return false;
     // Each echo collider decides eligibility; the primary supplies only its endpoint.
     const hitKey=pellet===null?key:pellet+':'+key;
-    const interval=palmStorm?PALM_STORM_TICK_MS:contactDamageIntervalMs(weapon);
+    const interval=contactMs;
     fx.hitTimes??={}; // Per visible projectile, not just the first contact.
     const channelKey=fx.owner+':'+weapon.id+':'+(fx.echo?'echo'+(fx.fusionSlot??0):'main')+':'+hitKey;
     const due=fx.channel?(world.channelContactLocks?.[channelKey]||0):(fx.hitTimes[hitKey]||0);
@@ -2830,15 +2835,15 @@ function tickPersistentAttacks(world,actors,now,rng){
     }
     return !!applied;
    };
-   // Fixed three-second Coconut Palm hazard: one server-owned collision pulse
-   // at cast/2s, no late hit after 3s. Inherited fusion palm echoes use
+   // Palm defaults to contact at cast and 2s. GM cadence cannot extend
+   // the original 3s lifetime. Inherited fusion palm echoes use
    // their existing reduced damage. Skip moving ray and one-shot detonation.
    if(palmStorm){
     fx.pulseCount??=0;
-    if(now>=fx.createdAt&&now<fx.expiresAt&&fx.pulseCount<Math.ceil(PALM_STORM_DURATION_MS/PALM_STORM_TICK_MS)&&
+    if(now>=fx.createdAt&&now<fx.expiresAt&&fx.pulseCount<Math.ceil(PALM_STORM_DURATION_MS/contactMs)&&
        now>=(fx.nextPulseAt??fx.createdAt)){
      fx.pulseCount++;
-     fx.nextPulseAt=now+PALM_STORM_TICK_MS;
+     fx.nextPulseAt=now+contactMs;
      for(const target of targets){
       const enemy=target.value;
       if(enemy.key===fx.owner||(target.kind==='player'&&insideSafeZone(enemy.position)))continue;
@@ -2853,7 +2858,7 @@ function tickPersistentAttacks(world,actors,now,rng){
     continue;
    }
    // Charged music-note cyclone sweeps its visible travelling volume each tick.
-   // Each touched target has its own 1-second authoritative cooldown.
+   // Each touched target has its own cooldown, one second by default.
    const accordionTornado=weapon.id==='accordion'&&fx.charge>=1;
    if(accordionTornado&&now<fx.expiresAt){
     const tip=fx.range*next;
@@ -3039,8 +3044,9 @@ function tickPersistentAttacks(world,actors,now,rng){
    const start=[...fx.position],elapsed=Math.max(0,Math.min(now,fx.expiresAt)-fx.lastAt);
    advanceHomingVortex(fx,aim?.value,elapsed,VORTEX_FLIGHT_MS);
    if(Math.hypot(fx.position[0]-start[0],fx.position[2]-start[2])>.001)changed=true;
+   const vortexInterval=fx.gmTuning?.ultimateIntervalMs??VORTEX_DAMAGE_INTERVAL_MS;
    const radius=Math.max(2.1*(fx.gmTuning?.radiusScale??1),Math.min(7*(fx.gmTuning?.radiusScale??1),fx.radius*.5));
-   changed=sweptBuildingContacts(world,fx,now,start,fx.position,radius,fx.damageRatio===0?0:fx.channel&&!fx.echo?fx.damage:fx.damage*.18,VORTEX_DAMAGE_INTERVAL_MS)||changed;
+   changed=sweptBuildingContacts(world,fx,now,start,fx.position,radius,fx.damageRatio===0?0:fx.channel&&!fx.echo?fx.damage:fx.damage*.18,vortexInterval)||changed;
    const spinMs=Math.max(1,Math.round(VORTEX_SPIN_MS*(fx.gmTuning?.effectDuration??1)));
    for(const target of candidates){
     const victim=target.value,key=victim.id||victim.key;
@@ -3054,8 +3060,8 @@ function tickPersistentAttacks(world,actors,now,rng){
      damageMonster(world,owner,fx.channel&&!fx.echo?fx.damage:fx.damage*.12*1.5,now,rng,'vortex',victim,point):
      damagePlayer(world,owner,victim,fx.channel&&!fx.echo?(fx.pvpDamage??3):(fx.pvpDamage??12)*.18*1.5,now,'vortex',fx.origin,'vortex',point);
     if(!hit||hit.immune)continue;
-    fx.hitTimes??={};fx.hitTimes[key]=now+VORTEX_DAMAGE_INTERVAL_MS;
-    if(fx.channel){world.channelContactLocks??={};world.channelContactLocks[channelKey]=now+VORTEX_DAMAGE_INTERVAL_MS;}
+    fx.hitTimes??={};fx.hitTimes[key]=now+vortexInterval;
+    if(fx.channel){world.channelContactLocks??={};world.channelContactLocks[channelKey]=now+vortexInterval;}
     changed=true;
     if(!fx.locked){
      // Capture the first real hit once. The vortex remains the fixed orbit center.
@@ -3259,7 +3265,7 @@ function tickPersistentAttacks(world,actors,now,rng){
     const side=Math.sin(seed+progress*12)*2.8+Math.sin(seed*2.7+progress*27)*1.5;
     const right=[fx.direction[2],0,-fx.direction[0]];
     const p=fx.origin.map((v,j)=>v+fx.direction[j]*travel+right[j]*side);
-    changed=sweptBuildingContacts(world,fx,now,p,p,(fx.echo?1.2:2.4)+fx.radius*.48,fx.damageRatio===0?0:fx.damage*.18,contactDamageIntervalMs({id:'fan'}))||changed;
+    changed=sweptBuildingContacts(world,fx,now,p,p,(fx.echo?1.2:2.4)+fx.radius*.48,fx.damageRatio===0?0:fx.damage*.18,(fx.gmTuning?.ultimateIntervalMs??contactDamageIntervalMs({id:'fan'})))||changed;
     for(const target of targets){
      const value=target.value;if(value.key===fx.owner)continue;
      if(target.kind==='player'&&insideArtSanctuary(value.position))continue;
@@ -3268,7 +3274,7 @@ function tickPersistentAttacks(world,actors,now,rng){
      // hazard: a fighter flying above the visible vortex cannot be struck.
      const tornadoTop=p[1]+10*(1+(fx.tier-1)*.19),victimHeight=target.kind==='monster'?(value.bodyHeight||ENEMY_HEIGHT):2.35;
      if(pos[1]>tornadoTop||pos[1]+victimHeight<p[1]-1)continue;
-     if(dist>(fx.echo?1.2:2.4)+fx.radius*.48||now-(fx.fanHits[key]||0)<contactDamageIntervalMs({id:'fan'}))continue;
+     if(dist>(fx.echo?1.2:2.4)+fx.radius*.48||now-(fx.fanHits[key]||0)<(fx.gmTuning?.ultimateIntervalMs??contactDamageIntervalMs({id:'fan'})))continue;
      fx.fanHits[key]=now;
      const center=[value.position[0],value.position[1]+(target.kind==='monster'?ENEMY_HEIGHT*.5:1),value.position[2]];
      if(target.kind==='monster')damageMonster(world,owner,fx.damage*.18,now,rng,'tornado',value,center);
