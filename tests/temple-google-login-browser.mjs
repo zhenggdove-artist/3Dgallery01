@@ -71,19 +71,18 @@ try{
     joins.push({headers:req.headers(),body:JSON.parse(req.postData())});
   });
   await page.goto(FRONT,{waitUntil:'domcontentloaded'});
-  if(existing){
-   await page.locator('#loading-google').click();
-   await page.waitForFunction(()=>window.__ciPopupCalls===1,null,{timeout:10000});
-  }
+  assert.equal(await page.locator('#loading-google,#loading-google-status').count(),0,'Loading screen must not offer Google sign-in');
+  assert.equal(await page.locator('#loading [data-google-login]').count(),0);
   await page.waitForFunction(()=>document.body.classList.contains('ready'),null,{timeout:180000});
-  if(!existing){
-  await page.locator('[data-google-login]').waitFor({state:'visible'});
-  await page.waitForFunction(()=>!document.querySelector('[data-google-login]')?.disabled,null,{timeout:20000});
+  await page.locator('#entry [data-google-login]').waitFor({state:'visible'});
+  await page.waitForFunction(()=>!document.querySelector('#entry [data-google-login]')?.disabled,null,{timeout:20000});
   assert.equal(await page.locator('#entry').isVisible(),true,'no automatic entry before choosing Google account');
+  assert.equal(await page.locator('#loading').isVisible(),false,'Loading is finished before account selection');
+  assert.equal(await page.evaluate(()=>window.__ciPopupCalls||0),0,'SDK warmup must never open a popup');
+  assert.equal(profiles.length,0,'No profile verification before explicit entry click');
   assert.equal(joins.length,0,'cached Firebase state must not silently send /api/join');
   assert.equal(await page.evaluate(()=>window.templeLoadTimings.galleryRender),undefined,'No custom artwork GPU preparation before Google account choice');
-  await page.locator('[data-google-login]').click();
-  }
+  await page.locator('#entry [data-google-login]').click();
   await page.waitForFunction(()=>window.__ciPopupCalls===1,{},{timeout:10000});
   assert.equal(await page.evaluate(()=>window.__ciGooglePrompt),'select_account');
   if(existing){

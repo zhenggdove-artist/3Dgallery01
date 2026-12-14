@@ -1410,9 +1410,6 @@ body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 #panel .stuff-seed button{font:11px Arial;padding:2px 4px;min-height:24px}
 @media(pointer:coarse){#panel .stuff-seed input{font-size:16px}}
 
-#loading-google:not([hidden]){display:block;margin:10px auto 0;min-height:40px;padding:6px 20px;background:#eee;color:#101040;font:bold 15px Arial,sans-serif;border:2px outset white;cursor:pointer}
-#loading-google:active{border-style:inset}
-#loading-google-status:not([hidden]){display:block;margin:6px;text-align:center;color:#111}
 
 body button[data-commit],body #build-mode #build-confirm[data-commit],#commit-receipt{
  background:#0655c9!important;color:#fff!important;border-color:#8dcfff #002a82 #002a82 #8dcfff!important;

@@ -22,7 +22,7 @@ import {equippedItem} from './shared/fusion-adapter.js';
 import {mergeWingCatalog,reuseHttpSceneFields} from './shared/world-patch.js';
 import {registerCustomWings,SHOP_CATALOG_REVISION} from './shared/catalog.js';
 import {beginWingCheckout,resumeWingCheckout} from './wing-payment-client.js';
-import {primeGoogleLogin,takeGoogleChoice,prepareFirebase,signInWithGoogle} from './firebase-login.js';
+import {primeGoogleLogin,prepareFirebase,signInWithGoogle} from './firebase-login.js';
 import * as THREE from 'three';
 import {WriteCinematic} from './write-cinematic.js';
 import {ChargeTargetPreview} from './charge-target-preview.js';
@@ -482,19 +482,6 @@ async function initializeGoogleAuth(){
     }
     await prepareFirebase(config);
     iphoneDiag?.mark('auth-sdk-ready');
-    const early=takeGoogleChoice();
-    if(early){
-      const guest=document.getElementById('guest-form');
-      guest.hidden=true;
-      ui.setFirebaseLoginStatus(false,'等待 Google 帳號確認…');
-      let token;
-      try{token=await early;}
-      catch{guest.hidden=false;ui.setFirebaseLoginStatus(true,'請重新選擇 Google 帳號。');return;}
-      ui.confirmGoogleIdentity(token);
-      ui.googleLoginBusy=true;
-      ui.emit('firebase-login');
-      return;
-    }
     ui.setFirebaseLoginStatus(true,'Choose an account to continue.');
   }catch(error){
     iphoneDiag?.mark('auth-init-failed');

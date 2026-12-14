@@ -990,3 +990,7 @@ no heart drops, and a monster remaining inside the newly protected art area.
 ### V374 R522 • Separate structure placement from movement
 - Restore desktop WASD while placing houses and blocks; physical A is not a structure confirmation. Keep E, the explicit PLACE button, mobile A, R, and ESC, and preserve artwork and non-house GM placement behavior. GM house placement uses ENTER / E / PLACE. No scene, economy or server changes.
 - Add input regression coverage for W/A/S/D, explicit confirmation, repeat suppression and unchanged artwork/GM non-house shortcuts.
+
+### V375 R523 • Google account selection only on the original entry screen
+- Remove the loading-screen Google button, status, styling and early selection handoff. Retain silent public config and Firebase SDK warmup, explicit entry click, returning profile restore, new character creation, guest isolation and retry behavior. No gallery loading or gameplay changes.
+- Browser test requires both new and returning players to use the original sign-in screen after READY, with no pre-click popup, profile or join.

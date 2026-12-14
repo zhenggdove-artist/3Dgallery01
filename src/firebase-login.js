@@ -53,8 +53,8 @@ export async function signOutGoogle(){
 }
 
 // Start independently of gallery downloads, model decoding and GPU warm-up.
-// Only a click opens a popup. The loading and entry screens share one SDK.
-let setup=null,choice=null;
+// Warm only the SDK and public config; the entry screen owns the account chooser.
+let setup=null;
 export function primeGoogleLogin(cfg){
  if(!cfg?.backendUrl||cfg.preview)return null;
  if(setup)return setup;
@@ -68,25 +68,7 @@ export function primeGoogleLogin(cfg){
   hint.rel='preconnect';hint.href='https://'+config.authDomain;
   document.head.append(hint);
   await prepareFirebase(config);
-  const button=document.getElementById('loading-google'),status=document.getElementById('loading-google-status');
-  if(!button||document.body.classList.contains('ready'))return config;
-  button.hidden=false;
-  button.onclick=()=>{
-   if(choice||document.body.classList.contains('ready'))return;
-   const attempt=choice=signInWithGoogle();
-   status.hidden=false;status.textContent='正在開啟 Google 帳號選擇視窗…';
-   attempt.then(()=>{
-    button.hidden=true;status.textContent='已選擇帳號，遊戲載入中…';
-   },()=>{
-    if(choice===attempt)choice=null;
-    status.textContent='尚未登入，請重試並允許彈出視窗。';
-   });
-  };
   return config;
  })().catch(()=>{setup=null;return null;});
  return setup;
-}
-export function takeGoogleChoice(){
- const result=choice;choice=null;
- return result;
 }
