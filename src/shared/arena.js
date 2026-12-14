@@ -79,7 +79,7 @@ export function stuffHeight(s){
 // The 15 cm slab is centred 34 cm below the trim. Keep the landing band
 // narrower than the controller's 5 cm descending crossing tolerance.
 const originalKit={width:5,depth:4,height:3.8,floors:2};
-function walkableHouse(s){
+export function walkableHouse(s){
  return s.gmHouse?s.house:seededHouse(s)?stuffPlan(s.seed):s.stuff&&s.kind==='house'?originalKit:null;
 }
 export function houseTop(s){

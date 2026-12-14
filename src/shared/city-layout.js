@@ -401,7 +401,7 @@ export function cityWallPoint(lot,wall,u,v,outset=0){
  else if(wall==='right'){x=floor.shift+floor.w/2;z=floor.setback+(.5-u)*floor.d;nx=1;}
  else {x=floor.shift-floor.w/2;z=floor.setback+(u-.5)*floor.d;nx=-1;}
  const c=Math.cos(lot.yaw),s=Math.sin(lot.yaw);
- return [lot.x+c*(x+nx*outset)+s*(z+nz*outset),y,
+ return [lot.x+c*(x+nx*outset)+s*(z+nz*outset),y+(lot.y??0),
   lot.z-s*(x+nx*outset)+c*(z+nz*outset)];
 }
 // Returns ONLY a visible wall face (never roof or an invisible interior plane).
@@ -731,7 +731,14 @@ export function citySignArtOptions(lot,variant){
 }
 
 export function signPaintWall(wall){return typeof wall==='string'&&(/^sign(?:-(?:blade|roof|flat)-[0-9]+)?:[+-]$/.test(wall)||/^sign-roof-[0-9]+:[LR]$/.test(wall));}
-export function structurePaintLot(s){return {id:s.id,x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,structure:s};}
+export function structurePaintLot(s,plan){
+ const lot={id:s.id,x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,structure:s};
+ if(!plan)return lot;
+ // One continuous UV chart per side. Validate reach against the current
+ // envelope, including any floors supporting this house.
+ const scale=cityRoofHeightAtHp(plan,s.hp,s.maxHp||220)/(plan.height+.13);
+ return {...lot,width:plan.width,depth:plan.depth,height:plan.height*scale,floors:1};
+}
 function paintSigns(lot){return lot.structure?structureSignSpecs(lot.structure):[cityShopSignSpec(lot),...citySignSpecs(lot)].filter(Boolean);}
 function paintDescriptor(lot,wall,sign,signs){
  const [id,face]=wall.split(':');if(!sign||sign.id!==id)return null;
@@ -786,7 +793,7 @@ export function signPaintHit(lot,origin,direction,range,damage={},roofRange=rang
  return best;
 }
 export function structureSignPaintHit(structures,origin,direction,range=18,roofRange=range){
- let best=null;for(const structure of structures||[]){if(structure.kind!=='house'||structure.hp<=0)continue;const hit=signPaintHit(structurePaintLot(structure),origin,direction,Math.min(range,best?.distance??range),{},Math.min(roofRange,best?.distance??roofRange));if(hit)best=hit;}return best;
+ let best=null;for(const structure of structures||[]){if(structure.kind!=='house'||structure.stuff||structure.hp<=0)continue;const hit=signPaintHit(structurePaintLot(structure),origin,direction,Math.min(range,best?.distance??range),{},Math.min(roofRange,best?.distance??roofRange));if(hit)best=hit;}return best;
 }
 
 export function rooftopSignMode(seed){return (seed>>>0)%5;}

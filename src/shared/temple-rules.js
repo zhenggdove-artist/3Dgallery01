@@ -1,7 +1,7 @@
 import {recordRuin} from './ruin-record.js';
 import {validControlLayout,CONTROL_DEVICES} from './control-layout.js';
 import {normalizeEntrySettings} from './entry-settings.js';
-import {validateGmHouse,gmHouseBlocked,houseBuildY,seededHouse,stuffPlan,stuffHeight,validHouseSeed} from './arena.js';
+import {validateGmHouse,gmHouseBlocked,houseBuildY,walkableHouse,seededHouse,stuffPlan,stuffHeight,validHouseSeed} from './arena.js';
 import {isDelisted,reclaimDelisted,retireShopItem,relistShopItem,removeShopAsset} from './shop-retirement.js';
 import {validateDiscPaint} from './disc-paint.js';
 import {applySpacePaint,SPACE_PAINT_ACTIONS,canSpacePaint} from './space-paint.js';
@@ -685,8 +685,10 @@ export function applyAction(world,actor,body,context={}){
    if(actor.role!=='fighter')return {error:'Spectators cannot paint'};
    if(profile.hp<=0||profile.deadUntil>now)return {error:'Cannot paint while defeated'};
    const bodyStroke=body.stroke||{};
-   const signSurface=signPaintWall(bodyStroke.wall),structure=signSurface?(world.structures||[]).find(s=>s.id===bodyStroke.lotId&&s.kind==='house'):null;
-   const lot=structure?structurePaintLot(structure):CITY_LOTS.find(item=>item.id===bodyStroke.lotId);
+   const signSurface=signPaintWall(bodyStroke.wall);
+   const street=CITY_LOTS.find(item=>item.id===bodyStroke.lotId);
+   const structure=!street&&(world.structures||[]).find(s=>s.id===bodyStroke.lotId&&s.kind==='house'&&s.hp>0&&(signSurface||s.stuff));
+   const lot=street||(structure&&structurePaintLot(structure,signSurface?null:walkableHouse(structure)));
    if(!lot||(!signSurface&&!CITY_PAINT_WALLS.includes(bodyStroke.wall)))return {error:'Invalid building wall'};
    if(signSurface&&!signPaintAvailable(lot,bodyStroke.wall,world.cityDamage||{}))return {error:'Sign is missing or detached'};
    if(cityStage(world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)===3)
@@ -1633,6 +1635,13 @@ function setStructureHealth(world,s,hp){
 // Retired shells are scenery. They have no HP, owner slot, collider or tick.
 function retireStructure(world,s){
  world.structures.splice(world.structures.indexOf(s),1);
+ if(world.wallPaint?.[s.id]){
+  // Combat snapshots share an immutable archive. Copy only its outer map
+  // when a painted structure permanently leaves the world.
+  world.wallPaint={...world.wallPaint};
+  delete world.wallPaint[s.id];
+  world.wallPaintRevision=(world.wallPaintRevision||0)+1;
+ }
  if(s.kind==='house')settleHomes(world);
  if(!s.stuff||s.kind!=='house'||s.hp>0)return;
  recordRuin(world,s);

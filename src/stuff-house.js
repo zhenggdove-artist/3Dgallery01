@@ -208,6 +208,7 @@ export function poseHome(lot,tier){
   mesh.setMatrixAt(i,deform(m,d.parts[i]));
  }
  lot.visible=tier;
+ if(lot.paintWalls)for(const pose of lot.paintWalls)pose();
  markMergedUpdateRange(mesh.instanceMatrix,lot.first*16,(lot.end-lot.first)*16);
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {homeWallGeometry} from './house-wall.js';
 import {farMesh,updateResidency} from './render-residency.js';
 import {paintOwnerStrokes} from './paint-composite.js';
 import {DecalPaintRaster} from './paint-texture-source.js';
@@ -64,23 +65,37 @@ export class CityWallPaint{
  constructor(root,city){
   this.root=root;this.city=city;this.surfaces=new Map();this.revision=-1;this.archive={};this.structures=[];
  }
+ bindHomes(homes){
+  if(homes===this.homes)return;
+  this.homes=homes;
+  for(const [key,slot] of this.surfaces){
+   if(!slot.lot.playerHome)continue;
+   const next=homes?.get(slot.lot.id);
+   if(!next){this.disposeSlot(slot);this.surfaces.delete(key);continue;}
+   slot.lot=next;
+   slot.mesh.geometry.userData.bindHome(next);
+  }
+ }
  key(lotId,wall){return lotId+'/'+wall;}
  slot(lotId,wall){
   const key=this.key(lotId,wall);if(this.surfaces.has(key))return this.surfaces.get(key);
   const structure=signPaintWall(wall)?this.structures.find(x=>x.id===lotId&&x.kind==='house'):null;
-  const lot=structure?structurePaintLot(structure):CITY_LOTS.find(x=>x.id===lotId);
+  const home=WALLS.includes(wall)&&this.homes?.get(lotId);
+  if(home&&!(home.hp>0))return null;
+  const lot=home||(structure?structurePaintLot(structure):CITY_LOTS.find(x=>x.id===lotId));
   if(!lot||(!WALLS.includes(wall)&&!signPaintDescriptor(lot,wall)))return null;
-  const geometry=paintGeometry(lot,wall);if(!geometry)return null;
+  const geometry=home?homeWallGeometry(home,wall):paintGeometry(lot,wall);if(!geometry)return null;
   const raster=new DecalPaintRaster(THREE,SIZE,2),texture=raster.texture;
-  const original=geometry.attributes.position.array.slice();
+  const original=home?null:geometry.attributes.position.array.slice();
   const material=new THREE.MeshBasicMaterial({
-   map:texture,visible:false,transparent:true,depthWrite:false,side:THREE.DoubleSide,
+   map:texture,visible:false,transparent:true,depthWrite:false,side:home?THREE.FrontSide:THREE.DoubleSide,
    polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3
   });
   const mesh=new THREE.Mesh(geometry,material);mesh.name='Wall-painted '+key;
   mesh.renderOrder=1;this.root.add(mesh);
   const slot={lot,wall,mesh,raster,original,strokes:[],stamp:'',preview:null,pending:[]};
   this.surfaces.set(key,slot);
+  if(home)return slot;
   const tier=this.city.renderedTiers?.get(lot.index)??this.city.damage[lot.id]?.tier??0;
   if(!lot.structure&&tier>0)this.deform(slot,tier);
   this.updateSignVisibility(slot);
@@ -141,6 +156,7 @@ export class CityWallPaint{
    }
   }
   for(const [key,slot] of this.surfaces)if(!seen.has(key)){
+   if(slot.lot?.playerHome&&slot.lot.hp===0)continue; // retire with the last live panels
    if(slot.preview||slot.pending.length){slot.strokes=[];slot.stamp='';slot.raster.invalidate();continue;}
    this.disposeSlot(slot);this.surfaces.delete(key);
   }
@@ -155,11 +171,12 @@ export class CityWallPaint{
   }
  }
  disposeSlot(slot){
+  slot.mesh.geometry.userData.bindHome?.(null);
   slot.mesh.removeFromParent();slot.mesh.geometry.dispose();
   slot.mesh.material.dispose();slot.raster.release();
  }
  deform(slot,tier=10,shakeX=0,shakeZ=0){
-  const lot=slot.lot,attr=slot.mesh.geometry.attributes.position,arr=attr.array;if(lot.structure)return;this.updateSignVisibility(slot);
+  const lot=slot.lot,attr=slot.mesh.geometry.attributes.position,arr=attr.array;if(lot.structure||lot.playerHome)return;this.updateSignVisibility(slot);
   const original=slot.original;
   for(let i=0;i<arr.length;i+=3){
    const p=cityCollapsePosition(lot,original[i],original[i+1],original[i+2],tier);
@@ -175,6 +192,7 @@ export class CityWallPaint{
  }
  resetBuildings(){
   for(const slot of this.surfaces.values()){
+   if(slot.lot.playerHome)continue;
    const attr=slot.mesh.geometry.attributes.position;
    attr.array.set(slot.original);attr.needsUpdate=true;
    slot.mesh.geometry.computeBoundingSphere();this.updateSignVisibility(slot);

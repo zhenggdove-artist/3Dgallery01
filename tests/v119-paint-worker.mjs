@@ -15,7 +15,7 @@ const seed=JSON.stringify(legacy),drops=PLAYER_SPAWNS.map((position,i)=>({id:'fi
 const bundle=await build({entryPoints:[entry],bundle:true,write:false,format:'esm',target:'es2022',external:['cloudflare:workers'],logLevel:'error',plugins:[{name:'isolated-paint-fixture',setup(b){b.onLoad({filter:/[/\\]worker\.js$/},args=>{
  const original=readFileSync(args.path,'utf8'),anchor='JSON.stringify(createInitialWorld())';
  assert.equal(original.split(anchor).length,2);
- return {contents:original.replace(anchor,'JSON.stringify({...createInitialWorld(),spacePaint:'+seed+',spacePaintRevision:1,groundDrops:'+JSON.stringify(drops)+'})'),loader:'js',resolveDir:dirname(args.path)};
+ return {contents:original.replace(anchor,'JSON.stringify({...createInitialWorld(),structures:[{id:"fixture-player-home",kind:"house",seed:404,stuff:true,hp:220,maxHp:220,position:[9,4,1],rotation:.72}],spacePaint:'+seed+',spacePaintRevision:1,groundDrops:'+JSON.stringify(drops)+'})'),loader:'js',resolveDir:dirname(args.path)};
 });}}]});
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'v119-paint-fixture',modules:[{type:'ESModule',path:'worker.mjs',contents:bundle.outputFiles[0].text}],compatibilityDate:'2026-10-13',bindings:{TEMPLE_ADMIN_KEY:'local-fixture-only'},durableObjects:{TEMPLE_ROOM:{className:'TempleRoom',useSQLite:true}}}],host:'127.0.0.1',port:0}));
 let socket;
@@ -37,6 +37,15 @@ try{
  await until(()=>messages.find(m=>m.type==='state-ack'&&m.data.seq===1));
  const stroke={id:'fixture-new-stroke',color:'#abcdef',size:.4,thickness:.34,normal:[0,0,1],points:[[1,10,3],[2,10,3],[3,10,3]]};
  const act=(action,data)=>call('/api/action',{action,requestId:crypto.randomUUID(),paintDeltaV118:true,...data},join.token);
+ const home={lotId:'fixture-player-home',wall:'front',tool:'brush',points:[[.35,.78],[.51,.68]],color:'#11cc77',size:.15};
+ const mural=await act('paint-building',{stroke:home});
+ assert.ok(mural.paintStroke?.id);
+ await until(()=>world.wallPaint?.[home.lotId]?.front?.[0]?.id===mural.paintStroke.id);
+ await act('paint-building',{stroke:{...home,tool:'eraser'}});
+ await until(()=>world.wallPaint[home.lotId].front.length===2);
+ const stored=(await call('/api/world',undefined,join.token)).world.wallPaint[home.lotId].front;
+ assert.equal(stored[0].id,mural.paintStroke.id);assert.equal(stored[1].eraseOwn,true);
+ console.log('Player house paint and erasure verified through Worker POST, WebSocket patch and fresh world read.');
  const added=await act('gm-paint-3d',{stroke});assert.equal(added.spacePaintStroke.ownerKey,join.self.key);assert.ok(Number.isFinite(added.worldRevision));
  await until(()=>world?.spacePaint?.length===301);assert.equal(delta.add.length,1);assert.equal(delta.add[0].id,stroke.id);
  const saved=(await call('/api/world',undefined,join.token)).world.spacePaint;assert.deepEqual(saved.slice(0,300),legacy);assert.equal(saved[300].id,stroke.id);

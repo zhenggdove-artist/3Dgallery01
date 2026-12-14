@@ -1000,3 +1000,10 @@ no heart drops, and a monster remaining inside the newly protected art area.
 - Mobile decoders detach when out of playback and audio range, retaining their last native frame, original source lease, media element and clock. Wake reuses that element, with muted playback recovery and stale-frame handling. Failed video installation can retry once even without a new room snapshot.
 - SET saves a local 30/60 FPS render limit. Default 60. Controls, simulation, network and visual quality stay independent of the render limit.
 - Chromium, full 54-work preview fixture, two rounds of all ten videos. Verified every texture advanced on each visit and saw no context loss, render fault or failed artwork. Local Windows Playwright WebKit could not play even a control MP4 blob and gave black canvas reads for HTTP. Added a real MP4 pixel-change check to the existing browser regression. Device-level jetsam data for the reported crash was not available.
+
+### V378 R526 • Player-built house graffiti
+
+- Connect Stuff houses to the original 2D wall brush, owner-only eraser, authenticated paint-building action and wallPaint archive. Use the existing house ID and four wall names, including rotated and stacked houses and older kits.
+- Pick the live box faces and project the original wall UVs across recessed windows, shutters and posts. Only painted sides allocate a decal. Reuse its raster and geometry through batch replacement and move its vertices with the existing support and collapse poses.
+- Release retired house entries using copy-on-write for the immutable combat snapshot. Keep the compact ruin format and all unrelated artwork intact.
+- Local checks passed for 52 focused tests and the isolated Worker HTTP, WebSocket and world readback regression. Chromium WebGL at 812 × 375 rendered two touch strokes plus a mouse stroke on a stacked shopfront with byte-identical PNG replay, then side-wall paint and partial collapse. The isolated scene used local rules without login services. No physical iPhone run.
