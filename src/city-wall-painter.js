@@ -1,3 +1,4 @@
+import {pickHomeWall} from './house-wall.js';
 import * as THREE from 'three';
 import {SpacePainter} from './space-painter.js';
 import {cityPaintHit,structureSignPaintHit,ROOF_PAINT_RAY_RANGE,isRooftopPaintWall,paintPointInReach,CITY_PAINT_DECAL_OUTSET} from './shared/city-layout.js';
@@ -161,7 +162,11 @@ export class CityWallPainter{
    this.camera.updateMatrixWorld(true);const origin=new THREE.Vector3().setFromMatrixPosition(this.camera.matrixWorld);
    ray={origin:origin.toArray(),direction:new THREE.Vector3(x,y,.5).unproject(this.camera).sub(origin).normalize().toArray()};}
   const {origin,direction}=ray;
-  const cityWall=cityPaintHit(origin,direction,18,this.arena.world?.cityDamage||{},ROOF_PAINT_RAY_RANGE,CITY_PAINT_DECAL_OUTSET),builtSign=structureSignPaintHit(this.arena.world?.structures,origin,direction,18,ROOF_PAINT_RAY_RANGE),hit=builtSign&&(!cityWall||builtSign.distance<cityWall.distance)?builtSign:cityWall,disc=this.arena.displayPlatforms?.paint.pick(origin,direction);const player=this.controller()?.root?.position;
+  const cityWall=cityPaintHit(origin,direction,18,this.arena.world?.cityDamage||{},ROOF_PAINT_RAY_RANGE,CITY_PAINT_DECAL_OUTSET);
+  const builtSign=structureSignPaintHit(this.arena.world?.structures,origin,direction,18,ROOF_PAINT_RAY_RANGE);
+  const nearest=builtSign&&(!cityWall||builtSign.distance<cityWall.distance)?builtSign:cityWall;
+  const hit=pickHomeWall(this.arena.stuffMesh?.userData.homes,origin,direction,Math.min(18,nearest?.distance??18))||nearest;
+  const disc=this.arena.displayPlatforms?.paint.pick(origin,direction),player=this.controller()?.root?.position;
   const wall=hit&&isRooftopPaintWall(hit.wall)&&!paintPointInReach(player?.toArray(),hit.position,hit.wall)?null:hit;
   const near=disc&&player&&disc.point.distanceTo(player.clone().add(new THREE.Vector3(0,1.4,0)))<=19;
   const existing=near&&(!wall||disc.distance<(wall.distance??Infinity))?disc:wall;
