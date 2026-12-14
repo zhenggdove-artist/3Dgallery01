@@ -55,43 +55,24 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
  const {width:w,depth:d,height:h,layout,variant,floors}=plan;
  const [wall,edge,awning]=finishes[variant],steel='#545f62',dark='#303638';
  const parts=[],front=d/2,side=w/2-.14,level=(h-.32)/floors;
- const add=(x,y,z,a,b,c,t,loss=2,slot=-1,yaw=0,tilt=0)=>parts.push({x,y,z,w:a,h:b,d:c,c:t,loss,slot,yaw,tilt});
- const slab=(y,t,loss)=>add(0,y,0,w,.15,d,t,loss);
- slab(.08,edge);
- if(s.ruin){
-  // Freeze only the surviving pieces. No physics, no collision, no timer.
-  const form=s.form,dir=(s.seed+s.ordinal)%3===0?1:-1;
-  const post=(x,z,height)=>add(x,height/2,z,.23,height,.23,edge);
-  if(form===1){
-   const top=Math.min(h-.35,2*level);
-   for(const x of [-side,side])for(const z of [front-.24,-front+.24])post(x,z,top);
-   for(const z of [front-.24,-front+.24])add(0,top,z,w,.21,.24,wall);
-   add(-side,top,0,.24,.2,d,edge);
-   add(side,.45,0,.18,.9,d*.74,dark);
-  }else if(form===2){
-   const top=Math.min(h-.3,level*1.4);
-   add(-dir*side,top/2,0,.2,top,d-.1,wall);
-   add(0,top*.36,-front+.16,w-.3,top*.72,.22,edge);
-   add(0,.36+w*.15,0,w*.96,.21,d*.84,wall,2,-1,0,-dir*.31);
-   post(dir*side,front-.21,.64);
-  }else if(form===3){
-   add(0,level*.45,-front+.12,w-.09,level*.9,.19,wall);
-   post(side,front-.23,level*.62);post(-side,front-.23,level*.93);
-   add(-side*.46,.47,0,w*.45,.83,d*.72,edge);
-   add(0,.48,front-.36,w*.78,.16,.25,dark,2,-1,0,-.13);
-  }
-  for(let j=0;j<3;j++){
-   const v=(((s.seed^Math.imul(s.ordinal+1,2654435761))>>>(j*4))&15)/15;
-   add((j-1)*w*.28,.21+v*.09,(v-.5)*d*.65,w*(.11+.08*v),.14+.11*v,.45,j===1?edge:wall,2,-1,v*2,.18-v*.36);
-  }
-  return parts;
- }
+ // Masks select existing supports only. GGR1 replays this same kit without
+ // allocating any of the windows, trims or shop fittings.
+ const add=(x,y,z,a,b,c,t,loss=2,slot=-1,yaw=0,keep=0)=>{
+  if(!s.ruin||keep&(1<<s.form))parts.push({x,y,z,w:a,h:b,d:c,c:t,loss,slot,yaw,keep});
+ };
+ const slab=(y,t,loss,keep)=>add(0,y,0,w,.15,d,t,loss,-1,0,keep);
+ slab(.08,edge,2,15);
  const rise=h-.4;
- add(0,rise/2,-front+.11,w-.1,rise,.2,wall);
+ add(0,rise/2,-front+.11,w-.1,rise,.2,wall,2,-1,0,15);
  for(const dir of [-1,1]){
-  add(side*dir,rise/2,-.32,.21,rise,d-.68,wall,dir===1?.79:2);
-  add(side*dir,rise/2,front-.23,.26,rise,.38,edge,dir===1?.69:2);
+  add(side*dir,rise/2,-.32,.21,rise,d-.68,wall,dir===1?.79:2,-1,0,dir<0?5:10);
+  add(side*dir,rise/2,front-.23,.26,rise,.38,edge,dir===1?.69:2,-1,0,dir<0?7:10);
   add(dir*(w/2-.03),level*.56,-.46,d*.35,level*.46,.055,'#bbcdcb',.47,1,dir*Math.PI/2);
+ }
+ if(s.ruin){
+  if(floors>1)slab(level,edge,.82,13);
+  slab(h-.34,wall,2,15);
+  return parts;
  }
  const span=w-.56;
  // Wide roller shutter with side entry, centred entry with two shop windows,
@@ -109,7 +90,7 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
  add(0,level*.94,front-.4,span,.17,.7,layout===1?steel:awning,.19);
  for(let floor=1;floor<floors;floor++){
   const y=level*floor,balcony=layout===2||floor%2===layout;
-  slab(y,edge,.82);
+  slab(y,edge,.82,floor===1?13:0);
   const z=front-(balcony?.72:.28);
   add(0,y+level*.21,z,span,level*.37,.22,wall,.62);
   for(const dir of [-1,1])add(dir*span*.25,y+level*.66,z,span*.48,level*.52,.14,variant===2?'#ffe1ae':'#cfdee1',dir<0?.12:.35,dir<0?1:0);
@@ -119,7 +100,7 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
    add(0,y+.66,front-.16,span,.07,.11,steel,.16);
   }else add(0,y+level*.41,front-.19,span,.115,.38,edge,.29);
  }
- slab(h-.34,wall);
+ slab(h-.34,wall,2,15);
  if(layout===0)add(0,h-.14,front-.16,w-.1,.26,.23,edge,.73);
  else{
   const x=(layout===1?1:-1)*w*.19;
@@ -143,7 +124,7 @@ export function stuffBatch(list,hash,ghost=null){
   if(!ghost&&s.kind==='house'){
    const plan=seededHouse(s)?stuffPlan(s.seed):{width:5,depth:4,height:3.8,floors:2};
    homes.set(s.id,{...plan,index:s.seed??hash(s.id),id:s.id,playerHome:true,
-    x:s.position[0],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length});
+    x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length});
   }
   for(const p of kit){parts.push(p);records.push(s);}
  }
@@ -161,29 +142,70 @@ export function stuffBatch(list,hash,ghost=null){
 
 // Sample the real city roof at four corners. A single affine transform per
 // existing panel approximates the continuous vertex deformation of a street lot.
-export function poseHome(lot,tier){
- const mesh=lot.mesh,d=mesh.userData,c=Math.cos(lot.yaw),s=Math.sin(lot.yaw);
+export function homeDeformation(lot,tier){
+ const c=Math.cos(lot.yaw),s=Math.sin(lot.yaw);
  const w=lot.width/2,h=lot.height+.13,z=lot.depth/2;
  function roof(x,y){
   return Math.max(.15,cityCollapsePosition(lot,lot.x+c*x+s*y,h,lot.z-s*x+c*y,tier,true)[1]);
  }
  const a=roof(-w,-z),b=roof(w,-z),e=roof(-w,z),f=roof(w,z);
  const tiltX=(b+f-a-e)/(4*w),tiltZ=(e+f-a-b)/(4*z);
- for(let i=lot.first;i<lot.end;i++){
-  const p=d.parts[i],m=d.baseMatrices[i].copy(d.pristineMatrices[i]),v=m.elements;
-  if(tier>=10||tier>=Math.max(1,Math.round(p.loss*10))){
+ const form=lot.form??((lot.index+(lot.ordinal??0))%4);
+ // The street centre survives higher than its four cut corners. Sample it
+ // too, so an intact post never has to grow back on the final step.
+ const centre=roof(0,0),end=Math.max(0,tier-9),level=lot.height/lot.floors;
+ const shift=((lot.index>>>2)%7)*.025;
+ return (m,p)=>{
+  const v=m.elements,keep=p.keep&(1<<form);
+  if((tier>=10&&!keep)||(!p.keep&&tier>=Math.max(1,Math.round(p.loss*10)))){
    m.makeScale(0,0,0);
   }else if(tier>0&&p.y>.1){
    const u=p.x/(2*w)+.5,t=p.z/(2*z)+.5;
-   const k=((1-t)*(a+(b-a)*u)+t*(e+(f-e)*u))/h;
+   // Match the flat walking surface at every live tier.
+   const rooftop=p.y>lot.height-.5&&p.d>lot.depth*.9;
+   const k=rooftop?centre/h:(.72*centre+.28*((1-t)*(a+(b-a)*u)+t*(e+(f-e)*u)))/h;
    v[13]=Math.max(.08,p.y*k);v[5]*=k;
-   // Tilt slabs and rails to follow the broken supports. Keep posts upright.
-   if(p.h<.55){
+   if(p.h<.55&&!rooftop){
     v[1]=(tiltX*(c*v[0]-s*v[2])+tiltZ*(s*v[0]+c*v[2]))*p.y/h;
     v[9]=(tiltX*(c*v[8]-s*v[10])+tiltZ*(s*v[8]+c*v[10]))*p.y/h;
    }
+   if(end&&p.keep){
+    // Fold and shorten the very same panels. One variant keeps a header
+    // on two columns, two lean against opposite walls, one lies flat.
+    const deck=p.h<.55,top=deck&&p.y>lot.height-.5,back=p.z<-z*.7;
+    const frame=form===1,flat=form===0,dir=form===2?-1:1;
+    const height=flat?.38:Math.min(centre*.89,level*(frame?.78:form===2?.57:.42));
+    let sx=1,sz=1,dx=0,dz=0;
+    if(deck){
+     const beam=frame&&top,drop=top?height-.18:.18;
+     sx=beam?1:top?.68+shift:.55;sz=beam?.10:top?.74:.42;
+     dx=beam?0:dir*w*(top?1-sx:-.34);
+     dz=beam?z-.23:top?-.12:z*.45;
+     v[13]+=end*((beam?height:drop*.5+.2)-v[13]);
+     v[5]+=end*(.14-v[5]);
+     v[1]+=end*((beam?-.07:top?dir*drop:-dir*.14)-v[1]);
+     v[9]+=end*((beam?0:top?-.08:.08)-v[9]);
+    }else{
+     const post=p.z>0;
+     const rise=!keep?.04:flat?(back?.31:.26+shift):frame?(post?height-(p.x>0?.04:0):.38):height*(post?.61:back?.85:1);
+     if(back){sx=flat?.38:frame?.59:.78;dx=dir*w*(1-sx);}
+     else if(!post){sz=flat?.44:frame?.22:.69;dz=-(1-sz)*p.d*.5;}
+     v[5]+=end*(rise-v[5]);v[13]=v[5]*.5;
+    }
+    v[0]*=1+end*(sx-1);v[2]*=1+end*(sx-1);
+    v[8]*=1+end*(sz-1);v[10]*=1+end*(sz-1);
+    v[12]+=end*(dx*c+dz*s);v[14]+=end*(dz*c-dx*s);
+   }
+   v[13]+=lot.y||0;
   }
-  mesh.setMatrixAt(i,m);
+  return m;
+ };
+}
+export function poseHome(lot,tier){
+ const mesh=lot.mesh,d=mesh.userData,deform=homeDeformation(lot,tier);
+ for(let i=lot.first;i<lot.end;i++){
+  const m=d.baseMatrices[i].copy(d.pristineMatrices[i]);
+  mesh.setMatrixAt(i,deform(m,d.parts[i]));
  }
  lot.visible=tier;
  markMergedUpdateRange(mesh.instanceMatrix,lot.first*16,(lot.end-lot.first)*16);
@@ -194,13 +216,18 @@ export function poseHome(lot,tier){
 export function syncHomeTiers(mesh,city){
  for(const lot of mesh.userData.homes.values()){
   const s=mesh.userData.records[lot.first],tier=cityDamageTier(s.hp,s.maxHp||220);
-  lot.mesh=mesh;
+  lot.mesh=mesh;lot.ordinal=s.ruinOrdinal??lot.ordinal;
   const active=city?.collapseAnimations?.get(lot.id);
-  if(active){lot.visible=active.home.visible;active.home=lot;}
-  if(lot.tier===tier&&lot.hp===s.hp)continue;
+  if(active){lot.visible=active.home.visible;lot.ordinal=active.home.ordinal??lot.ordinal;active.home=lot;}
+  const dy=s.position[1]-lot.y;
+  if(!dy&&lot.tier===tier&&lot.hp===s.hp)continue;
+  if(dy){
+   lot.y=s.position[1];
+   for(let i=lot.first;i<lot.end;i++)mesh.userData.pristineMatrices[i].elements[13]+=dy;
+  }
   lot.hp=s.hp;
   if(lot.tier!=null&&tier>lot.tier&&city?.beginCollapse)city.beginCollapse(lot,lot.tier,tier);
-  if(tier>0||lot.tier>0)poseHome(lot,city?.collapseAnimations?.has(lot.id)?lot.visible??lot.tier:tier);
+  if(dy||tier>0||lot.tier>0)poseHome(lot,city?.collapseAnimations?.has(lot.id)?lot.visible??lot.tier:tier);
   lot.tier=tier;
  }
 }

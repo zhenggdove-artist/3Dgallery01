@@ -1,4 +1,4 @@
-import {cityRoofHeightAtHp} from './city-layout.js';
+import {cityRoofHeightAtHp,cityGroundHeight} from './city-layout.js';
 import {ART_DISPLAY_DISCS} from './artwork-discs.js';
 export const ARENA_RADIUS = 244; // Playable outer edge encloses the doubled-surface-area ruined district.
 // Covers every fighter spawn as well as the central writing plant.
@@ -75,14 +75,47 @@ export function stuffHeight(s){
  const plan=stuffPlan(s.seed);
  return s.hp==null||s.hp>=(s.maxHp||220)?plan.height:cityRoofHeightAtHp(plan,s.hp,s.maxHp||220)-.13;
 }
+// Feet, side collision and the next foundation use the same slab surface.
+// The 15 cm slab is centred 34 cm below the trim. Keep the landing band
+// narrower than the controller's 5 cm descending crossing tolerance.
+const originalKit={width:5,depth:4,height:3.8,floors:2};
+function walkableHouse(s){
+ return s.gmHouse?s.house:seededHouse(s)?stuffPlan(s.seed):s.stuff&&s.kind==='house'?originalKit:null;
+}
+export function houseTop(s){
+ if(s.gmHouse)return s.position[1]+s.house.height+.14;
+ if(!seededHouse(s))return s.position[1]+3.55*cityRoofHeightAtHp(originalKit,s.hp??220,s.maxHp||220)/3.93;
+ const h=stuffPlan(s.seed).height;
+ return s.position[1]+(h-.265)*(stuffHeight(s)+.13)/(h+.13);
+}
+export function houseFloor(structures,x,z,y,margin=.22,stop=null){
+ let floor=0;
+ for(const s of structures||[]){
+  if(s===stop)break;
+  if(s.kind!=='house'||s.hp<=0||(!s.gmHouse&&!s.stuff))continue;
+  const dx=x-s.position[0],dz=z-s.position[2];
+  if(!s.gmHouse&&(Math.abs(dx)>4.1||Math.abs(dz)>4.1))continue;
+  const home=walkableHouse(s),c=Math.cos(s.rotation||0),q=Math.sin(s.rotation||0);
+  if(Math.abs(dx*c-dz*q)>=home.width/2+margin||Math.abs(dx*q+dz*c)>=home.depth/2+margin)continue;
+  const top=houseTop(s);
+  if(y>=top-.04&&top>floor)floor=top;
+ }
+ return floor;
+}
+// A build snaps only when its centre is on a real roof. The server computes
+// this again on commit. Existing ground builds keep their saved elevation.
+export function houseBuildY(world,x,z,stop=null){
+ const deck=houseFloor(world.structures,x,z,64,0,stop);
+ return Math.round(100*Math.max(deck,cityGroundHeight(x,z,64,world.cityDamage||{})))/100;
+}
 export function gmHouseBlocked(structures,x,z,y,margin=.22,fromX,fromZ){
  for(const s of structures||[]){
-  const home=s.gmHouse?s.house:seededHouse(s)?stuffPlan(s.seed):null;
+  const home=walkableHouse(s);
   if(!home||s.hp<=0||y<s.position[1]-.2||y>=s.position[1]+home.height+.14)continue;
   const dx=x-s.position[0],dz=z-s.position[2],c=Math.cos(s.rotation||0),q=Math.sin(s.rotation||0);
   if(Math.abs(dx*c-dz*q)>=home.width/2+margin||Math.abs(dx*q+dz*c)>=home.depth/2+margin)continue;
+  if(y>=houseTop(s)-.04)continue;
   if(!s.gmHouse){
-   if(y>=s.position[1]+stuffHeight(s)+.14)continue;
    // A new house can surround an occupant. Let them exit that same house.
    if(fromX!=null){
     const a=fromX-s.position[0],b=fromZ-s.position[2];

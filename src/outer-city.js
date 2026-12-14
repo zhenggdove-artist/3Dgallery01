@@ -1005,7 +1005,7 @@ export class OuterCity{
  emitCollapseStep(lot,tier,event){
   if(lot.playerHome){
    // The pooled street emitters already own all the required fragments.
-   const point=[lot.x,Math.max(.35,lot.height*(1-cityCollapseProgress(tier))*.7),lot.z];
+   const point=[lot.x,(lot.y||0)+Math.max(.35,lot.height*(1-cityCollapseProgress(tier))*.7),lot.z];
    const seed=lot.index*131+tier*499;
    this.spawnPlume(point,seed);this.splinters?.burst(lot,tier,point,seed,this.mobile?4:7);
    return;
@@ -1198,7 +1198,10 @@ export class OuterCity{
     shakeZ=Math.cos(shake.age*87+index*.17)*shake.power*fade;
     if(shake.age>=.45)this.shakes.delete(index);
    }
-   if(lot.playerHome)poseHome(lot,visibleTier);
+   if(lot.playerHome){
+    poseHome(lot,visibleTier);
+    if(visibleTier===10)motion?.settled?.();
+   }
    else this.collapseLot(index,visibleTier,shakeX,shakeZ);
   }
   this.fireField?.update(time);

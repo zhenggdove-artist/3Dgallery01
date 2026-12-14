@@ -53,5 +53,5 @@ test('One street clock drives 10 tiers in place including the last blow without 
  assert.deepEqual(steps,[1,2,3,4,5,6,7,8,9,10]);assert.equal(city.collapseAnimations.size,0);
  assert.equal(a.stuffMesh,mesh);assert.equal(a.structureGroup.children.length,1);
  assert.equal(mesh.instanceMatrix.array.every(Number.isFinite),true);
- assert.equal(mesh.instanceMatrix.array[0],0);a.syncStructures();assert.equal(a.structureGroup.children.length,0);
+ assert.ok(mesh.instanceMatrix.array[0]>0,'footing stays visible through the final frame');a.syncStructures();assert.equal(a.structureGroup.children.length,0);
 });

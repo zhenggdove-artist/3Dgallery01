@@ -40,7 +40,7 @@ import {createPlantInsects} from './reletter/plant-insects.js';
 import artworkDelivery from '../artwork-delivery.json' with {type:'json'};
 import {ARTWORK_DISCS,discGroundHeight} from './shared/artwork-discs.js';
 import {samplePanBlastPosition} from './shared/pan-blast-flight.js';
-import {gmHouseBlocked,seededHouse,stuffPlan} from './shared/arena.js';
+import {houseFloor,gmHouseBlocked,seededHouse,stuffPlan} from './shared/arena.js';
 import {spacePaintMoveFraction,spacePaintFloor} from './shared/space-paint-collision.js';
 import {stuffBatch,syncHomeTiers} from './stuff-house.js';
 import {originalBuildSizes,buildGeometry,buildMaterial,facadeMaterial,facadeBox,createGmHouseMesh,disposeGmHouseMesh,retireUnusedBuildTextures,buildTextureCount} from './build-style.js';
@@ -59,7 +59,7 @@ export function localBuildBlocked(structures,x,z,y,fromX,fromZ){
  // Maximum authored half-width is 3m (bar); use the existing conservative
  // cell query, then the original strict axis and height checks unchanged.
  for(const s of nearbySnapshotRows(structures,x,z,BUILD_COLLISION_RADIUS)){
-  if(s.gmHouse||seededHouse(s))continue;
+  if(s.gmHouse||s.stuff&&s.kind==='house')continue;
   const dims=BUILD_COLLISION_DIMS[s.kind]||BUILD_COLLISION_FALLBACK;
   if(y<dims[1]&&Math.abs(x-s.position[0])<dims[0]/2+.35&&Math.abs(z-s.position[2])<dims[2]/2+.35)return true;
  }
@@ -318,7 +318,10 @@ export class TempleArena{
      if(event.ruined){
       this.outerCity?.fireField?.finalHome?.(event);
       const lot=this.stuffMesh?.userData.homes.get(event.id);
-      if(lot&&lot.tier<10)this.outerCity?.beginCollapse?.(lot,lot.tier,10,event);
+      if(lot&&lot.tier<10){
+       lot.ordinal=event.ruinOrdinal??this.lastRuinCount??0;
+       this.outerCity?.beginCollapse?.(lot,lot.tier,10,event);
+      }
      }
      return;
     }
@@ -662,10 +665,14 @@ export class TempleArena{
     const live=new Set(structures.map(s=>s.id));
     for(const lot of this.stuffMesh.userData.homes.values()){
      if(live.has(lot.id))continue;
-     if(ruinCount>this.lastRuinCount&&lot.tier<10)city.beginCollapse(lot,lot.tier,10);
-     if(city.collapseAnimations.get(lot.id)?.target===10){
+     if(ruinCount>this.lastRuinCount&&lot.tier<10){
+      lot.ordinal??=ruinCount-1;
+      city.beginCollapse(lot,lot.tier,10);
+     }
+     if(city.collapseAnimations.get(lot.id)?.target===10||
+        (this.ruins&&lot.ordinal!=null&&lot.ordinal>=this.ruins.count)){
       const s=this.stuffMesh.userData.records[lot.first];
-      structures.push(s.hp===0?s:{...s,hp:0});
+      structures.push(s.hp===0?s:{...s,hp:0,ruinOrdinal:lot.ordinal});
      }
     }
    }
@@ -673,8 +680,9 @@ export class TempleArena{
    // Geometry/placement identity is independent of HP. Previous code
    // disposed EVERY structure mesh/material and recreated its GL resources
    // after a single damage tick, forcing shader rebuilds and long GPU stalls.
-   const signature=JSON.stringify(structures.map(s=>[s.id,s.kind,s.surface,s.variant,s.stuff,s.seed,s.position,s.rotation,s.house])),
-   health=JSON.stringify(structures.map(s=>[s.id,s.hp,s.maxHp,s.signDamage]));
+   const signature=JSON.stringify(structures.map(s=>[s.id,s.kind,s.surface,s.variant,s.stuff,s.seed,s.position[0],seededHouse(s)?0:s.position[1],s.position[2],s.rotation,s.house])),
+   health=JSON.stringify(structures.map(s=>[s.id,s.hp,s.maxHp,s.signDamage,s.position[1]]));
+   if(health!==this.structureHealthSignature)this.groundMemo=null;
    if(health!==this.structureHealthSignature)this.outerCity?.fireField?.syncHomes?.(structures);
    const sameGeometry=signature===this.structureSignature;
    let onlyStuffChanged=false;
@@ -1072,18 +1080,18 @@ export class TempleArena{
     if(artwork)return remember(artwork);
     for(const row of nearbySnapshotRows(index.coins,position[0],position[2],4.4))if(world.coins?.[row.id]?.available)consider('coin',row.id,distance2d(position,row.position));
     for(const drop of nearbySnapshotRows(this.world.groundDrops,position[0],position[2],4.4))consider('drop',drop.id,distance2d(position,drop.position));
-    for(const structure of nearbySnapshotRows(this.world.structures,position[0],position[2],4.4))consider('structure',structure.id,distance2d(position,structure.position));
+    for(const structure of nearbySnapshotRows(this.world.structures,position[0],position[2],4.4))if(structure.kind!=='house')consider('structure',structure.id,distance2d(position,structure.position));
     for(const plant of nearbySnapshotRows(this.world.plants,position[0],position[2],4.4))consider('plant',plant.id,distance2d(position,plant.position));
     return remember(candidate);
   }
   groundHeight(x,z,y=0){
     // The preceding movement step already evaluated this exact support.
     // Reuse only identical coordinates and unchanged collision sources.
-    const discs=this.displayPlatforms?.discs,damage=this.world?.cityDamage||this.outerCity?.damage||EMPTY_CITY_DAMAGE,paint=this.world?.spacePaint,c=this.groundMemo;
-    if(c&&c.x===x&&c.z===z&&c.y===y&&c.discs===discs&&c.damage===damage&&c.paint===paint)return c.height;
+    const discs=this.displayPlatforms?.discs,damage=this.world?.cityDamage||this.outerCity?.damage||EMPTY_CITY_DAMAGE,paint=this.world?.spacePaint,structures=this.world?.structures,c=this.groundMemo;
+    if(c&&c.x===x&&c.z===z&&c.y===y&&c.discs===discs&&c.damage===damage&&c.paint===paint&&c.structures===structures)return c.height;
     const platforms=this.displayPlatforms?.ground(x,z,y)||0;
-    const city=cityGroundHeight(x,z,y,damage),height=Math.max(platforms,city,spacePaintFloor(paint,x,z,y));
-    const memo=this.groundMemo??={};memo.x=x;memo.z=z;memo.y=y;memo.discs=discs;memo.damage=damage;memo.paint=paint;memo.height=height;return height;
+    const city=cityGroundHeight(x,z,y,damage),height=Math.max(platforms,city,spacePaintFloor(paint,x,z,y),structures?.length?houseFloor(structures,x,z,y):0);
+    const memo=this.groundMemo??={};memo.x=x;memo.z=z;memo.y=y;memo.discs=discs;memo.damage=damage;memo.paint=paint;memo.structures=structures;memo.height=height;return height;
   }
   spacePaintClip(from,to){return spacePaintMoveFraction(this.world?.spacePaint,from,to);}
   blocked(x,z,y=0,fromX,fromZ){return cityBlocked(x,z,y,this.world?.cityDamage||this.outerCity?.damage||EMPTY_CITY_DAMAGE)||localBuildBlocked(this.world?.structures,x,z,y,fromX,fromZ);}

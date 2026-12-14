@@ -1409,3 +1409,14 @@ body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 #panel .stuff-seed input{width:100%;box-sizing:border-box;height:24px;padding:1px 3px;font:13px monospace}
 #panel .stuff-seed button{font:11px Arial;padding:2px 4px;min-height:24px}
 @media(pointer:coarse){#panel .stuff-seed input{font-size:16px}}
+
+#loading-google:not([hidden]){display:block;margin:10px auto 0;min-height:40px;padding:6px 20px;background:#eee;color:#101040;font:bold 15px Arial,sans-serif;border:2px outset white;cursor:pointer}
+#loading-google:active{border-style:inset}
+#loading-google-status:not([hidden]){display:block;margin:6px;text-align:center;color:#111}
+
+body button[data-commit],body #build-mode #build-confirm[data-commit],#commit-receipt{
+ background:#0655c9!important;color:#fff!important;border-color:#8dcfff #002a82 #002a82 #8dcfff!important;
+ box-shadow:0 0 0 2px #a9dfff!important;opacity:1!important;text-shadow:none!important;
+}
+body button[data-commit="busy"],body #build-mode #build-confirm[data-commit="busy"]{background:#183e86!important;cursor:progress}
+#commit-receipt{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;padding:9px 20px;font:bold 16px system-ui;white-space:nowrap}
