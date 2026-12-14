@@ -483,3 +483,62 @@ test('V332 generic decode reservation never evaluates tail or distance for prote
 });
 
 test('V334 candidate preflight requires only mandatory original storage',async()=>{const f=await fixture(),a=f.add(),M=1024*1024;a.liveVisibility=()=>1;a.liveRegion=()=>true;f.uploads.budgetBytes=24*M;f.uploads.lastLimit=24*M;f.uploads.mipReserve=()=>8*M;assert.equal(f.uploads.regionalCandidate(new NativeArtworkLoadQueue()),a);assert.equal(f.uploads.pressureEvictions,0);releaseOriginalImageSource(f.source);});
+
+test('V379 a refused full LOD promotion leaves neighbours and retirement fences intact',async()=>{
+ const f=await fixture(),u=f.uploads,a=f.add(),M=1024*1024;
+ a.liveVisibility=()=>0;
+ const b=await extraSource(u,()=>0),c=await extraSource(u,()=>2);
+ for(const m of [a,b.member]){assert.ok(await u.upload(m));u.releaseConfirmed(m);}
+ c.member.lod=true;
+ // One handle may yield, while another is pinned by an in-flight draw.
+ const {pinOriginalImageSource}=await import('../src/artwork-image-residency.js');
+ const unpin=pinOriginalImageSource(b.source);
+ try{
+  u.budgetBytes=45*M;
+  const serial=u.retirementSerial;
+  assert.equal(u.makeRoom(c.member,32*M),false);
+  assert.equal(u.pressureEvictions,0);assert.equal(u.retirementSerial,serial);
+  assert.ok(u.ready(a)&&u.ready(b.member));
+  assert.equal(u.pressureDeferrals,1);
+ }finally{unpin();}
+ assert.equal(u.makeRoom(c.member,32*M),true);
+ assert.equal(u.pressureEvictions,2);
+ assert.ok(!u.ready(a)&&!u.ready(b.member));
+ for(const s of [f.source,b.source,c.source])releaseOriginalImageSource(s);
+});
+
+test('V379 guard pressure skips redundant scans without delaying visible originals',async()=>{
+ const f=await fixture(),u=f.uploads,a=f.add(),M=1024*1024;
+ const b=await extraSource(u,()=>1);
+ a.liveVisibility=()=>1;
+ let scans=0,now=100;
+ u.clock=()=>now;u.peakBudgetBytes=128*M;u.externalBytes=()=>{scans++;return 110*M;};
+ assert.equal(await u.upload(a,{speculative:true}),false);assert.equal(scans,1);
+ assert.equal(await u.upload(b.member,{speculative:true}),false);assert.equal(scans,1);
+ now+=501;assert.equal(await u.upload(b.member,{speculative:true}),false);assert.equal(scans,2);
+ assert.ok(u.guardFullUntil>now);
+ a.liveVisibility=()=>2;
+ assert.equal(await u.upload(a),true);assert.equal(scans,3);
+ assert.ok(u.ready(a));assert.equal(u.pressureEvictions,0);
+ u.invalidate(true);assert.equal(u.guardFullUntil,0);
+ releaseOriginalImageSource(f.source);releaseOriginalImageSource(b.source);
+});
+
+test('V379 a blocked frame can request an early fence poll but still waits for retirement',async()=>{
+ let finish,opts;
+ const f=await fixture((_renderer,options)=>{opts=options;return new Promise(r=>{finish=r;});});
+ const u=f.uploads;
+ u.noteRetirement();
+ const first=u.waitForRetirements(true),other=u.waitForRetirements(false);
+ await new Promise(r=>setImmediate(r));
+ assert.equal(typeof opts.pause,'function');
+ assert.equal(u.retirementConfirmed,0);
+ finish(true);
+ assert.deepEqual(await Promise.all([first,other]),[true,true]);
+ assert.equal(u.retirementConfirmed,1);assert.equal(u.retirementFences,1);
+ u.noteRetirement();const normal=u.waitForRetirements();
+ await new Promise(r=>setImmediate(r));
+ assert.equal(opts,undefined);
+ finish(false);assert.equal(await normal,false);assert.equal(u.retirementConfirmed,1);
+ releaseOriginalImageSource(f.source);
+});

@@ -130,12 +130,25 @@ export async function ensureOriginalImageSource(source,{reserved=false}={}){
  })();
  state.decode=job;try{return await job;}finally{if(state.decode===job)state.decode=null;}
 }
+// When a missing original blocks a frame, check its retirement fence once
+// after yielding to the browser. A busy GPU keeps the normal backoff.
+// The same fence still guards every release.
+function visibleFenceOptions(visible){
+ if(!visible)return;
+ let delay=1;
+ return {pause(){
+  const ms=delay;
+  delay=10;
+  return new Promise(resolve=>setTimeout(resolve,ms));
+ }};
+}
+
 // Renderer-scoped coordination of existing Source ownership. No extra loop;
 // only the installation lane, actual render submission and idle maintenance
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();this.deferredTails=new Set();}
+ constructor(renderer,{wait,budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.guardFullUntil=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();this.deferredTails=new Set();}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
@@ -147,13 +160,13 @@ export class LargeArtworkUploads{
  noteRetirement(){this.retirementSerial++;}
  // GPU completion orders old commands before the next decode/upload. This
  // is not a claim that physical driver memory has already been reclaimed.
- async waitForRetirements(){
+ async waitForRetirements(visible=false){
   while(this.retirementConfirmed!==this.retirementSerial){
    if(this.lost)return false;
    if(!this.retirementFlight){
     const serial=this.retirementSerial,generation=this.generation,start=this.clock();
     globalThis.templeIphoneDiag?.mark('image-gpu-retire-fence-start',serial);
-    let job;job=Promise.resolve().then(()=>this.wait(this.renderer)).then(ok=>{
+    let job;job=Promise.resolve().then(()=>this.wait(this.renderer,visibleFenceOptions(visible))).then(ok=>{
      if(!ok||generation!==this.generation||this.lost)return false;
      this.retirementConfirmed=serial;this.retirementFences++;const ms=this.clock()-start;this.retirementWaitMs+=ms;
      globalThis.templeIphoneDiag?.mark('image-gpu-retire-fence-ready',serial,ms);return true;
@@ -340,8 +353,11 @@ export class LargeArtworkUploads{
  // Dispose a complete unneeded GPU handle only if every sharing member is
  // reconstructible and outside the live camera. GL deletion is ordered by
  // WebGL; existing upload fences remain authoritative for new pixels.
+ canEvictHandle(entry,target,allowGuard=false){
+  return !this.lost&&!THREE.Cache.enabled&&!entry.members.some(m=>{const s=sources.get(m.texture.source);return m===target||m.removed||!m.liveVisibility||(this.fullVisibility(m)>(allowGuard?1:0)&&!(allowGuard&&this.canYieldLOD(m,target)))||!s||s.released||s.unsafe||s.pins||s.decode||m.restoreJob||!this.ready(m);});
+ }
  evictHandle(entry,target,allowGuard=false){
-  if(this.lost||THREE.Cache.enabled||entry.members.some(m=>{const s=sources.get(m.texture.source);return m===target||m.removed||!m.liveVisibility||(this.fullVisibility(m)>(allowGuard?1:0)&&!(allowGuard&&this.canYieldLOD(m,target)))||!s||s.released||s.unsafe||s.pins||s.decode||m.restoreJob||!this.ready(m);}))return false;
+  if(!this.canEvictHandle(entry,target,allowGuard))return false;
   const affected=new Set(),textures=new Set();
   for(const m of entry.members){const s=sources.get(m.texture.source);if(this.mipUsable(m)||this.canYieldLOD(m,target))this.selectMip(m,true);if(!textures.has(m.texture)){textures.add(m.texture);m.texture.dispose();}m.dormant=true;m.gpuGeneration=-1;m.observedGeneration=-1;s.revision++;affected.add(m.texture.source);}
   for(const source of affected){const s=sources.get(source);this.confirmed.delete(source);this.pending.delete(source);if(source.data&&[...s.members].every(m=>m.removed||m.dormant)){const image=source.data;source.data=null;disposeNativeImage(image);}else if(source.data)this.pending.add(source);}
@@ -402,6 +418,21 @@ export class LargeArtworkUploads{
    if(rank>=2||!target&&(regional||rank!==0||recent))continue;
    candidates.push({e,rank,regional,recent,last,tail:e.members.every(m=>this.regionalTailCandidate(m)),distance:Math.min(...e.members.map(m=>this.regionalFullDistance(m))),cost:Math.max(...e.members.map(m=>m.restoreCost||0))});
   }
+  // A near LOD promotion can be refused. Never throw away neighbours if
+  // even all eligible handles together cannot fund the full texture.
+  // Keep the live check at disposal too (including shared and pinned owners).
+  if(target?.lod){
+   let attainable=projected;
+   for(const {e,rank} of candidates){
+    if(this.canEvictHandle(e,target,rank===1))attainable-=e.bytes;
+    if(attainable<=retentionLimit)break;
+   }
+   if(attainable>retentionLimit){
+    this.pressureDeferrals++;
+    globalThis.templeIphoneDiag?.rare('image-lod-full-budget-deferred',target.texture.id,attainable,retentionLimit,decodeReserve);
+    return false;
+   }
+  }
   candidates
    .sort((a,b)=>Number(a.regional)-Number(b.regional)||Number(b.tail)-Number(a.tail)||(a.regional&&b.regional?Number(a.recent)-Number(b.recent)||a.cost-b.cost||b.distance-a.distance:0)||Number(a.recent)-Number(b.recent)||a.rank-b.rank||a.last-b.last||b.e.bytes-a.e.bytes);
   for(const {e,rank,recent,regional} of candidates){
@@ -426,9 +457,10 @@ export class LargeArtworkUploads{
  async beforeDecode(width=0,height=0){const known=Number.isSafeInteger(width)&&Number.isSafeInteger(height)&&width>0&&height>0&&Number.isSafeInteger(width*height*4);if(known)this.makeRoom(null,0,false,width*height*4);else this.makeRoom(null,48*1024*1024,false);return this.waitForRetirements();}
  pressureSnapshot(){return [this.budgetSnapshot().bytes,this.budgetBytes,this.pressureEvictions,this.pressureBytes,this.pressureDeferrals,this.pressureOverages,this.recentEvictions,this.retirementFences,Math.round(this.retirementWaitMs),this.restoreHits,this.restoreMisses];}
  end(){this.observing=false;}
- invalidate(lost){this.deferredTails.clear();clearNativeMipCopyProbe(this.renderer);for(const m of this.members){if(m.lod&&m.nativeMipTail){m.nativeMipTail.confirmed=false;m.lodFullGeneration=-1;this.selectMip(m,true);}else this.dropMipTail(m);m.nativeMipFailed=false;m.nativeMipPromotionFailed=false;m.finerMipRequested=false;}this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
+ invalidate(lost){this.deferredTails.clear();clearNativeMipCopyProbe(this.renderer);for(const m of this.members){if(m.lod&&m.nativeMipTail){m.nativeMipTail.confirmed=false;m.lodFullGeneration=-1;this.selectMip(m,true);}else this.dropMipTail(m);m.nativeMipFailed=false;m.nativeMipPromotionFailed=false;m.finerMipRequested=false;}this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.guardFullUntil=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
  async upload(member,{speculative=false,stillNeeded=null,allowOptionalTail=()=>true}={}){
   if(!largeArtworkMember(member)||member.removed||stillNeeded&&!stillNeeded())return false;
+  const visible=!speculative&&!member.lod&&!!stillNeeded;
   const source=member.texture.source,state=sources.get(source),generation=this.generation;
   const diag=globalThis.templeIphoneDiag,started=this.clock();
   // A certified resident texture is already valid; another fence does no work.
@@ -436,21 +468,29 @@ export class LargeArtworkUploads{
   // Existing GPU deletions may still be in flight. Do not evict additional
   // residents for a camera demand that becomes stale while awaiting them.
   if(!this.ready(member)&&this.retirementConfirmed!==this.retirementSerial){
-   if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost||stillNeeded&&!stillNeeded())return false;
+   if(!await this.waitForRetirements(visible)||member.removed||generation!==this.generation||this.lost||stillNeeded&&!stillNeeded())return false;
   }
   if(!this.ready(member)){
    const full=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps),decode=source.data?0:state.width*state.height*4;
    // An optional tail must never force eviction of another original during
    // mandatory recovery. Only the full chain is needed for this frame.
    // prepareMipTail separately checks actual remaining capacity before copy.
+   // A failed guard prediction must not repeatedly walk the entire scene
+   // for each neighbour. Only decline speculation on a recent full budget.
+   // The first probe after the short retry window and all real demand still
+   // take a fresh snapshot, so memory released elsewhere is rediscovered.
+   if(speculative&&this.clock()<this.guardFullUntil&&this.budgetSnapshot().bytes+full>this.lastLimit)return false;
    const tail=speculative?this.mipReserve(member,state):0;
-   if(!this.makeRoom(member,full+tail,speculative,decode,tail?full:null))return false;
+   if(!this.makeRoom(member,full+tail,speculative,decode,tail?full:null)){
+    if(speculative)this.guardFullUntil=this.clock()+500;
+    return false;
+   }
   }
   const unpin=pinOriginalImageSource(source);
   const admitted=diag?this.clock():0;
   let decodeMs=0,retireMs=0,uploadMs=0,abandoned=false;
   try{
-   if(!this.ready(member)){this.restoreMisses++;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;if(stillNeeded&&!stillNeeded())return false;const decodeStart=diag?this.clock():0;await ensureOriginalImageSource(source,{reserved:true});const decodedAt=diag?this.clock():0;decodeMs=decodedAt-decodeStart;if(member.removed||generation!==this.generation||this.lost)return false;if(!await this.waitForRetirements()||member.removed||generation!==this.generation||this.lost)return false;if(stillNeeded&&!stillNeeded()){abandoned=true;return false;}const uploadStart=diag?this.clock():0;retireMs=decodeStart-admitted+uploadStart-decodedAt;
+   if(!this.ready(member)){this.restoreMisses++;if(!await this.waitForRetirements(visible)||member.removed||generation!==this.generation||this.lost)return false;if(stillNeeded&&!stillNeeded())return false;const decodeStart=diag?this.clock():0;await ensureOriginalImageSource(source,{reserved:true});const decodedAt=diag?this.clock():0;decodeMs=decodedAt-decodeStart;if(member.removed||generation!==this.generation||this.lost)return false;if(!await this.waitForRetirements(visible)||member.removed||generation!==this.generation||this.lost)return false;if(stillNeeded&&!stillNeeded()){abandoned=true;return false;}const uploadStart=diag?this.clock():0;retireMs=decodeStart-admitted+uploadStart-decodedAt;
     globalThis.templeIphoneDiag?.mark('image-native-upload-start',state.width,state.height);this.begin();try{this.renderer.initTexture(member.texture);}finally{this.end();}globalThis.templeIphoneDiag?.mark('image-native-upload-submitted',state.width,state.height);uploadMs=diag?this.clock()-uploadStart:0;
     if(!this.ready(member)||!this.uploadHealthy()){state.unsafe=true;throw Error('JPEG texture upload unconfirmed');}
    }

@@ -1007,3 +1007,10 @@ no heart drops, and a monster remaining inside the newly protected art area.
 - Pick the live box faces and project the original wall UVs across recessed windows, shutters and posts. Only painted sides allocate a decal. Reuse its raster and geometry through batch replacement and move its vertices with the existing support and collapse poses.
 - Release retired house entries using copy-on-write for the immutable combat snapshot. Keep the compact ruin format and all unrelated artwork intact.
 - Local checks passed for 52 focused tests and the isolated Worker HTTP, WebSocket and world readback regression. Chromium WebGL at 812 × 375 rendered two touch strokes plus a mouse stroke on a stacked shopfront with byte-identical PNG replay, then side-wall paint and partial collapse. The isolated scene used local rules without login services. No physical iPhone run.
+
+### V379 R527 • Gallery texture pressure during camera turns
+
+- Check available unpinned handles before evicting neighbours for a full LOD promotion. Recheck every affected owner at disposal. Skip repeated guard-only scene scans for up to 500 ms when a recent refusal and current resident bytes still indicate insufficient room. Visible requests always get a fresh decision.
+- On a blocked visible original, check the existing retirement fence once after a shorter yield. Keep the regular backoff on busy GPUs and the original serial retirement, peak budgets and sampling.
+- Local Windows Chromium WebGL, 812 × 375 touch viewport at DPR 3, 54 preview works. Three sessions of 32 measured 120-submission routes after warm-up, alternating V378 logic and V379 in the same scene with reversed order in session three. Across 5,760 intervals per variant, mean admission scans per route fell from 29.12 to 18.00 and mean scan time from 245.58 to 168.06 ms. Intervals above 50 ms fell from 637 to 621. P90/P95/P99 went from 69.2/123.0/202.9 to 59.1/121.1/202.3 ms.
+- Results vary. Full-turn P99 went from 191.8 to 190.8 ms, oscillation P99 from 207.3 to 212.0 ms. Native original uploads remain expensive. No WebGL loss, failed artwork or render fault observed. No current physical iPhone measurements.
