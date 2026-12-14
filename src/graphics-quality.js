@@ -22,3 +22,26 @@ export function graphicsPixelRatio(value,deviceRatio,baseCap){
  const scale=GRAPHICS_QUALITIES.find(p=>p.id===normalizeGraphicsQuality(value)).scale;
  return scale===1?baseline:Math.min(2,baseline*scale);
 }
+
+const FRAME_LIMIT_KEY='temple-frame-limit-v1';
+export function loadFrameLimit(storage){
+ try{return (storage??globalThis.localStorage).getItem(FRAME_LIMIT_KEY)==='30'?30:60;}catch{return 60;}
+}
+export function saveFrameLimit(value,storage){
+ const limit=Number(value)===30?30:60;
+ try{(storage??globalThis.localStorage).setItem(FRAME_LIMIT_KEY,String(limit));}catch{}
+ return limit;
+}
+// One phase clock on the existing RAF. Never catch up by queuing renders,
+// or turn an occasional late callback into a permanent half-rate cadence.
+export function frameLimitGate(limit=60){
+ let target=0,interval=1000/limit;
+ return {
+  set(value){interval=1000/value;target=0;},
+  due(now){
+   if(now+1<target)return false;
+   target=(target&&now-target<interval?target:now)+interval;
+   return true;
+  }
+ };
+}

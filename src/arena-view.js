@@ -11,7 +11,7 @@ import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-pr
 import {equalHttpSceneValue} from './shared/world-patch.js';
 import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
 import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
-import {artworkVideoOwners,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireOutgoingArtworkVideoTexture,retireVideoWorkerScratch,videoScratchDiagnostics,sampleArtworkVideoAudio,setArtworkVideoAudio} from './artwork-video-view.js';
+import {artworkVideoOwners,parkArtworkVideo,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireOutgoingArtworkVideoTexture,retireVideoWorkerScratch,videoScratchDiagnostics,sampleArtworkVideoAudio,setArtworkVideoAudio} from './artwork-video-view.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {registerRenderOwner} from './shared-render-resources.js';
@@ -445,6 +445,8 @@ export class TempleArena{
        }
       }
       if(!current()){disposeArtworkRoot(root);return;}
+      if(video&&this.artworkCamera&&this.artworkCamera.position.distanceToSquared(root.position)>=900&&!record.audioEnabled)
+       parkArtworkVideo(artworkVideoOwners.get(root));
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);if(diag){const dim=image&&(originalArtworkDimensions(image.texture)||image.texture.image);diag.mark('art-installed-size',dim?.width||root.userData.video?.videoWidth||0,dim?.height||root.userData.video?.videoHeight||0,Number(!!root.userData.gpuCompressed),this.artworks.size,this.renderer.info.memory.textures);}
      };
      let pending;
@@ -460,10 +462,22 @@ export class TempleArena{
       pending=lanes[lane].then(load).then(install);
       lanes[lane]=pending.then(()=>{},()=>{});
      }
-     const task=pending.catch(error=>{if(current()&&!preparedOnly){const message=String(error.message||error),transient=/timed out|failed to fetch|network error|retirement not confirmed|upload unconfirmed|proxy upload|context interrupted/i.test(message),retries=priorFailure?.mediaId===record.mediaId?(priorFailure.retries||0)+1:0;this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:message,retries,retryAt:transient&&retries<1?performance.now()+3000:0});}throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
+     const task=pending.catch(error=>{if(current()&&!preparedOnly){const message=String(error.message||error),transient=video||/timed out|failed to fetch|network error|retirement not confirmed|upload unconfirmed|proxy upload|context interrupted/i.test(message),retries=priorFailure?.mediaId===record.mediaId?(priorFailure.retries||0)+1:0;this.failedArtworkMedia.set(record.id,{mediaId:record.mediaId,title:record.title,error:message,retries,retryAt:transient&&retries<1?performance.now()+3000:0});}throw error;}).finally(()=>{if(this.customLoads.get(record.id)===task)this.customLoads.delete(record.id);});
      this.customLoads.set(record.id,task);
      // Observe background errors once per task; explicit callers can still await it.
-     task.catch(error=>console.warn('Gallery artwork unavailable:',record.title,error));
+     task.catch(error=>{
+      console.warn('Gallery artwork unavailable:',record.title,error);
+      // A stable room can go indefinitely without a new manifest. Retry a
+      // failed video once through the same serialized native install queue.
+      const failure=this.failedArtworkMedia.get(record.id);
+      if(!background||!video||!current()||!failure?.retryAt)return;
+      setTimeout(()=>{
+       const latest=this.world?.customArtworks;
+       if(this.failedArtworkMedia.get(record.id)!==failure||!current()||
+          !latest?.some(a=>a.id===record.id&&a.mediaId===record.mediaId))return;
+       void this.loadCustomArtworks(latest,base,{background:true,onlyId:record.id}).catch(console.warn);
+      },3100);
+     });
     }
     if(background)return;
     return this.customLoads.get(record.id);
@@ -1036,7 +1050,7 @@ export class TempleArena{
   }
   pauseArtworkVideos(){for(const roots of [this.artworks.values(),this.buildPreview?.children||[]])for(const root of roots){const video=artworkVideoOwners.get(root);if(video){setArtworkVideoAudio(video,0,this.gameAudio);video.audible=false;video.nextAudioAt=0;setArtworkVideoPlaying(video,false,performance.now());updateArtworkVideoFrame(video,false);}const gif=artworkGifOwners.get(root);if(gif)pauseGif(gif);}}
   iphoneVideoCounts(){let loaded=0,playing=0,visible=0,audible=0;for(const root of this.artworks.values()){const s=artworkVideoOwners.get(root);if(!s)continue;loaded++;if(!s.video.paused)playing++;if(s.copyVisible)visible++;if(s.audible)audible++;}return [loaded,playing,visible,audible];}
-  artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.width,height:s.height,route:s.route,pending:!!s.capture,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,audioLevel:s.audioLevel||0,audioDistanceSamples:s.audioDistanceSamples||0,audioError:s.audioError||null,error:s.error}]:[];});}
+  artworkVideoDiagnostics(){return [...this.artworks.values()].flatMap(root=>{const s=artworkVideoOwners.get(root);return s?[{id:root.userData.platformId,title:root.userData.record?.title,width:s.width,height:s.height,route:s.route,parked:!!s.parked,readyState:s.video.readyState,pending:!!s.capture,playing:!s.video.paused,visible:s.copyVisible,copies:s.copies,copyFailures:s.copyFailures,maxCopyMs:Math.round(s.maxCopyMs*100)/100,audioLevel:s.audioLevel||0,audioDistanceSamples:s.audioDistanceSamples||0,audioError:s.audioError||null,error:s.error}]:[];});}
   artworkRenderDefinitions(){
    // Only custom artwork definitions and layout affect this render cache.
    // HP, combat, coin and other world revisions do not invalidate it.

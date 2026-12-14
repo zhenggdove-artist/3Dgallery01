@@ -137,6 +137,10 @@ function readPixels(s,width,height,generation){
 }
 export async function createArtworkVideo(root,video,read=readPixels){
  const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,gpuDormant:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read};
+ // Keep the original URL lease until the artwork is disposed. Detaching a
+ // paused source lets mobile Safari reclaim decoder surfaces independently
+ // of the last full-resolution RGBA frame used by the gallery.
+ if(video.src&&(useStablePaintPixels()||globalThis.matchMedia?.('(pointer:coarse)').matches))state.mobileSource=video.src;
  owners++;registerRenderOwner(state,'video');artworkVideoOwners.set(root,state);
  try{
   const pixels=await read(state,state.width,state.height);
@@ -182,22 +186,68 @@ export function setArtworkVideoAudio(s,gain,audio){
  }
  if(!s.audioGain){if(!s.video.muted)s.video.muted=true;return false;}
  if(gain!==s.audioLevel){s.audioGain.gain.setTargetAtTime(gain,ctx.currentTime,.06);s.audioLevel=gain;}
- if(s.video.muted)s.video.muted=false;
+ if(s.video.muted&&!s.unlockAudio&&gain>0)s.video.muted=false;
  return gain>0;
+}
+export function parkArtworkVideo(s){
+ if(!s?.mobileSource||s.parked||s.disposed||s.wanted||s.audible)return false;
+ const v=s.video;
+ if(v.readyState>=2&&!v.seeking)s.resumeAt=v.currentTime;
+ s.parked=true;s.generation++;s.ready=null;s.playPending=null;
+ cancelFrame(s);cancelQueuedExtractions(s);
+ v.onloadedmetadata=null;v.pause();v.removeAttribute('src');v.load();
+ return true;
+}
+function attachSource(s){
+ const v=s.video;s.parked=false;s.dirty=true;s.decoded=true;
+ v.onloadedmetadata=()=>{
+  v.onloadedmetadata=null;
+  if(!s.disposed&&!s.parked&&s.resumeAt>0&&s.resumeAt<v.duration){
+   try{v.currentTime=s.resumeAt;}catch{}
+  }
+ };
+ v.src=s.mobileSource;
+}
+function retryMuted(s,error){
+ if(error?.name!=='NotAllowedError'||s.video.muted)return false;
+ s.video.muted=true;
+ if(!s.unlockAudio&&s.audioGain&&globalThis.document?.addEventListener){
+  s.unlockAudio=()=>{
+   s.unlockAudio=null;
+   if(!s.disposed&&s.wanted&&s.audioLevel>0)s.video.muted=false;
+  };
+  document.addEventListener('pointerdown',s.unlockAudio,{once:true,capture:true});
+ }
+ return true;
 }
 export function setArtworkVideoPlaying(s,wanted,now){
  if(!s||s.disposed)return;const v=s.video;
- if(!wanted){if(s.wanted||!v.paused){s.wanted=false;cancelFrame(s);v.pause();}return;}
+ if(!wanted){
+  if(s.wanted||!v.paused){s.wanted=false;cancelFrame(s);v.pause();}
+  if(s.mobileSource&&!s.parked){
+   s.idleAt??=now;
+   if(globalThis.document?.hidden||now-s.idleAt>=1800)parkArtworkVideo(s);
+  }
+  return;
+ }
+ s.idleAt=null;
  if(!s.wanted){s.wanted=true;s.dirty=true;}
- if(!v.paused||s.playPending||now<s.retryAt)return;
- let result;try{result=v.play();}catch{s.retryAt=now+1000;return;}
+ if(now<s.retryAt)return;
+ if(s.parked)attachSource(s);
+ if(s.playPending||!v.paused)return;
+ let result;try{result=v.play();}catch(error){s.retryAt=now+(retryMuted(s,error)?0:1000);return;}
  const pending=Promise.resolve(result);s.playPending=pending;
- pending.then(()=>{if(s.disposed||!s.wanted)v.pause();},()=>{if(!s.disposed&&s.wanted)s.retryAt=performance.now()+1000;}).finally(()=>{if(s.playPending===pending)s.playPending=null;});
+ pending.then(()=>{if(s.disposed||!s.wanted)v.pause();},error=>{
+  if(s.playPending!==pending||s.disposed||!s.wanted)return;
+  if(retryMuted(s,error))return;
+  s.retryAt=performance.now()+1000;
+  if(v.error&&s.mobileSource&&!s.reattached){s.reattached=true;attachSource(s);}
+ }).finally(()=>{if(s.playPending===pending)s.playPending=null;});
 }
 // One asynchronous extraction and one completed frame per artwork maximum.
 // No frame rate or resolution limit; obsolete frames are never queued.
 function scheduleCapture(s){
- if(s.disposed||!s.copyVisible||s.capture||s.ready||!s.dirty||s.video.readyState<2)return;
+ if(s.disposed||s.parked||s.video.seeking||!s.copyVisible||s.capture||s.ready||!s.dirty||s.video.readyState<2)return;
  const v=s.video,decoded=s.decoded,width=v.videoWidth,height=v.videoHeight,time=v.currentTime,frame=v.getVideoPlaybackQuality?.().totalVideoFrames??null;
  s.dirty=false;s.decoded=false;
  if(!width||!height||(!decoded&&width===s.width&&height===s.height&&time===s.lastTime&&(frame===null||frame===s.lastFrame)))return;
@@ -219,9 +269,14 @@ export function updateArtworkVideoFrame(s,visible,manager=null){
  manager?.cancelSceneRetirement?.(s);s.scratchFarSince=null;s.textureFarSince=null;
  if(!was){s.dirty=true;if(s.generation)s.decoded=true;}
  const v=s.video;if(s.wanted)observeFrame(s);else cancelFrame(s);
- if(v.readyState>=2&&(typeof v.requestVideoFrameCallback!=='function'||s.callbackFailed)){
+ // Some decoders stop delivering frame callbacks after a seek or a
+ // background/foreground transition. A moving clock with no fresh copy
+ // can still supply the current frame through the existing single lane.
+ const stalled=s.wanted&&s.mobileSource&&!s.parked&&!s.capture&&!s.ready&&
+  s.lastTime!=null&&Math.abs(v.currentTime-s.lastTime)>.25;
+ if(v.readyState>=2&&(stalled||typeof v.requestVideoFrameCallback!=='function'||s.callbackFailed)){
   const frame=v.getVideoPlaybackQuality?.().totalVideoFrames??null,time=v.currentTime;
-  if(s.wanted&&(frame!==null&&frame>0?frame!==s.lastFrame:time!==s.lastTime))s.dirty=true;
+  if(s.wanted&&(stalled||(frame!==null&&frame>0?frame!==s.lastFrame:time!==s.lastTime)))s.dirty=true;
  }
  // The render loop is the consumer: while GPU submission is backpressured,
  // retain a single ready frame rather than repeatedly allocating replacements
@@ -284,6 +339,8 @@ export function releaseArtworkVideo(root){
  const s=artworkVideoOwners.get(root);if(!s)return null;
  artworkVideoOwners.delete(root);
  releaseWearable(s,()=>{
+  if(s.unlockAudio)document.removeEventListener('pointerdown',s.unlockAudio,true);
+  s.video.onloadedmetadata=null;s.mobileSource=null;s.unlockAudio=null;
   s.disposed=true;s.wanted=false;cancelFrame(s);cancelQueuedExtractions(s);s.video.pause();s.ready=null;
   s.audioSource?.disconnect();s.audioGain?.disconnect();s.audioSource=s.audioGain=null;s.video.muted=true;
   s.texture?.dispose();if(s.texture)s.texture.image={data:null,width:0,height:0};

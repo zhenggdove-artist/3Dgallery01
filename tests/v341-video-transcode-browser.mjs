@@ -37,6 +37,34 @@ try{
  await page.route('**/v344-native-pcm.mov',r=>r.fulfill({body:readFileSync(pcmSource),contentType:'video/quicktime'}));
  await page.route('**/v344-native-large.mov',r=>r.fulfill({body:nativeLarge,contentType:'video/quicktime'}));
  await page.goto('http://127.0.0.1:8000');
+ // Verify the real gallery can resume decoding original cached H.264
+ // frames. A clock that advances while the texture stays black must fail.
+ const resumed=await page.evaluate(async()=>{
+  const {loadArtworkVideo}=await import('/src/artwork-surface.js');
+  const m=await import('/src/artwork-video-view.js');
+  const url=URL.createObjectURL(await (await fetch('/v343-native-source.mp4')).blob());
+  const root={};let v;
+  try{
+   v=await loadArtworkVideo(url,'moving pattern');
+   const texture=await m.createArtworkVideo(root,v),s=m.artworkVideoOwners.get(root);
+   const first=texture.image.data;
+   s.mobileSource=url;
+   if(!m.parkArtworkVideo(s))throw Error('Idle decoder was not released');
+   const end=performance.now()+12000;
+   while(performance.now()<end){
+    m.setArtworkVideoPlaying(s,true,performance.now());m.updateArtworkVideoFrame(s,true);
+    if(s.copies>=3&&texture.image.data.some((x,i)=>Math.abs(x-first[i])>10))
+     return {copies:s.copies,route:s.route,width:s.width,height:s.height};
+    await new Promise(resolve=>setTimeout(resolve,45));
+   }
+   throw Error('No new pixels after video wake: '+JSON.stringify([s.copies,s.error,v.readyState,v.currentTime]));
+  }finally{
+   m.releaseArtworkVideo(root);if(v){v.pause();v.removeAttribute('src');v.load();}
+   URL.revokeObjectURL(url);
+  }
+ });
+ assert.equal(resumed.width,320);assert.equal(resumed.height,180);
+ console.log('V377 H264 resumed pixels',resumed);
  let coreRequests=0;page.on('request',r=>{if(r.url().includes('@ffmpeg/core@'))coreRequests++;});
  const same=await page.evaluate(async()=>{
   const {prepareArtwork}=await import('/src/artwork-upload.js');

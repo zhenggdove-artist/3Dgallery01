@@ -1,7 +1,7 @@
 import {ControlLayout} from './control-layout.js';
 import {bindAttackInput} from './attack-input.js';
 import {initUiLanguage,uiLanguage,setUiLanguage,translateUi} from './ui-language.js';
-import {GRAPHICS_QUALITIES,loadGraphicsQuality,saveGraphicsQuality} from './graphics-quality.js';
+import {loadFrameLimit,saveFrameLimit,GRAPHICS_QUALITIES,loadGraphicsQuality,saveGraphicsQuality} from './graphics-quality.js';
 import {gmArtworkGroups} from './shared/gm-artwork-manager.js';
 import {GIF_LIMIT_LABEL} from './shared/artwork-gif.js';
 import {ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
@@ -662,6 +662,13 @@ export class TempleUI extends EventTarget{
        box.checked=portraitViewActive();
       };
     }
+    const rateLabel=document.createElement('label'),rate=document.createElement('select');
+    rate.id=rateLabel.htmlFor='frame-limit';rate.className='panel-input';
+    rateLabel.textContent=uiLanguage()==='zh-Hant'?'畫面幀率上限':'Frame rate limit';
+    rate.add(new Option('30 FPS','30'));rate.add(new Option('60 FPS','60'));
+    rate.value=String(this.frameLimit??loadFrameLimit());
+    rate.onchange=()=>{this.frameLimit=saveFrameLimit(rate.value);this.emit('frame-limit',{limit:this.frameLimit});};
+    this.content.prepend(rateLabel,rate);
     const focusLabel=document.createElement('label');focusLabel.htmlFor='focus-mode';focusLabel.style.cssText='display:flex;align-items:center;gap:8px';
     const focusToggle=document.createElement('input');focusToggle.id='focus-mode';focusToggle.type='checkbox';
     const focusText=document.createElement('span');focusText.textContent='Focus mode';focusLabel.append(focusToggle,focusText);
