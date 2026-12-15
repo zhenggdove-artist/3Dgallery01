@@ -21,3 +21,40 @@ export function artworkRenderClass(root,view,limit=60){
  if(plate?.visible){plate.updateWorldMatrix(false,false);const text=plate.userData.textSprite;if(plate.frustumCulled===false||frustum.intersectsSprite(plate))result|=ART_LABEL;else if(text?.visible){text.updateWorldMatrix(false,false);if(text.frustumCulled===false||frustum.intersectsSprite(text))result|=ART_LABEL;}}
  return result;
 }
+
+// A single center-ray test per artwork jump. No triangle raycast or frame polling.
+export function artworkOccluders(artworks,target,eye,center){
+ const direction=new THREE.Vector3().subVectors(center,eye),distance=direction.length(),hits=[];
+ if(distance<.001)return hits;
+ const ray=new THREE.Ray(eye,direction.divideScalar(distance)),box=new THREE.Box3(),point=new THREE.Vector3();
+ for(const [id,root] of artworks){
+  if(id===target||!root.visible||root.userData.editing)continue;
+  const parts=root.userData.depthParts;
+  if(parts){box.makeEmpty();for(const part of [parts.front,parts.back,parts.side])if(part?.visible)box.expandByObject(part);}
+  else box.setFromObject(root);
+  if(!box.isEmpty()&&(box.containsPoint(eye)||(ray.intersectBox(box,point)&&point.distanceToSquared(eye)<distance*distance)))hits.push(root);
+ }
+ return hits;
+}
+export function setArtworkOcclusion(roots,opacity,originals){
+ if(opacity>=1){restoreArtworkOcclusion(originals);return;}
+ for(const root of roots)root.traverse(part=>{
+  if(!part.isMesh)return;
+  const materials=Array.isArray(part.material)?part.material:[part.material];
+  for(const m of materials){
+   if(!m)continue;
+   let original=originals.get(m);
+   if(!original){original={opacity:m.opacity,transparent:m.transparent,depthWrite:m.depthWrite};originals.set(m,original);}
+   m.opacity=original.opacity*opacity;
+   if(!m.transparent){m.transparent=true;m.needsUpdate=true;}
+   m.depthWrite=false;
+  }
+ });
+}
+export function restoreArtworkOcclusion(originals){
+ for(const [m,old] of originals){
+  m.opacity=old.opacity;m.depthWrite=old.depthWrite;
+  if(m.transparent!==old.transparent){m.transparent=old.transparent;m.needsUpdate=true;}
+ }
+ originals.clear();
+}
