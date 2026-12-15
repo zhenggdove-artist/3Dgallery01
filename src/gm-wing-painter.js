@@ -67,6 +67,12 @@ export function pinchWingView(start,mid,distance,baseCenter){
  const ratio=zoom/start.zoom;
  return {zoom,pan:[mid[0]-baseCenter[0]-(start.mid[0]-baseCenter[0]-start.pan[0])*ratio,mid[1]-baseCenter[1]-(start.mid[1]-baseCenter[1]-start.pan[1])*ratio]};
 }
+// Rest-pose centerline projected onto the painted wing plane (swallowtailModel).
+// This is an editor guide only; wing animation can change the apparent overlap.
+export function wingOverlapBoundary(tier,side='left'){
+ const left=.5+(.70+(.09-.025*Math.sin(.11))/Math.cos(.11))/(1.7+.09*tier);
+ return side==='right'?1-left:left;
+}
 export function mountWingPainter(ui,{personal=false,preview=false}={}){
  const admin=ui.isGM();
  if(preview&&!admin)return;
@@ -84,7 +90,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  ui.content.innerHTML=`<section class="wing-painter" aria-label="wing painting editor">
   <div class="wing-painter-tools">
    <label>翅膀名稱<input data-wing-field="name" value="${safe(design.name)}" maxlength="50" placeholder="請命名翅膀"></label>
-   <div class="wing-outline-note">繪製左翅或右翅後系統會自動鏡像</div>
+   <div class="wing-outline-note">只需繪製左翅，系統會自動鏡像生成右翅。紅色區域為可能重疊的位置。</div>
    <div class="wing-side-switch"><button type="button" data-wing-side="left" aria-pressed="${side==='left'}">左翅</button><button type="button" data-wing-side="right" aria-pressed="${side==='right'}">右翅</button></div>
    <div class="wing-view-tools"><button type="button" data-wing-zoom="out">−</button><button type="button" data-wing-zoom="reset">100%</button><button type="button" data-wing-zoom="in">＋</button></div>
    ${isGm?`<details class="wing-gm-options"><summary>GM 屬性設定</summary><div class="wing-gm-options-body"><label>品質<select data-wing-field="tier">${['White','Green','Blue','Purple · Epic','Gold'].map((s,i)=>`<option value="${i+1}" ${design.tier===i+1?'selected':''}>${s}</option>`).join('')}</select></label>
@@ -113,7 +119,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   </div>
   <div class="wing-painter-stage"><div class="wing-left-wing-label"><strong data-wing-side-label>${side==='left'?'LEFT WING · 左翅':'RIGHT WING · 右翅'}</strong><span>雙指縮放</span></div><div class="wing-painter-checker">
    <canvas class="wing-painter-canvas" width="768" height="640" aria-label="可繪畫的翅膀畫布"></canvas>
-   <div class="wing-tool-hint" data-wing-hint role="status" hidden></div><span class="wing-attachment-note" data-wing-attachment style="right:${side==='left'?'5px':'auto'};left:${side==='right'?'5px':'auto'}">接合處</span>
+   <div class="wing-tool-hint" data-wing-hint role="status" hidden></div><span class="wing-attachment-note" data-wing-attachment style="right:${side==='left'?'5px':'auto'};left:${side==='right'?'5px':'auto'}">紅色區域：可能重疊</span>
   </div><small data-wing-status>畫布 768 × 640 · 操作記錄上限 60 步</small></div>
  </section>`;
  const root=ui.content.querySelector('.wing-painter'),canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d');
@@ -131,6 +137,12 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  }
  function draw(){
   renderPaintedWing(canvas,design);
+  // Overlay only on the editor canvas, never on exported wing textures.
+  const w=canvas.width,h=canvas.height,tier=isGm?Number(root.querySelector('[data-wing-field=tier]').value):3;
+  const boundary=wingOverlapBoundary(tier,side)*w;
+  ctx.save();
+  ctx.fillStyle='rgba(190,30,45,.16)';ctx.fillRect(side==='left'?boundary:0,0,side==='left'?w-boundary:boundary,h);
+  ctx.strokeStyle='#c51f35';ctx.lineWidth=2;ctx.setLineDash([7,5]);ctx.beginPath();ctx.moveTo(boundary,0);ctx.lineTo(boundary,h);ctx.stroke();ctx.restore();
   if(active?.tool==='outline'&&active.points.length){
    ctx.save();ctx.lineWidth=active.size*Math.sqrt((design.scaleX||1)*(design.scaleY||1));ctx.strokeStyle=active.color;ctx.lineCap='round';ctx.lineJoin='round';
    ctx.beginPath();
@@ -232,6 +244,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   if(el.dataset.wingField==='name')design.name=el.value;
   if(el.hasAttribute('data-wing-ability')){design.abilities=[...root.querySelectorAll('[data-wing-ability]:checked')].map(e=>e.value);design.ability=design.abilities[0]||'glide';}
   if(el.dataset.wingField==='color'){design.color=el.value;draw();}
+  if(el.dataset.wingField==='tier')draw();
  });
  // No predefined shapes: freehand vertices are the authoritative silhouette.
  const start=e=>{
