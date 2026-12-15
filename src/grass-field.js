@@ -155,7 +155,7 @@ void main(){
    p.y=mix(.014,p.y,retention);
   }
  }
- if(uGrassSight.w<1.){
+ if(uGrassSight.w<1.&&all(greaterThanEqual(p.xz,min(cameraPosition.xz,uGrassSight.xz)-vec2(1.)))&&all(lessThanEqual(p.xz,max(cameraPosition.xz,uGrassSight.xz)+vec2(1.)))){
   vec3 sight=uGrassSight.xyz-cameraPosition,delta=p-cameraPosition;
   float along=dot(delta,sight)/max(.001,dot(sight,sight));
   if(along>0.&&along<1.){
@@ -180,7 +180,11 @@ uniform float uDistanceFogDensity;
 vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return mix(rgb,uDistanceFogColor,1.-exp(-d*d));}
 void main(){
  // Screen-door opacity preserves opaque depth writes and the existing batched draws.
- if(vSightOpacity<1.&&fract(dot(floor(gl_FragCoord.xy),vec2(.75487766,.56984029)))>=vSightOpacity)discard;
+ if(vSightOpacity<1.){
+  vec2 pixel=mod(floor(gl_FragCoord.xy),4.);
+  float threshold=mod(pixel.x*5.+pixel.y*12.,16.)/16.;
+  if(threshold>=vSightOpacity)discard;
+ }
  vec3 dark=vec3(.075,.19,.075),green=vec3(.32,.53,.20),straw=vec3(.65,.66,.31);
  vec3 tone=mix(dark,green,clamp(vHeight*.78+vShade*.38,0.,1.));
  tone=mix(tone,straw,smoothstep(.68,1.,vShade)*vHeight*.38);

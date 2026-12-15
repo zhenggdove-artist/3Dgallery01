@@ -30,7 +30,7 @@ export function artworkOccluders(artworks,target,eye,center){
  for(const [id,root] of artworks){
   if(id===target||!root.visible||root.userData.editing)continue;
   const parts=root.userData.depthParts;
-  if(parts){box.makeEmpty();for(const part of [parts.front,parts.back,parts.side])if(part?.visible)box.expandByObject(part);}
+  if(parts){root.updateWorldMatrix(true,false);box.makeEmpty();for(const part of [parts.front,parts.back,parts.side])if(part?.visible)box.expandByObject(part);}
   else box.setFromObject(root);
   if(!box.isEmpty()&&(box.containsPoint(eye)||(ray.intersectBox(box,point)&&point.distanceToSquared(eye)<distance*distance)))hits.push(root);
  }
