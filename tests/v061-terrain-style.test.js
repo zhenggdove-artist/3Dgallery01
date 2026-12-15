@@ -108,11 +108,16 @@ test('GM sight opacity is independently validated and uses existing grass unifor
  try{
   field.setTerrainStyle(result.environment);
   const u=field.mesh.material.uniforms.uGrassSight.value;
-  field.setSightPlayer({visible:true,position:new THREE.Vector3(1,2,3)});
+  const camera=new THREE.PerspectiveCamera();camera.position.set(1,1,0);
+  field.setSightPlayer({visible:true,position:new THREE.Vector3(1,2,3)},camera);
   assert.deepEqual(u.toArray(),[1,3.5,3,.4]);
+  const dir=field.mesh.material.uniforms.uGrassSightDirection.value;
+  assert.ok(Math.abs(dir.w-Math.hypot(2.5,3))<1e-10);
+  assert.deepEqual(field.mesh.material.uniforms.uGrassSightBounds.value.toArray(),[0,-1,2,4]);
+  assert.equal(field.flowerMesh.material.defines?.GRASS_SIGHT,undefined);
   field.setSightPlayer(null);assert.equal(u.w,1);
   field.setTerrainStyle({terrain:{grassOccluderOpacity:1}});
-  field.setSightPlayer({visible:true,position:new THREE.Vector3()});assert.equal(u.w,1);
+  field.setSightPlayer({visible:true,position:new THREE.Vector3()},camera);assert.equal(u.w,1);
   assert.equal(field.mesh.material.transparent,false);
  }finally{field.dispose();}
 });
