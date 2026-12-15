@@ -397,15 +397,15 @@ export class PlayerController{
    this.updateCamera(1,true);
   }
   frameWantedArtwork(bounds,heading){
-    // Behind the player, facing the exhibit. Frame both complete bounding boxes.
-    const player=new THREE.Box3();try{this.root.updateWorldMatrix(true,false);player.setFromObject(this.root);}catch{player.makeEmpty();}
-    if(player.isEmpty()||![...player.min.toArray(),...player.max.toArray()].every(Number.isFinite))player.setFromCenterAndSize(this.root.position.clone().add(new THREE.Vector3(0,1,0)),new THREE.Vector3(2,3,2));
-    const combined=bounds.clone().union(player),center=combined.getCenter(new THREE.Vector3()),radius=combined.getBoundingSphere(new THREE.Sphere()).radius;
+    // Frame only the artwork, from its front side, as close as the safe landing permits.
+    const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),back=new THREE.Vector3(-Math.sin(heading),0,-Math.cos(heading));
+    const depth=(Math.abs(back.x)*size.x+Math.abs(back.z)*size.z)*.5,radius=size.length()*.5;
     const halfVertical=THREE.MathUtils.degToRad(this.camera.fov||50)/2,halfHorizontal=Math.atan(Math.tan(halfVertical)*Math.max(.15,this.camera.aspect||1)),half=Math.min(halfVertical,halfHorizontal);
-    const distance=Math.max(7,radius/Math.sin(half)*1.18),back=new THREE.Vector3(-Math.sin(heading),0,-Math.cos(heading));
-    const offset=Math.max(distance,center.clone().sub(this.root.position).dot(back)+5);const position=center.clone().addScaledVector(back,offset);position.y+=Math.max(2,Math.min(10,radius*.25));
+    const landingGap=this.root.position.clone().sub(center).dot(back)-depth;
+    const gap=Math.min(8,Math.max(2,radius/Math.sin(half)*1.18-depth),Math.max(2,landingGap-.75));
+    const position=center.clone().addScaledVector(back,depth+gap);
     if(![...position.toArray(),...center.toArray()].every(Number.isFinite)){this.wantedArtworkView=null;return;}
-    this.distance=THREE.MathUtils.clamp(position.distanceTo(this.root.position),3,50);this.pitch=.15;this.wantedArtworkView={position,center,anchor:this.root.position.clone()};
+    this.distance=7;this.pitch=.15;this.wantedArtworkView={position,center,anchor:this.root.position.clone()};
   }
   updateCamera(dt,force=false,emitPose=true){
     if(this.wantedArtworkView){const view=this.wantedArtworkView;if(this.root.position.distanceToSquared(view.anchor)<.16&&!this.artworkEditTarget&&!this.followTarget&&!this.channelAiming){if(emitPose){this.camera.position.copy(view.position);this.camera.lookAt(view.center);}return;}this.wantedArtworkView=null;}

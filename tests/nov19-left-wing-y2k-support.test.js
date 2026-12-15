@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {wingTextureScaleX} from '../src/reletter/swallowtail-art.js';
+import {wingOverlapBoundary} from '../src/gm-wing-painter.js';
 
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 
@@ -19,7 +20,8 @@ test('GM hand-painted canvas is mapped to actual left side; right is mirrored',(
  const painter=read('src/gm-wing-painter.js');
  assert.match(painter,/LEFT WING · 左翅/);
  assert.match(painter,/RIGHT WING · 右翅/);
- assert.match(painter,/繪製左翅或右翅後系統會自動鏡像/);
+ assert.match(painter,/只需繪製左翅，系統會自動鏡像生成右翅/);
+ assert.match(painter,/紅色區域：可能重疊/);
 });
 
 test('public SUPPORT never includes GM design/management controls or GM-facing descriptions',()=>{
@@ -63,4 +65,18 @@ test('Y2K support shows guarded ECPay entitlement and does not invent paid succe
  assert.match(section,/Checkout unavailable/);
  assert.match(section,/Continue to ECPay/);
  assert.match(section,/checkoutEnabled/,'backend status determines whether charging is enabled');
+});
+
+test('editor overlap line matches the rest-pose mirrored wing centerline at every tier',()=>{
+ for(let tier=1;tier<=5;tier++){
+  const left=wingOverlapBoundary(tier,'left'),right=wingOverlapBoundary(tier,'right');
+  assert.ok(left>.8&&left<1);
+  assert.ok(Math.abs(left+right-1)<1e-12);
+  const x=-.09+Math.cos(.11)*(-.70+(left-.5)*(1.7+.09*tier))+.025*Math.sin(.11);
+  assert.ok(Math.abs(x)<1e-12);
+ }
+ assert.ok(wingOverlapBoundary(5)<wingOverlapBoundary(1));
+ const painter=read('src/gm-wing-painter.js'),texture=read('src/reletter/painted-wing-art.js');
+ assert.match(painter,/wingOverlapBoundary\(tier,side\)\*w/);
+ assert.doesNotMatch(texture,/wingOverlapBoundary|紅色區域/);
 });

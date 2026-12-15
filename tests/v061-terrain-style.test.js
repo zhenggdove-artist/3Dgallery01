@@ -95,3 +95,29 @@ test('V142 fog tint validates atomically, preserves distance, sky and paint susp
  const scene=new THREE.Scene(),f=new GrassField(scene,{mobile:true,count:20}),fog=new THREE.FogExp2('#aabbcc',.017);f.setDistanceFog(fog);
  const u=f.mesh.material.uniforms;assert.equal(u.uDistanceFogColor.value.getHexString(THREE.LinearSRGBColorSpace),'aabbcc');assert.equal(f.flowerMesh.material.uniforms.uDistanceFogColor,u.uDistanceFogColor);f.dispose();
 });
+
+test('GM sight opacity is independently validated and uses existing grass uniforms',()=>{
+ const w={environment:{terrain:{grassLength:1.7}},revision:2};
+ assert.ok(setTerrainStyle(w,false,{grassOccluderOpacity:.3}).error);
+ assert.ok(setTerrainStyle(w,true,{artworkOccluderOpacity:1.1}).error);
+ assert.equal(w.revision,2);
+ const result=setTerrainStyle(w,true,{artworkOccluderOpacity:.2,grassOccluderOpacity:.4});
+ assert.equal(result.environment.terrain.artworkOccluderOpacity,.2);
+ assert.equal(result.environment.terrain.grassLength,1.7);
+ const field=new GrassField(new THREE.Scene(),{mobile:true,count:20});
+ try{
+  field.setTerrainStyle(result.environment);
+  const u=field.mesh.material.uniforms.uGrassSight.value;
+  const camera=new THREE.PerspectiveCamera();camera.position.set(1,1,0);
+  field.setSightPlayer({visible:true,position:new THREE.Vector3(1,2,3)},camera);
+  assert.deepEqual(u.toArray(),[1,3.5,3,.4]);
+  const dir=field.mesh.material.uniforms.uGrassSightDirection.value;
+  assert.ok(Math.abs(dir.w-Math.hypot(2.5,3))<1e-10);
+  assert.deepEqual(field.mesh.material.uniforms.uGrassSightBounds.value.toArray(),[0,-1,2,4]);
+  assert.equal(field.flowerMesh.material.defines?.GRASS_SIGHT,undefined);
+  field.setSightPlayer(null);assert.equal(u.w,1);
+  field.setTerrainStyle({terrain:{grassOccluderOpacity:1}});
+  field.setSightPlayer({visible:true,position:new THREE.Vector3()},camera);assert.equal(u.w,1);
+  assert.equal(field.mesh.material.transparent,false);
+ }finally{field.dispose();}
+});
