@@ -31,3 +31,12 @@ test('tile luminance preserves each original facade hue and house instance tint'
  assert.ok(shader.fragmentShader.includes('diffuseColor.rgb*=mix(1.,tile,.85)'));assert.ok(!shader.fragmentShader.includes('mix(diffuseColor.rgb,tile'));
  a.dispose();b.dispose();material.dispose();facade.texture.dispose();
 });
+
+test('V390 existing city reuses two texture reads for surface, damage and flash',()=>{
+ const material=new T.MeshStandardMaterial(),facade=installFacadeCracks({material}),shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <color_fragment>'};material.onBeforeCompile(shader);
+ assert.equal((shader.fragmentShader.match(/texture2D\(uHouseTile/g)||[]).length,1);
+ assert.equal((shader.fragmentShader.match(/texture2D\(uCityDamage/g)||[]).length,1);
+ assert.match(shader.fragmentShader,/float damage=cityState\.r/);assert.match(shader.fragmentShader,/float hitTint=cityState\.g/);
+ assert.match(shader.fragmentShader,/diffuseColor\.rgb\*=surface\.g/);
+ material.dispose();facade.texture.dispose();
+});
