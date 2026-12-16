@@ -34,7 +34,8 @@ function home(variant){
  // Upper gallery, sliding iron windows, spandrel, and freestanding rails.
  for(const side of [-1,1]){
   add(side*1.06,2.28,1.16,2.1,.6,.15,wall,side<0?.51:.72);
-  add(side*1.06,2.91,1.15,2.05,.86,.11,variant===2?'#ffdfa9':'#cfdee1',side<0?.12:.27,side>0?1:0);
+  // Recess the existing window box behind the sill and centre post.
+  add(side*1.06,2.91,1.06,2.05,.86,.11,variant===2?'#ffdfa9':'#cfdee1',side<0?.12:.27,side>0?1:0);
   add(side*1.06,2.47,1.26,2.1,.095,.37,edge,side<0?.42:.64);
   add(side*1.06,2.31,1.87,2.12,.065,.09,steel,side<0?.19:.39);
  }
@@ -93,7 +94,9 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
   slab(y,edge,.82,floor===1?13:0);
   const z=front-(balcony?.72:.28);
   add(0,y+level*.21,z,span,level*.37,.22,wall,.62);
-  for(const dir of [-1,1])add(dir*span*.25,y+level*.66,z,span*.48,level*.52,.14,variant===2?'#ffe1ae':'#cfdee1',dir<0?.12:.35,dir<0?1:0);
+  // A genuine setback relative to the existing spandrel and mullion;
+  // same panel count, dimensions, damage thresholds and batch geometry.
+  for(const dir of [-1,1])add(dir*span*.25,y+level*.66,z-.09,span*.48,level*.52,.14,variant===2?'#ffe1ae':'#cfdee1',dir<0?.12:.35,dir<0?1:0);
   add(0,y+level*.67,z+.06,.12,level*.58,.21,edge,.51);
   if(balcony){
    add(0,y+.33,front-.16,span,.44,.115,wall,.28);

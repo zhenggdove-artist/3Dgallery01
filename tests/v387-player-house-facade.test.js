@@ -16,8 +16,16 @@ test('Player walls reuse a single packed atlas with a readable grout and unchang
  assert.ok(center>edge,'concrete edges retain baked contact darkening');
  assert.notEqual(green(20,20),green(20,2));
  const blue=(x,y)=>data[(y*width+x)*4+2];
- assert.ok(blue(8,8)>blue(0,8)+60);
- assert.ok(blue(24,24)>blue(16,24)+60);
+ // Horizontal grout every 16px; vertical joints alternate by half a tile.
+ let evenJoint=0,evenInterior=0,oddJoint=0,oddInterior=0;
+ for(let y=3;y<13;y++){
+  evenJoint+=blue(0,y);evenInterior+=blue(16,y);
+  oddJoint+=blue(16,y+16);oddInterior+=blue(0,y+16);
+ }
+ assert.ok(evenInterior>evenJoint+180,'even row uses 32px wide tiles');
+ assert.ok(oddInterior>oddJoint+180,'odd row shifts the joint by 16px');
+ assert.ok(blue(8,8)>blue(8,0)+18,'horizontal grout');
+ assert.ok(green(5,190)>green(11,190)+70,'iron frame lip and deep reveal');
  assert.equal(t.generateMipmaps,true);
  const m=houseWallMaterial();const shader={fragmentShader:'#include <map_fragment>'};
  m.onBeforeCompile(shader);
@@ -54,6 +62,7 @@ test('Player houses bypass scene-light accumulation without changing the cube li
  const m=stuffMaterial(),shader={vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
  m.onBeforeCompile(shader);
  assert.match(shader.vertexShader,/else if\(bay==-1\.\)/);
+ assert.match(shader.vertexShader,/faceCount\/vec2\(40\.,16\.\)/);
  assert.match(shader.fragmentShader,/texture2D\(map,vMapUv\)/);
  assert.equal((shader.fragmentShader.match(/texture2D\(map,vMapUv\)/g)||[]).length,1);
  assert.match(shader.fragmentShader,/if\(vStuffTone!=0\.\)/);
