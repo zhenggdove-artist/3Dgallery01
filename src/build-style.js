@@ -159,7 +159,7 @@ export function stuffMaterial(signSource=null){
       1.-(floor(panel/8.)*72.+71.-70.*uv.y)/uStuffSignHeight);
     vStuffTone=3.+shade;
    }else `:'';
-  shader.vertexShader=(signSource?'uniform float uStuffSignHeight;\\n':'')+'attribute float bay; varying float vStuffTone;\\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+  shader.vertexShader=(signSource?'uniform float uStuffSignHeight;\n':'')+'attribute float bay; varying float vStuffTone;\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
    float shade=normal.y>.5?.86:normal.y<-.5?.38:normal.z>.5?.72:normal.z<-.5?.52:normal.x>.5?.62:.58;
    ${signVertex}if(bay < -3.5){
     float packedSlot=-bay;
@@ -180,7 +180,7 @@ export function stuffMaterial(signSource=null){
     vStuffTone=2.+shade;
    }`);
   const surfaceMap='vec4 texel=texture2D(map,vMapUv);diffuseColor.rgb*=vStuffTone<0.?texel.b:vStuffTone>2.?texel.g:texel.r;';
-  shader.fragmentShader=(signSource?'uniform sampler2D uStuffSigns;\\n':'')+'varying float vStuffTone;\\n'+shader.fragmentShader
+  shader.fragmentShader=(signSource?'uniform sampler2D uStuffSigns;\n':'')+'varying float vStuffTone;\n'+shader.fragmentShader
    .replace('#include <map_fragment>',signSource?
     'if(vStuffTone>3.){diffuseColor.rgb*=texture2D(uStuffSigns,vMapUv).rgb;}else{'+surfaceMap+'}':surfaceMap)
    .replace('#include <lights_fragment_begin>',`if(vStuffTone!=0.){
