@@ -22,14 +22,16 @@ export function houseTileTexture(){
  // Deterministic shared RGBA texture; no DOM, canvas or platform-specific
  // drawing API is needed, so CI and browsers use exactly the same texture.
  const w=512,h=256,data=new Uint8Array(w*h*4);
- // Neutral luminance only: the original wall/instance color supplies all hue.
- // Preserve tile RGB. Pack luminance into the previously constant alpha.
- // Left half has four motifs. The right half is two complete elevations
- // for one-box instanced homes. Bake the cutouts here, never per fragment.
+ // R/A retain legacy city/GM luminance exactly. B is periodic ceramic;
+ // G contains player-only facade inserts and weathered surface swatches.
+ // All channels share the existing allocation, sampler and mip chain.
  const light=facadeLight();
  const shades=[249,244,253,246,251,248];
  const hash=(x,y)=>{let n=Math.imul(x+70219,374761393)^Math.imul(y+931,668265263);n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967295;};
- const noise=(x,y,sx,sy)=>{const a=Math.floor(x/sx),b=Math.floor(y/sy),u=x/sx-a,v=y/sy-b;const k=u*u*(3-2*u),l=v*v*(3-2*v);const ix=i=>((i%(w/sx))+(w/sx))%(w/sx),iy=i=>((i%(h/sy))+(h/sy))%(h/sy);return (hash(ix(a),iy(b))*(1-k)+hash(ix(a+1),iy(b))*k)*(1-l)+(hash(ix(a),iy(b+1))*(1-k)+hash(ix(a+1),iy(b+1))*k)*l;};
+ // All lattice dimensions are powers of two and inputs nonnegative.
+ // Remove per-pixel closure creation and redundant wrapping, with exactly
+ // the original interpolation order and values. No temporary arrays.
+ const noise=(x,y,sx,sy)=>{const a=Math.floor(x/sx),b=Math.floor(y/sy),u=x/sx-a,v=y/sy-b;const k=u*u*(3-2*u),l=v*v*(3-2*v),nextX=(a+1)&(w/sx-1),nextY=(b+1)&(h/sy-1);return (hash(a,b)*(1-k)+hash(nextX,b)*k)*(1-l)+(hash(a,nextY)*(1-k)+hash(nextX,nextY)*k)*l;};
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const row=Math.floor(y/64),localX=(x+(row%2)*128)%256,localY=y%64,col=Math.floor((x+(row%2)*128)/256)%2,base=shades[(row*3+col)%shades.length];
   const seam=localX<1||localX>=255||localY<1||localY>=63;
@@ -38,7 +40,13 @@ export function houseTileTexture(){
   const edge=localY===1||localX===1?13:localY===62||localX===254?-8:0;
   const i=(y*w+x)*4;
   const tone=Math.max(0,Math.min(255,Math.round((seam?158:base)+grain*(seam?.18:.64)+(seam?0:vein*.65+edge))));
-  data[i]=data[i+1]=data[i+2]=tone;
+  data[i]=tone;
+  // Square ceramic, recessed grout, bevel and vertical rain deposits.
+  // Reuse the existing grain/vein calculation.
+  const tx=x&15,ty=y&15,grout=tx===0||ty===0;
+  const bevel=tx===1||ty===1?-22:tx===15||ty===15?8:0;
+  const streak=(x&31)<3?Math.min(0,vein)*2-8:0;
+  data[i+2]=grout?132+Math.round(grain*.2):Math.max(0,Math.min(255,Math.round(base-11+grain*.95+vein+bevel+streak)));
   if(x<256)data[i+3]=light.charCodeAt(y*256+x);
   else{
    const u=(x-256)&127,front=x<384;
@@ -54,6 +62,30 @@ export function houseTileTexture(){
    else if(y>=195&&y<207)l=(u%8<2?140:205);
    data[i+3]=l;
   }
+  // G: four opening motifs, two full-height surface swatches.
+  // R/A stay untouched for the city and GM houses.
+  let detail;
+  if(x<256){
+   const u=x&127,v=y&127,slot=(y<128?2:0)+(x>=128?1:0);
+   const border=Math.min(u,v,127-u,127-v),relief=data[i+3];
+   if(border<5)detail=border<2?77:157+grain;
+   else if(slot===3){
+    const rib=v&7;
+    detail=(rib===0?81:rib===1?199:rib===7?123:169)+grain+vein+streak;
+    if(u<8||u>119)detail*=.71;
+   }else detail=relief*(border<11?.77:.92)+grain*.55+streak;
+  }else{
+   const u=x&127,v=y,edgeDistance=Math.min(u,127-u,v,255-v);
+   if(x<384){
+    // Aged concrete, rain streaks and contact-darkened edges.
+    detail=223+grain*1.55+vein*1.4+streak*1.6-Math.max(0,12-edgeDistance)*2-Math.max(0,22-v)*.9;
+   }else{
+    // Corrugated metal, worn paint, recessed ribs.
+    const rib=v&7;
+    detail=(rib===0?105:rib===1?230:rib===7?148:199)+grain+vein+streak-Math.max(0,10-edgeDistance)*2;
+   }
+  }
+  data[i+1]=Math.max(0,Math.min(255,Math.round(detail)));
  }
  wallTile=new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.UnsignedByteType);
  wallTile.colorSpace=THREE.SRGBColorSpace;wallTile.wrapS=wallTile.wrapT=THREE.RepeatWrapping;
@@ -65,9 +97,9 @@ export function houseWallMaterial(color='#ffffff'){
  // Transparent GM editing ghosts must not inherit the packed light as opacity.
  m.onBeforeCompile=shader=>{
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
-   'diffuseColor.rgb*=texture2D(map,vMapUv).rgb;');
+   'diffuseColor.rgb*=texture2D(map,vMapUv).rrr;');
  };
- m.customProgramCacheKey=()=> 'house-tile-rgb-v1';
+ m.customProgramCacheKey=()=> 'house-tile-r-v2';
  return m;
 }
 // Only facade inserts use alpha as light. No extra material group or UV stream.
@@ -80,20 +112,40 @@ export function facadeMaterial(color='#ffffff'){
  m.customProgramCacheKey=()=> 'taiwan-insert-v1';
  return m;
 }
-// One packed texture lookup for the shared batch. Only the front of an
-// opening samples glazing or shutter detail. Solid parts keep their own tint.
+// Reuse the existing bay attribute and single varying. Rest-pose tile
+// counts preserve consistent scale across faces and damage deformation.
 export function stuffMaterial(){
  const m=houseWallMaterial();
  m.onBeforeCompile=shader=>{
-  shader.vertexShader='attribute float bay; varying float vOpening;\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
-   vOpening=step(0.,bay)*step(.9,normal.z);
-   vec2 cell=vec2(mod(bay,2.),1.-floor(bay*.5));
-   vec2 inset=(cell*128.+vec2(3.)+122.*uv)/vec2(512.,256.);
-   vMapUv=mix(uv*.5,inset,vOpening);`);
-  shader.fragmentShader='varying float vOpening;\n'+shader.fragmentShader.replace('#include <map_fragment>',
-   'vec4 texel=texture2D(map,vMapUv);diffuseColor.rgb*=mix(texel.r,texel.a*texel.a,vOpening);');
+  shader.vertexShader='attribute float bay; varying float vStuffTone;\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+   float shade=normal.y>.5?.86:normal.y<-.5?.38:normal.z>.5?.72:normal.z<-.5?.52:normal.x>.5?.62:.58;
+   if(bay < -3.5){
+    float packedSlot=-bay;
+    vec3 tileCount=vec3(floor(packedSlot/4096.),mod(floor(packedSlot/64.),64.),mod(packedSlot,64.));
+    vec2 faceCount=abs(normal.x)>.5?tileCount.zy:abs(normal.y)>.5?tileCount.xz:tileCount.xy;
+    vMapUv=uv*faceCount/vec2(32.,16.);
+    vStuffTone=-shade;
+   }else if(bay==-1.){
+    vMapUv=uv*.5;
+    vStuffTone=0.;
+   }else{
+    float opening=step(0.,bay)*step(.9,normal.z);
+    vec2 cell=vec2(mod(bay,2.),1.-floor(bay*.5));
+    vec2 inset=(cell*128.+vec2(3.)+122.*uv)/vec2(512.,256.);
+    vec2 solid=(vec2(bay==-3.?384.:256.,0.)+vec2(3.)+vec2(122.,250.)*uv)/vec2(512.,256.);
+    vMapUv=mix(solid,inset,opening);
+    vStuffTone=2.+shade;
+   }`);
+  shader.fragmentShader='varying float vStuffTone;\n'+shader.fragmentShader
+   .replace('#include <map_fragment>',
+    'vec4 texel=texture2D(map,vMapUv);diffuseColor.rgb*=vStuffTone<0.?texel.b:vStuffTone>2.?texel.g:texel.r;')
+   .replace('#include <lights_fragment_begin>',`if(vStuffTone!=0.){
+    reflectedLight.indirectDiffuse=diffuseColor.rgb*fract(abs(vStuffTone));
+   }else{
+    #include <lights_fragment_begin>`)
+   .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n}');
  };
- m.customProgramCacheKey=()=> 'stuff-bays-v2';
+ m.customProgramCacheKey=()=> 'stuff-baked-facade-v4';
  return m;
 }
 export function facadeBox(g,slot){

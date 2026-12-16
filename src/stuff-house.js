@@ -117,6 +117,17 @@ const transform=new THREE.Object3D(),parent=new THREE.Matrix4(),color=new THREE.
 function place(p){
  transform.position.set(p.x,p.y,p.z);transform.rotation.set(0,p.yaw,0);transform.scale.set(p.w,p.h,p.d);
 }
+// Reuse bay's existing Float32 slot. Only the baked wall mapping changes;
+// the authored part slot remains untouched for damage, paint and previews.
+const tileCount=n=>Math.min(63,Math.max(1,Math.round(n*4)));
+function materialSlot(p,s){
+ if(s.kind!=='house')return -1;
+ if(p.slot>=0)return p.slot;
+ // Use authored finish colors, no extra part fields or GPU attributes.
+ if(p.c==='#586367'||p.c==='#545f62'||finishes.some(f=>p.c===f[2]))return -3;
+ if(p.h<.35||!finishes.some(f=>p.c===f[0]))return -2;
+ return -(tileCount(p.w)*4096+tileCount(p.h)*64+tileCount(p.d));
+}
 export function stuffBatch(list,hash,ghost=null){
  const parts=[],records=[],homes=new Map();
  for(const s of list){
@@ -129,7 +140,7 @@ export function stuffBatch(list,hash,ghost=null){
   for(const p of kit){parts.push(p);records.push(s);}
  }
  const g=new THREE.BoxGeometry(),mesh=new THREE.InstancedMesh(g,ghost||stuffMaterial(),parts.length);
- if(!ghost)g.setAttribute('bay',new THREE.InstancedBufferAttribute(Float32Array.from(parts,p=>p.slot),1));
+ if(!ghost)g.setAttribute('bay',new THREE.InstancedBufferAttribute(Float32Array.from(parts,(p,i)=>materialSlot(p,records[i])),1));
  mesh.name='Stuff';mesh.userData={records,parts,homes};
  for(let i=0;i<parts.length;i++){
   const p=parts[i],s=records[i];

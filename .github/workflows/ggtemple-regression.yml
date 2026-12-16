@@ -44,9 +44,12 @@ jobs:
           cat /tmp/electric-ocean-static.log
           exit 1
       - run: node tests/electric-ocean-chat-browser.mjs
+      - run: node tests/v387-house-facade-browser.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: electric-ocean-shoreline
-          path: output/electric-ocean
+          path: |
+            output/electric-ocean
+            output/house-facade
           if-no-files-found: ignore
