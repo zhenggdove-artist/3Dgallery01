@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {houseTileTexture,houseWallMaterial,stuffMaterial} from '../src/build-style.js';
-import {stuffBatch} from '../src/stuff-house.js';
+import {stuffBatch,seededParts} from '../src/stuff-house.js';
+import {stuffPlan} from '../src/shared/arena.js';
+import {readFileSync} from 'node:fs';
 
 test('Player walls reuse a single packed atlas with a readable grout and unchanged legacy channels',()=>{
  const t=houseTileTexture(),{data,width,height}=t.image;
@@ -69,4 +71,39 @@ test('Player houses bypass scene-light accumulation without changing the cube li
  assert.match(shader.fragmentShader,/else\{\s*#include <lights_fragment_begin>/);
  assert.match(shader.fragmentShader,/#include <lights_fragment_end>\s*\}/);
  m.dispose();
+});
+
+test('V389 actual facade depth stays inside the existing 44-box budget across seeded plans',()=>{
+ const iron='#899693';
+ for(let seed=0;seed<1000;seed++){
+  const s={kind:'house',stuff:true,seed},plan=stuffPlan(seed),parts=seededParts(s),level=(plan.height-.32)/plan.floors;
+  assert.ok(parts.length<=44);
+  for(const p of parts){
+   assert.ok(Math.abs(p.x)+(p.yaw?p.d:p.w)/2<=plan.width/2+.001);
+   assert.ok(Math.abs(p.z)+(p.yaw?p.w:p.d)/2<=plan.depth/2+.001);
+  }
+  for(const pane of parts.filter(p=>!p.yaw&&(p.slot===0||p.slot===1)&&p.y>level)){
+   const bar=parts.find(p=>p.c===iron&&!p.yaw&&p.x===pane.x&&p.y===pane.y);
+   assert.ok(bar,'actual steel mullion, not another facade image');
+   assert.ok(bar.z-bar.d/2>pane.z+pane.d/2+.1);
+   const sill=parts.find(p=>p.slot<0&&p.c!==iron&&p.w>=pane.w&&p.y<pane.y&&p.y>pane.y-level*.3&&p.z+p.d/2>pane.z+pane.d/2+.15);
+   assert.ok(sill,'structural sill projects in front of glazing');
+  }
+  for(const door of parts.filter(p=>p.slot===2)){
+   const jambs=parts.filter(p=>p.c===iron&&!p.yaw&&p.y===door.y&&Math.abs(p.x-door.x)<door.w/2);
+   assert.equal(jambs.length,2);
+   for(const p of jambs)assert.ok(p.z+p.d/2>door.z+door.d/2+.08);
+  }
+  for(let form=0;form<4;form++)assert.ok(seededParts({...s,ruin:true,form},plan).every(p=>p.c!==iron));
+ }
+});
+test('V389 removes ruin download UI and event without removing archive sync; house ghost is blue',()=>{
+ const read=p=>readFileSync(new URL('../src/'+p,import.meta.url),'utf8');
+ assert.doesNotMatch(read('ui.js'),/data-ruin-export|export-ruins/);
+ assert.doesNotMatch(read('main.js'),/exportRuins|export-ruins/);
+ assert.doesNotMatch(read('ruin-view.js'),/exportRuins|link.download/);
+ assert.match(read('main.js'),/ruinView.sync\(network,world.ruinCount\)/);
+ const arena=read('arena-view.js');
+ assert.ok(arena.includes("kind==='house'?'#2455b5':'#85d9bd'"));
+ assert.ok(arena.includes("opacity:kind==='house'?.43:.34"));
 });
