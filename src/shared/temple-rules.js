@@ -161,6 +161,7 @@ function reviveProfile(profile,now,seatIndex=0){
  profile.mana=profile.maxMana=manaCapacity(profile.level);profile.manaAt=now;
  profile.deadUntil=0;
  profile.lastRespawnAt=now;
+ if(profile.writeJourney)profile.writeJourney=null;
  profile.respawnPosition=[...PLAYER_SPAWNS[seat%PLAYER_SPAWNS.length]];
  profile.spawnProtectedUntil=now+RESPAWN_SHIELD_MS;
  return profile.respawnPosition;
@@ -335,7 +336,12 @@ export function isLiveStaffChannel(profile,now=Date.now(),world){
 export function validateState(previous,next,elapsedMs,role='fighter',spawn=null,journey=null,now=Date.now(),mobility=null){
   if(mobility?.spacePaintSuspended===true&&next?.paintFlight===true)return {error:'3D PAINT temporarily disabled',state:previous||null};
   const pose=journeyPose(journey,now);
-  if(pose&&role==='fighter')return {state:{position:pose.position,rotation:Math.PI,animation:pose.animation,visible:true},authority:{kind:'write'}};
+  // Once the server has installed the final WRITE landing, normal movement
+  // resumes even if the plant/finish HTTP receipt was lost. Keep the journey
+  // record for plant validation, not as a persistent teleport command.
+  if(pose&&role==='fighter'&&(pose.phase!=='land'||!previous?.position||previous.writeJourneyStart===journey.start||previous.position[1]>64&&!previous.writeLandingStart)){
+   return {state:{position:pose.position,rotation:Math.PI,animation:pose.animation,visible:true,...(pose.phase==='land'?{writeLandingStart:journey.start}:{writeJourneyStart:journey.start})},authority:{kind:'write'}};
+  }
   // Pan recoil can lift someone standing on a 30m GM deck above the
   // ordinary 32m arena ceiling. Grant only the short, server-authorized
   // explosion arc the extra vertical headroom.
@@ -401,7 +407,7 @@ export function validateState(previous,next,elapsedMs,role='fighter',spawn=null,
    return {error:'Building collision',state:previous||null};
   if(previous&&role==='fighter'&&gmHouseBlocked(mobility?.structures,next.position[0],next.position[2],next.position[1],.218)&&!gmHouseBlocked(mobility?.structures,previous.position[0],previous.position[2],previous.position[1],.218))return {error:'Building collision',state:previous};
   if(previous&&role==='fighter'&&mobility?.spacePaint?.length&&spacePaintMoveFraction(mobility.spacePaint,previous.position,next.position)<1)return {error:'3D paint collision',state:previous};
-  return {state:{position:next.position.map(n=>+n.toFixed(3)),rotation:+next.rotation.toFixed(4),animation:String(next.animation||'idle').slice(0,12),visible:next.visible!==false}};
+  return {state:{position:next.position.map(n=>+n.toFixed(3)),rotation:+next.rotation.toFixed(4),animation:String(next.animation||'idle').slice(0,12),visible:next.visible!==false,...(pose?.phase==='land'&&previous?.writeLandingStart===journey?.start?{writeLandingStart:journey.start}:{})}};
 }
 
 // Called only during an explicitly opted-in login, never by world ticks.
