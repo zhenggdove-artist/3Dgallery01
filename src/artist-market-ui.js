@@ -28,7 +28,7 @@ export function renderArtistListingDetail(ui,profile){
  detail.innerHTML='<form data-artist-wing="'+esc(wing.id)+'" class="artist-list-price"><strong>'+esc(wing.name)+'</strong><label>'+t('PRICE (COINS)','售價（金幣）')+' <input name="price" type="number" min="1" max="100000000" step="1" inputmode="numeric" required value="'+esc(wing.artistListing?.price??'')+'"></label><button type="submit">'+t('LIST FOR SALE','確認上架')+'</button><small role="status" data-market-error></small></form>';
  const form=detail.querySelector('form'),input=form.elements.price,button=form.querySelector('button'),status=form.querySelector('[data-market-error]');
  form.onsubmit=async e=>{
-  e.preventDefault();if(ui.artistListPending)return;
+  e.preventDefault();e.stopPropagation();if(ui.artistListPending)return;
   const value=input.valueAsNumber;if(!validArtistPrice(value)){status.textContent=t('Enter a valid whole-coin price.','請輸入有效的整數金幣售價。');return;}
   ui.artistListPending=true;button.disabled=true;input.disabled=true;status.textContent='';
   try{const result=await request(ui,'artist-list',{wingId:wing.id,price:value});if(!result?.artistListedWingId)throw Error('Listing not confirmed');if(form.isConnected)status.textContent=t('LISTED','已上架');}
