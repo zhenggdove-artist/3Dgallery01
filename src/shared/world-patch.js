@@ -79,15 +79,17 @@ export function mergeWingCatalog(previous=[],incoming=[]){
 // Client-only memoization: the WebSocket patch stream reuses unchanged
 // catalog arrays, while the presented catalog can have a different identity
 // after the HTTP join / welcome. Avoid reserializing the same pair on every
-// world revision. Only one exact immutable snapshot pair is retained.
+// world revision. Weak keys avoid retaining obsolete catalog assets.
 export function createPresentedWingMerger(){
- let unchangedPrevious=null,unchangedIncoming=null;
+ const unchanged=new WeakMap();
  return (previous,incoming)=>{
-  if(previous===unchangedPrevious&&incoming===unchangedIncoming)return previous;
+  if(unchanged.get(previous)?.has(incoming))return previous;
   const merged=mergeWingCatalog(previous,incoming);
   if(merged===previous&&previous!==incoming&&incoming.length){
-   unchangedPrevious=previous;unchangedIncoming=incoming;
-  }else{unchangedPrevious=null;unchangedIncoming=null;}
+   let known=unchanged.get(previous);
+   if(!known)unchanged.set(previous,known=new WeakSet());
+   known.add(incoming);
+  }
   return merged;
  };
 }
