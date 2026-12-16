@@ -10,6 +10,12 @@ for(let i=0;i<120;i++){try{if((await fetch(upstream)).ok&&(await fetch(worker+'/
 const changed=execFileSync('git',['diff','--name-only','--diff-filter=MD',baselineSHA,'HEAD','--','src/','vendor/','index.html','temple-config.js'],{encoding:'utf8'}).trim().split('\n').filter(Boolean);
 const old=new Map(changed.map(p=>['/'+p,execFileSync('git',['show',baselineSHA+':'+p],{encoding:'utf8'})]));
 old.set('/index.html',execFileSync('git',['show',baselineSHA+':index.html'],{encoding:'utf8'}));old.set('/',old.get('/index.html'));
+// Assert the exact checked-out candidate release, not a stale hardcoded version.
+const candidateHTML=execFileSync('git',['show','HEAD:index.html'],{encoding:'utf8'});
+const readRelease=html=>html.match(/const release = '([^']+)'/)?.[1];
+const candidateRelease=readRelease(candidateHTML),baselineRelease=readRelease(old.get('/index.html'));
+const candidateVersion=candidateHTML.match(/id="entry-version"[^>]*>(GGTEMPLE V\d+)<\/span>/)?.[1];
+assert.ok(candidateVersion&&candidateRelease&&baselineRelease,'expected checked-out and historical release markers');
 // Both variants use the same loopback HTTP origin and unmodified network stack.
 // Intercept only the changed source bytes on the server, not thousands of
 // browser asset/module requests via Playwright routing.
@@ -48,7 +54,8 @@ try{
    await context.route(url=>url.pathname==='/api/gallery-media-manifest',route=>route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({preparationV299:true,artworks:fixtures,layouts:fixtureLayouts})}));
    await page.goto(site+'/?renderDiag=1',{waitUntil:'domcontentloaded',timeout:120000});
    try{await page.waitForFunction(()=>document.body.classList.contains('ready')&&!!window.templeTest,null,{timeout:240000});}catch(error){console.log('V306_STARTUP_FAILURE '+JSON.stringify(await page.evaluate(()=>({release:document.getElementById('entry-version')?.textContent,startup:window.templeStartupDiagnostics,loading:document.querySelector('#loading')?.textContent?.slice(0,1000),timings:window.templeLoadTimings,config:window.TEMPLE_CONFIG?.backendUrl,resources:performance.getEntriesByType('resource').slice(-15).map(r=>({name:r.name,duration:r.duration,responseStatus:r.responseStatus}))}))),JSON.stringify(faults));throw error;}
-   assert.match(await page.locator('#entry-version').textContent(),candidate?/V383\b/:/V305\b/,'test must boot the intended real release');
+   assert.equal((await page.locator('#entry-version').textContent()).trim(),candidate?candidateVersion:'GGTEMPLE V305','test must boot the intended real release');
+   assert.equal(await page.evaluate(()=>window.templeStartupDiagnostics?.release),candidate?candidateRelease:baselineRelease,'test must boot the exact release token');
    console.log('V306_GAME_PHASE '+engine+' '+(candidate?'candidate':'baseline')+' ready');
    await page.evaluate(({rows,layouts})=>{const a=templeTest.arena,load=a.loadCustomArtworks.bind(a);a.loadCustomArtworks=(records,base,options)=>load([...(records||[]).filter(r=>!r.id.startsWith('v306-ci-root-')),...rows],base,{...options,layouts:{...(options?.layouts||a.world?.artworkLayout||{}),...layouts}});},{rows:fixtures,layouts:fixtureLayouts});
    // Compare the same historical starter loadout on both releases. The new picker is tested in the separate entry smoke.
