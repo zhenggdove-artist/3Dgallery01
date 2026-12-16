@@ -126,7 +126,7 @@ export class WriteCinematic{
   c.root.userData.plantHiddenUntil=performance.now()+duration+450;
   this.audio.play('explosion');
   this.bursts.play(pose.position,'write-'+this.journey.start);
-  if(!this.pending){if(!this.legacy)this.send('write-finish').catch(error=>this.ui.toast(error.message));this.finish();return;}
+  if(!this.pending){if(!this.legacy)void this.send('write-finish',{}, {throwOnError:true}).catch(error=>this.ui.toast(error.message));this.finish();return;}
   const payload={...this.pending,position:[...pose.position],requestId:crypto.randomUUID()};
   this.pending=null;
   const reveal=this.reveal={started:performance.now(),position:[...pose.position],plantId:null,savePending:true,confirmedPresentedAt:null,confirmedFrames:0};
@@ -183,7 +183,7 @@ export class WriteCinematic{
   // receipt is outstanding or before a confirmed model has been presented.
   const r=this.reveal,now=performance.now();
   if(t<duration/1000||r.savePending)return;
-  if(!r.plantId){this.finish();return;}
+  if(!r.plantId){if(!this.legacy)void this.send('write-finish',{}, {throwOnError:true}).catch(error=>this.ui.toast(error.message));this.finish();return;}
   if(r.confirmedFrames>=2&&now-r.confirmedPresentedAt>=3000){this.finish();return;}
   // A concurrent deletion or failed model build must not lock the camera.
   if(!target&&!this.arena.adventure.revealPlant&&now-r.confirmedAt>=3000)this.finish();
