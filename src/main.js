@@ -70,7 +70,7 @@ import {uploadMedia} from './media-ui.js';
 import {GunController} from './gun-controller.js';
 import {Minimap} from './minimap.js';
 import {CityWallPainter} from './city-wall-painter.js';
-import {rebaseRejectedPose,shouldIgnoreRejection,keepPredictedMoveOnLatencyReject} from './shared/state-reconciliation.js';
+import {rebaseRejectedPose,shouldIgnoreRejection,keepPredictedMoveOnLatencyReject,needsFreshMotionSample} from './shared/state-reconciliation.js';
 import {createDamageNumbers} from './reletter/damage-numbers.js';
 
 const canvas=document.getElementById('game'),coarse=matchMedia('(pointer:coarse)').matches,settings=loadEditorSettings();
@@ -537,7 +537,7 @@ async function navigateArtwork(destination){
  // videos that are still required at the new camera. No forced GPU flush.
  if(farJump)arena.prepareArtworkNavigationMedia(camera,controller.root,residencyView(camera,appleTouch?75:Infinity));
  ui.emit('wanted-memory-stage',{stage:'jump-camera-ready',name:'wanted'});pendingWantedRender=true;
- network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();network.lastStateAt=0;if(self?.role==='fighter')network.sendState(controller.state());
+ network.motionRefreshPending=false;network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();network.lastStateAt=0;if(self?.role==='fighter')network.sendState(controller.state());
 }
 ui.addEventListener('photo-request',()=>{
  if(!joined||!controller?.enabled||ui.photoMode||ui.panelName||artEditor.selected||writer.active||platformDelete.active||wallPainter.active||buildPlacement||artworkWork||artBombUploading||attackHeld||staffChannel||chargeRequest||artworkThrow.started!==null)return ui.toast('Finish the current action before entering Photo Mode.');
@@ -678,10 +678,15 @@ network.addEventListener('state-ack',event=>{
  }else if(controller)controller.authorityHoldUntil=0;
  // Stun, root and server-scripted movement legitimately override prediction;
  // ordinary 3-decimal state rounding is below the correction threshold.
- if(!ack.corrected||!controller||!Array.isArray(ack.position)||
+ if(!ack.corrected){network.motionRefreshPending=false;return;}
+ if(!controller||!Array.isArray(ack.position)||
     ack.seq!==network.lastAcceptedSequence||ack.seq<=network.lastCorrectedSequence)return;
  const position=controller.root.position;
  const immobilized=ack.authority?.kind==='immobilized'||controller.status?.freeze||controller.status?.root||controller.vortexSpin;
+ if(!immobilized&&needsFreshMotionSample(ack.seq,network.stateSequence,ack.submitted,position.toArray(),network.motionRefreshPending)){
+  network.noteMotionError({kind:'refresh-stale-ack',seq:ack.seq,serverTime:ack.serverTime});network.refreshMotionSample();return;
+ }
+ network.motionRefreshPending=false;
  const recovered=!immobilized&&Array.isArray(ack.submitted)?
   rebaseRejectedPose(ack.position,ack.submitted,position.toArray(),
    (x,z,y)=>arena.blocked(x,z,y)):null;
@@ -700,6 +705,12 @@ network.addEventListener('state-rejected',event=>{
  if(rejection.state?.position&&controller){
   const accepted=rejection.state.position,sent=network.sentStates.get(seq);
   const current=controller.root.position;
+  if(network.spawnConfirmed&&!controller.status.freeze&&!controller.status.root&&!controller.vortexSpin&&
+     ['Movement rejected','Invalid position','Spawn position rejected'].includes(rejection.error)&&
+     needsFreshMotionSample(seq,network.stateSequence,sent?.position,current.toArray(),network.motionRefreshPending)){
+   network.noteMotionError({kind:'refresh-stale-rejection',source:rejection.error,seq,serverTime:rejection.serverTime});network.refreshMotionSample();return;
+  }
+  network.motionRefreshPending=false;
   // Root cause of repeated step-back: a delayed speed-budget rejection was
   // treated as a new teleport even while the client had a valid newer
   // position. Do NOT discard several subsequent walking frames for this
@@ -1322,7 +1333,7 @@ if(controller&&!dead&&Number(profile?.lastRespawnAt)>lastAppliedRespawnAt){
    ?profile.respawnPosition:(PLAYER_SPAWNS[self?.seat]||PLAYER_SPAWNS[0]);
   controller.teleport(spawn);
   // Drop pre-respawn position replies before sending the new spawn sample.
-  network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();
+  network.motionRefreshPending=false;network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();
   // Flush the previous (dead-at-edge) client state immediately. The room
   // updates its own session position to the same hub coordinates on revival.
   network.lastStateAt=0;
