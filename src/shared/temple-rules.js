@@ -47,6 +47,7 @@ import {samplePanBlastPosition,PAN_BLAST_DETONATION_ADVANCE_MS} from './pan-blas
 import {initialCollector,tickCollectors} from './collector.js';
 import {drawGmWing,drawWing,FREE_WING_TRIAL_LIMIT} from './wing-shop.js';
 import {MAX_PAINTED_WINGS,normalizePaintedWing,validWingDrawRate,totalCustomWingRates} from './custom-wings.js';
+import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMarket,isOfficialShopItem} from './artist-market.js';
 
 export const WORLD_VERSION=1;
 export const ARTWORK_RESPAWN_MS=30_000;
@@ -81,7 +82,7 @@ export function createInitialWorld(now=Date.now()){
 export function migrateWorld(raw,now=Date.now()){
   const world=raw&&typeof raw==='object'?raw:createInitialWorld(now);
   if(!world.version)world.version=1;
-  world.profiles??={};world.equipmentTuning??={};migrateSkillQuality(world);migrateStaffBalance(world);migrateEmberCadence(world);world.customWings??=[];registerCustomWings(world.customWings);
+  world.profiles??={};world.equipmentTuning??={};migrateSkillQuality(world);migrateStaffBalance(world);migrateEmberCadence(world);world.customWings??=[];migrateArtistMarket(world,now);registerCustomWings(world.customWings);
   world.environment??={skyBaseColor:'#101b36'};world.removedArtworkIds??=[];world.coins??={};world.artworks??={};world.artworkLayout??={};world.floatingPlatforms??=clone(layoutDefaults.floatingPlatforms||[]);world.customPedestals??=[];world.platformOverrides??={};world.removedPlatformIds??=[];world.persistentAttacks??=[];world.prismLocks??={};world.pendingArtworkFlights??=[];world.groundDrops??=[];world.structures??=[];world.cityDamage??={};world.wallPaint??={};world.wallPaintRevision??=0;world.plants??=[];
   world.activity??={coinMinted:0,coinBurned:0,itemsSpawned:0,itemsClaimed:0};
   for(const p of PLATFORMS){world.coins[p.id]??={availableAt:0};if(world.removedArtworkIds.includes(p.id)){delete world.artworks[p.id];delete world.artworkLayout[p.id];continue;}world.artworks[p.id]??={availableAt:0,holder:null,throwEvent:null};if(!world.artworkLayout[p.id]&&layoutDefaults.artworkLayout?.[p.id])world.artworkLayout[p.id]=clone(layoutDefaults.artworkLayout[p.id]);}
@@ -160,6 +161,7 @@ function reviveProfile(profile,now,seatIndex=0){
  profile.mana=profile.maxMana=manaCapacity(profile.level);profile.manaAt=now;
  profile.deadUntil=0;
  profile.lastRespawnAt=now;
+ if(profile.writeJourney)profile.writeJourney=null;
  profile.respawnPosition=[...PLAYER_SPAWNS[seat%PLAYER_SPAWNS.length]];
  profile.spawnProtectedUntil=now+RESPAWN_SHIELD_MS;
  return profile.respawnPosition;
@@ -287,7 +289,7 @@ export function publicProfile(profile,spacePaintSuspended=false){
 
 export function worldProfileView(world,actorKey,now){
  const profile=world.profiles[actorKey];
- return profile?{...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,starterSelectionId:profile.starterSelectionId||null,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
+ return profile?{...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,starterSelectionId:profile.starterSelectionId||null,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,artistMarketGift:artistGiftView(profile),...(profile.admin?{artistMarketWallet:profile.wallet}:{}),inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
 }
 
 export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,shareFrozenScene=false){
@@ -334,7 +336,12 @@ export function isLiveStaffChannel(profile,now=Date.now(),world){
 export function validateState(previous,next,elapsedMs,role='fighter',spawn=null,journey=null,now=Date.now(),mobility=null){
   if(mobility?.spacePaintSuspended===true&&next?.paintFlight===true)return {error:'3D PAINT temporarily disabled',state:previous||null};
   const pose=journeyPose(journey,now);
-  if(pose&&role==='fighter')return {state:{position:pose.position,rotation:Math.PI,animation:pose.animation,visible:true},authority:{kind:'write'}};
+  // Once the server has installed the final WRITE landing, normal movement
+  // resumes even if the plant/finish HTTP receipt was lost. Keep the journey
+  // record for plant validation, not as a persistent teleport command.
+  if(pose&&role==='fighter'&&(pose.phase!=='land'||!previous?.position||previous.writeJourneyStart===journey.start||previous.position[1]>64&&!previous.writeLandingStart)){
+   return {state:{position:pose.position,rotation:Math.PI,animation:pose.animation,visible:true,...(pose.phase==='land'?{writeLandingStart:journey.start}:{writeJourneyStart:journey.start})},authority:{kind:'write'}};
+  }
   // Pan recoil can lift someone standing on a 30m GM deck above the
   // ordinary 32m arena ceiling. Grant only the short, server-authorized
   // explosion arc the extra vertical headroom.
@@ -400,7 +407,7 @@ export function validateState(previous,next,elapsedMs,role='fighter',spawn=null,
    return {error:'Building collision',state:previous||null};
   if(previous&&role==='fighter'&&gmHouseBlocked(mobility?.structures,next.position[0],next.position[2],next.position[1],.218)&&!gmHouseBlocked(mobility?.structures,previous.position[0],previous.position[2],previous.position[1],.218))return {error:'Building collision',state:previous};
   if(previous&&role==='fighter'&&mobility?.spacePaint?.length&&spacePaintMoveFraction(mobility.spacePaint,previous.position,next.position)<1)return {error:'3D paint collision',state:previous};
-  return {state:{position:next.position.map(n=>+n.toFixed(3)),rotation:+next.rotation.toFixed(4),animation:String(next.animation||'idle').slice(0,12),visible:next.visible!==false}};
+  return {state:{position:next.position.map(n=>+n.toFixed(3)),rotation:+next.rotation.toFixed(4),animation:String(next.animation||'idle').slice(0,12),visible:next.visible!==false,...(pose?.phase==='land'&&previous?.writeLandingStart===journey?.start?{writeLandingStart:journey.start}:{})}};
 }
 
 // Called only during an explicitly opted-in login, never by world ticks.
@@ -614,7 +621,7 @@ export function applyAction(world,actor,body,context={}){
     return {error:'Wing name already exists'};
    if(totalCustomWingRates(world.customWings)+wing.drawRatePct>100+1e-8)
     return {error:'所有上架翅膀的個別中獎率合計不可超過 100%'};
-   wing.createdAt=now;world.customWings.push(wing);registerCustomWings(world.customWings);
+   wing.createdAt=now;wing.artistOwnerKey=actor.key;world.customWings.push(wing);registerCustomWings(world.customWings);
    appendInventoryInstance(profile,wing.id,'grant');
    // Grant AND equip in the same authoritative state transaction: no
    // intermediate inventory state that the client could lose on disconnect.
@@ -880,7 +887,7 @@ export function applyAction(world,actor,body,context={}){
   // Inventory bookkeeping does not involve combat or world-space actions.
   // Allow purchasing, inspecting and equipping while a room is full and the
   // account is spectating. Combat/building still requires an active fighter.
-  const inventoryAction=['buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory'].includes(body.action);
+  const inventoryAction=['buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory',...ARTIST_MARKET_ACTIONS].includes(body.action);
    // Viewers can write and reply at the central tree, but cannot fight/build.
    const spectatorWrite=actor.role==='spectator'&&body.action==='plant';
    const denied=inventoryAction||spectatorWrite?null:requireFighter(actor);if(denied)return denied;
@@ -909,6 +916,7 @@ export function applyAction(world,actor,body,context={}){
     case 'pickup-artwork':result=pickupArtwork(world,actor,body,now);break;
     case 'throw-artwork':result=throwArtwork(world,profile,actor,body,context,now);break;
     case 'buy':result=buy(world,profile,body);break;
+    case 'artist-list':case 'artist-buy':case 'artist-claim':result=artistMarketAction(world,profile,body,now);break;
     case 'inspect-item':{
      // Clicking BAG details is the only way to acknowledge NEW gear.
      // Ignore untrusted instance UIDs; the server checks owned item IDs.
@@ -1052,7 +1060,7 @@ function gmGift(world,actor,body,context){
  return {notice:'ITEM GRANTED · '+target.name+' · '+item.name+' ×'+quantity,gift:{targetKey:key,targetName:target.name,itemId:base.id,itemName:item.name,qualityTier:base.slot==='weapon'?item.shopTier:null,quantity}};
 }
 function buy(world,profile,body){
- const base=SHOP_ITEMS.find(entry=>entry.id===body.itemId&&!isDelisted(world,entry.id));
+ const base=SHOP_ITEMS.find(entry=>entry.id===body.itemId&&!isDelisted(world,entry.id)&&isOfficialShopItem(entry));
  if(!base)return {error:'Item is not sold'};
  const weaponChoice=base.slot==='weapon';
   const qualityTier=body.qualityTier;

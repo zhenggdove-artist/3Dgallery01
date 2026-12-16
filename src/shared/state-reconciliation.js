@@ -15,6 +15,14 @@ export function rebaseRejectedPose(accepted,submitted,current,blocked=()=>false)
  if(blocked(next[0],next[2],next[1]))return [...accepted];
  return next;
 }
+// An evicted or unreplayable sample cannot safely reconstruct the current pose.
+// Ask for one fresh authoritative response, never discard a current hard rejection.
+export function needsFreshMotionSample(seq,latestSeq,submitted,current,refreshPending=false){
+ if(refreshPending||!Number.isSafeInteger(seq)||seq<=0||seq>=latestSeq)return false;
+ if(!Array.isArray(submitted)||submitted.length!==3||!submitted.every(Number.isFinite))return true;
+ if(!Array.isArray(current)||current.length!==3||!current.every(Number.isFinite))return false;
+ return Math.hypot(current[0]-submitted[0],current[1]-submitted[1],current[2]-submitted[2])>12;
+}
 export function shouldIgnoreRejection(rejectionSeq,lastAcceptedSeq,lastCorrectedSeq){
  return Number.isSafeInteger(rejectionSeq)&&rejectionSeq>0&&
   (rejectionSeq<=lastAcceptedSeq||rejectionSeq<=lastCorrectedSeq);

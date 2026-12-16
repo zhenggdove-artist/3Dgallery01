@@ -22,6 +22,7 @@ import {tunedEquipment,weaponManaQuote,restorativeCooldown,equipmentTuning,bloom
 import {equippedItem} from './shared/fusion-adapter.js';
 import {mergeWingCatalog,reuseHttpSceneFields} from './shared/world-patch.js';
 import {registerCustomWings,SHOP_CATALOG_REVISION} from './shared/catalog.js';
+import {ARTIST_MARKET_ACTIONS} from './shared/artist-market.js';
 import {beginWingCheckout,resumeWingCheckout} from './wing-payment-client.js';
 import {primeGoogleLogin,prepareFirebase,signInWithGoogle} from './firebase-login.js';
 import * as THREE from 'three';
@@ -69,7 +70,7 @@ import {uploadMedia} from './media-ui.js';
 import {GunController} from './gun-controller.js';
 import {Minimap} from './minimap.js';
 import {CityWallPainter} from './city-wall-painter.js';
-import {rebaseRejectedPose,shouldIgnoreRejection,keepPredictedMoveOnLatencyReject} from './shared/state-reconciliation.js';
+import {rebaseRejectedPose,shouldIgnoreRejection,keepPredictedMoveOnLatencyReject,needsFreshMotionSample} from './shared/state-reconciliation.js';
 import {createDamageNumbers} from './reletter/damage-numbers.js';
 
 const canvas=document.getElementById('game'),coarse=matchMedia('(pointer:coarse)').matches,settings=loadEditorSettings();
@@ -536,7 +537,7 @@ async function navigateArtwork(destination){
  // videos that are still required at the new camera. No forced GPU flush.
  if(farJump)arena.prepareArtworkNavigationMedia(camera,controller.root,residencyView(camera,appleTouch?75:Infinity));
  ui.emit('wanted-memory-stage',{stage:'jump-camera-ready',name:'wanted'});pendingWantedRender=true;
- network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();network.lastStateAt=0;if(self?.role==='fighter')network.sendState(controller.state());
+ network.motionRefreshPending=false;network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();network.lastStateAt=0;if(self?.role==='fighter')network.sendState(controller.state());
 }
 ui.addEventListener('photo-request',()=>{
  if(!joined||!controller?.enabled||ui.photoMode||ui.panelName||artEditor.selected||writer.active||platformDelete.active||wallPainter.active||buildPlacement||artworkWork||artBombUploading||attackHeld||staffChannel||chargeRequest||artworkThrow.started!==null)return ui.toast('Finish the current action before entering Photo Mode.');
@@ -557,7 +558,7 @@ ui.addEventListener('join',async event=>{
    if(joined||ui.joining)return;
    if(!assetsReady)return ui.joinError('Temple assets are still loading');iphoneDiag?.mark('join-start');audio.unlock(false);ui.joinBusy(true);try{network.setBackend(event.detail.backendUrl);
     if(event.detail.firebaseIdToken)ui.setFirebaseLoginStatus(false,'Account verified. Connecting to room…');
-    const data=await network.join(event.detail);iphoneDiag?.mark('room-data',data.world?.customArtworks?.length||0,data.world?.plants?.length||0);registerCustomWings(data.world?.customWings);arena.world=data.world;self=data.self;world=data.world;players=data.players||[];
+    const data=await network.join(event.detail);iphoneDiag?.mark('room-data',data.world?.customArtworks?.length||0,data.world?.plants?.length||0);registerCustomWings(data.world?.customWings);arena.world=data.world;self=data.self;world=data.world;players=data.players||[];lastAppliedRespawnAt=Number(world.profile?.lastRespawnAt)||0;wasDead=false;
     iphoneDiag?.mark('room-install-start');joined=true;lastHealVisualAt=0;ui.self=data.self;createLocalPlayer(data);iphoneDiag?.mark('room-local-player',renderer.info.memory.textures,renderer.info.memory.geometries);syncPlayers();iphoneDiag?.mark('room-players-ready',players.length,renderer.info.memory.textures);syncWorld();iphoneDiag?.mark('room-world-ready',renderer.info.memory.textures,renderer.info.memory.geometries);
     if(self?.role==='fighter'&&!network.spawnConfirmed)network.sendState(controller.state());
     if(event.detail.firebaseIdToken)ui.setFirebaseLoginStatus(false,'Account verified. Preparing room…');
@@ -621,7 +622,7 @@ network.addEventListener('wing-catalog',event=>{
  if(queuedWorld)queuedWorld={...queuedWorld,customWings:mergeWingCatalog(queuedWorld.customWings||[],wings)};
  registerCustomWings(wings);
  if(world){world={...world,customWings:wings};syncWorld();
-  if(['wing-manage','bag'].includes(ui.panelName))ui.renderPanel();}
+  if(['wing-manage','bag'].includes(ui.panelName)||ui.panelName==='shop'&&ui.shopTab==='artist')ui.renderPanel();}
 });
 network.addEventListener('wanted-settings',event=>{if(joined)syncWantedButton(event.detail,network.base);});
 network.addEventListener('players',event=>{if(!joined)return;players=event.detail;syncPlayers();});
@@ -677,10 +678,15 @@ network.addEventListener('state-ack',event=>{
  }else if(controller)controller.authorityHoldUntil=0;
  // Stun, root and server-scripted movement legitimately override prediction;
  // ordinary 3-decimal state rounding is below the correction threshold.
- if(!ack.corrected||!controller||!Array.isArray(ack.position)||
+ if(!ack.corrected){network.motionRefreshPending=false;return;}
+ if(!controller||!Array.isArray(ack.position)||
     ack.seq!==network.lastAcceptedSequence||ack.seq<=network.lastCorrectedSequence)return;
  const position=controller.root.position;
  const immobilized=ack.authority?.kind==='immobilized'||controller.status?.freeze||controller.status?.root||controller.vortexSpin;
+ if(!immobilized&&needsFreshMotionSample(ack.seq,network.stateSequence,ack.submitted,position.toArray(),network.motionRefreshPending)){
+  network.noteMotionError({kind:'refresh-stale-ack',seq:ack.seq,serverTime:ack.serverTime});network.refreshMotionSample();return;
+ }
+ network.motionRefreshPending=false;
  const recovered=!immobilized&&Array.isArray(ack.submitted)?
   rebaseRejectedPose(ack.position,ack.submitted,position.toArray(),
    (x,z,y)=>arena.blocked(x,z,y)):null;
@@ -699,6 +705,12 @@ network.addEventListener('state-rejected',event=>{
  if(rejection.state?.position&&controller){
   const accepted=rejection.state.position,sent=network.sentStates.get(seq);
   const current=controller.root.position;
+  if(network.spawnConfirmed&&!controller.status.freeze&&!controller.status.root&&!controller.vortexSpin&&
+     ['Movement rejected','Invalid position','Spawn position rejected'].includes(rejection.error)&&
+     needsFreshMotionSample(seq,network.stateSequence,sent?.position,current.toArray(),network.motionRefreshPending)){
+   network.noteMotionError({kind:'refresh-stale-rejection',source:rejection.error,seq,serverTime:rejection.serverTime});network.refreshMotionSample();return;
+  }
+  network.motionRefreshPending=false;
   // Root cause of repeated step-back: a delayed speed-budget rejection was
   // treated as a new teleport even while the client had a valid newer
   // position. Do NOT discard several subsequent walking frames for this
@@ -1063,6 +1075,7 @@ ui.addEventListener('wing-payment-checkout',async event=>{
 });
 ui.addEventListener('control-layout-save',async event=>{const {device,controls,complete}=event.detail;try{const result=await sendAction('gm-control-layout',{device,controls},{throwOnError:true});if(!result?.controlLayout)throw Error('伺服器未確認設定');complete(null,result.controlLayout);}catch(error){complete(error.message||'儲存失敗');}});
 ui.addEventListener('operation-prompt-save',async event=>{const {device,layout,complete}=event.detail;try{const result=await sendAction('gm-operation-prompt-layout',{device,layout},{throwOnError:true});if(!result?.artworkPromptPositions)throw Error('伺服器未確認設定');complete();}catch(error){complete(error.message||'儲存失敗');}});
+ui.addEventListener('artist-market-action',async event=>{const {action,data,resolve,reject}=event.detail;const request={...data,requestId:crypto.randomUUID()},token=network.token,base=network.base;try{let result;try{result=await sendAction(action,request,{throwOnError:true});}catch(error){if(network.token!==token||network.base!==base||network.closedByUser||!/Cannot reach the Temple server|伺服器回覆逾時/i.test(String(error?.message||'')))throw error;result=await sendAction(action,request,{throwOnError:true});}if(!result)throw Error('Transaction not confirmed');resolve(result);}catch(error){reject(error);}});
 ui.addEventListener('server-action',event=>{const {action,...data}=event.detail;
  if(action==='fuse'){
   if(ui.bagFusionPending)return;
@@ -1310,15 +1323,17 @@ function syncWorld(){gmCursor.sync();if(!world)return;
    bursts.play(death.position,'monster-death-'+death.id);
   }
  if(arena.monster)statusVisuals.sync(arena.monster,world.monster?.effects);
- for(const {root,state} of arena.islandEnemies.extraLive)statusVisuals.sync(root,state?.effects);const profile=world.profile,dead=profile?.deadUntil>Date.now();
+ for(const {root,state} of arena.islandEnemies.extraLive)statusVisuals.sync(root,state?.effects);const profile=world.profile,dead=Number(profile?.hp)<=0&&Number(profile?.deadUntil)>0;
 // Follow the SERVER's revive timestamp and spawn instead of relying on
 // wasDead: an iOS background tab may miss the five-second death overlay.
 if(controller&&!dead&&Number(profile?.lastRespawnAt)>lastAppliedRespawnAt){
  lastAppliedRespawnAt=Number(profile.lastRespawnAt);
- if(Date.now()-lastAppliedRespawnAt<30_000){
+ if(self?.role==='fighter'){
   const spawn=Array.isArray(profile.respawnPosition)&&profile.respawnPosition.length===3
    ?profile.respawnPosition:(PLAYER_SPAWNS[self?.seat]||PLAYER_SPAWNS[0]);
   controller.teleport(spawn);
+  // Drop pre-respawn position replies before sending the new spawn sample.
+  network.motionRefreshPending=false;network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();
   // Flush the previous (dead-at-edge) client state immediately. The room
   // updates its own session position to the same hub coordinates on revival.
   network.lastStateAt=0;
@@ -1342,15 +1357,11 @@ if(localRoot&&profile){syncLevel(localRoot,profile);if(self.name!==profile.name)
   controller.beginVortexSpin(profile.vortexSpin);
  }
  controller.stats=profile.stats||{speed:1,jump:1,gravity:1};statusVisuals.sync(localRoot,profile.effects);if(profile.impulse&&controller.lastImpulse!==profile.impulse.id){controller.lastImpulse=profile.impulse.id;controller.knockback=new THREE.Vector3(...profile.impulse.vector).multiplyScalar(5);}}if(dead){if(artworkWork?.mode==='edit'){if(artEditor.selected)artEditor.close();endArtworkWork();}if(wallPainter.active)wallPainter.stop();if(!wasDead&&localRoot){bursts.play(localRoot.position,'death-'+self.key+'-'+profile.deadUntil);audio.play('explosion');}wasDead=true;controller?.setEnabled(false);ui.death(profile.deadUntil,profile.lastKilledBy?.name||'');}else if(joined){if(wasDead&&controller){
- const spawn=Array.isArray(profile?.respawnPosition)?profile.respawnPosition:
-  (PLAYER_SPAWNS[self.seat]||PLAYER_SPAWNS[0]);
- controller.teleport(spawn);
- network.lastStateAt=0;
- if(self?.role==='fighter')network.sendState(controller.state());
+ // The server respawn timestamp above is the sole teleport authority.
  wasDead=false;ui.toast('RESPAWNED · WRITE HUB');
 }if(!profile?.starterChoicePending&&!ui.panelName&&!artEditor.mode&&!writer.active&&!platformDelete.active)controller?.setEnabled(true);ui.death(0);}if(profile&&self)self.profile=profile;if(roomSceneReady)starterWindow.sync();}
 
-async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(action)){const error=new Error('GM tools are disabled in mobile preview');if(options.throwOnError)throw error;ui.toast(error.message);return null;}const inventoryAction=['buy','sell','sell-bulk','equip','unequip','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-equipment-tuning','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear'].includes(action);if(!joined||!controller&&!inventoryAction&&action!=='focus-mode'){if(inventoryAction)ui.toast('CONNECT TO TEMPLE FIRST');return null;}try{const result=await network.action(action,data,{preferHttp:action==='attack'&&!network.contactFastV093});if(result.contactDamage)receiveCombatDamage(result.contactDamage);if(result.contactStructures)arena.applyStructureEvents(result.contactStructures.hits,result.contactStructures.broken);if(result.purchased){const purchased=itemById(result.purchased.itemId);ui.purchaseNotice(purchased?.name||result.purchased.itemId,result.purchased.quantity);}if(inventoryAction){ui.inventoryActionError='';ui.inventoryActionNotice=result.sold?`SOLD ${result.sold.count} · BAG ${result.sold.remaining}/${result.sold.capacity}`:'';}if(action==='swap-inventory'&&result.inventoryReordered&&data.order)ui.bagSort='manual';if(result.world)acceptWorldView(result.world,true);else if(action!=='attack'&&action!=='set-artwork-layout'&&Number.isFinite(result.worldRevision)){const authoritative=network.wireWorld;if(authoritative?.revision>=result.worldRevision){if(queuedWorld?.revision<=authoritative.revision)queuedWorld=null;acceptWorldView(authoritative);}}if(inventoryAction&&['bag','shop','shop-prices'].includes(ui.panelName)){document.activeElement?.blur();if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel();}if(!result.purchased&&result.notice)ui.toast(result.notice);if(result.resetMessages)ui.clearChat();if(['gm-wing-draw','wing-draw'].includes(action)&&result.wingDraw)ui.showWingDraw(result.wingDraw);if(['gm-wing-remove','gm-wing-set-rate'].includes(action)&&ui.panelName==='wing-manage')ui.renderPanel();if(action==='fuse'&&result.fusion){ui.fusionFeedback(!!result.fusion.success,result.notice);audio.play(result.fusion.success?'fusion-success':'fusion-fail',1);}if(result.attackEvent)showAttack(result.attackEvent);if(result.throwEvent)showThrowPulse(result.throwEvent);if(action==='pickup-coin'||action==='pickup-drop')audio.play('coin');for(const hit of result.structureHits||(result.structureHit?[result.structureHit]:[]))arena.showStructureHit(hit);for(const broken of result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[]))arena.showStructureBreak(broken);if(result.hit?.defeated)ui.toast(`DEFEATED · ${result.hit.lostCoins} COINS DROPPED`);return result;}catch(error){if(['gm-wing-draw','wing-draw'].includes(action))ui.cancelWingDraw();if(options.throwOnError)throw error;if(/^Weapon is recovering$/i.test(error.message||''))return null;if(action==='fuse')ui.fusionFeedback(false,error.message);if(['buy','sell','sell-bulk','equip'].includes(action)){ui.inventoryActionNotice='';ui.inventoryActionError=String(error.message||'Transaction failed');const status=ui.content.querySelector('[data-inventory-error]');if(status){status.textContent=ui.inventoryActionError;status.hidden=false;}if(action==='buy'&&/item is not sold|invalid weapon quality|unknown action/i.test(ui.inventoryActionError)){void network.request('/health',{auth:false,timeoutMs:5000}).then(health=>{if(health?.features?.wearableCatalog!==SHOP_CATALOG_REVISION){ui.inventoryActionError='SERVER CATALOG OUT OF DATE · '+String(error.message);const node=ui.content.querySelector('[data-inventory-error]');if(node){node.textContent=ui.inventoryActionError;node.hidden=false;}}}).catch(()=>{});}}if((action==='pickup-artwork'||!/^Move closer to (?:the )?(?:artwork|coin|drop)/i.test(error.message||''))&&performance.now()-toastErrorAt>400){toastErrorAt=performance.now();ui.toast(error.message);}return null;}}
+async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(action)){const error=new Error('GM tools are disabled in mobile preview');if(options.throwOnError)throw error;ui.toast(error.message);return null;}const inventoryAction=['buy','sell','sell-bulk','equip','unequip','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-equipment-tuning','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear',...ARTIST_MARKET_ACTIONS].includes(action);if(!joined||!controller&&!inventoryAction&&action!=='focus-mode'){if(inventoryAction)ui.toast('CONNECT TO TEMPLE FIRST');return null;}try{const result=await network.action(action,data,{preferHttp:action==='attack'&&!network.contactFastV093});if(result.contactDamage)receiveCombatDamage(result.contactDamage);if(result.contactStructures)arena.applyStructureEvents(result.contactStructures.hits,result.contactStructures.broken);if(result.purchased){const purchased=itemById(result.purchased.itemId);ui.purchaseNotice(purchased?.name||result.purchased.itemId,result.purchased.quantity);}if(inventoryAction){ui.inventoryActionError='';ui.inventoryActionNotice=result.sold?`SOLD ${result.sold.count} · BAG ${result.sold.remaining}/${result.sold.capacity}`:'';}if(action==='swap-inventory'&&result.inventoryReordered&&data.order)ui.bagSort='manual';if(result.world)acceptWorldView(result.world,true);else if(action!=='attack'&&action!=='set-artwork-layout'&&Number.isFinite(result.worldRevision)){const authoritative=network.wireWorld;if(authoritative?.revision>=result.worldRevision){if(queuedWorld?.revision<=authoritative.revision)queuedWorld=null;acceptWorldView(authoritative);}}if(inventoryAction&&['bag','shop','shop-prices'].includes(ui.panelName)){document.activeElement?.blur();if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel();}if(!result.purchased&&result.notice)ui.toast(result.notice);if(result.resetMessages)ui.clearChat();if(['gm-wing-draw','wing-draw'].includes(action)&&result.wingDraw)ui.showWingDraw(result.wingDraw);if(['gm-wing-remove','gm-wing-set-rate'].includes(action)&&ui.panelName==='wing-manage')ui.renderPanel();if(action==='fuse'&&result.fusion){ui.fusionFeedback(!!result.fusion.success,result.notice);audio.play(result.fusion.success?'fusion-success':'fusion-fail',1);}if(result.attackEvent)showAttack(result.attackEvent);if(result.throwEvent)showThrowPulse(result.throwEvent);if(action==='pickup-coin'||action==='pickup-drop')audio.play('coin');for(const hit of result.structureHits||(result.structureHit?[result.structureHit]:[]))arena.showStructureHit(hit);for(const broken of result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[]))arena.showStructureBreak(broken);if(result.hit?.defeated)ui.toast(`DEFEATED · ${result.hit.lostCoins} COINS DROPPED`);return result;}catch(error){if(['gm-wing-draw','wing-draw'].includes(action))ui.cancelWingDraw();if(options.throwOnError)throw error;if(/^Weapon is recovering$/i.test(error.message||''))return null;if(action==='fuse')ui.fusionFeedback(false,error.message);if(['buy','sell','sell-bulk','equip'].includes(action)){ui.inventoryActionNotice='';ui.inventoryActionError=String(error.message||'Transaction failed');const status=ui.content.querySelector('[data-inventory-error]');if(status){status.textContent=ui.inventoryActionError;status.hidden=false;}if(action==='buy'&&/item is not sold|invalid weapon quality|unknown action/i.test(ui.inventoryActionError)){void network.request('/health',{auth:false,timeoutMs:5000}).then(health=>{if(health?.features?.wearableCatalog!==SHOP_CATALOG_REVISION){ui.inventoryActionError='SERVER CATALOG OUT OF DATE · '+String(error.message);const node=ui.content.querySelector('[data-inventory-error]');if(node){node.textContent=ui.inventoryActionError;node.hidden=false;}}}).catch(()=>{});}}if((action==='pickup-artwork'||!/^Move closer to (?:the )?(?:artwork|coin|drop)/i.test(error.message||''))&&performance.now()-toastErrorAt>400){toastErrorAt=performance.now();ui.toast(error.message);}return null;}}
 
 ui.addEventListener('build-stuff',({detail:{kind,seed}})=>{
  if(!controller||buildPlacement||artworkWork||artBombUploading||!['cube','house'].includes(kind))return;

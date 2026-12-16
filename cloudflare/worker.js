@@ -1,4 +1,5 @@
 import {persistRuins,readRuins} from './ruins.js';
+import {ARTIST_MARKET_ACTIONS} from '../src/shared/artist-market.js';
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
 import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persistCollectSales} from './collect.js';
 import {getCollectThumbnail,uploadCollectThumbnail} from './collect-thumbnail.js';
@@ -439,7 +440,7 @@ export class TempleRoom extends DurableObject{
      const spectatorWrite=session.role==='spectator'&&body.action==='plant';
      // Public spectators do not transmit a player pose. Only WRITE is allowed
      // to use the fixed central plant position, never combat or BUILD actions.
-     const noPoseAction=['choose-starter','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode'].includes(body.action);
+     const noPoseAction=['choose-starter','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode',...ARTIST_MARKET_ACTIONS].includes(body.action);
      if(!state?.position&&!spectatorWrite&&!noPoseAction)return json({error:'Connect and enter the Temple first'},409);
      const artworkSave=body.action==='set-artwork-layout',compactArtworkSave=artworkSave&&body.artworkSaveV293===true;
      const paintMutation=['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface'].includes(body.action),deltaMutation=artworkSave||paintMutation||isRealtimeAction(body.action),world=deltaMutation?this.combatWorld():this.world(),actor={key:session.profile_key,name:session.name,color:session.color,role:session.role,admin:!!world.profiles[session.profile_key]?.admin,position:spectatorWrite||!state?.position?[0,0,0]:state.position},actors=this.actors();
@@ -496,7 +497,8 @@ export class TempleRoom extends DurableObject{
       {world:worldView(world,session.profile_key,Date.now(),['gm-wing-publish','gm-wing-update','gm-wing-remove','gm-wing-set-rate','redeem-wing-design'].includes(body.action),deltaMutation)})};
     // Reuse the exact paint revision the caller already has, without changing other response fields.
     if(response.world&&body.paintDeltaV118===true){if(Number.isFinite(body.paintGeometryRevision)&&body.paintGeometryRevision===world.spacePaintRevision)delete response.world.spacePaint;if(Number.isFinite(body.paintSurfaceRevision)&&body.paintSurfaceRevision===world.spacePaintSurfaceRevision)delete response.world.spacePaintSurface;}
-    const responseText=JSON.stringify(response);
+    if(result.artistListedWingId&&response.world)response.world.customWings=world.customWings.filter(w=>w.id===result.artistListedWingId);
+     const responseText=JSON.stringify(response);
     const encoded=deltaMutation?encodeCombatWorld(world,this.combatStateCache):null,rows=encoded?combatRows(world,encoded,true):null;
     let committedPayload;
     this.ctx.storage.transactionSync(()=>{
@@ -519,7 +521,8 @@ export class TempleRoom extends DurableObject{
       // Reset must remove prior messages from *every* connected client's UI.
       this.broadcast('chat-reset',{time:Date.now()});
     }
-    if(result.publishedWingId||result.unpublishedWingId||result.updatedWingId||result.personalWingId)
+    if(result.artistListedWingId)this.broadcast('wing-catalog',{revision:world.revision,wings:world.customWings.filter(w=>w.id===result.artistListedWingId)});
+     else if(result.publishedWingId||result.unpublishedWingId||result.updatedWingId||result.personalWingId)
       this.broadcast('wing-catalog',{revision:world.revision,wings:world.customWings||[]});
     // Attack presentation is independent of the heavyweight world patch.
     // Deliver the authoritative event first; never predict damage locally.
@@ -527,7 +530,7 @@ export class TempleRoom extends DurableObject{
     this.broadcastStructureEvents([...(result.structureHits||(result.structureHit?[result.structureHit]:[])),...contactVisuals.filter(v=>v.kind==='structure-hit').map(v=>v.event)],[...(result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[])),...contactVisuals.filter(v=>v.kind==='structure-destroyed').map(v=>v.event)],world);
     if(result.attackEvent)this.broadcast('attack',result.attackEvent);if(result.channelStopped)this.broadcast('channel-stop',result.channelStopped);if(result.throwEvent)this.broadcast('artwork-throw',result.throwEvent);
     this.scheduleCombatTick();
-    if(body.action==='attack'&&compact&&!didRespawn)this.scheduleCombatWorld();else if(['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface','gm-space-paint-access','gm-space-paint-clear','gm-gift-item','gm-gift-coins'].includes(body.action))this.broadcastWorld(world,true);else this.broadcastWorld(world);if(didRespawn||result.delistedItemId||body.action==='gm-space-paint-access'||body.action==='focus-mode')this.broadcastRoster();await this.armAlarm();return new Response(responseText,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+    if(body.action==='attack'&&compact&&!didRespawn)this.scheduleCombatWorld();else if(['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface','gm-space-paint-access','gm-space-paint-clear','gm-gift-item','gm-gift-coins',...ARTIST_MARKET_ACTIONS].includes(body.action))this.broadcastWorld(world,true);else this.broadcastWorld(world);if(didRespawn||result.delistedItemId||body.action==='gm-space-paint-access'||body.action==='focus-mode')this.broadcastRoster();await this.armAlarm();return new Response(responseText,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
   }
 
   async saveCode(session){
