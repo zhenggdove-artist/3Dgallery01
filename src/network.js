@@ -18,7 +18,7 @@ export class TempleNetwork extends EventTarget{
   constructor(config=window.TEMPLE_CONFIG){
     super();this.config=config;this.base=String(config.backendUrl||'').replace(/\/$/,'');this.token='';this.socket=null;this.joinData=null;this.reconnectTimer=0;this.reconnectAttempt=0;this.closedByUser=false;this.lastStateAt=0;
     this.stateSequence=0;this.lastAcceptedSequence=0;this.lastCorrectedSequence=0;this.lastAuthorityAt=0;
-    this.spawnConfirmed=false;this.presentedWorldRevision=-1;
+    this.spawnConfirmed=false;this.motionRefreshPending=false;this.presentedWorldRevision=-1;
     this.sentStates=new Map();this.rejectionCounts={};this.motionDiagnostics=[];this.actionTimings=[];this.combatPending=new Map();this.combatSocketActions=false;this.fastActionsV087=false;this.fastCastV089=false;this.contactFastV093=false;
   }
   setBackend(url){this.base=String(url||'').trim().replace(/\/$/,'');localStorage.setItem('temple-backend-url',this.base);}
@@ -42,7 +42,7 @@ export class TempleNetwork extends EventTarget{
     // The actual authenticated room, not a potentially stale edge health reply,
     // confirms the paint protocol. The same capability is refreshed on welcome.
     this.paintOwnershipV115=data.paintOwnershipV115===true;this.paintArchiveV118=data.paintArchiveV118===true;
-    this.token=data.token;this.joinData=data;this.closedByUser=false;this.spawnConfirmed=false;this.presentedWorldRevision=Number(data.world?.revision) || 0;this.wireWorld=null;
+    this.token=data.token;this.joinData=data;this.closedByUser=false;this.spawnConfirmed=false;this.motionRefreshPending=false;this.presentedWorldRevision=Number(data.world?.revision) || 0;this.wireWorld=null;
     sessionStorage.setItem('temple-session-token',this.token);
     // Gameplay entry never blocks on websocket establishment.
     void this.connect().catch(error=>console.warn('Realtime socket pending',error));
@@ -82,6 +82,8 @@ export class TempleNetwork extends EventTarget{
   sendState(state){
     const now=performance.now();
     if(now-this.lastStateAt<90||this.socket?.readyState!==WebSocket.OPEN)return;
+    // Position is replaceable: never queue more stale poses behind a congested socket.
+    if(this.socket.bufferedAmount>1024)return;
     const seq=++this.stateSequence;
     this.lastStateAt=now;
     this.sentStates.set(seq,{position:[...state.position],sentAt:now});
@@ -90,6 +92,11 @@ export class TempleNetwork extends EventTarget{
     // the local player back to a previous animation frame.
     while(this.sentStates.size>64)this.sentStates.delete(this.sentStates.keys().next().value);
     this.socket.send(JSON.stringify({type:'state',data:{...state,seq}}));
+  }
+  refreshMotionSample(){
+    this.motionRefreshPending=true;
+    this.lastCorrectedSequence=Math.max(this.lastCorrectedSequence,this.stateSequence);
+    this.sentStates.clear();this.lastStateAt=0;
   }
   acknowledgeState(data){
     const seq=Number(data?.seq)||0;
