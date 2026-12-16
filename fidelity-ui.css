@@ -966,11 +966,11 @@ body.panel-open #panel:has(.shop-layout) #panel-content{display:flex!important;f
 #panel:has(.original-bag) #bag-tabs{display:grid!important;grid-template-columns:minmax(0,1fr);gap:3px;overflow:visible!important;min-height:0!important;flex:none}
 #panel #bag-tabs .bag-tab-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;min-width:0}
 #panel:has(.original-bag) #bag-tabs .bag-tab-row button{width:100%;min-width:0;min-height:28px!important;padding:2px 1px!important;white-space:normal!important;font:700 10px/1.1 Arial,sans-serif;overflow-wrap:anywhere}
-#panel .bag-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:4px;flex:none;min-width:0}
+#panel .bag-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px;flex:none;min-width:0}
 #panel .bag-toolbar .bag-sort-control{display:flex;gap:3px;margin:0;font:700 10px Arial,sans-serif;min-width:0}
 #panel .bag-toolbar #bag-sort{flex:1;min-width:0;min-height:30px;font:11px Arial,sans-serif;padding:2px}
-#panel #fusion-toggle{width:100%;min-height:32px;font:800 12px Arial,sans-serif;letter-spacing:.03em;background:#49365b;color:#fff;border:2px solid #a681cb;padding:3px 5px;box-shadow:0 1px 3px #39294444}
-#panel #fusion-toggle[aria-pressed=true]{background:#f6d773;color:#35254a;border-color:#b28b20;box-shadow:0 0 0 2px #e2b63d88}
+#panel #bag-tabs #fusion-toggle{background:#49365b;color:#fff}
+#panel #bag-tabs #fusion-toggle[aria-pressed=true]{background:#f6d773;color:#35254a}
 #panel #bag-sale-toggle{min-height:30px;font:700 10px Arial,sans-serif;padding:3px 7px;background:#f1d5db;color:#76394a}
 #panel .bag-sale-tools[hidden]{display:none!important}
 #panel .bag-sale-tools select,#panel .bag-sale-tools button{min-height:30px;font-size:10px}
