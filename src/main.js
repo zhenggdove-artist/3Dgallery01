@@ -1,6 +1,6 @@
 import {houseBuildY} from './shared/arena.js';
 import {actionFeedback} from './action-feedback.js';
-import {RuinView,exportRuins} from './ruin-view.js';
+import {RuinView} from './ruin-view.js';
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {installGeometryCapture} from './geometry-capture.js';
 import {prepareGalleryMedia} from './artwork-media-cache.js';
@@ -1301,11 +1301,6 @@ function updateKnockdowns(){
 }
 let lastSyncedWorld=null;
 const ruinView=arena.ruins=new RuinView(scene,arena);
-ui.addEventListener('export-ruins',async({detail:{button}})=>{
- if(!world?.ruinCount)return ui.toast('No ruins yet');
- button.disabled=true;
- try{await exportRuins(network,world.ruinCount);}catch(e){ui.toast(e.message);}finally{button.disabled=false;}
-});
 function syncWorld(){gmCursor.sync();if(!world)return;
  if(world.ruinCount>ruinView.count)ruinView.sync(network,world.ruinCount);
  iphoneDiag?.once('first-world-sync',world.customArtworks?.length||0,world.plants?.length||0);playerSocial.sync(world);artworkComments.sync(world);

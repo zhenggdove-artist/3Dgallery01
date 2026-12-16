@@ -88,15 +88,3 @@ async function fetchPage(network,from){
  if(!bytes.byteLength||bytes.byteLength%RUIN_BYTES)throw Error('Invalid ruin page');
  return bytes;
 }
-export async function exportRuins(network,count){
- const pages=['GGR1'];
- for(let at=0;at<count;){
-  const bytes=await fetchPage(network,at);
-  pages.push(new Uint8Array(bytes,0,Math.min(bytes.byteLength,(count-at)*RUIN_BYTES)));
-  at+=bytes.byteLength/RUIN_BYTES;
- }
- const link=document.createElement('a');
- link.href=URL.createObjectURL(new Blob(pages,{type:'application/octet-stream'}));
- link.download='GGTEMPLE-'+count+'.ggr';link.click();
- setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-}
