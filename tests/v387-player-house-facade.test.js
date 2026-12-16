@@ -119,3 +119,36 @@ test('V390 smooth metal, aged concrete and darker glazing share the original atl
  const m=stuffMaterial(),shader={vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};m.onBeforeCompile(shader);
  assert.equal((shader.fragmentShader.match(/texture2D\(map,vMapUv\)/g)||[]).length,1);m.dispose();
 });
+
+test('V391 seeded signs reuse the existing storefront part, one bay and the borrowed atlas',()=>{
+ const signs={material:{map:new THREE.Texture()},userData:{stuffSignTiles:[0,2,8,13,19,29,31,42],stuffSignHeight:576}};
+ const list=Array.from({length:100},(_,seed)=>({id:'house'+seed,kind:'house',stuff:true,seed,position:[seed*8,0,0],rotation:0}));
+ const a=stuffBatch(list,()=>0,null,signs),b=stuffBatch(list,()=>999,null,signs),plain=stuffBatch(list,()=>0);
+ try{
+  assert.equal(a.count,plain.count);
+  assert.deepEqual(Object.keys(a.geometry.attributes).sort(),['bay','normal','position','uv']);
+  assert.equal(a.geometry.index.count,36);
+  assert.equal(a.material.map,houseTileTexture());
+  assert.deepEqual(a.geometry.attributes.bay.array,b.geometry.attributes.bay.array);
+  const values=new Set();
+  for(const lot of a.userData.homes.values()){
+   const indices=[];
+   for(let i=lot.first;i<lot.end;i++)if(a.userData.parts[i].slot===-4)indices.push(i);
+   assert.equal(indices.length,1);
+   const i=indices[0],part=a.userData.parts[i],slot=a.geometry.attributes.bay.array[i];
+   assert.ok(signs.userData.stuffSignTiles.includes(slot-4));
+   assert.ok(part.h>=.32&&part.h<=.52);
+   values.add(slot);
+  }
+  assert.ok(values.size>4);
+  const shader={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
+  a.material.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.uStuffSigns.value,signs.material.map);
+  assert.equal(shader.uniforms.uStuffSignHeight.value,576);
+  assert.match(shader.fragmentShader,/if\(vStuffTone>3\.\)\{diffuseColor\.rgb\*=texture2D\(uStuffSigns,vMapUv\)\.rgb;\}else\{vec4 texel=texture2D\(map,vMapUv\)/);
+  for(let form=0;form<4;form++)assert.ok(seededParts({...list[0],ruin:true,form}).every(p=>p.slot!==-4));
+ }finally{
+  for(const m of [a,b,plain]){m.dispose();m.geometry.dispose();m.material.dispose();}
+  signs.material.map.dispose();
+ }
+});

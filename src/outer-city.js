@@ -320,15 +320,19 @@ function buildShopSigns(lots,stablePixels=false){
  const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:atlas.map,side:THREE.DoubleSide}));mesh.name='Unique bilingual shop sign atlas';
  // The two existing legacy sign batches borrow UV rectangles, never a second atlas.
  mesh.userData.panels=[[],[]];
- const used=new Set();
+ const used=new Set(),flatTiles=new Set();
  for(const tile of atlas.slots.values()){
   const {x,y,w,h,opts}=tile;
-  if(!opts.roof&&!opts.vertical)continue;
+  if(!opts.roof&&!opts.vertical){flatTiles.add(y/72*8+x/384);continue;}
   const key=opts.title+opts.roof;
   if(used.has(key))continue;
   used.add(key);
   mesh.userData.panels[Number(opts.roof)].push([(x+1)/atlas.width,1-(y+h-1)/atlas.height,(w-2)/atlas.width,(h-2)/atlas.height]);
  }
+ // Flat panels occupy the initial fixed-size rows of this same atlas.
+ // Stable numeric indices are enough; no per-house UV attribute or texture.
+ mesh.userData.stuffSignTiles=[...flatTiles].sort((a,b)=>a-b);
+ mesh.userData.stuffSignHeight=atlas.height;
  mesh.userData.lotRanges=ranges;mesh.userData.partRanges=partRanges;return mesh;
 }
 function buildWallGraffiti(lots){
