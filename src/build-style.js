@@ -144,12 +144,24 @@ export function facadeMaterial(color='#ffffff'){
 }
 // Reuse the existing bay attribute and single varying. Rest-pose tile
 // counts preserve consistent scale across faces and damage deformation.
-export function stuffMaterial(){
+export function stuffMaterial(signSource=null){
  const m=houseWallMaterial();
  m.onBeforeCompile=shader=>{
-  shader.vertexShader='attribute float bay; varying float vStuffTone;\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+  // Borrow the city atlas without owning or uploading it. A sign face
+  // samples that atlas INSTEAD of the house surface, never both.
+  if(signSource){
+   shader.uniforms.uStuffSigns={value:signSource.map};
+   shader.uniforms.uStuffSignHeight={value:signSource.height};
+  }
+  const signVertex=signSource?`if(bay>=4. && normal.z>.9){
+    float panel=bay-4.;
+    vMapUv=vec2((mod(panel,8.)*384.+1.+382.*uv.x)/3072.,
+      1.-(floor(panel/8.)*72.+71.-70.*uv.y)/uStuffSignHeight);
+    vStuffTone=3.+shade;
+   }else `:'';
+  shader.vertexShader=(signSource?'uniform float uStuffSignHeight;\\n':'')+'attribute float bay; varying float vStuffTone;\\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
    float shade=normal.y>.5?.86:normal.y<-.5?.38:normal.z>.5?.72:normal.z<-.5?.52:normal.x>.5?.62:.58;
-   if(bay < -3.5){
+   ${signVertex}if(bay < -3.5){
     float packedSlot=-bay;
     vec3 tileCount=vec3(floor(packedSlot/4096.),mod(floor(packedSlot/64.),64.),mod(packedSlot,64.));
     vec2 faceCount=abs(normal.x)>.5?tileCount.zy:abs(normal.y)>.5?tileCount.xz:tileCount.xy;
@@ -167,16 +179,17 @@ export function stuffMaterial(){
     vMapUv=mix(solid,inset,opening);
     vStuffTone=2.+shade;
    }`);
-  shader.fragmentShader='varying float vStuffTone;\n'+shader.fragmentShader
-   .replace('#include <map_fragment>',
-    'vec4 texel=texture2D(map,vMapUv);diffuseColor.rgb*=vStuffTone<0.?texel.b:vStuffTone>2.?texel.g:texel.r;')
+  const surfaceMap='vec4 texel=texture2D(map,vMapUv);diffuseColor.rgb*=vStuffTone<0.?texel.b:vStuffTone>2.?texel.g:texel.r;';
+  shader.fragmentShader=(signSource?'uniform sampler2D uStuffSigns;\\n':'')+'varying float vStuffTone;\\n'+shader.fragmentShader
+   .replace('#include <map_fragment>',signSource?
+    'if(vStuffTone>3.){diffuseColor.rgb*=texture2D(uStuffSigns,vMapUv).rgb;}else{'+surfaceMap+'}':surfaceMap)
    .replace('#include <lights_fragment_begin>',`if(vStuffTone!=0.){
     reflectedLight.indirectDiffuse=diffuseColor.rgb*fract(abs(vStuffTone));
    }else{
     #include <lights_fragment_begin>`)
    .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n}');
  };
- m.customProgramCacheKey=()=> 'stuff-baked-facade-v6';
+ m.customProgramCacheKey=()=>signSource?'stuff-baked-facade-v7-signs':'stuff-baked-facade-v6';
  return m;
 }
 export function facadeBox(g,slot){
