@@ -20,7 +20,7 @@ import {bindCollect} from './collect.js';
 import {bindWantedList,syncWantedButton,stopWantedFrame,clearIdleWantedAtlas} from './wanted-list.js';
 import {tunedEquipment,weaponManaQuote,restorativeCooldown,equipmentTuning,bloomHealRate} from './shared/equipment-tuning.js';
 import {equippedItem} from './shared/fusion-adapter.js';
-import {mergeWingCatalog,reuseHttpSceneFields} from './shared/world-patch.js';
+import {mergeWingCatalog,createPresentedWingMerger,reuseHttpSceneFields} from './shared/world-patch.js';
 import {registerCustomWings,SHOP_CATALOG_REVISION} from './shared/catalog.js';
 import {ARTIST_MARKET_ACTIONS} from './shared/artist-market.js';
 import {beginWingCheckout,resumeWingCheckout} from './wing-payment-client.js';
@@ -592,11 +592,12 @@ ui.addEventListener('join',async event=>{
 // are presentation-only, and weak aliases avoid rescanning the same immutable
 // wire object after a full HTTP response interleaves with socket patches.
 const worldSceneAliases=new WeakMap();
+const mergePresentedWings=createPresentedWingMerger();
 function acceptWorldView(next,httpSnapshot=false){
  if(!next||!joined)return false;
  network.notePresentedWorld(next);
  const existing=world?.customWings||[];
- const wings=mergeWingCatalog(existing,Array.isArray(next.customWings)?next.customWings:[]);
+ const wings=mergePresentedWings(existing,Array.isArray(next.customWings)?next.customWings:[]);
  if(world&&Number.isFinite(world.revision)&&Number.isFinite(next.revision)&&next.revision<=world.revision){
   if(wings!==existing){registerCustomWings(wings);world={...world,customWings:wings};syncWorld();if(ui.panelName==='bag')ui.renderPanel();}
   return false;
@@ -618,8 +619,16 @@ network.addEventListener('world',event=>{
 network.addEventListener('wing-catalog',event=>{
  if(!joined)return;
  const incoming=Array.isArray(event.detail?.wings)?event.detail.wings:[];
- const wings=mergeWingCatalog(world?.customWings||[],incoming);
- if(queuedWorld)queuedWorld={...queuedWorld,customWings:mergeWingCatalog(queuedWorld.customWings||[],wings)};
+ const existing=world?.customWings||[];
+ const wings=mergeWingCatalog(existing,incoming);
+ if(queuedWorld){
+  const queuedWings=queuedWorld.customWings||[];
+  const merged=mergeWingCatalog(queuedWings,wings);
+  if(merged!==queuedWings)queuedWorld={...queuedWorld,customWings:merged};
+ }
+ // A replayed catalog is not a scene mutation. Retain all existing
+ // registered item identities and skip the full world/HUD sync.
+ if(wings===existing)return;
  registerCustomWings(wings);
  if(world){world={...world,customWings:wings};syncWorld();
   if(['wing-manage','bag'].includes(ui.panelName)||ui.panelName==='shop'&&ui.shopTab==='artist')ui.renderPanel();}
