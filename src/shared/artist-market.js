@@ -17,8 +17,7 @@ export function artistGiftView(profile){
  return gift?.coins>0?{id:gift.id,coins:gift.coins,buyers:gift.count}:null;
 }
 function setListing(wing,profile,price,now){
- wing.artistListing={price,seller:String(profile.wanted?.name||profile.name||'Artist').slice(0,100)};
- wing.updatedAt=Math.max(now,Number(wing.updatedAt||wing.createdAt||0)+1);
+ wing.artistListing={price,seller:String(profile.wanted?.name||profile.name||'Artist').slice(0,100),updatedAt:Math.max(now,Number(wing.artistListing?.updatedAt||wing.updatedAt||wing.createdAt||0)+1)};
 }
 export function migrateArtistMarket(world,now){
  if(world.artistMarketV1)return;
@@ -32,9 +31,9 @@ export function migrateArtistMarket(world,now){
  }
  let changed=false,flower=null;
  for(const wing of world.customWings||[]){
-  if(wing.design!=='painted-wing'||wing.personalWing)continue;
-  if(!wing.artistOwnerKey&&originals.get(wing.id)){wing.artistOwnerKey=originals.get(wing.id);changed=true;}
-  if(!wing.retired&&String(wing.name).trim().toLowerCase()==='flower'&&(!flower||(wing.createdAt||0)>(flower.createdAt||0)))flower=wing;
+  if(wing.design!=='painted-wing')continue;
+  if(!wing.personalWing&&!wing.artistOwnerKey&&originals.get(wing.id)){wing.artistOwnerKey=originals.get(wing.id);changed=true;}
+  if(!wing.retired&&world.profiles[artistOwner(wing)]?.admin&&String(wing.name).trim().toLowerCase()==='flower'&&(!flower||(wing.createdAt||0)>(flower.createdAt||0)))flower=wing;
  }
  const creator=flower&&world.profiles[artistOwner(flower)];
  if(creator?.admin&&canListArtistWing(creator,flower)&&!isArtistListing(flower)){
