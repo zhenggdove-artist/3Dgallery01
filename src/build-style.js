@@ -41,12 +41,14 @@ export function houseTileTexture(){
   const i=(y*w+x)*4;
   const tone=Math.max(0,Math.min(255,Math.round((seam?158:base)+grain*(seam?.18:.64)+(seam?0:vein*.65+edge))));
   data[i]=tone;
-  // Square ceramic, recessed grout, bevel and vertical rain deposits.
-  // Reuse the existing grain/vein calculation.
-  const tx=x&15,ty=y&15,grout=tx===0||ty===0;
-  const bevel=tx===1||ty===1?-22:tx===15||ty===15?8:0;
+  // Running-bond ceramic: 32x16 texels, half-brick offset on every other row.
+  // All weathering is baked into B; R/A remain byte-for-byte legacy.
+  const shiftedX=x+((y&16)?16:0),tx=shiftedX&31,ty=y&15,grout=tx===0||ty===0;
+  const bevel=tx===1||ty===1?-13:tx===31||ty===15?9:0;
   const streak=(x&31)<3?Math.min(0,vein)*2-8:0;
-  data[i+2]=grout?132+Math.round(grain*.2):Math.max(0,Math.min(255,Math.round(base-11+grain*.95+vein+bevel+streak)));
+  const tileTone=(((shiftedX>>5)+(y>>4)*3)&3)*5-7;
+  const weather=grain*1.7+vein*2.4+Math.min(0,vein)*3+streak;
+  data[i+2]=Math.max(0,Math.min(255,Math.round(grout?160+grain*.65+vein:base-13+tileTone+weather+bevel)));
   if(x<256)data[i+3]=light.charCodeAt(y*256+x);
   else{
    const u=(x-256)&127,front=x<384;
@@ -68,7 +70,19 @@ export function houseTileTexture(){
   if(x<256){
    const u=x&127,v=y&127,slot=(y<128?2:0)+(x>=128?1:0);
    const border=Math.min(u,v,127-u,127-v),relief=data[i+3];
-   if(border<5)detail=border<2?77:157+grain;
+   if(slot<2){
+    // Recessed iron sash: a stepped jamb, bright metal lip, dark inner
+    // reveal and directional highlights on the original ornamental bars.
+    // One neighbouring source texel is read only while baking the atlas.
+    if(border<5)detail=83+grain;
+    else if(border<7)detail=192+grain;
+    else if(border<10)detail=132+grain;
+    else if(border<13)detail=58+grain;
+    else{
+     const previous=light.charCodeAt((y-1)*256+x-1);
+     detail=48+Math.max(0,relief-92)*1.42+(relief-previous)*.62+grain*.45;
+    }
+   }else if(border<5)detail=border<2?77:157+grain;
    else if(slot===3){
     const rib=v&7;
     detail=(rib===0?81:rib===1?199:rib===7?123:169)+grain+vein+streak;
@@ -78,7 +92,8 @@ export function houseTileTexture(){
    const u=x&127,v=y,edgeDistance=Math.min(u,127-u,v,255-v);
    if(x<384){
     // Aged concrete, rain streaks and contact-darkened edges.
-    detail=223+grain*1.55+vein*1.4+streak*1.6-Math.max(0,12-edgeDistance)*2-Math.max(0,22-v)*.9;
+    // Broad damp patches, worn cement grain and deeper contact shadows.
+    detail=213+grain*2.45+vein*3.3+Math.min(0,vein)*5+streak*1.6-Math.max(0,12-edgeDistance)*3-Math.max(0,22-v)*1.3;
    }else{
     // Corrugated metal, worn paint, recessed ribs.
     const rib=v&7;
@@ -123,7 +138,7 @@ export function stuffMaterial(){
     float packedSlot=-bay;
     vec3 tileCount=vec3(floor(packedSlot/4096.),mod(floor(packedSlot/64.),64.),mod(packedSlot,64.));
     vec2 faceCount=abs(normal.x)>.5?tileCount.zy:abs(normal.y)>.5?tileCount.xz:tileCount.xy;
-    vMapUv=uv*faceCount/vec2(32.,16.);
+    vMapUv=uv*faceCount/vec2(40.,16.);
     vStuffTone=-shade;
    }else if(bay==-1.){
     vMapUv=uv*.5;
@@ -145,7 +160,7 @@ export function stuffMaterial(){
     #include <lights_fragment_begin>`)
    .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n}');
  };
- m.customProgramCacheKey=()=> 'stuff-baked-facade-v4';
+ m.customProgramCacheKey=()=> 'stuff-baked-facade-v5';
  return m;
 }
 export function facadeBox(g,slot){
