@@ -65,7 +65,7 @@ export function applyWorldPatch(previous,patch){
 export function mergeWingCatalog(previous=[],incoming=[]){
  if(previous===incoming||!incoming.length)return previous;
  const map=new Map(previous.map(w=>[w.id,w]));let changed=false;
- const time=w=>Math.max(w?.createdAt||0,w?.updatedAt||0,w?.retiredAt||0);
+ const time=w=>Math.max(w?.createdAt||0,w?.updatedAt||0,w?.retiredAt||0,w?.artistListing?.updatedAt||0);
  for(const item of incoming){
   if(!item?.id)continue;
   const old=map.get(item.id);if(old===item)continue;
