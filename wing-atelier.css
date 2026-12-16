@@ -745,15 +745,12 @@ body.panel-wing-painter .wing-left-wing-label{font-size:10px;display:flex;gap:4p
 .wing-tool-hint[hidden]{display:none!important}
 
 /* Artist Stuff: static CSS glow; no render loop or particle effects. */
-#panel .artist-market-glow,.artist-market-dialog .artist-market-glow{color:#fff1a5!important;background:#4d3820!important;border-color:#d4ad46!important;text-shadow:0 0 4px #ffe081;box-shadow:inset 0 0 5px #f8c752,0 0 5px #eeb944!important;font-weight:700}
-#panel .bag-toolbar{grid-template-columns:minmax(0,1fr) auto auto auto}
-#panel .bag-toolbar #artist-list-button{font-size:10px;white-space:nowrap;padding-inline:4px}
-#panel .artist-market-tab{display:flex;justify-content:center;padding:3px 0}
-#panel .artist-market-tab button{flex:1;min-height:30px}
-#panel .artist-market-pages{display:flex;flex:none;justify-content:center;align-items:center;gap:8px;padding:4px}
-#panel .artist-market-pages button{min-width:34px}
-#panel .artist-market-detail{display:grid;gap:8px;padding:8px;overflow-wrap:anywhere}
-#panel .artist-market-detail button{min-height:32px}
+#panel .artist-market-glow{color:#543709!important;background:#f5d36a!important;border-color:#d4ad46!important;box-shadow:inset 0 0 5px #fff0a5,0 0 5px #eeb944!important}
+#panel .bag-toolbar[hidden]{display:none!important}
+#panel #bag-detail .artist-list-price{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+#panel #bag-detail .artist-list-price label{display:flex;align-items:center;gap:4px;margin:0}
+#panel #bag-detail .artist-list-price input{width:100px;max-width:100%;min-width:0}
+#panel #bag-detail .artist-list-price [data-market-error]{color:#9c2740}
 #map-cluster #artist-gift-button{position:absolute;top:64px;right:calc(100% + 7px);width:26px;height:26px;padding:0;display:grid;place-items:center;background:transparent;border:0;pointer-events:auto;filter:drop-shadow(0 0 5px #ffda52);z-index:4}
 #map-cluster #artist-gift-button[hidden]{display:none!important}
 #map-cluster #artist-gift-button svg{width:25px;height:25px}
@@ -761,8 +758,4 @@ body.panel-wing-painter .wing-left-wing-label{font-size:10px;display:flex;gap:4p
 .artist-market-dialog::backdrop{background:#0005}
 .artist-market-dialog header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 6px;background:#453044;color:#fff}
 .artist-market-dialog header button{min-width:26px;min-height:24px}
-.artist-market-dialog form,.artist-market-dialog label{display:grid;gap:6px}
-.artist-market-dialog form{padding-top:12px;gap:10px}
-.artist-market-dialog input,.artist-market-dialog select,.artist-market-dialog button{max-width:100%;box-sizing:border-box;min-height:30px;font:inherit}
-.artist-market-dialog [data-market-error]{color:#9c2740;margin:0;overflow-wrap:anywhere}
-@media(max-width:380px){#panel .bag-toolbar #artist-list-button{font-size:9px;padding-inline:2px}#panel .bag-toolbar #fusion-toggle{font-size:9px;padding-inline:2px}}
+.artist-market-dialog button{max-width:100%;box-sizing:border-box;min-height:30px;font:inherit}

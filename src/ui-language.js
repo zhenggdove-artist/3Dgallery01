@@ -126,6 +126,8 @@ Mid-Range Weapon|中距武器
 Long-Range Weapon|遠距武器
 Special Weapon|特殊武器
 Headwear|頭飾
+ARTIST STUFF|藝術家商品
+LIST ITEM|上架物品
 Head|頭部
 Outfits|服裝
 Outfit|服裝

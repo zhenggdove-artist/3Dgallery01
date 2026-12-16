@@ -49,7 +49,9 @@ export function reconcileBagGrid(grid,next,key=node=>node.getAttribute('data-bag
   if(!layout){content.innerHTML=markup;return;}
   const template=document.createElement('template');template.innerHTML=markup;
   const fresh=template.content,nextLayout=fresh.querySelector('.shop-layout');
-  if(!nextLayout||content.children.length!==fresh.children.length){content.innerHTML=markup;return;}
+  // A positional header patch must never reconcile a header against a layout.
+  const oldChildren=[...content.children],newChildren=[...fresh.children];
+  if(!nextLayout||oldChildren.length!==newChildren.length||oldChildren.indexOf(layout)!==newChildren.indexOf(nextLayout)||oldChildren.some((node,i)=>node.nodeName!==newChildren[i].nodeName||node.className!==newChildren[i].className&&node!==layout)||content.querySelectorAll('.shop-layout').length!==1){content.replaceChildren(...fresh.childNodes);return;}
   const grid=layout.querySelector('.shop-grid'),nextGrid=nextLayout.querySelector('.shop-grid');
   const detail=layout.querySelector('.shop-detail'),nextDetail=nextLayout.querySelector('.shop-detail');
   if(!grid||!nextGrid||!detail||!nextDetail){content.innerHTML=markup;return;}

@@ -17,14 +17,14 @@ test('wallet-only combat snapshots do not rebuild BAG; SHOP still updates afford
 test('BAG sort keys retain previous order and avoid repeated work for large stacks',()=>{
  const bag=read('src/bag-view.js'),start=bag.indexOf(" if(ui.bagSort!=='manual'){");
  const block=bag.slice(start,bag.indexOf('\n body=',start));
- const run=new Function('ui','grouped','profile',block);
+ const run=new Function('ui','grouped','profile','listing',block);
  const ranks={common:1,uncommon:2,rare:3,relic:4,epic:5};
  const rows=Array.from({length:80},(_,i)=>({item:{rarity:['common','rare','epic'][i%3]},indices:[i,i+80],index:i}));
  const profile={inventoryInstances:Array.from({length:160},(_,i)=>({acquiredAt:i%8}))};
  for(const mode of ['recent','quality','manual']){
   const prev=rows.map(x=>({...x})),next=rows.map(x=>({...x}));
   if(mode!=='manual')prev.sort((a,b)=>(mode==='quality'?(ranks[b.item.rarity]||1)-(ranks[a.item.rarity]||1):0)||Math.max(...b.indices.map(i=>profile.inventoryInstances?.[i]?.acquiredAt??i))-Math.max(...a.indices.map(i=>profile.inventoryInstances?.[i]?.acquiredAt??i))||b.index-a.index);
-  run({bagSort:mode},next,profile);assert.deepEqual(next.map(x=>x.index),prev.map(x=>x.index));
+  const ui={bagSort:mode,bagReorderGroups:null};run(ui,next,profile,false);assert.deepEqual(next.map(x=>x.index),prev.map(x=>x.index));assert.equal(ui.bagReorderGroups,next);const listingUi={bagSort:mode,bagReorderGroups:null};run(listingUi,next,profile,true);assert.equal(listingUi.bagReorderGroups,null);
  }
  const large=[{item:{rarity:'common'},indices:Array.from({length:200000},(_,i)=>i),index:0}];
  run({bagSort:'recent'},large,{inventoryInstances:[]});assert.equal(large[0].sortRecent,199999);

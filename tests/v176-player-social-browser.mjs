@@ -46,3 +46,5 @@ window.socialFixture={ui,network,invite(){incoming={id:'invite-1',sender:other,e
  }
  console.log('V176 player Social browser verified: actual raycast, Wanted information, friend action, tabs, dragging, resizing, minimizing and invitation close on desktop/mobile viewport.');
 }finally{await browser.close();}
+
+await import('./v385-artist-shop-browser.mjs');
