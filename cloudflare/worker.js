@@ -494,10 +494,11 @@ export class TempleRoom extends DurableObject{
     const contactDamage=body.action==='attack'?this.damagePacket(world,previousDamageSequence):null;
     const contactStructures=body.action==='attack'?this.structurePacket([...(result.structureHits||(result.structureHit?[result.structureHit]:[])),...contactVisuals.filter(v=>v.kind==='structure-hit').map(v=>v.event)],[...(result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[])),...contactVisuals.filter(v=>v.kind==='structure-destroyed').map(v=>v.event)],world):null;
     const response={ok:true,...result,...(contactDamage?{contactDamage}:{}),...(contactStructures&&(contactStructures.hits.length||contactStructures.broken.length)?{contactStructures}:{}),...((compactArtworkSave||compact||body.action==='paint-space-surface'||paintMutation&&body.paintDeltaV118===true)?{worldRevision:world.revision}:
-      {world:worldView(world,session.profile_key,Date.now(),['gm-wing-publish','gm-wing-update','gm-wing-remove','gm-wing-set-rate','redeem-wing-design','artist-list','artist-buy'].includes(body.action),deltaMutation)})};
+      {world:worldView(world,session.profile_key,Date.now(),['gm-wing-publish','gm-wing-update','gm-wing-remove','gm-wing-set-rate','redeem-wing-design'].includes(body.action),deltaMutation)})};
     // Reuse the exact paint revision the caller already has, without changing other response fields.
     if(response.world&&body.paintDeltaV118===true){if(Number.isFinite(body.paintGeometryRevision)&&body.paintGeometryRevision===world.spacePaintRevision)delete response.world.spacePaint;if(Number.isFinite(body.paintSurfaceRevision)&&body.paintSurfaceRevision===world.spacePaintSurfaceRevision)delete response.world.spacePaintSurface;}
-    const responseText=JSON.stringify(response);
+    if(result.artistListedWingId&&response.world)response.world.customWings=world.customWings.filter(w=>w.id===result.artistListedWingId);
+     const responseText=JSON.stringify(response);
     const encoded=deltaMutation?encodeCombatWorld(world,this.combatStateCache):null,rows=encoded?combatRows(world,encoded,true):null;
     let committedPayload;
     this.ctx.storage.transactionSync(()=>{
@@ -520,7 +521,8 @@ export class TempleRoom extends DurableObject{
       // Reset must remove prior messages from *every* connected client's UI.
       this.broadcast('chat-reset',{time:Date.now()});
     }
-    if(result.publishedWingId||result.unpublishedWingId||result.updatedWingId||result.personalWingId||result.artistListedWingId)
+    if(result.artistListedWingId)this.broadcast('wing-catalog',{revision:world.revision,wings:world.customWings.filter(w=>w.id===result.artistListedWingId)});
+     else if(result.publishedWingId||result.unpublishedWingId||result.updatedWingId||result.personalWingId)
       this.broadcast('wing-catalog',{revision:world.revision,wings:world.customWings||[]});
     // Attack presentation is independent of the heavyweight world patch.
     // Deliver the authoritative event first; never predict damage locally.
