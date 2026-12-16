@@ -17,7 +17,7 @@ test('tide uses an independent one-second push every three seconds',()=>{
 test('shop opens on headwear and weapon filters only appear inside weapons',()=>{
  const ui=readFileSync(new URL('../src/ui.js',import.meta.url),'utf8');
  assert.match(ui,/if\(name==='shop'&&this\.panelName!=='shop'\)\{this\.shopTab='head'/);
- assert.match(ui,/\['weapons','shield','comfort'\],\.\.\.\(weaponActive\?\[weaponTabs\]:\[\]\)/);
+ assert.match(ui,/\['weapons','shield','comfort'\],\.\.\.\(!editing\?\[\['artist'\]\]:\[\]\),\.\.\.\(weaponActive\?\[weaponTabs\]:\[\]\)/);
 });
 
 test('tide locks keep a three-second push schedule and a one-second monster displacement',()=>{
