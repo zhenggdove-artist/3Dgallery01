@@ -157,7 +157,8 @@ function materialSlot(p,s){
  if(s.kind!=='house')return -1;
  if(p.slot>=0)return p.slot;
  // Use authored finish colors, no extra part fields or GPU attributes.
- if(p.c==='#586367'||p.c==='#545f62'||finishes.some(f=>p.c===f[2]))return -3;
+ if(p.c===iron||p.c==='#586367'||p.c==='#545f62')return -3.25;
+ if(finishes.some(f=>p.c===f[2]))return -3;
  if(p.h<.35||!finishes.some(f=>p.c===f[0]))return -2;
  return -(tileCount(p.w)*4096+tileCount(p.h)*64+tileCount(p.d));
 }

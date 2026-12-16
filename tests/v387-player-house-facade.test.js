@@ -49,12 +49,12 @@ test('Mixed batch preserves geometry, one existing attribute and the cube and wi
   assert.equal(slots.at(-1),-1);
   for(const id of ['h','old']){
    const {first,end}=mesh.userData.homes.get(id),values=slots.slice(first,end);
-   assert.ok(values.some(v=>v<-3));assert.ok(values.some(v=>v===-2));assert.ok(values.some(v=>v===-3));
+   assert.ok(values.some(v=>v<-3));assert.ok(values.some(v=>v===-2));assert.ok(values.some(v=>v===-3));assert.ok(values.some(v=>v===-3.25));
    assert.ok(values.some(v=>v>=0));
    for(let i=first;i<end;i++){
     const p=mesh.userData.parts[i],slot=slots[i];
     if(p.slot>=0)assert.equal(slot,p.slot);
-    if(slot<-3){const n=-slot,q=v=>Math.min(63,Math.max(1,Math.round(v*4)));assert.deepEqual([Math.floor(n/4096),Math.floor(n/64)%64,n%64],[q(p.w),q(p.h),q(p.d)]);}
+    if(slot<-3.5){const n=-slot,q=v=>Math.min(63,Math.max(1,Math.round(v*4)));assert.deepEqual([Math.floor(n/4096),Math.floor(n/64)%64,n%64],[q(p.w),q(p.h),q(p.d)]);}
    }
   }
  }finally{mesh.dispose();g.dispose();mesh.material.dispose();}
@@ -106,4 +106,16 @@ test('V389 removes ruin download UI and event without removing archive sync; hou
  const arena=read('arena-view.js');
  assert.ok(arena.includes("kind==='house'?'#2455b5':'#85d9bd'"));
  assert.ok(arena.includes("opacity:kind==='house'?.43:.34"));
+});
+
+test('V390 smooth metal, aged concrete and darker glazing share the original atlas',()=>{
+ const {data,width}=houseTileTexture().image,g=(x,y)=>data[(y*width+x)*4+1];
+ assert.ok(g(400,97)>g(400,96)+45,'corrugated sheet retains ribs');
+ let dark=0,bright=0;for(let y=150;y<235;y++)for(let x=20;x<110;x++){
+  const value=g(x,y);if(value<80)dark++;if(value>100)bright++;
+ }
+ assert.ok(dark>1000&&bright>100,'shadowed room and visible ironwork coexist');
+ assert.ok(Math.max(...Array.from({length:96},(_,i)=>g(480,i+60)))-Math.min(...Array.from({length:96},(_,i)=>g(480,i+60)))>15,'smooth metal has baked wear');
+ const m=stuffMaterial(),shader={vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};m.onBeforeCompile(shader);
+ assert.equal((shader.fragmentShader.match(/texture2D\(map,vMapUv\)/g)||[]).length,1);m.dispose();
 });

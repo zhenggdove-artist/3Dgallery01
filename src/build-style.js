@@ -23,7 +23,7 @@ export function houseTileTexture(){
  // drawing API is needed, so CI and browsers use exactly the same texture.
  const w=512,h=256,data=new Uint8Array(w*h*4);
  // R/A retain legacy city/GM luminance exactly. B is periodic ceramic;
- // G contains player-only facade inserts and weathered surface swatches.
+ // G contains shared facade inserts and weathered surface swatches.
  // All channels share the existing allocation, sampler and mip chain.
  const light=facadeLight();
  const shades=[249,244,253,246,251,248];
@@ -35,7 +35,8 @@ export function houseTileTexture(){
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const row=Math.floor(y/64),localX=(x+(row%2)*128)%256,localY=y%64,col=Math.floor((x+(row%2)*128)/256)%2,base=shades[(row*3+col)%shades.length];
   const seam=localX<1||localX>=255||localY<1||localY>=63;
-  const grain=(hash(x,y)-.5)*17+(noise(x,y,8,2)-.5)*14+(noise(x,y,64,32)-.5)*13;
+  const grainHash=hash(x,y),coarse=noise(x,y,64,32);
+  const grain=(grainHash-.5)*17+(noise(x,y,8,2)-.5)*14+(coarse-.5)*13;
   const vein=(noise((x+y*4)%w,y,32,8)-.5)*12;
   const edge=localY===1||localX===1?13:localY===62||localX===254?-8:0;
   const i=(y*w+x)*4;
@@ -65,22 +66,29 @@ export function houseTileTexture(){
    data[i+3]=l;
   }
   // G: four opening motifs, two full-height surface swatches.
-  // R/A stay untouched for the city and GM houses.
+  // R/A remain byte-identical; G is the shared architectural finish.
   let detail;
   if(x<256){
    const u=x&127,v=y&127,slot=(y<128?2:0)+(x>=128?1:0);
    const border=Math.min(u,v,127-u,127-v),relief=data[i+3];
    if(slot<2){
-    // Recessed iron sash: a stepped jamb, bright metal lip, dark inner
-    // reveal and directional highlights on the original ornamental bars.
-    // One neighbouring source texel is read only while baking the atlas.
+    // Construct an orthographic interior, not a stretched photograph.
+    // Recess/dirty glass, asymmetric curtains, shadowed interior and
+    // slender ironwork in separate baked luminance layers.
     if(border<5)detail=83+grain;
     else if(border<7)detail=192+grain;
     else if(border<10)detail=132+grain;
     else if(border<13)detail=58+grain;
     else{
-     const previous=light.charCodeAt((y-1)*256+x-1);
-     detail=48+Math.max(0,relief-92)*1.42+(relief-previous)*.62+grain*.45;
+     const curtain=slot===0?u<34+(v>>4):u>93-(v>>4);
+     const fold=slot===0?u&7:(127-u)&7;
+     const glass=38+grain*.35+coarse*35+(127-v)*.12;
+     const interior=curtain?84+fold*3+grain*.65+vein:glass;
+     const sash=Math.abs(u-64)<2||Math.abs(v-65)<2;
+     const bars=(u-18)%19,rail=Math.abs(v-37)<1||Math.abs(v-91)<1;
+     const ironwork=bars===0||bars===1||rail;
+     detail=sash?112+grain:ironwork?(bars===0?145:101)+grain+vein:interior;
+     if(v<24&&!sash&&!ironwork)detail*=.72;
     }
    }else if(border<5)detail=border<2?77:157+grain;
    else if(slot===3){
@@ -93,11 +101,18 @@ export function houseTileTexture(){
    if(x<384){
     // Aged concrete, rain streaks and contact-darkened edges.
     // Broad damp patches, worn cement grain and deeper contact shadows.
-    detail=213+grain*2.45+vein*3.3+Math.min(0,vein)*5+streak*1.6-Math.max(0,12-edgeDistance)*3-Math.max(0,22-v)*1.3;
+    const damp=coarse,pitting=grainHash;
+    detail=214+grain*2.1+vein*3.1+Math.min(0,vein)*5+streak*1.6-Math.max(0,12-edgeDistance)*3-Math.max(0,22-v)*1.3-Math.max(0,.46-damp)*96-(pitting<.07?22:0);
    }else{
-    // Corrugated metal, worn paint, recessed ribs.
-    const rib=v&7;
-    detail=(rib===0?105:rib===1?230:rib===7?148:199)+grain+vein+streak-Math.max(0,10-edgeDistance)*2;
+    // Separate corrugated sheet (384..447) from smooth aged metal
+    // (448..511): pipes and rails must not look like roller shutters.
+    if(x<448){
+     const rib=v&7;
+     detail=(rib===0?105:rib===1?230:rib===7?148:199)+grain+vein+streak-Math.max(0,10-edgeDistance)*2;
+    }else{
+     const rust=coarse,pitting=grainHash;
+     detail=198+grain*1.6+vein*2.5-Math.max(0,.52-rust)*125-(pitting<.12?33:0)+streak;
+    }
    }
   }
   data[i+1]=Math.max(0,Math.min(255,Math.round(detail)));
@@ -122,9 +137,9 @@ export function facadeMaterial(color='#ffffff'){
  const m=houseWallMaterial(color);
  m.onBeforeCompile=shader=>{
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
-   'float relief=texture2D(map,vMapUv).a; diffuseColor.rgb*=relief*relief;');
+   'float relief=texture2D(map,vMapUv).g; diffuseColor.rgb*=relief;');
  };
- m.customProgramCacheKey=()=> 'taiwan-insert-v1';
+ m.customProgramCacheKey=()=> 'taiwan-insert-v2';
  return m;
 }
 // Reuse the existing bay attribute and single varying. Rest-pose tile
@@ -147,7 +162,8 @@ export function stuffMaterial(){
     float opening=step(0.,bay)*step(.9,normal.z);
     vec2 cell=vec2(mod(bay,2.),1.-floor(bay*.5));
     vec2 inset=(cell*128.+vec2(3.)+122.*uv)/vec2(512.,256.);
-    vec2 solid=(vec2(bay==-3.?384.:256.,0.)+vec2(3.)+vec2(122.,250.)*uv)/vec2(512.,256.);
+    float metal=step(bay,-2.5),smoothMetal=step(bay,-3.1);
+    vec2 solid=(vec2(mix(256.,384.+64.*smoothMetal,metal),0.)+vec2(3.)+vec2(mix(122.,58.,metal),250.)*uv)/vec2(512.,256.);
     vMapUv=mix(solid,inset,opening);
     vStuffTone=2.+shade;
    }`);
@@ -160,7 +176,7 @@ export function stuffMaterial(){
     #include <lights_fragment_begin>`)
    .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n}');
  };
- m.customProgramCacheKey=()=> 'stuff-baked-facade-v5';
+ m.customProgramCacheKey=()=> 'stuff-baked-facade-v6';
  return m;
 }
 export function facadeBox(g,slot){
