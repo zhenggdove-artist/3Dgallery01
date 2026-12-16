@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {isOfficialShopItem} from '../src/shared/artist-market.js';
 import {SWALLOWTAIL_WINGS,WINGS} from '../src/reletter/wing-catalog.js';
 import {SHOP_ITEMS,groundDropRoll,monsterDropRoll,itemById} from '../src/shared/catalog.js';
 import {createInitialWorld,ensureProfile,applyAction,migrateWorld} from '../src/shared/temple-rules.js';
@@ -23,9 +24,9 @@ test('exactly fourteen curated BLUE/GOLD/PURPLE wing designs retain collectible 
   assert.ok(!SHOP_ITEMS.some(w=>w.id===id));
  }
 });
-test('all seventeen wings can be purchased in ordinary shop using coins; no random draws exist',()=>{
- const shop=SHOP_ITEMS.filter(i=>i.slot==='wings');
- assert.equal(shop.length,17);
+test('only three official flight vehicles can be purchased; legacy wings remain owned and no random draws exist',()=>{
+ const shop=SHOP_ITEMS.filter(i=>i.slot==='wings'&&isOfficialShopItem(i));
+ assert.deepEqual(shop.map(w=>w.id).sort(),['wings-42','wings-43','wings-44']);
  const world=createInitialWorld(T),profile=ensureProfile(world,'player','Player','#abcdef',T,false);
  profile.wallet=100000;
  for(const item of shop){
@@ -35,6 +36,7 @@ test('all seventeen wings can be purchased in ordinary shop using coins; no rand
   assert.equal(profile.wallet,oldWallet-item.price);
   assert.ok(profile.inventory.includes(item.id));
  }
+ for(const item of SWALLOWTAIL_WINGS)assert.match(applyAction(world,actor('player'),{action:'buy',itemId:item.id},{now:T}).error,/not sold/);
  for(const oldAction of ['wing-draw','gm-wing-draw'])
   assert.match(applyAction(world,actor('player'),{action:oldAction},{now:T}).error,/removed/);
 });
