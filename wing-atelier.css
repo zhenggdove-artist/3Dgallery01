@@ -745,12 +745,8 @@ body.panel-wing-painter .wing-left-wing-label{font-size:10px;display:flex;gap:4p
 .wing-tool-hint[hidden]{display:none!important}
 
 /* Artist Stuff: static CSS glow; no render loop or particle effects. */
-#panel .artist-market-glow,.artist-market-dialog .artist-market-glow{color:#fff1a5!important;background:#4d3820!important;border-color:#d4ad46!important;text-shadow:0 0 4px #ffe081;box-shadow:inset 0 0 5px #f8c752,0 0 5px #eeb944!important;font-weight:700}
-#panel .bag-toolbar{grid-template-columns:minmax(0,1fr) auto}
+#panel .artist-market-glow{color:#543709!important;background:#f5d36a!important;border-color:#d4ad46!important;box-shadow:inset 0 0 5px #fff0a5,0 0 5px #eeb944!important}
 #panel .bag-toolbar[hidden]{display:none!important}
-#panel:has(.original-bag) #bag-tabs .bag-tab-row #fusion-toggle{min-height:28px!important;font:inherit;letter-spacing:normal;border-width:1px;box-shadow:none;padding:2px 1px!important}
-#panel:has(.original-bag) #bag-tabs .bag-tab-row #fusion-toggle[aria-pressed=true]{box-shadow:none}
-#panel:has(.original-bag) #bag-tabs .bag-tab-row #artist-list-button{font:inherit}
 #panel #bag-detail .artist-list-price{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
 #panel #bag-detail .artist-list-price label{display:flex;align-items:center;gap:4px;margin:0}
 #panel #bag-detail .artist-list-price input{width:100px;max-width:100%;min-width:0}
@@ -762,7 +758,4 @@ body.panel-wing-painter .wing-left-wing-label{font-size:10px;display:flex;gap:4p
 .artist-market-dialog::backdrop{background:#0005}
 .artist-market-dialog header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 6px;background:#453044;color:#fff}
 .artist-market-dialog header button{min-width:26px;min-height:24px}
-.artist-market-dialog form,.artist-market-dialog label{display:grid;gap:6px}
-.artist-market-dialog form{padding-top:12px;gap:10px}
-.artist-market-dialog input,.artist-market-dialog select,.artist-market-dialog button{max-width:100%;box-sizing:border-box;min-height:30px;font:inherit}
-.artist-market-dialog [data-market-error]{color:#9c2740;margin:0;overflow-wrap:anywhere}
+.artist-market-dialog button{max-width:100%;box-sizing:border-box;min-height:30px;font:inherit}
