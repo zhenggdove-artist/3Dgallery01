@@ -35,7 +35,8 @@ export function houseTileTexture(){
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const row=Math.floor(y/64),localX=(x+(row%2)*128)%256,localY=y%64,col=Math.floor((x+(row%2)*128)/256)%2,base=shades[(row*3+col)%shades.length];
   const seam=localX<1||localX>=255||localY<1||localY>=63;
-  const grain=(hash(x,y)-.5)*17+(noise(x,y,8,2)-.5)*14+(noise(x,y,64,32)-.5)*13;
+  const grainHash=hash(x,y),coarse=noise(x,y,64,32);
+  const grain=(grainHash-.5)*17+(noise(x,y,8,2)-.5)*14+(coarse-.5)*13;
   const vein=(noise((x+y*4)%w,y,32,8)-.5)*12;
   const edge=localY===1||localX===1?13:localY===62||localX===254?-8:0;
   const i=(y*w+x)*4;
@@ -81,7 +82,7 @@ export function houseTileTexture(){
     else{
      const curtain=slot===0?u<34+(v>>4):u>93-(v>>4);
      const fold=slot===0?u&7:(127-u)&7;
-     const glass=38+grain*.35+noise(x,y,32,32)*35+(127-v)*.12;
+     const glass=38+grain*.35+coarse*35+(127-v)*.12;
      const interior=curtain?84+fold*3+grain*.65+vein:glass;
      const sash=Math.abs(u-64)<2||Math.abs(v-65)<2;
      const bars=(u-18)%19,rail=Math.abs(v-37)<1||Math.abs(v-91)<1;
@@ -100,7 +101,7 @@ export function houseTileTexture(){
    if(x<384){
     // Aged concrete, rain streaks and contact-darkened edges.
     // Broad damp patches, worn cement grain and deeper contact shadows.
-    const damp=noise(x,y,32,64),pitting=hash(x+123,y+7);
+    const damp=coarse,pitting=grainHash;
     detail=214+grain*2.1+vein*3.1+Math.min(0,vein)*5+streak*1.6-Math.max(0,12-edgeDistance)*3-Math.max(0,22-v)*1.3-Math.max(0,.46-damp)*96-(pitting<.07?22:0);
    }else{
     // Separate corrugated sheet (384..447) from smooth aged metal
@@ -109,7 +110,7 @@ export function houseTileTexture(){
      const rib=v&7;
      detail=(rib===0?105:rib===1?230:rib===7?148:199)+grain+vein+streak-Math.max(0,10-edgeDistance)*2;
     }else{
-     const rust=noise(x,y,16,32),pitting=hash(x+41,y+17);
+     const rust=coarse,pitting=grainHash;
      detail=198+grain*1.6+vein*2.5-Math.max(0,.52-rust)*125-(pitting<.12?33:0)+streak;
     }
    }
