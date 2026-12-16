@@ -42,7 +42,7 @@ export function openArtistListing(ui){
 }
 const PAGE=12;
 export function renderArtistMarket(ui,profile){
- const listings=(ui.world?.customWings||[]).filter(isArtistListing).sort((a,b)=>(b.updatedAt||b.createdAt||0)-(a.updatedAt||a.createdAt||0));
+ const listings=(ui.world?.customWings||[]).filter(isArtistListing).sort((a,b)=>(b.artistListing.updatedAt||0)-(a.artistListing.updatedAt||0));
  const pages=Math.max(1,Math.ceil(listings.length/PAGE)),page=Math.max(0,Math.min(pages-1,ui.artistMarketPage||0));
  ui.artistMarketPage=page;
  const owned=new Set(profile.inventory||[]),selected=listings.find(w=>w.id===ui.shopSelectedKey);
@@ -71,7 +71,7 @@ async function openArtistGift(ui){
  ui.artistGiftClaimPending=true;
  const dialog=modal(t('ARTIST EARNINGS','藝術家交易收益')),summary=document.createElement('p'),status=document.createElement('p');
  const show=g=>{summary.textContent=t('Purchasing players: ','購買玩家人數：')+g.buyers+' · '+t('Earnings: ','收益：')+fmt(g.coins)+' COINS';};
- show(gift);status.setAttribute('role','status');status.textContent=t('Opening gift…','正在開啟禮物箱…');dialog.append(summary,status);dialog.showModal();
+ show(gift);status.setAttribute('role','status');status.textContent=t('Opening gift…','正在開啟禮物箱…');dialog.append(summary,status);dialog.show();
  try{
   const result=await request(ui,'artist-claim',{giftId:gift.id}),receipt=result?.artistClaim;
   if(!receipt)throw Error('Claim not confirmed');
