@@ -222,7 +222,7 @@ export class TempleArena{
    if(label)disposeNameSprite(label);
    root.removeFromParent();
   }
-  setBuildPreview(kind,position,rotation=0,valid=true,size=1,previewFile=null,seed){if(!this.buildPreview||this.buildPreview.userData.kind!==kind||this.buildPreview.userData.seed!==seed){this.clearBuildPreview();const group=new THREE.Group();group.userData.kind=kind;group.userData.seed=seed;const material=new THREE.MeshStandardMaterial({color:'#85d9bd',transparent:true,opacity:.34,depthWrite:false,roughness:.5,emissive:'#2c705c',emissiveIntensity:.3});for(const mesh of previewMeshes(kind,material,true,seed))group.add(mesh);
+  setBuildPreview(kind,position,rotation=0,valid=true,size=1,previewFile=null,seed){if(!this.buildPreview||this.buildPreview.userData.kind!==kind||this.buildPreview.userData.seed!==seed){this.clearBuildPreview();const group=new THREE.Group();group.userData.kind=kind;group.userData.seed=seed;const material=new THREE.MeshStandardMaterial({color:kind==='house'?'#2455b5':'#85d9bd',transparent:true,opacity:kind==='house'?.43:.34,depthWrite:false,roughness:.5,emissive:kind==='house'?'#142e76':'#2c705c',emissiveIntensity:.3});for(const mesh of previewMeshes(kind,material,true,seed))group.add(mesh);
    if(kind==='art-bomb'&&previewFile?.type?.startsWith('image/')&&previewFile.type!=='image/gif'&&!/\.gif$/i.test(previewFile.name||'')){
     const url=URL.createObjectURL(previewFile);
     new THREE.TextureLoader().load(url,texture=>{
@@ -237,7 +237,7 @@ export class TempleArena{
      group.userData.previewTexture=texture;
     },undefined,()=>URL.revokeObjectURL(url));
    }
-   group.name='Build placement preview';this.scene.add(group);this.buildPreview=group;}this.buildPreview.position.fromArray(position);this.buildPreview.rotation.y=rotation;this.buildPreview.scale.setScalar(kind==='art-bomb'?Math.max(1,Math.min(ARTWORK_MAX_SCALE,size)):1);for(const child of this.buildPreview.children){if(this.buildPreview.userData.actualArtwork)break;child.material?.color?.set(valid?'#85d9bd':'#e7776d');child.material?.emissive?.set(valid?'#2c705c':'#702b28');}this.buildPreview.userData.valid=valid;}
+   group.name='Build placement preview';this.scene.add(group);this.buildPreview=group;}this.buildPreview.position.fromArray(position);this.buildPreview.rotation.y=rotation;this.buildPreview.scale.setScalar(kind==='art-bomb'?Math.max(1,Math.min(ARTWORK_MAX_SCALE,size)):1);for(const child of this.buildPreview.children){if(this.buildPreview.userData.actualArtwork)break;child.material?.color?.set(valid?(kind==='house'?'#2455b5':'#85d9bd'):'#e7776d');child.material?.emissive?.set(valid?(kind==='house'?'#142e76':'#2c705c'):'#702b28');}this.buildPreview.userData.valid=valid;}
   clearBuildPreview(){if(!this.buildPreview)return;this.buildPreview.userData.gifAbort?.abort();this.buildPreview.userData.previewTexture?.dispose();disposeChildren(this.buildPreview);this.buildPreview.removeFromParent();this.buildPreview=null;}
   async previewUploadedArtwork(upload,base){
    // Read the player's actual PNG/video/GLB from the Temple Worker before PLACE.
