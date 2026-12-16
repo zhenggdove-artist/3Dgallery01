@@ -972,7 +972,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     if(this.shopGift&&this.panelName==='shop'&&this.isGM()){this.renderShopGift();return;}
     this.shopPriceSignature=JSON.stringify([this.world?.shopPrices||{},this.world?.equipmentTuning||{},this.world?.delistedShopItems||{},this.world?.removedShopAssets||{}]);
     const editing=this.panelName==='shop-prices'&&!!(profile.admin||this.isGM()),prices=this.world?.shopPrices||{};
-    const tab=['owned','armor'].includes(this.shopTab)?'head':this.shopTab||'head',weaponTabs=['near','mid','far','mystery'],weaponActive=weaponTabs.includes(tab),tabs={
+    const tab=(editing&&this.shopTab==='artist')||['owned','armor'].includes(this.shopTab)?'head':this.shopTab||'head',weaponTabs=['near','mid','far','mystery'],weaponActive=weaponTabs.includes(tab),tabs={
      weapons:'Weapons',
      near:'Near',mid:'Mid',far:'Far',mystery:'Mystery Weapons',
      comfort:'Comfort for the Soul',shield:'Shields',head:'Headwear',
