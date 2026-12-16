@@ -43,7 +43,8 @@ function home(variant){
  add(1.39,.98,1.46,1.5,1.64,.26,'#aeb8b5',.46,2);
  gateIron(add,1.39,.98,1.5,1.64,1.64,.46);
  add(.59,1,1.39,.18,1.72,.68,wall,.54);
- add(-.79,1.76,1.43,2.7,.19,.51,steel,.43);
+ // Reuse the existing storefront beam as the physical sign board.
+ add(-.79,1.76,1.43,2.7,.35,.51,'#e7e0d2',.43,-4);
  add(0,1.9,0,4.93,.19,3.94,edge,.91);
  // Upper gallery, sliding iron windows, spandrel, and freestanding rails.
  for(const side of [-1,1]){
@@ -112,7 +113,9 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
   if(entry)gateIron(add,x,doorY,doorW,doorH,doorZ+.17,.43);
   left+=width;
  }
- add(0,level*.94,front-.4,span,.17,.7,layout===1?steel:awning,.19);
+ // The existing awning fascia becomes the sign, below the floor slab.
+ const signHeight=Math.min(.52,Math.max(.32,span/9));
+ add(0,level-.075-signHeight*.5,front-.4,span,signHeight,.7,'#e7e0d2',.19,-4);
  for(let floor=1;floor<floors;floor++){
   const y=level*floor,balcony=layout===2||floor%2===layout;
   slab(y,edge,.82,floor===1?13:0);
@@ -153,8 +156,13 @@ function place(p){
 // Reuse bay's existing Float32 slot. Only the baked wall mapping changes;
 // the authored part slot remains untouched for damage, paint and previews.
 const tileCount=n=>Math.min(63,Math.max(1,Math.round(n*4)));
-function materialSlot(p,s){
+function materialSlot(p,s,tiles,hash){
  if(s.kind!=='house')return -1;
+ if(p.slot===-4){
+  if(!tiles?.length)return -3;
+  const n=Math.imul((s.seed??hash(s.id))^0x9e3779b9,0x45d9f3b);
+  return 4+tiles[((n^(n>>>16))>>>0)%tiles.length];
+ }
  if(p.slot>=0)return p.slot;
  // Use authored finish colors, no extra part fields or GPU attributes.
  if(p.c===iron||p.c==='#586367'||p.c==='#545f62')return -3.25;
@@ -162,8 +170,10 @@ function materialSlot(p,s){
  if(p.h<.35||!finishes.some(f=>p.c===f[0]))return -2;
  return -(tileCount(p.w)*4096+tileCount(p.h)*64+tileCount(p.d));
 }
-export function stuffBatch(list,hash,ghost=null){
+export function stuffBatch(list,hash,ghost=null,signs=null){
  const parts=[],records=[],homes=new Map();
+ const tiles=signs?.userData.stuffSignTiles;
+ const signSource=tiles?.length?{map:signs.material.map,height:signs.userData.stuffSignHeight}:null;
  for(const s of list){
   const kit=seededHouse(s)?seededParts(s):s.kind==='house'?kits[hash(s.id)%kits.length]:block;
   if(!ghost&&s.kind==='house'){
@@ -173,8 +183,8 @@ export function stuffBatch(list,hash,ghost=null){
   }
   for(const p of kit){parts.push(p);records.push(s);}
  }
- const g=new THREE.BoxGeometry(),mesh=new THREE.InstancedMesh(g,ghost||stuffMaterial(),parts.length);
- if(!ghost)g.setAttribute('bay',new THREE.InstancedBufferAttribute(Float32Array.from(parts,(p,i)=>materialSlot(p,records[i])),1));
+ const g=new THREE.BoxGeometry(),mesh=new THREE.InstancedMesh(g,ghost||stuffMaterial(signSource),parts.length);
+ if(!ghost)g.setAttribute('bay',new THREE.InstancedBufferAttribute(Float32Array.from(parts,(p,i)=>materialSlot(p,records[i],tiles,hash)),1));
  mesh.name='Stuff';mesh.userData={records,parts,homes};
  for(let i=0;i<parts.length;i++){
   const p=parts[i],s=records[i];
