@@ -10,23 +10,17 @@ import {stuffMaterial} from './build-style.js';
 const finishes=[
   ['#d8c7ae','#897460','#347363'],['#d5ddd7','#6b807f','#944639'],['#dcaf92','#906354','#355d7b']
  ];
-// All detail is ordinary box instances in the original batch. No new
-// meshes, shaders, textures or per-frame detail processing.
+// Use the original instance batch and keep the established 44-box limit
+// for seeded houses. One projecting mullion per sash; the real sill,
+// existing structural posts and slab supply the other frame edges.
 const iron='#899693';
-function sashIron(add,x,y,w,h,z,loss,yaw=0){
- const t=.055,d=.09,s=Math.sin(yaw),c=Math.cos(yaw);
- const bar=(u,v,a,b)=>add(x+u*c,y+v,z-u*s,a,b,d,iron,loss,-1,yaw);
- bar(-w*.5+t*.5,0,t,h);
- bar(w*.5-t*.5,0,t,h);
- bar(0,0,t,h);
- bar(0,h*.5-t*.5,w,t);
- bar(0,0,w,t);
+function sashIron(add,x,y,h,z,loss,yaw=0,depth=.09){
+ add(x,y,z,.075,h,depth,iron,loss,-1,yaw);
 }
 function gateIron(add,x,y,w,h,z,loss){
  const t=.075;
  add(x-w*.5+t*.5,y,z,t,h,.11,iron,loss);
  add(x+w*.5-t*.5,y,z,t,h,.11,iron,loss);
- add(x,y+h*.16,z,w,t,.11,iron,loss);
 }
 function home(variant){
  const [wall,edge,awning]=finishes[variant];
@@ -38,8 +32,8 @@ function home(variant){
  for(const side of [-1,1]){
   add(side*2.32,1.76,-.25,.18,3.3,3.18,wall,side>0?.79:2);
   add(side*2.425,2.56,-.57,1.38,.83,.06,'#bbcdcb',.55,1,side*Math.PI/2);
-  add(side*2.445,2.1,-.57,.20,.12,1.55,edge,.63);
-  sashIron(add,side*2.455,2.56,1.38,.83,-.57,.55,side*Math.PI/2);
+  add(side*2.40,2.1,-.57,.20,.12,1.55,edge,.63);
+  sashIron(add,side*2.47,2.56,.83,-.57,.55,side*Math.PI/2,.06);
   add(side*2.25,1.76,1.64,.29,3.28,.4,wall,side>0?.69:2);
   add(side*2.25,.37,1.64,.33,.43,.45,edge,side>0?.78:2);
  }
@@ -57,7 +51,7 @@ function home(variant){
   const loss=side<0?.12:.27;
   add(side*1.06,2.91,.91,2.05,.86,.11,variant===2?'#ffdfa9':'#cfdee1',loss,side>0?1:0);
   add(side*1.06,2.47,1.15,2.1,.12,.62,edge,side<0?.42:.64);
-  sashIron(add,side*1.06,2.91,2.05,.86,1.21,loss);
+  sashIron(add,side*1.06,2.91,.86,1.21,loss);
   add(side*1.06,2.31,1.87,2.12,.065,.09,steel,side<0?.19:.39);
  }
  add(0,2.7,1.24,.13,1.43,.32,wall,.58);
@@ -89,12 +83,12 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
  for(const dir of [-1,1]){
   add(side*dir,rise/2,-.32,.21,rise,d-.68,wall,dir===1?.79:2,-1,0,dir<0?5:10);
   add(side*dir,rise/2,front-.23,.26,rise,.38,edge,dir===1?.69:2,-1,0,dir<0?7:10);
-  add(dir*(w/2-.03),level*.56,-.46,d*.35,level*.46,.055,'#bbcdcb',.47,1,dir*Math.PI/2);
+  add(dir*(w/2-.03),level*.56,-.46,d*.35,level*.46,.025,'#bbcdcb',.47,1,dir*Math.PI/2);
   // Leave the load-bearing side wall intact; mount the cage outside it.
   // Archived ruins skip the ornamental kit entirely.
   if(!s.ruin){
-   add(dir*(w/2-.015),level*.31,-.46,.14,.10,d*.38,edge,.47);
-   sashIron(add,dir*(w/2+.045),level*.56,d*.35,level*.46,-.46,.47,dir*Math.PI/2);
+   add(dir*(w/2-.07),level*.31,-.46,.14,.10,d*.38,edge,.47);
+   sashIron(add,dir*(w/2-.02),level*.56,level*.46,-.46,.47,dir*Math.PI/2,.04);
   }
  }
  if(s.ruin){
@@ -123,16 +117,17 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
   const y=level*floor,balcony=layout===2||floor%2===layout;
   slab(y,edge,.82,floor===1?13:0);
   const z=front-(balcony?.72:.28);
-  add(0,y+level*.21,z,span,level*.37,.22,wall,.62);
+  // The balcony spandrel also serves as its projecting window ledge,
+  // avoiding an extra full-width instance.
+  add(0,y+level*.21,z,span,level*.37,balcony?.48:.22,wall,.62);
   // Glazing is behind the structural spandrel; real bars and sill sit
   // forward of it. No new collision or network representation.
   for(const dir of [-1,1]){
    const loss=dir<0?.12:.35;
    add(dir*span*.25,y+level*.66,z-.22,span*.48,level*.52,.14,variant===2?'#ffe1ae':'#cfdee1',loss,dir<0?1:0);
-   sashIron(add,dir*span*.25,y+level*.66,span*.48,level*.52,z+.085,loss);
+   sashIron(add,dir*span*.25,y+level*.66,level*.52,z+.085,loss);
   }
   add(0,y+level*.67,z+.06,.12,level*.58,.21,edge,.51);
-  if(balcony)add(0,y+level*.40,z,span,.105,.45,edge,.29);
   if(balcony){
    add(0,y+.33,front-.16,span,.44,.115,wall,.28);
    add(0,y+.66,front-.16,span,.07,.11,steel,.16);
