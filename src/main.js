@@ -558,7 +558,7 @@ ui.addEventListener('join',async event=>{
    if(joined||ui.joining)return;
    if(!assetsReady)return ui.joinError('Temple assets are still loading');iphoneDiag?.mark('join-start');audio.unlock(false);ui.joinBusy(true);try{network.setBackend(event.detail.backendUrl);
     if(event.detail.firebaseIdToken)ui.setFirebaseLoginStatus(false,'Account verified. Connecting to room…');
-    const data=await network.join(event.detail);iphoneDiag?.mark('room-data',data.world?.customArtworks?.length||0,data.world?.plants?.length||0);registerCustomWings(data.world?.customWings);arena.world=data.world;self=data.self;world=data.world;players=data.players||[];
+    const data=await network.join(event.detail);iphoneDiag?.mark('room-data',data.world?.customArtworks?.length||0,data.world?.plants?.length||0);registerCustomWings(data.world?.customWings);arena.world=data.world;self=data.self;world=data.world;players=data.players||[];lastAppliedRespawnAt=Number(world.profile?.lastRespawnAt)||0;wasDead=false;
     iphoneDiag?.mark('room-install-start');joined=true;lastHealVisualAt=0;ui.self=data.self;createLocalPlayer(data);iphoneDiag?.mark('room-local-player',renderer.info.memory.textures,renderer.info.memory.geometries);syncPlayers();iphoneDiag?.mark('room-players-ready',players.length,renderer.info.memory.textures);syncWorld();iphoneDiag?.mark('room-world-ready',renderer.info.memory.textures,renderer.info.memory.geometries);
     if(self?.role==='fighter'&&!network.spawnConfirmed)network.sendState(controller.state());
     if(event.detail.firebaseIdToken)ui.setFirebaseLoginStatus(false,'Account verified. Preparing room…');
@@ -1312,15 +1312,17 @@ function syncWorld(){gmCursor.sync();if(!world)return;
    bursts.play(death.position,'monster-death-'+death.id);
   }
  if(arena.monster)statusVisuals.sync(arena.monster,world.monster?.effects);
- for(const {root,state} of arena.islandEnemies.extraLive)statusVisuals.sync(root,state?.effects);const profile=world.profile,dead=profile?.deadUntil>Date.now();
+ for(const {root,state} of arena.islandEnemies.extraLive)statusVisuals.sync(root,state?.effects);const profile=world.profile,dead=Number(profile?.hp)<=0&&Number(profile?.deadUntil)>0;
 // Follow the SERVER's revive timestamp and spawn instead of relying on
 // wasDead: an iOS background tab may miss the five-second death overlay.
 if(controller&&!dead&&Number(profile?.lastRespawnAt)>lastAppliedRespawnAt){
  lastAppliedRespawnAt=Number(profile.lastRespawnAt);
- if(Date.now()-lastAppliedRespawnAt<30_000){
+ if(self?.role==='fighter'){
   const spawn=Array.isArray(profile.respawnPosition)&&profile.respawnPosition.length===3
    ?profile.respawnPosition:(PLAYER_SPAWNS[self?.seat]||PLAYER_SPAWNS[0]);
   controller.teleport(spawn);
+  // Drop pre-respawn position replies before sending the new spawn sample.
+  network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();
   // Flush the previous (dead-at-edge) client state immediately. The room
   // updates its own session position to the same hub coordinates on revival.
   network.lastStateAt=0;
@@ -1344,11 +1346,7 @@ if(localRoot&&profile){syncLevel(localRoot,profile);if(self.name!==profile.name)
   controller.beginVortexSpin(profile.vortexSpin);
  }
  controller.stats=profile.stats||{speed:1,jump:1,gravity:1};statusVisuals.sync(localRoot,profile.effects);if(profile.impulse&&controller.lastImpulse!==profile.impulse.id){controller.lastImpulse=profile.impulse.id;controller.knockback=new THREE.Vector3(...profile.impulse.vector).multiplyScalar(5);}}if(dead){if(artworkWork?.mode==='edit'){if(artEditor.selected)artEditor.close();endArtworkWork();}if(wallPainter.active)wallPainter.stop();if(!wasDead&&localRoot){bursts.play(localRoot.position,'death-'+self.key+'-'+profile.deadUntil);audio.play('explosion');}wasDead=true;controller?.setEnabled(false);ui.death(profile.deadUntil,profile.lastKilledBy?.name||'');}else if(joined){if(wasDead&&controller){
- const spawn=Array.isArray(profile?.respawnPosition)?profile.respawnPosition:
-  (PLAYER_SPAWNS[self.seat]||PLAYER_SPAWNS[0]);
- controller.teleport(spawn);
- network.lastStateAt=0;
- if(self?.role==='fighter')network.sendState(controller.state());
+ // The server respawn timestamp above is the sole teleport authority.
  wasDead=false;ui.toast('RESPAWNED · WRITE HUB');
 }if(!profile?.starterChoicePending&&!ui.panelName&&!artEditor.mode&&!writer.active&&!platformDelete.active)controller?.setEnabled(true);ui.death(0);}if(profile&&self)self.profile=profile;if(roomSceneReady)starterWindow.sync();}
 
