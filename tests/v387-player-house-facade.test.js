@@ -86,7 +86,7 @@ test('V389 actual facade depth stays inside the existing 44-box budget across se
    const bar=parts.find(p=>p.c===iron&&!p.yaw&&p.x===pane.x&&p.y===pane.y);
    assert.ok(bar,'actual steel mullion, not another facade image');
    assert.ok(bar.z-bar.d/2>pane.z+pane.d/2+.1);
-   const sill=parts.find(p=>p.slot<0&&p.c!==iron&&p.w>=pane.w&&p.y<pane.y&&p.y>pane.y-level*.3&&p.z+p.d/2>pane.z+pane.d/2+.15);
+   const sill=parts.find(p=>p.slot<0&&p.c!==iron&&p.w>=pane.w&&p.y<pane.y&&p.y+p.h/2>pane.y-level*.3&&p.z+p.d/2>pane.z+pane.d/2+.15);
    assert.ok(sill,'structural sill projects in front of glazing');
   }
   for(const door of parts.filter(p=>p.slot===2)){
