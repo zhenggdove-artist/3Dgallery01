@@ -96,8 +96,8 @@ export function stuffMaterial(){
   shader.vertexShader='attribute float bay; varying float vStuffTone;\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
    float shade=normal.y>.5?.86:normal.y<-.5?.38:normal.z>.5?.72:normal.z<-.5?.52:normal.x>.5?.62:.58;
    if(bay < -2.5){
-    float packed=-bay;
-    vMapUv=uv*vec2(floor(packed/64.)/32.,mod(packed,64.)/16.);
+    float packedSlot=-bay;
+    vMapUv=uv*vec2(floor(packedSlot/64.)/32.,mod(packedSlot,64.)/16.);
     vStuffTone=-shade;
    }else{
     float opening=step(0.,bay)*step(.9,normal.z);

@@ -19,7 +19,7 @@ test('Player walls reuse a single packed atlas with a readable grout and unchang
 });
 
 test('Mixed batch preserves geometry, one existing attribute and the cube and window modes',()=>{
- const home={id:'h',kind:'house',seed:24,position:[0,0,0],rotation:0};
+ const home={id:'h',kind:'house',stuff:true,seed:24,position:[0,0,0],rotation:0};
  const legacy={id:'old',kind:'house',position:[10,0,0],rotation:0};
  const cube={id:'c',kind:'cube',position:[20,0,0],rotation:0};
  const mesh=stuffBatch([home,legacy,cube],()=>0),g=mesh.geometry;
