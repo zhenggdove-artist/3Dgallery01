@@ -1404,10 +1404,9 @@ body.photo-mode #mobile-stick.stick-held{animation:none;opacity:.5}
 
 #starter-weapon-dialog .starter-keep{display:block;text-align:center}
 
-#panel .stuff-seed{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px;align-items:center}
+#panel .stuff-seed{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px;align-items:center}
 #panel [data-build-page] .stuff-seed label{display:block;margin:0;white-space:nowrap}
 #panel .stuff-seed input{width:100%;box-sizing:border-box;height:24px;padding:1px 3px;font:13px monospace}
-#panel .stuff-seed button{font:11px Arial;padding:2px 4px;min-height:24px}
 @media(pointer:coarse){#panel .stuff-seed input{font-size:16px}}
 
 
