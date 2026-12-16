@@ -131,7 +131,7 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
   if(balcony){
    add(0,y+.33,front-.16,span,.44,.115,wall,.28);
    add(0,y+.66,front-.16,span,.07,.11,steel,.16);
-  }else add(0,y+level*.41,front-.19,span,.115,.49,edge,.29);
+  }else add(0,y+level*.41,front-.245,span,.115,.49,edge,.29);
  }
  slab(h-.34,wall,2,15);
  if(layout===0)add(0,h-.14,front-.16,w-.1,.26,.23,edge,.73);
