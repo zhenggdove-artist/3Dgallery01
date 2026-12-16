@@ -28,7 +28,10 @@ export function houseTileTexture(){
  const light=facadeLight();
  const shades=[249,244,253,246,251,248];
  const hash=(x,y)=>{let n=Math.imul(x+70219,374761393)^Math.imul(y+931,668265263);n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967295;};
- const noise=(x,y,sx,sy)=>{const a=Math.floor(x/sx),b=Math.floor(y/sy),u=x/sx-a,v=y/sy-b;const k=u*u*(3-2*u),l=v*v*(3-2*v);const ix=i=>((i%(w/sx))+(w/sx))%(w/sx),iy=i=>((i%(h/sy))+(h/sy))%(h/sy);return (hash(ix(a),iy(b))*(1-k)+hash(ix(a+1),iy(b))*k)*(1-l)+(hash(ix(a),iy(b+1))*(1-k)+hash(ix(a+1),iy(b+1))*k)*l;};
+ // All lattice dimensions are powers of two and inputs nonnegative.
+ // Remove per-pixel closure creation and redundant wrapping, with exactly
+ // the original interpolation order and values. No temporary arrays.
+ const noise=(x,y,sx,sy)=>{const a=Math.floor(x/sx),b=Math.floor(y/sy),u=x/sx-a,v=y/sy-b;const k=u*u*(3-2*u),l=v*v*(3-2*v),nextX=(a+1)&(w/sx-1),nextY=(b+1)&(h/sy-1);return (hash(a,b)*(1-k)+hash(nextX,b)*k)*(1-l)+(hash(a,nextY)*(1-k)+hash(nextX,nextY)*k)*l;};
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const row=Math.floor(y/64),localX=(x+(row%2)*128)%256,localY=y%64,col=Math.floor((x+(row%2)*128)/256)%2,base=shades[(row*3+col)%shades.length];
   const seam=localX<1||localX>=255||localY<1||localY>=63;

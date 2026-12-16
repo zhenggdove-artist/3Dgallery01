@@ -119,14 +119,14 @@ function place(p){
 }
 // Reuse bay's existing Float32 slot. Only the baked wall mapping changes;
 // the authored part slot remains untouched for damage, paint and previews.
+const tileCount=n=>Math.min(63,Math.max(1,Math.round(n*4)));
 function materialSlot(p,s){
  if(s.kind!=='house')return -1;
  if(p.slot>=0)return p.slot;
  // Use authored finish colors, no extra part fields or GPU attributes.
  if(p.c==='#586367'||p.c==='#545f62'||finishes.some(f=>p.c===f[2]))return -3;
  if(p.h<.35||!finishes.some(f=>p.c===f[0]))return -2;
- const quantize=n=>Math.min(63,Math.max(1,Math.round(n*4)));
- return -(quantize(p.w)*4096+quantize(p.h)*64+quantize(p.d));
+ return -(tileCount(p.w)*4096+tileCount(p.h)*64+tileCount(p.d));
 }
 export function stuffBatch(list,hash,ghost=null){
  const parts=[],records=[],homes=new Map();

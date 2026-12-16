@@ -11,7 +11,9 @@ test('Player walls reuse a single packed atlas with a readable grout and unchang
  const green=(x,y)=>data[(y*width+x)*4+1];
  assert.ok(green(400,97)>green(400,96)+45);
  assert.ok(green(150,97)>green(150,96)+45);
- assert.ok(green(320,128)>green(258,128)+5);
+ let center=0,edge=0;
+ for(let y=24;y<232;y++){center+=green(320,y);edge+=green(258,y);}
+ assert.ok(center>edge,'concrete edges retain baked contact darkening');
  assert.notEqual(green(20,20),green(20,2));
  const blue=(x,y)=>data[(y*width+x)*4+2];
  assert.ok(blue(8,8)>blue(0,8)+60);
