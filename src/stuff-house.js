@@ -91,8 +91,11 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
   add(side*dir,rise/2,front-.23,.26,rise,.38,edge,dir===1?.69:2,-1,0,dir<0?7:10);
   add(dir*(w/2-.03),level*.56,-.46,d*.35,level*.46,.055,'#bbcdcb',.47,1,dir*Math.PI/2);
   // Leave the load-bearing side wall intact; mount the cage outside it.
-  add(dir*(w/2-.015),level*.31,-.46,.14,.10,d*.38,edge,.47);
-  sashIron(add,dir*(w/2+.045),level*.56,d*.35,level*.46,-.46,.47,dir*Math.PI/2);
+  // Archived ruins skip the ornamental kit entirely.
+  if(!s.ruin){
+   add(dir*(w/2-.015),level*.31,-.46,.14,.10,d*.38,edge,.47);
+   sashIron(add,dir*(w/2+.045),level*.56,d*.35,level*.46,-.46,.47,dir*Math.PI/2);
+  }
  }
  if(s.ruin){
   if(floors>1)slab(level,edge,.82,13);
