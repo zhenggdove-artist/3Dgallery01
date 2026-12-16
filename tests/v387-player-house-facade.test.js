@@ -8,7 +8,11 @@ test('Player walls reuse a single packed atlas with a readable grout and unchang
  const t=houseTileTexture(),{data,width,height}=t.image;
  assert.equal(houseTileTexture(),t);
  assert.deepEqual([width,height,data.byteLength],[512,256,512*256*4]);
- for(let i=0;i<data.length;i+=4)assert.equal(data[i],data[i+1]);
+ const green=(x,y)=>data[(y*width+x)*4+1];
+ assert.ok(green(400,97)>green(400,96)+45);
+ assert.ok(green(150,97)>green(150,96)+45);
+ assert.ok(green(320,128)>green(258,128)+5);
+ assert.notEqual(green(20,20),green(20,2));
  const blue=(x,y)=>data[(y*width+x)*4+2];
  assert.ok(blue(8,8)>blue(0,8)+60);
  assert.ok(blue(24,24)>blue(16,24)+60);
@@ -33,9 +37,13 @@ test('Mixed batch preserves geometry, one existing attribute and the cube and wi
   assert.equal(slots.at(-1),-1);
   for(const id of ['h','old']){
    const {first,end}=mesh.userData.homes.get(id),values=slots.slice(first,end);
-   assert.ok(values.some(v=>v<-2));assert.ok(values.some(v=>v===-2));
+   assert.ok(values.some(v=>v<-3));assert.ok(values.some(v=>v===-2));assert.ok(values.some(v=>v===-3));
    assert.ok(values.some(v=>v>=0));
-   for(let i=first;i<end;i++)if(mesh.userData.parts[i].slot>=0)assert.equal(slots[i],mesh.userData.parts[i].slot);
+   for(let i=first;i<end;i++){
+    const p=mesh.userData.parts[i],slot=slots[i];
+    if(p.slot>=0)assert.equal(slot,p.slot);
+    if(slot<-3){const n=-slot,q=v=>Math.min(63,Math.max(1,Math.round(v*4)));assert.deepEqual([Math.floor(n/4096),Math.floor(n/64)%64,n%64],[q(p.w),q(p.h),q(p.d)]);}
+   }
   }
  }finally{mesh.dispose();g.dispose();mesh.material.dispose();}
 });
@@ -43,7 +51,7 @@ test('Mixed batch preserves geometry, one existing attribute and the cube and wi
 test('Player houses bypass scene-light accumulation without changing the cube light path',()=>{
  const m=stuffMaterial(),shader={vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
  m.onBeforeCompile(shader);
- assert.match(shader.vertexShader,/vStuffTone=bay==-1\.\?0\./);
+ assert.match(shader.vertexShader,/else if\(bay==-1\.\)/);
  assert.match(shader.fragmentShader,/texture2D\(map,vMapUv\)/);
  assert.equal((shader.fragmentShader.match(/texture2D\(map,vMapUv\)/g)||[]).length,1);
  assert.match(shader.fragmentShader,/if\(vStuffTone!=0\.\)/);
