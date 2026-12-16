@@ -53,6 +53,10 @@ export function batchGeometry(lots,mobile,compactTile=false){
   if(!c){c=rgb(col);colors.set(col,c);}
   const at=vertex;
   const shade=n[2]>.3&&(category==='core'||insert>=0||category==='storefront')?.64:1;
+  // Reuse the original cityTile attribute. Select the existing packed atlas
+  // once per face; no new attributes, meshes, or per-frame updates.
+  const flag=insert>=0?2:category==='core'&&lot.index>=0&&axis!==1?1:category.startsWith('sheets-')?5:category==='pipes'||col==='#777b78'||col==='#4d534f'?4:3;
+  const left=flag===4?448:flag===5?384:256,span=flag>=4?58:122;
   for(let i=0;i<4;i++,vertex++){
    const off=vertex*3,uv=vertex*stride,p=locals[i],factor=i>=2?shade:1;
    position.set(corners[i],off);normal.set(n,off);localPoints.set(p,off);
@@ -61,10 +65,12 @@ export function batchGeometry(lots,mobile,compactTile=false){
    if(insert>=0){
     tilePoints[uv]=((insert&1)*128+3+(i===1||i===2?122:0))/512;
     tilePoints[uv+1]=((insert<2?128:0)+3+(i>=2?122:0))/256;
-   }else{
+   }else if(flag===1){
     tilePoints[uv]=(axis===0?p[2]:p[0])/2.4;tilePoints[uv+1]=p[1]/1.2;
+   }else{
+    tilePoints[uv]=(left+3+(i===1||i===2?span:0))/512;
+    tilePoints[uv+1]=(3+(i>=2?250:0))/256;
    }
-   const flag=insert>=0?2:category==='core'&&lot.index>=0&&axis!==1?1:0;
    if(tileFlags)tileFlags[vertex]=flag;else tilePoints[uv+2]=flag;
   }
   indices[index++]=at;indices[index++]=at+1;indices[index++]=at+2;
