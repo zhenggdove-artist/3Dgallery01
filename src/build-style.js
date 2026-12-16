@@ -38,7 +38,13 @@ export function houseTileTexture(){
   const edge=localY===1||localX===1?13:localY===62||localX===254?-8:0;
   const i=(y*w+x)*4;
   const tone=Math.max(0,Math.min(255,Math.round((seam?158:base)+grain*(seam?.18:.64)+(seam?0:vein*.65+edge))));
-  data[i]=data[i+1]=data[i+2]=tone;
+  data[i]=data[i+1]=tone;
+  // The old grayscale is retained in R/G; B is a player-wall-only
+  // baked 16px ceramic tile, with a dark grout core, bevel and weathering.
+  // Reuse the existing atlas/noise/mips: no additional texture or sampler.
+  const tx=x&15,ty=y&15,grout=tx===0||ty===0;
+  const bevel=tx===1||ty===1?-24:tx===15||ty===15?7:0;
+  data[i+2]=Math.max(0,Math.min(255,Math.round(grout?132+grain*.2:base-9+grain*.8+vein+bevel)));
   if(x<256)data[i+3]=light.charCodeAt(y*256+x);
   else{
    const u=(x-256)&127,front=x<384;
@@ -65,9 +71,9 @@ export function houseWallMaterial(color='#ffffff'){
  // Transparent GM editing ghosts must not inherit the packed light as opacity.
  m.onBeforeCompile=shader=>{
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
-   'diffuseColor.rgb*=texture2D(map,vMapUv).rgb;');
+   'diffuseColor.rgb*=texture2D(map,vMapUv).rrr;');
  };
- m.customProgramCacheKey=()=> 'house-tile-rgb-v1';
+ m.customProgramCacheKey=()=> 'house-tile-r-v2';
  return m;
 }
 // Only facade inserts use alpha as light. No extra material group or UV stream.
@@ -80,20 +86,37 @@ export function facadeMaterial(color='#ffffff'){
  m.customProgramCacheKey=()=> 'taiwan-insert-v1';
  return m;
 }
-// One packed texture lookup for the shared batch. Only the front of an
-// opening samples glazing or shutter detail. Solid parts keep their own tint.
+// One packed lookup and the original instance attribute/varying. Cube
+// (-1) retains the original Standard lighting; all house parts use a
+// fixed local-face light, independent of moving scene/weapon lights.
+// Negative packed values below -2 select the ceramic channel.
 export function stuffMaterial(){
  const m=houseWallMaterial();
  m.onBeforeCompile=shader=>{
-  shader.vertexShader='attribute float bay; varying float vOpening;\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
-   vOpening=step(0.,bay)*step(.9,normal.z);
-   vec2 cell=vec2(mod(bay,2.),1.-floor(bay*.5));
-   vec2 inset=(cell*128.+vec2(3.)+122.*uv)/vec2(512.,256.);
-   vMapUv=mix(uv*.5,inset,vOpening);`);
-  shader.fragmentShader='varying float vOpening;\n'+shader.fragmentShader.replace('#include <map_fragment>',
-   'vec4 texel=texture2D(map,vMapUv);diffuseColor.rgb*=mix(texel.r,texel.a*texel.a,vOpening);');
+  shader.vertexShader='attribute float bay; varying float vStuffTone;\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+   float shade=normal.y>.5?.86:normal.y<-.5?.38:normal.z>.5?.72:normal.z<-.5?.52:normal.x>.5?.62:.58;
+   if(bay < -2.5){
+    float packed=-bay;
+    vMapUv=uv*vec2(floor(packed/64.)/32.,mod(packed,64.)/16.);
+    vStuffTone=-shade;
+   }else{
+    float opening=step(0.,bay)*step(.9,normal.z);
+    vec2 cell=vec2(mod(bay,2.),1.-floor(bay*.5));
+    vec2 inset=(cell*128.+vec2(3.)+122.*uv)/vec2(512.,256.);
+    vMapUv=mix(uv*.5,inset,opening);
+    vStuffTone=bay==-1.?0.:shade+2.*opening;
+   }`);
+  shader.fragmentShader='varying float vStuffTone;\n'+shader.fragmentShader
+   .replace('#include <map_fragment>',
+    'vec4 texel=texture2D(map,vMapUv);diffuseColor.rgb*=vStuffTone<0.?texel.b:vStuffTone>2.?texel.a*texel.a:texel.r;')
+   .replace('#include <lights_fragment_begin>',`if(vStuffTone!=0.){
+    float shade=abs(vStuffTone);
+    reflectedLight.indirectDiffuse=diffuseColor.rgb*(shade>2.?shade-2.:shade);
+   }else{
+    #include <lights_fragment_begin>`)
+   .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n}');
  };
- m.customProgramCacheKey=()=> 'stuff-bays-v2';
+ m.customProgramCacheKey=()=> 'stuff-baked-facade-v3';
  return m;
 }
 export function facadeBox(g,slot){
