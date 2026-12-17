@@ -137,26 +137,19 @@ const jump=await call('/api/wanted',{action:'jump',key:join.self.key},token);ass
 await call('/api/wanted',{action:'save',name:'Smoke Artist',website:'javascript:alert(1)'},token,{expectedStatus:400});
 await call('/api/wanted',{action:'save',name:'Smoke Artist',website:'https://example.com',quote:'Art',crop:{x:20,y:80},useName:false},token);
 assert.equal((await call('/api/world',undefined,token)).self.name,guest);
-// One room admits exactly 4 playable fighters and 100 camera-only viewers.
-// All 103 remaining entrants share the same simulated client IP, ensuring
-// the join throttle does not silently cap a school/gallery's shared network.
-const seats=new Set([join.seat]),watchers=[];
-for(let i=0;i<103;i++){
+// All ordinary entrants remain fighters; the former four-player limit must not return.
+const seats=new Set([join.seat]),entrants=[];
+for(let i=0;i<8;i++){
  const entrant=await call('/api/join',{name:'Capacity-'+String(i).padStart(3,'0'),color:'#43b59a'});
- assert.equal(entrant.role,i<3?'fighter':'spectator','four fighter seats are reserved');
+ assert.equal(entrant.role,'fighter');
  assert.ok(!seats.has(entrant.seat),'every active session has a unique seat');
- seats.add(entrant.seat);
- if(entrant.role==='spectator')watchers.push(entrant);
+ seats.add(entrant.seat);entrants.push(entrant);
 }
-assert.equal(seats.size,104);
-assert.equal(watchers.length,100);
-const blocked=await call('/api/join',{name:'Capacity-full',color:'#43b59a'},null,{expectedStatus:409});
-assert.match(blocked.error,/4 fighters \+ 100 spectators/);
-const noFighter=await call('/api/role',{role:'fighter'},watchers[0].token,{expectedStatus:409});
-assert.match(noFighter.error,/fighter seats/);
-await call('/api/disconnect',{},token);
-const promoted=await call('/api/role',{role:'fighter'},watchers[0].token);
+const viewed=await call('/api/role',{role:'spectator'},entrants[0].token);
+assert.equal(viewed.role,'spectator');assert.ok(!seats.has(viewed.seat));
+const promoted=await call('/api/role',{role:'fighter'},entrants[0].token);
 assert.equal(promoted.role,'fighter');
-assert.equal(promoted.seat,join.seat,'released fighter seat is available for promotion');
-console.log(JSON.stringify({ok:true,guest,role:join.role,write:planted.plant.id,artwork:build.artwork.id,size:2,capacity:104,spectators:100}));
+assert.equal(promoted.seat,entrants[0].seat);
+for(const entrant of entrants)await call('/api/disconnect',{},entrant.token);
+console.log(JSON.stringify({ok:true,guest,role:join.role,write:planted.plant.id,artwork:build.artwork.id,size:2,fighters:seats.size}));
 socket.close();

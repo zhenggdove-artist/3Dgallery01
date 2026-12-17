@@ -1,15 +1,20 @@
-// A GM testing spectator controls holds a real spectator slot while their
-// former fighter seat stays reserved. Public overflow always respects both.
-export function availableRoleSeat(rows,role,maxFighters=4,maxSpectators=100){
+// Explicit spectators retain their own capacity; fighters have no admission cap.
+// Keep globally unique seat IDs and reserve the GM's original fighter seat.
+export function availableRoleSeat(rows,role,maxFighters=Infinity,maxSpectators=100){
  if(role!=='fighter'&&role!=='spectator')return undefined;
- const limit=role==='fighter'?maxFighters:maxSpectators;
- const offset=role==='fighter'?0:maxFighters;
  const occupied=new Set();
+ let fighters=0,spectators=0;
  for(const row of rows||[]){
-  if(row.role===role&&Number.isInteger(row.seat))occupied.add(row.seat);
-  if(role==='fighter'&&row.role==='spectator'&&Number.isInteger(row.preview_seat))
-   occupied.add(row.preview_seat);
+  if(Number.isInteger(row.seat))occupied.add(row.seat);
+  if(row.role==='fighter')fighters++;
+  if(row.role==='spectator'){
+   spectators++;
+   if(Number.isInteger(row.preview_seat)){occupied.add(row.preview_seat);fighters++;}
+  }
  }
- for(let i=offset;i<offset+limit;i++)if(!occupied.has(i))return i;
- return undefined;
+ if(role==='fighter'?fighters>=maxFighters:spectators>=maxSpectators)return undefined;
+ // Retain the legacy spectator starting ID without reserving a fixed ID range.
+ let seat=role==='fighter'?0:4;
+ while(occupied.has(seat))seat++;
+ return seat;
 }

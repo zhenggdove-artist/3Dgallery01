@@ -6,16 +6,27 @@ import {createInitialWorld,ensureProfile,applyAction,MAX_FIGHTERS,MAX_SPECTATORS
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const T=77_000_000;
-test('four fighter seats are authoritative and fifth join goes to spectator',()=>{
- const four=Array.from({length:4},(_,seat)=>({role:'fighter',seat}));
- assert.equal(availableRoleSeat(four,'fighter',MAX_FIGHTERS,MAX_SPECTATORS),undefined);
- assert.equal(availableRoleSeat(four,'spectator',MAX_FIGHTERS,MAX_SPECTATORS),4);
- assert.equal(availableRoleSeat(four.slice(0,3),'fighter'),3);
+test('fifth, sixth and subsequent joins retain fighter role with unique seats',()=>{
+ const rows=Array.from({length:4},(_,seat)=>({role:'fighter',seat}));
+ for(let i=4;i<125;i++){
+  const seat=availableRoleSeat(rows,'fighter',MAX_FIGHTERS,MAX_SPECTATORS);
+  assert.equal(seat,i);rows.push({role:'fighter',seat});
+ }
+ assert.equal(availableRoleSeat(rows,'spectator',MAX_FIGHTERS,MAX_SPECTATORS),125);
+ assert.equal(availableRoleSeat(rows.slice(0,3),'fighter'),3);
+});
+test('spectator capacity is independent of unlimited fighter admission',()=>{
+ const rows=Array.from({length:100},(_,i)=>({role:'spectator',seat:i+4}));
+ assert.equal(availableRoleSeat(rows,'spectator'),undefined);
+ for(let i=0;i<6;i++){
+  const seat=availableRoleSeat(rows,'fighter');
+  assert.equal(seat,i<4?i:i+100);rows.push({role:'fighter',seat});
+ }
 });
 test('GM spectator test reserves original fighter seat until restoration',()=>{
  const viewers=[{role:'fighter',seat:0},{role:'fighter',seat:1},{role:'fighter',seat:3},
   {role:'spectator',seat:4,preview_seat:2}];
- assert.equal(availableRoleSeat(viewers,'fighter'),undefined,
+ assert.equal(availableRoleSeat(viewers,'fighter'),5,
   'ordinary joins cannot steal the temporarily reserved GM seat');
  assert.equal(availableRoleSeat(viewers,'spectator'),5);
  assert.equal(availableRoleSeat(viewers.filter(v=>v.preview_seat===undefined),'fighter'),2);
