@@ -43,6 +43,7 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/ >/dev/null && exit 0; sleep 1; done
           cat /tmp/electric-ocean-static.log
           exit 1
+      - run: node tests/v393-notification-stack-browser.mjs
       - run: node tests/electric-ocean-chat-browser.mjs
       - run: node tests/v387-house-facade-browser.mjs
       - if: always()
