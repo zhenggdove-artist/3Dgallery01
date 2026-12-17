@@ -16,7 +16,7 @@ test('A native touch release and pointer-only fallback are idempotent with a sim
  local.get('pointerdown')(ptr('pointerdown',103,'mouse'));handlers.get('pointerup')(ptr('pointerup',103,'mouse'));local.get('lostpointercapture')(ptr('lostpointercapture',103,'mouse'));
  const source=read('src/ui.js'),start=source.indexOf("    const jump=document.querySelector"),end=source.indexOf('    jump.onclick=',start);
  assert.ok(start>=0&&end>start);
- const j={setPointerCapture(){}};
+ const j={setPointerCapture(){},addEventListener(){}};
  new Function('document',source.slice(start,end)).call({emit:n=>events.push(n)},{querySelector:()=>j});j.onpointerdown(ptr('pointerdown',104));
  assert.deepEqual(events,['attack-start','attack-release','attack-start','attack-cancel','attack-start','attack-release','jump']);
 });
