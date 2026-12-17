@@ -18,6 +18,10 @@ export function totalCustomWingRates(wings=[]){
   .reduce((total,wing)=>total+wingDrawRatePercent(wing),0);
 }
 export const MAX_WING_CONTOURS=24;
+// Preserve the original aggregate bound (90 strokes × 96 points), not a
+// per-gesture cutoff which silently stops a held brush.
+export const MAX_WING_STROKES=90;
+export const MAX_WING_STROKE_POINTS=MAX_WING_STROKES*96;
  // Legacy single-outline designs keep their original black 8px border.
  export function wingContours(art){
   if(Array.isArray(art?.contours))return art.contours;
@@ -45,11 +49,14 @@ export const MAX_WING_CONTOURS=24;
   return {points:contour.points.map(normalizePoint),color:contour.color,size:Number(contour.size)};
  });
  const strokes=raw.strokes||[];
- if(!Array.isArray(strokes)||strokes.length>90)throw Error('Maximum 90 brush strokes');
+ if(!Array.isArray(strokes)||strokes.length>MAX_WING_STROKES)throw Error('Maximum 90 brush strokes');
+ let pointCount=0;
  const clean=strokes.map(stroke=>{
   if(!['brush','eraser'].includes(stroke.tool)||!ALLOWED_MATERIALS.has(stroke.material)||!hex(stroke.color)||
     !finite(Number(stroke.size),1,90)||!finite(Number(stroke.opacity),.05,1)||
-    !Array.isArray(stroke.points)||stroke.points.length<1||stroke.points.length>96)throw Error('Invalid brush data');
+    !Array.isArray(stroke.points)||stroke.points.length<1||stroke.points.length>MAX_WING_STROKE_POINTS)throw Error('Invalid brush data');
+  pointCount+=stroke.points.length;
+  if(pointCount>MAX_WING_STROKE_POINTS)throw Error('Maximum total brush points exceeded');
   return {tool:stroke.tool,material:stroke.material,color:stroke.color,size:Number(stroke.size),
    opacity:Number(stroke.opacity),mirrorX:stroke.mirrorX===true,mirrorY:stroke.mirrorY===true,
    points:stroke.points.map(normalizePoint)};
