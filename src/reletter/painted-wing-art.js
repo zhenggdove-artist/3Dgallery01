@@ -38,9 +38,10 @@ function pencilStamp(c,x,y,r,color,material,opacity){
   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,7);c.fill();
  }
 }
-function strokeOn(c,s,w,h){
+function strokeOn(c,s,w,h,start=0){
  const points=s.points||[];if(!points.length)return;
  const r=clamp(s.size||4,1,90)/2,step=Math.max(1,r*.43);
+ const color=s.tool==='eraser'?'#000000':s.color||'#171717',material=s.material||'ink',opacity=clamp(s.opacity??1,.05,1);
  const reflections=[[false,false]];
  if(s.mirrorX)reflections.push([true,false]);
  if(s.mirrorY)reflections.push([false,true]);
@@ -48,44 +49,84 @@ function strokeOn(c,s,w,h){
  for(const [mx,my] of reflections){
   c.save();
   if(s.tool==='eraser')c.globalCompositeOperation='destination-out';
-  let prev=null;
-  for(const [u,v] of points){
+  // Plain ink and erasers use a constant style for every dab. Set the
+  // context once, preserving exactly the original dab positions/compositing.
+  const plain=material==='ink';
+  if(plain){c.globalAlpha=opacity;c.fillStyle=color;}
+  const stamp=plain?(x,y)=>{c.beginPath();c.arc(x,y,r,0,7);c.fill();}:(x,y)=>pencilStamp(c,x,y,r,color,material,opacity);
+  let hasPrev=start>0,px=0,py=0;
+  if(hasPrev){const [u,v]=points[start-1];px=(mx?1-u:u)*w;py=(my?1-v:v)*h;}
+  for(let i=start;i<points.length;i++){
+   const [u,v]=points[i];
    const x=(mx?1-u:u)*w,y=(my?1-v:v)*h;
-   if(prev){
-    const dist=Math.hypot(x-prev[0],y-prev[1]),count=Math.min(500,Math.ceil(dist/step));
+   if(hasPrev){
+    const dx=x-px,dy=y-py,count=Math.min(500,Math.ceil(Math.hypot(dx,dy)/step));
     for(let j=1;j<=count;j++){
-     const t=j/count;
-     pencilStamp(c,prev[0]+(x-prev[0])*t,prev[1]+(y-prev[1])*t,r,s.tool==='eraser'?'#000000':s.color||'#171717',s.material||'ink',clamp(s.opacity??1,.05,1));
+     const t=j/count;stamp(px+dx*t,py+dy*t);
     }
-   }else pencilStamp(c,x,y,r,s.tool==='eraser'?'#000000':s.color||'#171717',s.material||'ink',clamp(s.opacity??1,.05,1));
-   prev=[x,y];
+   }else stamp(x,y);
+   px=x;py=y;hasPrev=true;
   }
   c.restore();
  }
 }
+function wingShapes(item){
+ const legacy=item.shape==='freehand'?null:presetWingOutline(item.shape);
+ const contours=wingContours(item);
+ return contours.length?contours:(legacy?[{points:legacy,color:'#26242a',size:8}]:[]);
+}
+function transformWing(ctx,item,w,h){
+ const sx=clamp(Number(item.scaleX)||1,.35,2),sy=clamp(Number(item.scaleY)||1,.35,2);
+ ctx.translate(w*(.5+(Number(item.offsetX)||0)),h*(.5+(Number(item.offsetY)||0)));ctx.scale(sx,sy);ctx.translate(-w/2,-h/2);
+}
+function bodyPath(ctx,shapes,w,h){
+ // A nonzero union needs consistent winding for independent contours.
+ const oriented=points=>{let area=0;for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length];area+=a[0]*b[1]-b[0]*a[1];}return area<0?[...points].reverse():points;};
+ ctx.beginPath();for(const contour of shapes)pathFor(ctx,oriented(contour.points),w,h,1,1,true);
+}
+function paintBorders(ctx,shapes,w,h){
+ ctx.lineJoin='round';ctx.lineCap='round';
+ for(const contour of shapes){pathFor(ctx,contour.points,w,h,1,1);ctx.strokeStyle=contour.color;ctx.lineWidth=contour.size;ctx.stroke();}
+}
 export function renderPaintedWing(canvas,item){
  const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
  ctx.clearRect(0,0,w,h);
- const sx=clamp(Number(item.scaleX)||1,.35,2),sy=clamp(Number(item.scaleY)||1,.35,2);
- // A new freehand design starts with a blank transparent canvas, not a
- // hidden template masquerading as a hand-drawn outline.
- const legacy=item.shape==='freehand'?null:presetWingOutline(item.shape);
- const contours=wingContours(item);
- const shapes=contours.length?contours:(legacy?[{points:legacy,color:'#26242a',size:8}]:[]);
- ctx.save();
- ctx.translate(w*(.5+(Number(item.offsetX)||0)),h*(.5+(Number(item.offsetY)||0)));ctx.scale(sx,sy);ctx.translate(-w/2,-h/2);
+ const shapes=wingShapes(item);
+ ctx.save();transformWing(ctx,item,w,h);
  if(!shapes.length){ctx.restore();return canvas;}
- // A nonzero union needs consistent winding, including hand-drawn clockwise
- // and counterclockwise loops. Independent circles remain separate islands.
- const oriented=points=>{let area=0;for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length];area+=a[0]*b[1]-b[0]*a[1];}return area<0?[...points].reverse():points;};
- ctx.beginPath();for(const contour of shapes)pathFor(ctx,oriented(contour.points),w,h,1,1,true);
- ctx.fillStyle=item.color||'#e3cbb5';ctx.fill();
+ bodyPath(ctx,shapes,w,h);ctx.fillStyle=item.color||'#e3cbb5';ctx.fill();
  ctx.save();ctx.clip();
  for(const stroke of item.strokes||[])strokeOn(ctx,stroke,w,h);
- ctx.restore();
- ctx.lineJoin='round';ctx.lineCap='round';
- for(const contour of shapes){pathFor(ctx,contour.points,w,h,1,1);ctx.strokeStyle=contour.color;ctx.lineWidth=contour.size;ctx.stroke();}
- ctx.restore();return canvas;
+ ctx.restore();paintBorders(ctx,shapes,w,h);ctx.restore();return canvas;
+}
+// Editor-only retained raster: ink/eraser affect the clipped body, never the
+// topmost outline. Replay is required only after a structural edit or undo.
+export function createWingEditorSurface(canvas){
+ const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+ const body=document.createElement('canvas');body.width=w;body.height=h;
+ const bc=body.getContext('2d');
+ let clipped=false,shapes=[],art=null;
+ function reset(){
+  if(clipped){bc.restore();clipped=false;}
+  bc.clearRect(0,0,w,h);
+ }
+ return {
+  rebuild(item){
+   reset();art=item;shapes=wingShapes(item);
+   if(!shapes.length)return;
+   bc.save();clipped=true;transformWing(bc,item,w,h);
+   bodyPath(bc,shapes,w,h);bc.fillStyle=item.color||'#e3cbb5';bc.fill();bc.clip();
+   for(const stroke of item.strokes||[])strokeOn(bc,stroke,w,h);
+  },
+  append(stroke,from){
+   if(clipped&&from<stroke.points.length)strokeOn(bc,stroke,w,h,from);
+  },
+  present(){
+   ctx.clearRect(0,0,w,h);ctx.drawImage(body,0,0);
+   if(shapes.length){ctx.save();transformWing(ctx,art,w,h);paintBorders(ctx,shapes,w,h);ctx.restore();}
+  },
+  dispose(){reset();body.width=body.height=0;art=null;shapes=[];}
+ };
 }
 export function paintedWingCanvas(item){
  const c=document.createElement('canvas');c.width=768;c.height=640;
