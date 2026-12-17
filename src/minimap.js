@@ -39,6 +39,7 @@ export class Minimap{
 
  }
  update(time,roots,selfKey,monster,monsters=[],collector=null,teamKeys=null,teamColor=null,artworks=null,world=null){
+  const ambient=this.ambientRecords;
   if(time<this.next)return;
   this.next=time+.1;
   const me=roots.get(selfKey),origin=mapPosition(me?.position);
@@ -47,18 +48,19 @@ export class Minimap{
    const viewBox=(origin.x-VIEW_SPAN/2)+' '+(origin.z-VIEW_SPAN/2)+' '+VIEW_SPAN+' '+VIEW_SPAN;
    if(this.svg.getAttribute('viewBox')!==viewBox)this.svg.setAttribute('viewBox',viewBox);
   }
-  for(const id of this.playerColors.keys())if(!roots.has(id))this.playerColors.delete(id);
+  for(const id of this.playerColors.keys())if(!roots.has(id)&&!ambient?.has(id))this.playerColors.delete(id);
   const points=[];
   if(this.removedSource!==world?.removedArtworkIds){this.removedSource=world?.removedArtworkIds;this.removedIds=new Set(this.removedSource||[]);}
   if(artworks){for(const [id,root] of artworks){if(this.removedIds?.has(id)||world?.artworks&&!world.artworks[id])continue;const p=mapPosition(root.position);if(p)points.push({id:'art:'+id,x:p.x,z:p.z,type:'artwork'});}}
   else for(const p of PLATFORMS)points.push({id:'art:'+p.id,x:p.artPosition[0],z:p.artPosition[2],type:'artwork'});
   for(const [id,root] of roots){
-   if(id===selfKey||!root?.visible)continue;
+   if(id===selfKey||!root?.visible||root.userData?.ambientNpc)continue;
    const p=mapPosition(root.position);if(!p)continue;
    if(!this.playerColors.has(id))
     this.playerColors.set(id,PLAYER_COLORS[this.nextColor++%PLAYER_COLORS.length]);
    points.push({id:'player:'+id,x:p.x,z:p.z,type:'player',team:!!teamKeys?.has(id),color:teamKeys?.has(id)&&teamColor?teamColor:this.playerColors.get(id)});
   }
+  if(ambient)for(const [id,record] of ambient){const p=mapPosition(record.position);if(!p||record.player.profile.deadUntil>Date.now())continue;if(!this.playerColors.has(id))this.playerColors.set(id,PLAYER_COLORS[this.nextColor++%PLAYER_COLORS.length]);points.push({id:'player:'+id,x:p.x,z:p.z,type:'player',team:false,color:this.playerColors.get(id)});}
   const boss=monster?.active?mapPosition(monster.position):null;
   if(boss)points.push({id:'boss',x:boss.x,z:boss.z,type:'monster'});
   for(let index=0;index<(monsters?.length||0);index++){

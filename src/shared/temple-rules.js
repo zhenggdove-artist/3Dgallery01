@@ -1597,6 +1597,10 @@ export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dr
    if(workRatio!==1)damage=+(damage*workRatio).toFixed(3);
    if(target.shield&&!forceKill&&!fixedDamage){const absorbed=Math.min(Math.max(0,target.shield.hp),damage);if(absorbed>0){target.shield.hp=Math.max(0,target.shield.hp-absorbed);target.shield.lastHit=now;target.shield.lastAbsorbed=+absorbed.toFixed(2);target.shield.hitId=id();recordTempleDamage(world,{amount:absorbed,kind:'shield',position:hitPosition||[targetActor.position[0],targetActor.position[1]+1.3,targetActor.position[2]],owner:sourceProfile?.key,target:targetActor.key},now);}damage-=absorbed;}
   const hpLost=Math.min(target.hp,damage);target.hp=Math.max(0,target.hp-hpLost);if(hpLost>0){const from=dropPosition||targetActor.position,dx=targetActor.position[0]-from[0],dz=targetActor.position[2]-from[2],length=Math.hypot(dx,dz)||1;target.hitReaction={id:id(),time:now,stunMs:100,vector:[dx/length,0,dz/length]};}
+  // Persist only a bounded retaliation target on synthetic profiles. Do not
+  // scan the shared damage journal or change real-player damage/defeat rules.
+  if(target.ambientNpc===true&&hpLost>0&&sourceProfile?.key&&sourceProfile.key!==target.key)
+   target.ambientAggro={key:sourceProfile.key,until:now+18000};
   recordTempleDamage(world,{amount:damage,kind,position:hitPosition||[targetActor.position[0],targetActor.position[1]+1,targetActor.position[2]],owner:sourceProfile?.key,target:targetActor.key},now);
   if(target.hp>0)return {target:targetActor.key,damage,defeated:false};
   if(target.ambientNpc!==true&&sourceProfile?.ambientNpc!==true)countWantedDeath(target,sourceProfile);
