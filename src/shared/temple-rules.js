@@ -51,7 +51,7 @@ import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMar
 
 export const WORLD_VERSION=1;
 export const ARTWORK_RESPAWN_MS=30_000;
-export const MAX_FIGHTERS=4;
+export const MAX_FIGHTERS=Infinity; // No automatic spectator overflow.
 export const MAX_SPECTATORS=100;
 export const RESPAWN_SHIELD_MS=3000;
 

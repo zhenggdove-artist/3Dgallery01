@@ -1138,7 +1138,7 @@ function applyRoleTransition(data){
    controller.seat=data.seat;controller.setFollowTarget(null);controller.setRole(data.role);
    controller.spectatorLift=0;
    if(data.role!=='fighter')wallPainter.stop();
-   controller.teleport(PLAYER_SPAWNS[data.seat]||PLAYER_SPAWNS[0]);
+   controller.teleport(PLAYER_SPAWNS[data.seat%PLAYER_SPAWNS.length]||PLAYER_SPAWNS[0]);
    ui.setSelf(self);syncPlayers();syncWorld();
    ui.toast(data.role==='fighter'?'FIGHTER SEAT READY':'SPECTATOR MODE · FREE CAMERA · WRITE / CHAT');
 }
@@ -1334,7 +1334,7 @@ if(controller&&!dead&&Number(profile?.lastRespawnAt)>lastAppliedRespawnAt){
  lastAppliedRespawnAt=Number(profile.lastRespawnAt);
  if(self?.role==='fighter'){
   const spawn=Array.isArray(profile.respawnPosition)&&profile.respawnPosition.length===3
-   ?profile.respawnPosition:(PLAYER_SPAWNS[self?.seat]||PLAYER_SPAWNS[0]);
+   ?profile.respawnPosition:(PLAYER_SPAWNS[self?.seat%PLAYER_SPAWNS.length]||PLAYER_SPAWNS[0]);
   controller.teleport(spawn);
   // Drop pre-respawn position replies before sending the new spawn sample.
   network.motionRefreshPending=false;network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();
