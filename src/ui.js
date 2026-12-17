@@ -680,7 +680,8 @@ export class TempleUI extends EventTarget{
     const current=this.graphicsQuality??loadGraphicsQuality();
     this.content.innerHTML='<label for="graphics-quality">Render quality</label><select class="panel-input" id="graphics-quality">'+GRAPHICS_QUALITIES.map(p=>'<option value="'+p.id+'"'+(p.id===current?' selected':'')+'>'+p.label+'</option>').join('')+'</select><p>Low: ground texture only, no 3D grass or flowers, no ambient city props or wires. Medium: central grass only, no flowers or ambient city props. Standard: original scene. High: original scene at higher resolution. Artwork, player graffiti, buildings, skills and gameplay remain unchanged. Saved on this device.</p>';
     const langRow=document.createElement('label');langRow.htmlFor='interface-language';langRow.textContent='Interface language';const langSelect=document.createElement('select');langSelect.className='panel-input';langSelect.id='interface-language';langSelect.innerHTML='<option value="en">EN</option><option value="zh-Hant">CH</option>';langSelect.value=uiLanguage();this.content.prepend(langRow,langSelect);langSelect.onchange=e=>setUiLanguage(e.target.value);
-    if(portraitViewActive()||(!gmMobilePreviewActive()&&controlDevice()==='desktop')){
+    // A player setting is not a device-specific GM preview. Keep the exit toggle in portrait mode.
+    if(portraitViewActive()||!gmMobilePreviewActive()){
       const row=document.createElement('label'),box=document.createElement('input');
       row.style.cssText='display:flex;align-items:center;gap:8px';
       box.type='checkbox';box.id='portrait-view';box.checked=portraitViewActive();
