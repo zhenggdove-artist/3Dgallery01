@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {ECONOMY} from '../src/shared/catalog.js';
 import {createInitialWorld,ensureProfile} from '../src/shared/temple-rules.js';
 import {portraitDimensions} from '../src/gm-mobile-preview.js';
@@ -15,8 +16,8 @@ test('starter grant applies once and Stuff uses server catalog rates',()=>{
  assert.equal(ensureProfile(world,'regular','guest','#fff',120).wallet,0);
 });
 
-test('desktop portrait fits without stretching or cropping',()=>{
- for(const [w,h] of [[1366,768],[1920,1080],[800,480],[3440,1440]]){
+test('player portrait fits without stretching or cropping on phones, tablets and desktops',()=>{
+ for(const [w,h] of [[320,568],[390,844],[844,390],[768,1024],[1024,768],[640,480],[1366,768],[1920,1080],[800,480],[3440,1440]]){
   const d=portraitDimensions(w,h);
   assert.equal(d.width*16,d.height*9);
   assert.ok(d.displayWidth<=w&&d.displayHeight<=h-48);
@@ -46,4 +47,15 @@ test('quota failure stops scheduling and drains any already active cache write e
  const result=await prepareGalleryMedia(Array.from({length:54},(_,i)=>({mediaId:String(i)})),'https://preview.invalid',undefined,storage,async()=>({status:200}),{concurrency:2});
  assert.equal(calls,2);
  assert.deepEqual(result,{cached:1,total:54,failed:53});
+});
+
+// Guard the actual settings render path, not merely the viewport arithmetic.
+test('public portrait checkbox is available independently of native device classification',()=>{
+ const ui=readFileSync(new URL('../src/ui.js',import.meta.url),'utf8');
+ const settings=ui.slice(ui.indexOf('  renderGraphicsSettings(){'),ui.indexOf('  galleryGuideKey(){'));
+ assert.match(settings,/if\(portraitViewActive\(\)\|\|!gmMobilePreviewActive\(\)\)/);
+ assert.doesNotMatch(settings,/controlDevice\(/);
+ assert.match(settings,/box\.id='portrait-view'/);
+ assert.match(settings,/setGmMobilePreview\(box\.checked,'mobile',true\)/);
+ for(const id of ['graphics-quality','interface-language','frame-limit','focus-mode'])assert.ok(settings.includes(id),id);
 });

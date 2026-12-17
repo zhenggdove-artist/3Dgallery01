@@ -124,6 +124,20 @@ try{
   await page.locator('#panel-close').click();
   await page.waitForFunction(()=>!templeTest.ui.panelName);
   console.log('V221 graphics gear, low/high/standard live resolution and local storage verified');
+ // Public portrait setting must be reachable from the real gear on this device.
+ const beforePortrait=await page.evaluate(()=>({root:templeTest.controller().root.uuid,role:templeTest.controller().role,renderer:templeTest.renderer.domElement.id}));
+ await page.locator('#graphics-button').click();
+ for(const id of ['portrait-view','graphics-quality','interface-language','frame-limit','focus-mode'])assert.equal(await page.locator('#'+id).isVisible(),true,id);
+ await page.locator('#portrait-view').click();
+ await page.waitForFunction(()=>document.documentElement.classList.contains('gm-mobile-preview-root')&&Math.abs(templeTest.camera.aspect-9/16)<.01);
+ assert.deepEqual(await page.evaluate(()=>({root:templeTest.controller().root.uuid,role:templeTest.controller().role,renderer:templeTest.renderer.domElement.id})),beforePortrait);
+ await page.locator('#graphics-button').click();
+ assert.equal(await page.locator('#portrait-view').isChecked(),true);
+ await page.locator('#portrait-view').click();
+ await page.waitForFunction(()=>!document.documentElement.classList.contains('gm-mobile-preview-root')&&!templeTest.ui.panelName);
+ // V383 sight opacity must reach the actual render uniform in a regular fighter session.
+ await page.waitForFunction(()=>{const t=templeTest,u=t.arena.grass?.mesh.material.uniforms.uGrassSight?.value,expected=t.ui.world?.environment?.terrain?.grassOccluderOpacity??.35;return t.controller().role==='fighter'&&u&&Math.abs(u.w-expected)<1e-6;});
+
  await page.locator('#photo-button').click();
  await page.waitForFunction(()=>templeTest.ui.photoMode);
  assert.equal(await page.locator('#gm-title').isVisible(),true);
