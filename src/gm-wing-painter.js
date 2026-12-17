@@ -343,7 +343,8 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   for(const id of captured)try{if(checker.hasPointerCapture(id))checker.releasePointerCapture(id);}catch{}
   if(repaint)draw();
  }
- checker.addEventListener('pointerdown',e=>{
+ const nativeTouch='ontouchstart' in window||navigator.maxTouchPoints>0;
+ const pointerDown=e=>{
   // Only a new primary gesture physically beginning inside the drawing area
   // can create ink. A stale captured event over a control is not a stroke.
   if(e.button!==0)return;
@@ -356,8 +357,8 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   }
   if(tool!=='pan'&&hit!==canvas)return;
   start(e);
- });
- checker.addEventListener('pointermove',e=>{
+ };
+ const pointerMove=e=>{
   if(touches.has(e.pointerId)){touches.set(e.pointerId,[viewClientX(e.clientX),viewClientY(e.clientY)]);
    if(pinch&&touches.size>=2){const r=previewLocalRect(checker.getBoundingClientRect()),v=pair(),next=pinchWingView(pinch,v.mid,v.distance,[r.left+r.width/2,r.top+r.height/2]);zoom=next.zoom;pan=next.pan;if(tool==='scale')draw();else updateView();return;}
    if(gestureConsumed)return;
@@ -366,7 +367,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   if(active.tool==='pan'){pan=[active.pan[0]+viewClientX(e.clientX)-active.start[0],active.pan[1]+viewClientY(e.clientY)-active.start[1]];updateView();return;}
   if(active.tool==='scale'){Object.assign(design,wingScaleFromDrag(active.original,active.bounds,active.handle,active.start,viewPoint(e)));draw();return;}
   if(collectPoints(e))schedulePaint();
- });
+ };
  function collectPoints(e){
   const rect=canvas.getBoundingClientRect();
   const samples=e.getCoalescedEvents?.()||[];
@@ -411,7 +412,33 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   if(e.type==='pointerup'&&active&&['brush','eraser','outline'].includes(active.tool))collectPoints(e);
   finishStroke(e.type!=='pointerup');
  };
- checker.addEventListener('pointerup',stop);checker.addEventListener('pointercancel',stop);checker.addEventListener('lostpointercapture',stop);
+ // Native TouchList is the authoritative stream on touch hardware, exactly
+ // as for the mobile joystick. An independent PointerEvent cancellation
+ // must not truncate an actual finger that is still held on the canvas.
+ const nativePointer=e=>nativeTouch&&e.isTrusted&&e.pointerType==='touch';
+ checker.addEventListener('pointerdown',e=>{if(!nativePointer(e))pointerDown(e);});
+ checker.addEventListener('pointermove',e=>{if(!nativePointer(e))pointerMove(e);});
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])checker.addEventListener(type,e=>{if(!nativePointer(e))stop(e);});
+ if(nativeTouch){
+  const nativeId=t=>'touch:'+t.identifier;
+  const sample=(t,type,e)=>({pointerId:nativeId(t),pointerType:'touch',button:0,clientX:t.clientX,clientY:t.clientY,type,preventDefault:()=>{if(e.cancelable)e.preventDefault();}});
+  const nativeEvent=e=>{
+   // Reconcile missing end events; do not let a stale owner block the next stroke.
+   for(const id of touches.keys())if(typeof id==='string'&&![...e.touches].some(t=>nativeId(t)===id)&&![...e.changedTouches].some(t=>nativeId(t)===id))stop({pointerId:id,type:'pointercancel'});
+   for(const t of e.changedTouches){
+    const id=nativeId(t);
+    if(e.type==='touchstart'){
+     if(!checker.contains(t.target))continue;
+     pointerDown(sample(t,'pointerdown',e));
+    }else if(touches.has(id)||pointerId===id){
+     if(e.cancelable)e.preventDefault();
+     if(e.type==='touchmove')pointerMove(sample(t,'pointermove',e));
+     else stop(sample(t,e.type==='touchend'?'pointerup':'pointercancel',e));
+    }
+   }
+  };
+  for(const type of ['touchstart','touchmove','touchend','touchcancel'])checker.addEventListener(type,nativeEvent,{passive:false});
+ }
  ui.disposeWingPainter=()=>{
   if(active)finishStroke(true);
   cancelGesture();cancelPaintFrame();if(colorFrame)cancelAnimationFrame(colorFrame);clearTimeout(hintTimer);
