@@ -1,6 +1,6 @@
 import {viewScale,viewClientX,viewClientY,previewLocalRect} from './gm-mobile-preview.js';
-import {renderPaintedWing} from './reletter/painted-wing-art.js';
-import {normalizePaintedWing,wingContours,MAX_WING_CONTOURS} from './shared/custom-wings.js';
+import {createWingEditorSurface} from './reletter/painted-wing-art.js';
+import {normalizePaintedWing,wingContours,MAX_WING_CONTOURS,MAX_WING_STROKE_POINTS} from './shared/custom-wings.js';
 
 // GM-only atelier. Each paint operation is stored in normalized image space.
 // Undo snapshots are bounded, so mobile Safari does not retain huge bitmaps.
@@ -58,9 +58,17 @@ export function wingScaleFromDrag(art,b,h,start,point){
  return {scaleX:sx*fx,scaleY:sy*fy,offsetX:h.hx?ax+(.5+ox-ax)*fx-.5:ox,offsetY:h.hy?ay+(.5+oy-ay)*fy-.5:oy};
 }
 // Display-side reflection is reversible and includes offsets, contours and ink.
-export function reflectWingArtwork(art){
- const flip=points=>(points||[]).map(([x,y])=>[1-x,y]);
- return {...art,outline:flip(art.outline),...(Array.isArray(art.contours)?{contours:art.contours.map(c=>({...c,points:flip(c.points)}))}:{}),strokes:(art.strokes||[]).map(stroke=>({...stroke,points:flip(stroke.points)})),offsetX:-(art.offsetX||0)};
+export function reflectWingArtwork(art,memo=new WeakMap()){
+ // History states share immutable contours and strokes. Reflect each unique
+ // object/point list only once per side switch, retaining that sharing.
+ const once=(value,transform)=>{
+  if(!value)return [];
+  if(!memo.has(value))memo.set(value,transform(value));
+  return memo.get(value);
+ };
+ const flip=points=>once(points,list=>list.map(([x,y])=>[1-x,y]));
+ const flipList=list=>once(list,rows=>rows.map(row=>once(row,r=>({...r,points:flip(r.points)}))));
+ return {...art,outline:flip(art.outline),...(Array.isArray(art.contours)?{contours:flipList(art.contours)}:{}),strokes:flipList(art.strokes),offsetX:-(art.offsetX||0)};
 }
 export function pinchWingView(start,mid,distance,baseCenter){
  const zoom=clamp(start.zoom*distance/Math.max(1,start.distance),.65,5);
@@ -74,6 +82,7 @@ export function wingOverlapBoundary(tier,side='left'){
  return side==='right'?1-left:left;
 }
 export function mountWingPainter(ui,{personal=false,preview=false}={}){
+ ui.disposeWingPainter?.();ui.disposeWingPainter=null;
  const admin=ui.isGM();
  if(preview&&!admin)return;
  const isGm=admin&&!personal&&!preview;
@@ -125,10 +134,14 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  </section>`;
  const root=ui.content.querySelector('.wing-painter'),canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d');
  let publishing=false;
- const artState=()=>copy({outline:design.outline,contours:design.contours,strokes:design.strokes,scaleX:design.scaleX,scaleY:design.scaleY,offsetX:design.offsetX||0,offsetY:design.offsetY||0,shape:design.shape});
+ const surface=createWingEditorSurface(canvas);
+ // Completed contours/strokes are immutable. Share their references between
+ // bounded history states; only the current gesture owns a mutable point list.
+ const artState=()=>({outline:design.outline,contours:design.contours,strokes:design.strokes,scaleX:design.scaleX,scaleY:design.scaleY,offsetX:design.offsetX||0,offsetY:design.offsetY||0,shape:design.shape});
  const report=t=>{root.querySelector('[data-wing-status]').textContent=t;};
- const snapshot=()=>{history.push(artState());if(history.length>60)history.shift();redo.length=0;};
- const restore=value=>{Object.assign(design,copy(value));if(!design.contours.length&&['brush','eraser','scale'].includes(tool))tool='outline';syncTools();draw();};
+ const remember=value=>{history.push(value);if(history.length>60)history.shift();redo.length=0;};
+ const snapshot=()=>remember(artState());
+ const restore=value=>{Object.assign(design,value);if(!design.contours.length&&['brush','eraser','scale'].includes(tool))tool='outline';syncTools();draw();};
  const hasContour=()=>design.contours.length>0;
  let hintTimer;
  const hint=()=>{const el=root.querySelector('[data-wing-hint]');el.textContent='請先畫出翅膀輪廓';el.hidden=false;clearTimeout(hintTimer);hintTimer=setTimeout(()=>{el.hidden=true;},1800);report('請先畫出翅膀輪廓');};
@@ -137,7 +150,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   const outline=tool==='outline';root.querySelector('[data-wing-color-label]').textContent=outline?'外框線顏色':'紋路顏色';root.querySelector('[data-wing-width-label]').textContent=outline?'外框線粗細':'畫筆尺寸';root.querySelector('[data-wing-pen]').value=outline?outlinePen:pen;root.querySelector('[data-wing-size]').value=outline?outlineSize:size;root.querySelector('[data-wing-size-label]').textContent=(outline?outlineSize:size)+'px';
  }
  const guide=root.querySelector('[data-wing-overlap]');
- let colorFrame=0;
+ let colorFrame=0,paintFrame=0,paintedPoints=0;
  function syncOverlapGuide(){
   const tier=isGm?Number(root.querySelector('[data-wing-field=tier]').value):3;
   const boundary=wingOverlapBoundary(tier,side);
@@ -156,17 +169,12 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    if(root.isConnected&&!ui.panel?.hidden)draw();
   });
  }
+ function cancelPaintFrame(){if(paintFrame){cancelAnimationFrame(paintFrame);paintFrame=0;}}
  function draw(){
   if(colorFrame){cancelAnimationFrame(colorFrame);colorFrame=0;}
-  renderPaintedWing(canvas,design);
-  if(active?.tool==='outline'&&active.points.length){
-   ctx.save();ctx.lineWidth=active.size*Math.sqrt((design.scaleX||1)*(design.scaleY||1));ctx.strokeStyle=active.color;ctx.lineCap='round';ctx.lineJoin='round';
-   ctx.beginPath();
-   active.points.forEach(([x,y],i)=>{const px=(.5+(design.offsetX||0)+(x-.5)*(design.scaleX||1))*canvas.width,py=(.5+(design.offsetY||0)+(y-.5)*(design.scaleY||1))*canvas.height;if(!i)ctx.moveTo(px,py);else ctx.lineTo(px,py);});
-   ctx.stroke();
-   ctx.restore();
-  }
-  updateView();
+  cancelPaintFrame();surface.rebuild(design);
+  paintedPoints=active?.tool==='brush'||active?.tool==='eraser'?active.points.length:0;
+  presentPaint();updateView();
   if(tool==='scale'&&hasContour()){
    const b=wingBounds(design),w=canvas.width,h=canvas.height,r=canvas.getBoundingClientRect();
    const rx=6*w/Math.max(1,r.width/viewScale()),ry=6*h/Math.max(1,r.height/viewScale());
@@ -176,8 +184,26 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    ctx.restore();
   }
  }
- const imagePoint=event=>{
-  const rect=canvas.getBoundingClientRect();
+ function presentPaint(){
+  if(active?.tool==='brush'||active?.tool==='eraser'){
+   surface.append(active,paintedPoints);paintedPoints=active.points.length;
+  }
+  surface.present();
+  if(active?.tool==='outline'&&active.points.length){
+   ctx.save();ctx.lineWidth=active.size*Math.sqrt((design.scaleX||1)*(design.scaleY||1));ctx.strokeStyle=active.color;ctx.lineCap='round';ctx.lineJoin='round';
+   ctx.beginPath();
+   active.points.forEach(([x,y],i)=>{const px=(.5+(design.offsetX||0)+(x-.5)*(design.scaleX||1))*canvas.width,py=(.5+(design.offsetY||0)+(y-.5)*(design.scaleY||1))*canvas.height;if(!i)ctx.moveTo(px,py);else ctx.lineTo(px,py);});
+   ctx.stroke();
+   ctx.restore();
+  }
+ }
+ function schedulePaint(){
+  if(!paintFrame)paintFrame=requestAnimationFrame(()=>{
+   paintFrame=0;
+   if(root.isConnected&&!ui.panel?.hidden)presentPaint();
+  });
+ }
+ const imagePoint=(event,rect=canvas.getBoundingClientRect())=>{
   return [clamp(.5+((event.clientX-rect.left)/rect.width-.5-(design.offsetX||0))/(design.scaleX||1),0,1),clamp(.5+((event.clientY-rect.top)/rect.height-.5-(design.offsetY||0))/(design.scaleY||1),0,1)];
  };
  const viewPoint=e=>{const r=canvas.getBoundingClientRect();return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height];};
@@ -185,31 +211,36 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  root.addEventListener('click',event=>{
   const b=event.target.closest('button');if(!b)return;
   if(b.dataset.wingSide){
-   const next=b.dataset.wingSide;if(next===side)return;
-   Object.assign(design,reflectWingArtwork(design));history=history.map(reflectWingArtwork);redo=redo.map(reflectWingArtwork);
+   const next=b.dataset.wingSide;if(next===side)return;cancelGesture();
+   const reflected=new WeakMap(),flip=art=>reflectWingArtwork(art,reflected);
+   Object.assign(design,flip(design));history=history.map(flip);redo=redo.map(flip);
    side=design.editorSide=next;
    root.querySelectorAll('[data-wing-side]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.wingSide===side)));
    root.querySelector('[data-wing-side-label]').textContent=side==='left'?'LEFT WING · 左翅':'RIGHT WING · 右翅';
    const note=root.querySelector('[data-wing-attachment]');note.style.right=side==='left'?'5px':'auto';note.style.left=side==='right'?'5px':'auto';syncOverlapGuide();draw();return;
   }
-  if(b.dataset.wingZoom){if(b.dataset.wingZoom==='reset'){zoom=1;pan=[0,0];}else zoom=clamp(zoom*(b.dataset.wingZoom==='in'?1.25:.8),.65,5);if(tool==='scale')draw();else updateView();return;}
-  if(b.dataset.wingTool){
+  if(b.dataset.wingZoom){cancelGesture();if(b.dataset.wingZoom==='reset'){zoom=1;pan=[0,0];}else zoom=clamp(zoom*(b.dataset.wingZoom==='in'?1.25:.8),.65,5);if(tool==='scale')draw();else updateView();return;}
+  if(b.dataset.wingTool){cancelGesture();
    if(!hasContour()&&['brush','eraser','scale'].includes(b.dataset.wingTool)){hint();return;}
    tool=b.dataset.wingTool;syncTools();draw();return;
   }
-  if(b.hasAttribute('data-wing-clear-outline')){
+  if(b.hasAttribute('data-wing-clear-outline')){cancelGesture();
    snapshot();design.outline=[];design.contours=[];design.strokes=[];design.shape='freehand';tool='outline';
    syncTools();
    report('輪廓已清除，按住並拖曳畫出新輪廓');draw();return;
   }
-  if(b.hasAttribute('data-wing-undo')){if(!history.length)return;redo.push(artState());restore(history.pop());return;}
-  if(b.hasAttribute('data-wing-redo')){if(!redo.length)return;history.push(artState());restore(redo.pop());return;}
+  if(b.hasAttribute('data-wing-undo')){cancelGesture();if(!history.length)return;redo.push(artState());restore(history.pop());return;}
+  if(b.hasAttribute('data-wing-redo')){cancelGesture();if(!redo.length)return;history.push(artState());restore(redo.pop());return;}
   if(b.hasAttribute('data-wing-publish')){
    if(publishing)return;
+   if(active)finishStroke(false);
    const input=side==='right'?reflectWingArtwork(copy(design)):copy(design);delete input.editorSide;
    input.name=String(root.querySelector('[data-wing-field=name]').value||'').trim();
    input.tier=isGm?Number(root.querySelector('[data-wing-field=tier]').value):3;
    input.color=root.querySelector('[data-wing-field=color]').value;
+   // Match the server's existing 4-decimal normalization before measuring
+   // payload size; the in-editor artwork retains its original precision.
+   input.strokes=input.strokes.map(stroke=>({...stroke,points:stroke.points.map(p=>p.map(n=>Math.round(n*10000)/10000))}));
    input.abilities=isGm?[...root.querySelectorAll('[data-wing-ability]:checked')].map(el=>el.value):['glide','sparkle'];
    input.ability=input.abilities[0]||'glide';
    input.drawRatePct=isGm?Number(root.querySelector('[data-wing-field=drawRatePct]').value):0;
@@ -279,20 +310,31 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   if(el.dataset.wingField==='tier')syncOverlapGuide();
  });
  // No predefined shapes: freehand vertices are the authoritative silhouette.
+ let strokePointBudget=0,capacityReported=false;
  const start=e=>{
-  if(pointerId!==null)return;pointerId=e.pointerId;try{checker.setPointerCapture(e.pointerId);}catch{};strokeBefore=artState();
-  if(tool==='pan'){active={tool:'pan',start:[viewClientX(e.clientX),viewClientY(e.clientY)],pan:[...pan]};return;}
-  if(tool==='scale'){const r=canvas.getBoundingClientRect(),point=viewPoint(e),b=wingBounds(design);const q=wingHandles(b).map(h=>({...h,dist:Math.hypot((h.x-point[0])*r.width,(h.y-point[1])*r.height)})).sort((a,b)=>a.dist-b.dist)[0];if(!q||q.dist>22)return;snapshot();active={tool,handle:q,bounds:b,original:artState(),start:point};return;}
-  if(!hasContour()&&tool!=='outline'){hint();return;}
-  if(tool==='outline'&&design.contours.length>=MAX_WING_CONTOURS){report('輪廓上限 24 個');return;}
-  snapshot();const point=imagePoint(e);
-  if(tool==='outline')active={tool,points:[point],color:outlinePen,size:outlineSize};
-  else {const stroke={tool,color:pen,size,opacity,material:'ink',points:[point]};active=stroke;design.strokes.push(stroke);}
-  draw();
+  if(pointerId!==null)return;
+  if(tool==='pan')active={tool:'pan',start:[viewClientX(e.clientX),viewClientY(e.clientY)],pan:[...pan]};
+  else if(tool==='scale'){
+   const r=canvas.getBoundingClientRect(),point=viewPoint(e),b=wingBounds(design);
+   const q=wingHandles(b).map(h=>({...h,dist:Math.hypot((h.x-point[0])*r.width,(h.y-point[1])*r.height)})).sort((a,b)=>a.dist-b.dist)[0];
+   if(!q||q.dist>22)return;
+   strokeBefore=artState();active={tool,handle:q,bounds:b,original:strokeBefore,start:point};
+  }else{
+   if(!hasContour()&&tool!=='outline'){hint();return;}
+   if(tool==='outline'&&design.contours.length>=MAX_WING_CONTOURS){report('輪廓上限 24 個');return;}
+   strokePointBudget=MAX_WING_STROKE_POINTS-design.strokes.reduce((n,s)=>n+s.points.length,0);
+   if(tool!=='outline'&&strokePointBudget<=0){report('已達繪圖資料容量，請使用 Undo 減少筆畫');return;}
+   strokeBefore=artState();capacityReported=false;
+   const point=imagePoint(e);paintedPoints=0;
+   if(tool==='outline')active={tool,points:[point],color:outlinePen,size:outlineSize};
+   else {active={tool,color:pen,size,opacity,material:'ink',points:[point]};design.strokes=[...design.strokes,active];}
+  }
+  pointerId=e.pointerId;try{checker.setPointerCapture(e.pointerId);}catch{}
+  if(active.tool==='brush'||active.tool==='eraser'||active.tool==='outline')presentPaint();
  };
  const checker=root.querySelector('.wing-painter-checker');
  const pair=()=>{const [a,b]=[...touches.values()];return {mid:[(a[0]+b[0])/2,(a[1]+b[1])/2],distance:Math.hypot(a[0]-b[0],a[1]-b[1])};};
- const cancelStroke=()=>{if(active&&strokeBefore&&active.tool!=='pan'){Object.assign(design,strokeBefore);history.pop();}active=null;pointerId=null;strokeBefore=null;};
+ const cancelStroke=()=>{cancelPaintFrame();if(active&&strokeBefore&&active.tool!=='pan')Object.assign(design,strokeBefore);active=null;pointerId=null;strokeBefore=null;paintedPoints=0;};
  function cancelGesture(){
   if(pointerId===null&&!touches.size&&!active)return;
   const captured=new Set(touches.keys());if(pointerId!==null)captured.add(pointerId);
@@ -301,7 +343,8 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   for(const id of captured)try{if(checker.hasPointerCapture(id))checker.releasePointerCapture(id);}catch{}
   if(repaint)draw();
  }
- checker.addEventListener('pointerdown',e=>{
+ const nativeTouch='ontouchstart' in window||navigator.maxTouchPoints>0;
+ const pointerDown=e=>{
   // Only a new primary gesture physically beginning inside the drawing area
   // can create ink. A stale captured event over a control is not a stroke.
   if(e.button!==0)return;
@@ -309,42 +352,97 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   if(hit!==canvas&&hit!==checker)return;
   e.preventDefault();if(e.pointerType==='touch'){
    touches.set(e.pointerId,[viewClientX(e.clientX),viewClientY(e.clientY)]);try{checker.setPointerCapture(e.pointerId);}catch{}
-   if(touches.size>=2){cancelStroke();pinch={...pair(),zoom,pan:[...pan]};gestureConsumed=true;draw();return;}
+   if(touches.size>=2){if(!gestureConsumed){cancelStroke();pinch={...pair(),zoom,pan:[...pan]};gestureConsumed=true;draw();}return;}
    if(gestureConsumed)return;
   }
   if(tool!=='pan'&&hit!==canvas)return;
   start(e);
- });
- checker.addEventListener('pointermove',e=>{
+ };
+ const pointerMove=e=>{
   if(touches.has(e.pointerId)){touches.set(e.pointerId,[viewClientX(e.clientX),viewClientY(e.clientY)]);
    if(pinch&&touches.size>=2){const r=previewLocalRect(checker.getBoundingClientRect()),v=pair(),next=pinchWingView(pinch,v.mid,v.distance,[r.left+r.width/2,r.top+r.height/2]);zoom=next.zoom;pan=next.pan;if(tool==='scale')draw();else updateView();return;}
    if(gestureConsumed)return;
   }
   if(e.pointerId!==pointerId||!active)return;
   if(active.tool==='pan'){pan=[active.pan[0]+viewClientX(e.clientX)-active.start[0],active.pan[1]+viewClientY(e.clientY)-active.start[1]];updateView();return;}
-  else if(active.tool==='scale'){Object.assign(design,wingScaleFromDrag(active.original,active.bounds,active.handle,active.start,viewPoint(e)));}
-  else{
-   const point=imagePoint(e),last=active.points.at(-1);
-   if(Math.hypot(point[0]-last[0],point[1]-last[1])>.002&&active.points.length<(tool==='outline'?2048:96))active.points.push(point);
+  if(active.tool==='scale'){Object.assign(design,wingScaleFromDrag(active.original,active.bounds,active.handle,active.start,viewPoint(e)));draw();return;}
+  if(collectPoints(e))schedulePaint();
+ };
+ function collectPoints(e){
+  const rect=canvas.getBoundingClientRect();
+  const samples=e.getCoalescedEvents?.()||[];
+  let changed=false;
+  function collect(sample){
+   const point=imagePoint(sample,rect),last=active.points.at(-1);
+   if(Math.hypot(point[0]-last[0],point[1]-last[1])<=.002)return;
+   if(active.tool==='outline'&&active.points.length>=2048)active.points=simplifyFreehandOutline(active.points,96);
+   if(active.tool!=='outline'&&active.points.length>=strokePointBudget){
+    if(!capacityReported){capacityReported=true;report('已達繪圖資料容量，請使用 Undo 減少筆畫');}
+    return;
+   }
+   active.points.push(point);changed=true;
   }
-  draw();
- });
+  for(const sample of samples)collect(sample);
+  collect(e);
+  return changed;
+ }
+ function finishStroke(interrupted){
+  cancelPaintFrame();
+  const finished=active,before=strokeBefore;
+  if(!finished){pointerId=null;strokeBefore=null;return;}
+  if(finished.tool==='brush'||finished.tool==='eraser'){
+   // Preserve genuine ink even on browser cancellation/capture loss.
+   if(paintedPoints<finished.points.length)presentPaint();remember(before);
+  }else if(finished.tool==='outline'){
+   if(!interrupted&&finished.points.length>=3){
+    const points=simplifyFreehandOutline(finished.points,96);
+    design.contours=[...design.contours,{points,color:finished.color,size:finished.size}];
+    design.outline=design.contours[0].points;design.shape='freehand';remember(before);
+    syncTools();report('已完成 '+design.contours.length+' 個輪廓；可繼續新增輪廓或切換紋路畫筆');
+   }else if(!interrupted)report('輪廓過短，請按住並拖曳畫出完整外形');
+  }else if(finished.tool==='scale'){
+   if(interrupted)Object.assign(design,before);else remember(before);
+  }
+  active=null;pointerId=null;strokeBefore=null;paintedPoints=0;
+  if(finished.tool==='outline'||finished.tool==='scale')draw();
+ }
  const stop=e=>{
   if(touches.has(e.pointerId)){touches.delete(e.pointerId);if(gestureConsumed){pinch=null;if(!touches.size)gestureConsumed=false;return;}}
   if(e.pointerId!==pointerId)return;
-  if(e.type==='pointercancel'||e.type==='lostpointercapture'){cancelGesture();return;}
-  if(tool==='outline'){
-   if(active?.points.length>=3){
-    const points=simplifyFreehandOutline(active.points,96);
-    design.contours.push({points,color:active.color,size:active.size});
-    design.outline=design.contours[0].points;
-    design.shape='freehand';
-    syncTools();
-    report('已完成 '+design.contours.length+' 個輪廓；可繼續新增輪廓或切換紋路畫筆');
-   }else if(active){history.pop();report('輪廓過短，請按住並拖曳畫出完整外形');}
-  }
-  const wasPan=active?.tool==='pan';active=null;pointerId=null;strokeBefore=null;if(!wasPan)draw();
+  if(e.type==='pointerup'&&active&&['brush','eraser','outline'].includes(active.tool))collectPoints(e);
+  finishStroke(e.type!=='pointerup');
  };
- checker.addEventListener('pointerup',stop);checker.addEventListener('pointercancel',stop);checker.addEventListener('lostpointercapture',stop);
+ // Native TouchList is the authoritative stream on touch hardware, exactly
+ // as for the mobile joystick. An independent PointerEvent cancellation
+ // must not truncate an actual finger that is still held on the canvas.
+ const nativePointer=e=>nativeTouch&&e.isTrusted&&e.pointerType==='touch';
+ checker.addEventListener('pointerdown',e=>{if(!nativePointer(e))pointerDown(e);});
+ checker.addEventListener('pointermove',e=>{if(!nativePointer(e))pointerMove(e);});
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])checker.addEventListener(type,e=>{if(!nativePointer(e))stop(e);});
+ if(nativeTouch){
+  const nativeId=t=>'touch:'+t.identifier;
+  const sample=(t,type,e)=>({pointerId:nativeId(t),pointerType:'touch',button:0,clientX:t.clientX,clientY:t.clientY,type,preventDefault:()=>{if(e.cancelable)e.preventDefault();}});
+  const nativeEvent=e=>{
+   // Reconcile missing end events; do not let a stale owner block the next stroke.
+   for(const id of touches.keys())if(typeof id==='string'&&![...e.touches].some(t=>nativeId(t)===id)&&![...e.changedTouches].some(t=>nativeId(t)===id))stop({pointerId:id,type:'pointercancel'});
+   for(const t of e.changedTouches){
+    const id=nativeId(t);
+    if(e.type==='touchstart'){
+     if(!checker.contains(t.target))continue;
+     pointerDown(sample(t,'pointerdown',e));
+    }else if(touches.has(id)||pointerId===id){
+     if(e.cancelable)e.preventDefault();
+     if(e.type==='touchmove')pointerMove(sample(t,'pointermove',e));
+     else stop(sample(t,e.type==='touchend'?'pointerup':'pointercancel',e));
+    }
+   }
+  };
+  for(const type of ['touchstart','touchmove','touchend','touchcancel'])checker.addEventListener(type,nativeEvent,{passive:false});
+ }
+ ui.disposeWingPainter=()=>{
+  if(active)finishStroke(true);
+  cancelGesture();cancelPaintFrame();if(colorFrame)cancelAnimationFrame(colorFrame);clearTimeout(hintTimer);
+  surface.dispose();root.remove();
+ };
 
 }
