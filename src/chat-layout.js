@@ -54,13 +54,13 @@ export function bindChatLayout(){
   if(focused){
    clearSettleTimers();
    if(!keyboardSession){
-    keyboardSession={base:keyboardMetrics(),focused:true,seen:false,notBefore:0,resetKey:''};
+    keyboardSession={base:keyboardMetrics(),focused:true,seen:false,notBefore:0,deadline:0,resetKey:''};
     window.visualViewport?.addEventListener('scroll',scheduleFit,{passive:true});
     window.addEventListener('scroll',scheduleFit,{passive:true});
    }else keyboardSession.focused=true;
    document.body.classList.add('chat-typing');
   }else if(keyboardSession){
-   keyboardSession.focused=false;keyboardSession.notBefore=performance.now()+(mobile?120:0);
+   keyboardSession.focused=false;const now=performance.now();keyboardSession.notBefore=now+(mobile?120:0);keyboardSession.deadline=now+1500;
    clearSettleTimers();
    // Bounded recovery probes cover Safari's delayed keyboard/viewport events.
    // No interval, render-loop work or probes when the chat is idle.
@@ -73,20 +73,25 @@ export function bindChatLayout(){
   const now=keyboardMetrics(),b=session.base,sameWidth=Math.abs(now.width-b.width)<32;
   const shortened=mobile&&sameWidth&&b.height-now.height>80;
   if(shortened)session.seen=true;
-  if(session.focused&&session.seen&&sameWidth&&!shortened&&Math.abs(now.top-b.top)<8){
+  if(session.focused&&session.seen&&sameWidth&&!shortened){
    // iOS can dismiss the software keyboard while leaving the input focused.
    // Only do this after observing an actual keyboard shrink and recovery.
    input?.blur();if(session.focused)setTyping(false);
   }
   if(session.focused)return;
-  if(mobile&&(Math.abs(now.x-b.x)>1||Math.abs(now.y-b.y)>1)){
-   const key=now.x+':'+now.y;
+  if(mobile&&(Math.abs(now.x-b.x)>1||Math.abs(now.y-b.y)>1||Math.abs(now.top-b.top)>8||Math.abs(now.left-b.left)>8)){
+   const key=[now.x,now.y,now.top,now.left].join(':');
    if(key!==session.resetKey){session.resetKey=key;window.scrollTo(b.x,b.y);}
   }
   if(performance.now()<session.notBefore||shortened)return;
   // Wait for the viewport's pan to return too, not just the keyboard height.
   const after=keyboardMetrics();
-  if(mobile&&sameWidth&&(Math.abs(after.top-b.top)>8||Math.abs(after.left-b.left)>8||Math.abs(after.y-b.y)>1||Math.abs(after.x-b.x)>1))return;
+  if(mobile&&sameWidth&&(Math.abs(after.top-b.top)>8||Math.abs(after.left-b.left)>8||Math.abs(after.y-b.y)>1||Math.abs(after.x-b.x)>1)){
+   if(performance.now()<session.deadline)return;
+   // Do not permanently suppress the controls if Safari reports a stale pan
+   // after the keyboard has already returned to its full height.
+   window.scrollTo(b.x,b.y);
+  }
   finishTyping();
  }
  function bounds(){
