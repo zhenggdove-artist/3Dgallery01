@@ -28,6 +28,6 @@ test('in-world art title plates and timed chat speech are wired',()=>{
  assert.ok(art.includes('applyArtworkAppearance(root,initialAppearance)'));
  assert.ok(art.includes("fillStyle=backdrop")&&art.includes('fillStyle=color')&&art.includes("background='#000000'"));
  assert.ok(ui.includes("addEventListener('compositionend'")&&ui.includes("addEventListener('keydown'"));
- assert.ok(main.includes('speechBubbles')&&main.includes('performance.now()+3000'));
+ assert.ok(main.includes('speechBubbles')&&main.includes('entry.expires=performance.now()+6000;'));
  assert.ok(css.includes('--chat-height:118px'));
 });

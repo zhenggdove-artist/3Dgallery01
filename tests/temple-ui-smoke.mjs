@@ -104,6 +104,17 @@ try{
   return {during,blocked,ordinary,restored};
  });
  assert.deepEqual(previewResult,{during:true,blocked:true,ordinary:true,restored:true});
+ // Real production CHAT size transitions preserve the newest line even with a long log.
+ await page.evaluate(()=>{const ui=templeTest.ui;for(let i=0;i<20;i++)ui.addChat({name:'Fixture',text:'Chat line '+i,time:Date.now()});});
+ const chatToggle=page.locator('#chat-toggle'),chatHud=page.locator('#chat-hud'),chatLog=page.locator('#chat-messages');
+ if(await chatHud.getAttribute('data-chat-size')==='medium')await chatToggle.click();
+ if(await chatHud.getAttribute('data-chat-size')==='min')await chatToggle.click();
+ assert.equal(await chatHud.getAttribute('data-chat-size'),'max');
+ await chatLog.evaluate(el=>el.scrollTop=el.scrollHeight);
+ await chatToggle.click();
+ assert.equal(await chatHud.getAttribute('data-chat-size'),'medium');
+ assert.ok(await chatLog.evaluate(el=>el.scrollHeight>el.clientHeight&&Math.abs(el.scrollHeight-el.clientHeight-el.scrollTop)<=1),'latest message must be visible in medium chat');
+ await page.evaluate(()=>templeTest.ui.clearChat());
  // Desktop photo mode uses the normal canvas orbit and wheel; exiting restores UI.
  const photoBox=await page.locator('#photo-button').boundingBox(),guideBox=await page.locator('#gallery-guide').boundingBox(),logoBox=await page.locator('#gm-title').boundingBox();
  assert.ok(photoBox&&guideBox&&logoBox,'Photo, guide and logo are visible');
