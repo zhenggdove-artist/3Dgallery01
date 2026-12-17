@@ -18,3 +18,18 @@ test('share code isolated, snapshots overwritten rather than accumulated, expiry
   assert.equal((await iphoneDiagnosticApi(room,post({...payload,events:[[1,'test',0,'private']]}),code,now+10000)).status,400);
  }finally{db.close();}
 });
+
+test('diagnostics accept V400+ releases without weakening numeric payload validation',async()=>{
+ const db=new DatabaseSync(':memory:');const sql={exec(q,...a){return {toArray:()=>db.prepare(q).all(...a)};}};const room={sql,consumeRate:()=>true};initializeIphoneDiagnostic(sql);
+ try{
+  for(const version of ['V399-diag-r554','V401-diag-r556','V402-diag-r557','V500-diag-r1000']){
+   const value={...payload,version,started:now+Number(version.match(/V(\d+)/)[1])};
+   assert.equal(sanitizeIphoneDiagnostic(value).version,version);
+   const res=await iphoneDiagnosticApi(room,new Request('https://test/api/iphone-diagnostic/'+code,{method:'POST',body:JSON.stringify(value)}),code,now);
+   assert.equal(res.status,200);
+  }
+  const stored=await (await iphoneDiagnosticApi(room,new Request('https://test/api/iphone-diagnostic/'+code),code,now)).json();
+  assert.equal(stored.sessions.length,4);
+  for(const version of ['V401-diag-rx','V0401-diag-r556','V401-diag-r123456','V401-diag-r556-extra'])assert.throws(()=>sanitizeIphoneDiagnostic({...payload,version}));
+ }finally{db.close();}
+});

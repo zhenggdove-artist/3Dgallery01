@@ -5,7 +5,7 @@ export function initializeIphoneDiagnostic(sql){
  sql.exec('CREATE INDEX IF NOT EXISTS iphone_diagnostic_v1_updated ON iphone_diagnostic_v1(updated)');
 }
 export function sanitizeIphoneDiagnostic(raw){
- if(!raw||typeof raw.version!=='string'||!/^V3[0-9]{2}-diag-r[0-9]{1,5}$/.test(raw.version)||!['original','ktx'].includes(raw.mode)||!Number.isSafeInteger(raw.started)||!Array.isArray(raw.events)||raw.events.length>64)throw Error('Invalid diagnostic');
+ if(!raw||typeof raw.version!=='string'||!/^V[1-9][0-9]{2,4}-diag-r[0-9]{1,5}$/.test(raw.version)||!['original','ktx'].includes(raw.mode)||!Number.isSafeInteger(raw.started)||!Array.isArray(raw.events)||raw.events.length>64)throw Error('Invalid diagnostic');
  const events=raw.events.map(e=>{
   if(!Array.isArray(e)||e.length<3||e.length>13||typeof e[1]!=='string'||! /^[a-z0-9-]{1,48}$/.test(e[1])||e.some((v,i)=>i!==1&&(!Number.isSafeInteger(v)||v< -1||v>1e15)))throw Error('Invalid diagnostic event');
   return e.slice();

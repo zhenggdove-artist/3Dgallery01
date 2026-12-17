@@ -2,7 +2,7 @@
 // inactive BAG ledgers are materialized only if game rules actually access
 // them. Durability, JSON checkpoint/overlay format and simulation stay intact.
 const STATIC=new Set(['sceneArchive','customWings','customArtworks','artworkLayoutHistory','wallPaint','discPaint','spacePaint','spacePaintSurface','plants','artworkLayout','floatingPlatforms','customPedestals','platformOverrides','removedPlatformIds','removedArtworkIds']);
-const LAZY=new Set(['inventory','inventoryInstances','fusionByInstance','retiredArmorInventory','fusion','itemOrigins','collectorSoldArtworks']);
+const LAZY=new Set(['inventory','inventoryInstances','fusionByInstance','retiredArmorInventory','fusion','itemOrigins','collectorSoldArtworks','artistMarketPending']);
 const lazyFields=new WeakMap();
 function freezeTree(value){
  if(value&&typeof value==='object'&&!Object.isFrozen(value)){
