@@ -19,7 +19,7 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V401-diag-r556');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V402-diag-r557');
  }
 });
 test('bounded current and prior record and privacy-safe numeric payload',()=>{
@@ -62,4 +62,12 @@ test('upload diagnostic boundaries and latest progress survive repeated scene sa
  for(let i=0;i<150;i++)x.diag.mark('geometry-accounting',1284,1276,1279,0,3,134789332,0);
  const data=JSON.parse(x.storage.get(key)),events=data.current.events;
  assert.ok(events.some(e=>e[1]==='art-upload-start'));assert.ok(events.some(e=>e[1]==='art-upload-video-start'));assert.ok(events.some(e=>e[1]==='art-upload-encode-progress'&&e[4]===55));assert.equal(events.at(-1)[1],'geometry-accounting');assert.ok(events.length<=64);assert.ok(JSON.stringify(data.current).length<=4800);
+});
+
+
+test('standalone reader includes pending V401+ capture without mutating storage',()=>{
+ const source=readFileSync(new URL('../iphone-diagnostics.html',import.meta.url),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+ const storage=new Map([['temple-capture-pending-v1:test',JSON.stringify({version:'V401-diag-r556',started:123,mode:'original',events:[[1,[0,'room-entered',0]]]})]]),nodes=new Map();
+ vm.runInNewContext(source,{localStorage:{get length(){return storage.size;},key:i=>[...storage.keys()][i],getItem:k=>storage.get(k)},document:{getElementById(id){if(!nodes.has(id))nodes.set(id,{});return nodes.get(id);}}});
+ const result=JSON.parse(nodes.get('output').value);assert.equal(result.pending.length,1);assert.equal(result.pending[0].version,'V401-diag-r556');assert.equal(storage.size,1);
 });
