@@ -1,5 +1,6 @@
 import {persistRuins,readRuins} from './ruins.js';
 import {ARTIST_MARKET_ACTIONS} from '../src/shared/artist-market.js';
+import {grantWelcomeWing} from '../src/shared/collect-reward.js';
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
 import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persistCollectSales} from './collect.js';
 import {getCollectThumbnail,uploadCollectThumbnail} from './collect-thumbnail.js';
@@ -312,6 +313,7 @@ export class TempleRoom extends DurableObject{
     const profile=ensureProfile(world,profileKey,existing?null:name,
       existing?null:color,now,admin,pendingStarter);
     if(pendingStarter)prepareStarterChoice(profile);
+    grantWelcomeWing(profile,now); // Persisted atomically with the authenticated join below.
     if(admin&&!profile.wanted?.useName)profile.name='Ely';
     for(const row of this.sql.exec('SELECT id FROM sessions WHERE profile_key=?',profileKey).toArray())
       this.disconnectSession(row.id,false);

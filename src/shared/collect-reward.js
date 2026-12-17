@@ -8,3 +8,13 @@ export function grantCollectionCanvas(profile,comments,sales,now=Date.now()){
  profile.lastWingCanvasGrant={id:crypto.randomUUID(),time:now,quantity:1,source:'collect'};
  return true;
 }
+
+// One free personalised wing entitlement per persistent profile, granted on join.
+export function grantWelcomeWing(profile,now=Date.now()){
+ if(!profile||profile.welcomeWingGrantedV1===true)return false;
+ profile.wingDesignCredits=(Number(profile.wingDesignCredits)||0)+1;
+ if(profile.key?.startsWith('guest:'))profile.gmGuestWingCredits=(Number(profile.gmGuestWingCredits)||0)+1;
+ profile.welcomeWingGrantedV1=true;
+ profile.lastWingCanvasGrant={id:crypto.randomUUID(),time:now,quantity:1,source:'welcome'};
+ return true;
+}
