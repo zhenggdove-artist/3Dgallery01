@@ -41,6 +41,7 @@ function pencilStamp(c,x,y,r,color,material,opacity){
 function strokeOn(c,s,w,h,start=0){
  const points=s.points||[];if(!points.length)return;
  const r=clamp(s.size||4,1,90)/2,step=Math.max(1,r*.43);
+ const color=s.tool==='eraser'?'#000000':s.color||'#171717',material=s.material||'ink',opacity=clamp(s.opacity??1,.05,1);
  const reflections=[[false,false]];
  if(s.mirrorX)reflections.push([true,false]);
  if(s.mirrorY)reflections.push([false,true]);
@@ -48,19 +49,23 @@ function strokeOn(c,s,w,h,start=0){
  for(const [mx,my] of reflections){
   c.save();
   if(s.tool==='eraser')c.globalCompositeOperation='destination-out';
-  const xy=([u,v])=>[(mx?1-u:u)*w,(my?1-v:v)*h];
-  let prev=start>0?xy(points[start-1]):null;
+  // Plain ink and erasers use a constant style for every dab. Set the
+  // context once, preserving exactly the original dab positions/compositing.
+  const plain=material==='ink';
+  if(plain){c.globalAlpha=opacity;c.fillStyle=color;}
+  const stamp=plain?(x,y)=>{c.beginPath();c.arc(x,y,r,0,7);c.fill();}:(x,y)=>pencilStamp(c,x,y,r,color,material,opacity);
+  let hasPrev=start>0,px=0,py=0;
+  if(hasPrev){const [u,v]=points[start-1];px=(mx?1-u:u)*w;py=(my?1-v:v)*h;}
   for(let i=start;i<points.length;i++){
    const [u,v]=points[i];
    const x=(mx?1-u:u)*w,y=(my?1-v:v)*h;
-   if(prev){
-    const dist=Math.hypot(x-prev[0],y-prev[1]),count=Math.min(500,Math.ceil(dist/step));
+   if(hasPrev){
+    const dx=x-px,dy=y-py,count=Math.min(500,Math.ceil(Math.hypot(dx,dy)/step));
     for(let j=1;j<=count;j++){
-     const t=j/count;
-     pencilStamp(c,prev[0]+(x-prev[0])*t,prev[1]+(y-prev[1])*t,r,s.tool==='eraser'?'#000000':s.color||'#171717',s.material||'ink',clamp(s.opacity??1,.05,1));
+     const t=j/count;stamp(px+dx*t,py+dy*t);
     }
-   }else pencilStamp(c,x,y,r,s.tool==='eraser'?'#000000':s.color||'#171717',s.material||'ink',clamp(s.opacity??1,.05,1));
-   prev=[x,y];
+   }else stamp(x,y);
+   px=x;py=y;hasPrev=true;
   }
   c.restore();
  }
