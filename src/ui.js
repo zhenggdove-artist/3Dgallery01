@@ -260,7 +260,10 @@ export class TempleUI extends EventTarget{
     });
     bindAttackInput($('attack-button'),{emit:type=>this.emit(type)});
     const jump=document.querySelector('[data-action=jump]');
-    jump.onpointerdown=e=>{e.preventDefault();try{jump.setPointerCapture(e.pointerId);}catch{}this.emit('jump');};
+    let photoJumpPointer=null;
+    jump.onpointerdown=e=>{e.preventDefault();if(this.photoMode){photoJumpPointer=e.pointerId;jump.classList.add('photo-jump-held');}try{jump.setPointerCapture(e.pointerId);}catch{}this.emit('jump');};
+    const releasePhotoJump=e=>{if(e.pointerId===photoJumpPointer){photoJumpPointer=null;jump.classList.remove('photo-jump-held');}};
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])jump.addEventListener(type,releasePhotoJump);
     jump.onclick=e=>{if(e.detail===0)this.emit('jump');e.stopPropagation();};
     addEventListener('keydown',event=>{if(!this.photoMode&&this.self&&!this.panelName&&event.code==='KeyQ'&&!event.repeat&&!/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName)){event.preventDefault();this.emit('attack-start');}});
     addEventListener('keyup',event=>{if(event.code==='KeyQ')this.emit('attack-release');});
@@ -456,7 +459,7 @@ export class TempleUI extends EventTarget{
     const login=this.entry.querySelector('[data-google-login]');login.disabled=false;const label=login.querySelector('span:last-child');if(label)label.textContent=this.firebaseIdToken?'Retry connection':'Choose Google Account';
     this.joinBusy(false);
   }
-  setPhotoMode(active){active=!!active;if(this.photoMode===active)return;this.photoMode=active;const notice=$('photo-notice');this.dismissPhotoNotice??=()=>{notice.hidden=true;};document.removeEventListener('pointerdown',this.dismissPhotoNotice,true);notice.hidden=!active;document.body.classList.toggle('photo-mode',active);if(active)document.addEventListener('pointerdown',this.dismissPhotoNotice,{capture:true,once:true});this.syncGmTitle();document.activeElement?.blur();}
+  setPhotoMode(active){active=!!active;if(this.photoMode===active)return;this.photoMode=active;const notice=$('photo-notice');this.dismissPhotoNotice??=()=>{notice.hidden=true;};document.removeEventListener('pointerdown',this.dismissPhotoNotice,true);notice.hidden=!active;document.body.classList.toggle('photo-mode',active);document.querySelector('#dock [data-action=jump]')?.classList.remove('photo-jump-held');if(active)document.addEventListener('pointerdown',this.dismissPhotoNotice,{capture:true,once:true});this.syncGmTitle();document.activeElement?.blur();}
   isGM(){return gmEditingEnabled(this.self?.profile);}
   syncGmInteraction(){if(!this.self)return;$('hud-role').textContent=String(this.self.role||'fighter').toUpperCase()+(this.isGM()?' · GM':'');$('gm-help').hidden=!this.isGM()||!!this.self.gmSpectatorPreview;this.syncGmTitle();this.refreshSpectatorControls();}
   syncGmTitle(){const title=$('gm-title');if(this.photoMode){title.setAttribute('role','button');title.tabIndex=0;title.setAttribute('aria-label','GGTEMPLE — Exit photo mode');title.title='Exit photo mode';return;}const enabled=!!this.isGM()&&!this.self.gmSpectatorPreview;if(enabled){title.setAttribute('role','button');title.tabIndex=0;title.setAttribute('aria-label','GGTEMPLE — GM menu');title.title='GM menu';}else{title.removeAttribute('role');title.removeAttribute('tabindex');title.removeAttribute('aria-label');title.removeAttribute('title');}}
