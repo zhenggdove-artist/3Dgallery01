@@ -97,6 +97,23 @@ try{
   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),2);
   await page.locator('[data-wing-undo]').click();
   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+  // Native touch stream remains independent of canceled pointer IDs.
+  if(viewport.width<500){
+   const count=await page.evaluate(()=>{
+    const c=document.querySelector('canvas'),r=c.getBoundingClientRect();
+    const touch=(x,y)=>new Touch({identifier:31,target:c,clientX:r.left+r.width*x,clientY:r.top+r.height*y});
+    const send=(type,t,ended=false)=>c.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:ended?[]:[t],changedTouches:[t],targetTouches:ended?[]:[t]}));
+    send('touchstart',touch(.35,.35));
+    for(let i=0;i<120;i++)send('touchmove',touch(.35+(i%12)*.018,.35+Math.floor(i/12)*.018));
+    c.dispatchEvent(new PointerEvent('pointercancel',{pointerId:31,pointerType:'touch',bubbles:true}));
+    for(let i=0;i<120;i++)send('touchmove',touch(.35+(i%12)*.018,.53+Math.floor(i/12)*.01));
+    send('touchend',touch(.5,.63),true);
+    return ui.wingPersonalDraft.strokes.at(-1).points.length;
+   });
+   assert.ok(count>220,'native held finger interrupted: '+count);
+   await page.locator('[data-wing-undo]').click();
+   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+  }
   await page.locator('[data-wing-tool=pan]').click();
   const guideBefore=await guide.boundingBox();r=await canvas.boundingBox();
   await page.mouse.move(point(.45,.45).x,point(.45,.45).y);await page.mouse.down();await page.mouse.move(point(.55,.55).x,point(.55,.55).y,{steps:3});await page.mouse.up();
