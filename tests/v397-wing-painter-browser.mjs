@@ -6,7 +6,7 @@ try{
  for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   const page=await browser.newPage({viewport,hasTouch:viewport.width<500,isMobile:viewport.width<500});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.route('**/__wing-painter-v397',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/wing-atelier.css"><body class="panel-wing-painter"><div id="panel"><div id="panel-content"></div></div><script type="module">import {mountWingPainter} from "/src/gm-wing-painter.js";window.ui={isGM:()=>false,world:{profile:{wingDesignCredits:1}},panel:document.querySelector("#panel"),content:document.querySelector("#panel-content")};mountWingPainter(ui,{personal:true});window.ready=true;</script>'}));
+  await page.route('**/__wing-painter-v397',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/wing-atelier.css"><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><body class="panel-wing-painter"><div id="panel"><div id="panel-content"></div></div><script type="module">import {mountWingPainter} from "/src/gm-wing-painter.js";window.ui={isGM:()=>false,world:{profile:{wingDesignCredits:1}},panel:document.querySelector("#panel"),content:document.querySelector("#panel-content")};mountWingPainter(ui,{personal:true});window.ready=true;</script>'}));
   await page.goto(base+'/__wing-painter-v397');await page.waitForFunction(()=>window.ready===true);
   assert.equal(await page.locator('[data-wing-field=color]').inputValue(),'#ffff00');
   const canvas=page.locator('canvas'),guide=page.locator('[data-wing-overlap]');
@@ -29,8 +29,74 @@ try{
   await page.mouse.up();
   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),0);
   // The next intentional stroke still works and uses the selected color.
-  await page.mouse.move(point(.4,.4).x,point(.4,.4).y);await page.mouse.down();await page.mouse.move(point(.5,.5).x,point(.5,.5).y,{steps:3});await page.mouse.up();
-  assert.deepEqual(await page.evaluate(()=>ui.wingPersonalDraft.strokes.map(s=>s.color)),['#123456']);
+  await page.evaluate(()=>document.querySelector('.wing-painter-checker').addEventListener('pointerdown',e=>window.wingPointer=e.pointerId,{once:true}));
+  await page.mouse.move(point(.28,.31).x,point(.28,.31).y);await page.mouse.down();
+  // Dispatch a burst of actual pointer events without lifting; include
+  // a player-state refresh in the middle of the same held gesture.
+  const burst=async (from,to)=>page.evaluate(({from,to})=>{
+   const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),checker=c.parentElement;
+   for(let i=from;i<to;i++){
+    const x=.28+(i%20)*.015,y=.31+Math.floor(i/20)*.022;
+    checker.dispatchEvent(new PointerEvent('pointermove',{pointerId:window.wingPointer,pointerType:'mouse',buttons:1,clientX:r.left+r.width*x,clientY:r.top+r.height*y,bubbles:true}));
+   }
+  },{from,to});
+  await burst(0,110);
+  assert.ok(await page.evaluate(()=>ui.wingPersonalDraft.strokes[0].points.length>96));
+  await page.evaluate(async()=>{
+   const {TempleUI}=await import('/src/ui.js');
+   for(const id of ['hud-name','hud-role','gm-help','wing-shop-button']){
+    const node=document.createElement('span');node.id=id;document.body.append(node);
+   }
+   const original=document.querySelector('.wing-painter');
+   Object.assign(ui,{panelName:'wing-personal-painter',syncGmTitle(){},refreshSpectatorControls(){},refreshHUD(){},layoutArtworkPrompt(){},renderPanel(){throw Error('Player state replaced the active painter');}});
+   TempleUI.prototype.setSelf.call(ui,{name:'Updated',role:'fighter',profile:{}});
+   if(document.querySelector('.wing-painter')!==original)throw Error('Painter remounted');
+  });
+  await burst(110,220);
+  await page.mouse.move(point(.565,.53).x,point(.565,.53).y);await page.mouse.up();
+  const ink=await page.evaluate(async()=>{
+   const {normalizePaintedWing}=await import('/src/shared/custom-wings.js');
+   const d=ui.wingPersonalDraft;
+   return {points:d.strokes[0].points.length,normalized:normalizePaintedWing({...d,name:'continuity'},'test').strokes[0].points.length,colors:d.strokes.map(s=>s.color)};
+  });
+  assert.ok(ink.points>200);assert.equal(ink.normalized,ink.points);assert.deepEqual(ink.colors,['#123456']);
+  // A short new stroke must not replay hundreds of previous points.
+  await page.evaluate(()=>{
+   window.wingArcs=0;const original=CanvasRenderingContext2D.prototype.arc;
+   CanvasRenderingContext2D.prototype.arc=function(...args){window.wingArcs++;return original.apply(this,args);};
+  });
+  await page.mouse.move(point(.4,.4).x,point(.4,.4).y);await page.mouse.down();
+  await page.mouse.move(point(.41,.41).x,point(.41,.41).y);await page.mouse.up();
+  const arcs=await page.evaluate(()=>window.wingArcs);
+  assert.ok(arcs>0&&arcs<100,'New segment must not replay historical ink: '+arcs);
+  await page.locator('[data-wing-undo]').click();
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+  // Erasing and undo must produce the same pixels as the canonical renderer.
+  await page.locator('[data-wing-tool=eraser]').click();
+  await page.mouse.move(point(.4,.4).x,point(.4,.4).y);await page.mouse.down();
+  await page.mouse.move(point(.48,.48).x,point(.48,.48).y,{steps:8});await page.mouse.up();
+  const parity=await page.evaluate(async()=>{
+   const {renderPaintedWing}=await import('/src/reletter/painted-wing-art.js');
+   const c=document.querySelector('canvas'),ref=document.createElement('canvas');ref.width=c.width;ref.height=c.height;
+   renderPaintedWing(ref,ui.wingPersonalDraft);
+   const a=c.getContext('2d').getImageData(0,0,c.width,c.height).data,b=ref.getContext('2d').getImageData(0,0,c.width,c.height).data;
+   let total=0;for(let i=0;i<a.length;i++)total+=Math.abs(a[i]-b[i]);
+   return total/a.length;
+  });
+  assert.ok(parity<.3,'Incremental artwork differs from exported renderer: '+parity);
+  await page.locator('[data-wing-undo]').click();
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+  await page.locator('[data-wing-tool=brush]').click();
+  // Genuine browser cancellation preserves already drawn ink, unlike
+  // an intentional color picker/pinch rollback.
+  await page.evaluate(()=>document.querySelector('.wing-painter-checker').addEventListener('pointerdown',e=>window.wingPointer=e.pointerId,{once:true}));
+  await page.mouse.move(point(.4,.4).x,point(.4,.4).y);await page.mouse.down();
+  await page.mouse.move(point(.5,.5).x,point(.5,.5).y,{steps:4});
+  await page.evaluate(()=>document.querySelector('.wing-painter-checker').dispatchEvent(new PointerEvent('pointercancel',{pointerId:window.wingPointer,pointerType:'mouse',bubbles:true})));
+  await page.mouse.up();
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),2);
+  await page.locator('[data-wing-undo]').click();
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
   await page.locator('[data-wing-tool=pan]').click();
   const guideBefore=await guide.boundingBox();r=await canvas.boundingBox();
   await page.mouse.move(point(.45,.45).x,point(.45,.45).y);await page.mouse.down();await page.mouse.move(point(.55,.55).x,point(.55,.55).y,{steps:3});await page.mouse.up();
@@ -40,6 +106,7 @@ try{
   await page.locator('[data-wing-side=right]').click();assert.equal(await guide.getAttribute('data-side'),'right');
   assert.ok((await guide.boundingBox()).x<guideBefore.x);
   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+  await page.evaluate(()=>ui.disposeWingPainter());assert.equal(await page.locator('.wing-painter').count(),0);
   assert.deepEqual(errors,[]);await page.close();
  }
  console.log('V397 wing painter: new base color, isolated color events, interrupted pointer recovery, fixed overlap guide, pan/zoom/mirror passed.');
