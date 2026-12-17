@@ -558,7 +558,7 @@ export class TempleUI extends EventTarget{
         e={row,name,score,track,fill};rows.set(p.key,e);layoutChanged=true;
       }
       if(box.children[i]!==e.row){box.insertBefore(e.row,box.children[i]||null);layoutChanged=true;}
-      const label=(p.name||'PLAYER')+(p.npc?' · NPC':''),className='roster-player'+(p.key===this.self?.key?' roster-self':'')+(p.npc?' roster-npc':''),max=Math.max(1,Number(p.profile?.maxHp)||100),hp=Math.max(0,Number(p.profile?.hp)||0),score=Math.ceil(hp)+' / '+max;
+      const label=p.name||'PLAYER',className='roster-player'+(p.key===this.self?.key?' roster-self':'')+(p.npc?' roster-npc':''),max=Math.max(1,Number(p.profile?.maxHp)||100),hp=Math.max(0,Number(p.profile?.hp)||0),score=Math.ceil(hp)+' / '+max;
       if(e.row.className!==className)e.row.className=className;
       if(e.name.textContent!==label)e.name.textContent=label;
       if(e.score.textContent!==score)e.score.textContent=score;

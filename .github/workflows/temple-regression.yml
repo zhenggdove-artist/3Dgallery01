@@ -20,6 +20,27 @@ on:
   workflow_dispatch:
 
 jobs:
+  ambient-npc-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:cloud
+      - name: Start isolated NPC visual fixture
+        run: |
+          npx wrangler dev --local --port 8787 > /tmp/temple-npc-worker.log 2>&1 &
+          npm run start > /tmp/temple-npc-static.log 2>&1 &
+      - name: Verify real NPC roster, spread and visibility-driven models
+        run: node tests/v404-ambient-browser.mjs
+      - if: failure()
+        run: |
+          cat /tmp/temple-npc-worker.log || true
+          cat /tmp/temple-npc-static.log || true
   firebase-login-config-live:
     runs-on: ubuntu-latest
     timeout-minutes: 4

@@ -5,13 +5,32 @@ import {isDelisted} from '../src/shared/shop-retirement.js';
 import {createProfile,applyAction,canPlaceStuff,validateState} from '../src/shared/temple-rules.js';
 import {refreshStats} from '../src/shared/player-stats.js';
 import {effectActive} from '../src/shared/combat-status.js';
-import {insideArena,insideSafeZone,nearbySnapshotRows,gmHouseBlocked,PLATFORMS} from '../src/shared/arena.js';
-import {CITY_LOTS,cityBlocked,cityWallPoint,paintPointInReach,cityStage,CITY_MAX_HP} from '../src/shared/city-layout.js';
+import {ARENA_RADIUS,insideArena,insideSafeZone,nearbySnapshotRows,gmHouseBlocked,PLATFORMS} from '../src/shared/arena.js';
+import {CITY_LOTS,cityBlocked,cityWallPoint,paintPointInReach,cityStage,CITY_MAX_HP,cityCollisionCandidates} from '../src/shared/city-layout.js';
 
 export const AMBIENT_PREFIX='ambient-npc:';
 export const MAX_AMBIENT_NPCS=10,MAX_NPC_HOUSES=12,MAX_NPC_STROKES=64;
-const namesEn=['UnpaidIntern','404 Angel','Museum Rat','Posthuman Kevin','Rotten JPEG','Soft Error','Fake Curator','Wet Cement','Offline God','Wrong Number','Grandma.exe','Public Static','Ghost Invoice','No Signal','Half a Chair'];
-const namesZh=['地瓜形上學','雞腿沒有靈魂','衛生紙大法師','隔壁的宇宙','沒有插座的神','前任雕塑','電鍋裡的鬼','阿嬤不在線','野生策展人','廢話資產','違章天使','不是那隻貓','免費空氣','走失的佛','失眠的土豆'];
+const NAME_GROUPS=[
+ ['阿宏','小孟','李沛','阿哲','郁婷','陳小安','王大仁','阿川','小美','家豪','筱庭','白先生'],
+ ['nora','Mike','leo','Alex H','matt','Daniel','hana','Lina','Sophia','Milo','Jordan','Ivy','Frances','Tommy'],
+ ['地瓜形上學','雞腿沒有靈魂','我忘了帶鑰匙','衛生紙大法師','隔壁的宇宙','這不是我的狗','今天不吃香菜','電鍋裡的鬼','阿嬤不在線','廢話資產','違章天使','免費空氣','走失的佛','失眠的土豆','誰偷走我的拖鞋'],
+ ['yuki','Haruto','sora_','mikan','みず','夜ふかし','猫の手','하루','민준','달빛','유나','Noé','Lucía','Amélie','Luz','Mateo','Nikolai','Sasha','Anya'],
+ ['_void','mon0','miu.exe','0x7f','qwerty','xX_Raven_Xx','toto','h3x','a_a','cat.jpg','lilbean','zZz','ooo','J1N','x_x','kiki'],
+ ['UnpaidIntern','404 Angel','Museum Rat','Posthuman Kevin','Rotten JPEG','Soft Error','Wet Cement','Wrong Number','Grandma.exe','Public Static','No Signal','Half a Chair'],
+ ['台北下雨了','無名氏','阿寶_77','我係阿明','路人甲','大叔','小宇宙','吃飽沒','小白兔','阿凱今天不在','我在找我朋友','三點半'],
+ ['bluu','r1n','player','guest','K','A7','tin','haku','Yo','panda','chou','neo','momo','R']
+];
+export const AMBIENT_BEHAVIOR_VERSION=2;
+function chooseName(i,r,names,style){
+ // Distinct styles per room: common names, internet handles, multilingual,
+ // local vernacular, surreal aliases, and short gamer names. Numeric
+ // suffixes apply only to some handle types, never to the entire roster.
+ const group=NAME_GROUPS[style??i%NAME_GROUPS.length],available=group.filter(n=>!names.has(n));
+ let name=pick(available,r);
+ if(style===7&&name&&r()<.65){const handle=name+Math.floor(between(r,10,9999));if(!names.has(handle))name=handle;}
+ if(!name)name=NAME_GROUPS.flat().find(n=>!names.has(n));
+ return name;
+}
 const colors=['#ca728d','#5b97ae','#d8bc64','#bca3d6','#75ab8b','#d88b55','#ac92d4','#b6b5a4'];
 const slots=['weapon','head','outfit','wings'];
 const shopBySlot=Object.fromEntries(slots.map(slot=>[slot,SHOP_ITEMS.filter(i=>i.slot===slot&&isOfficialShopItem(i))]));
@@ -25,20 +44,27 @@ export const ambientProfile=(w,key)=>isAmbientKey(key)?agentsOf(w).find(a=>a.key
 
 function freePosition(w,p,from=null){
  if(!insideArena(p,-2)||insideSafeZone(p)||cityBlocked(p[0],p[2],p[1]+.01,w.cityDamage||{},.32))return false;
- const nearby=nearbySnapshotRows(w.structures||[],p[0],p[2],64);
+ const nearby=nearbySnapshotRows(w.structures||[],p[0],p[2],24);
  if(gmHouseBlocked(nearby,p[0],p[2],p[1],.32,from?.[0],from?.[2]))return false;
  if(nearby.some(s=>s.hp>0&&s.kind==='cube'&&dist2(p,s.position)<4))return false;
  if(PLATFORMS.some(x=>dist2(p,x.position)<(Math.max(x.size[0],x.size[2])*.5+.7)**2))return false;
  return true;
 }
-function spawnPoint(w,i,r,actors=[]){
- const angle=i*Math.PI*2/10+between(r,-.2,.2),base=i%6===1?82:20;
- for(let k=0;k<16;k++){
-  const a=angle+k*.41,rad=base+k*2.4;
+function spawnPoint(w,i,r,actors=[],count=10,phase=0){
+ // One sector per actor, across exhibition outskirts and the outer city.
+ // No central-WRITE fallback. Keep the artist near façades and fighters
+ // distributed across different annuli, not ten points on one small ring.
+ const angle=phase+i*Math.PI*2/count+between(r,-.16,.16);
+ const bands=[62,121,83,177,105,205,146,69,192,155],base=bands[i%bands.length];
+ for(let k=0;k<40;k++){
+  const a=angle+((k%5)-2)*.12,rad=Math.max(52,Math.min(ARENA_RADIUS-8,base+((Math.floor(k/5)%2?1:-1)*Math.floor(k/10)*13)+between(r,-6,6)));
   const p=[round(Math.cos(a)*rad),0,round(Math.sin(a)*rad)];
-  if(freePosition(w,p)&&!actors.some(x=>dist2(x.position,p)<16))return p;
+  if(freePosition(w,p)&&!actors.some(x=>dist2(x.position,p)<(x.npc||x.profile?.ambientNpc?26*26:12*12)))return p;
  }
- for(let k=0;k<16;k++){const a=angle+k*.41,p=[round(Math.cos(a)*74),0,round(Math.sin(a)*74)];if(freePosition(w,p)&&!actors.some(x=>dist2(x.position,p)<16))return p;}
+ for(let k=0;k<48;k++){
+  const a=angle+k*.37,rad=64+(k%7)*24,p=[round(Math.cos(a)*rad),0,round(Math.sin(a)*rad)];
+  if(freePosition(w,p)&&!actors.some(x=>dist2(x.position,p)<(x.npc||x.profile?.ambientNpc?26*26:12*12)))return p;
+ }
  return null;
 }
 function equipNpc(w,p,r){
@@ -46,13 +72,13 @@ function equipNpc(w,p,r){
  p.inventory=Object.values(p.equipment).filter(Boolean);
  p.starterWeaponId=p.equipment.weapon;p.starterChoicePending=false;p.wallet=0;
 }
-function createAgent(w,i,now,r,names,actors){
- const position=spawnPoint(w,i,r,actors);if(!position)return null;
- const key=AMBIENT_PREFIX+i,pool=(i%2===0?namesZh:namesEn).filter(n=>!names.has(n)),name=pick(pool,r),color=pick(colors,r);
+function createAgent(w,i,now,r,names,actors,count,phase,style){
+ const position=spawnPoint(w,i,r,actors,count,phase);if(!position)return null;
+ const key=AMBIENT_PREFIX+i,name=chooseName(i,r,names,style),color=pick(colors,r);
  if(!name)return null;names.add(name);
  const profile=createProfile(key,name,color,now);profile.ambientNpc=true;
  equipNpc(w,profile,r);refreshStats(w,profile,now);profile.hp=profile.maxHp;
- return {key,profile,position,rotation:round(between(r,-Math.PI,Math.PI)),animation:'idle',personality:i%6,mode:'idle',goal:null,target:null,nextThink:now+between(r,1200,5500),nextStep:now+between(r,0,500),nextAttack:now+between(r,2500,6500),lastRespawnAt:0};
+ return {key,profile,position,rotation:round(between(r,-Math.PI,Math.PI)),animation:'idle',personality:i%6,mode:'idle',goal:null,target:null,nextThink:now+between(r,100,1800),nextStep:now+between(r,0,500),nextAttack:now+between(r,600,2100),lastRespawnAt:0,spawnIndex:i,moveAt:now,home:position.slice()};
 }
 export function ambientActors(w){
  return agentsOf(w).map((a,i)=>({id:a.key,key:a.key,name:a.profile.name,color:a.profile.color,role:'fighter',seat:i,position:a.position,rotation:a.rotation,npc:true,admin:false}));
@@ -64,54 +90,67 @@ export function detachAmbientProfiles(w){
  for(const a of agentsOf(w))if(w.profiles[a.key]===a.profile)delete w.profiles[a.key];
 }
 export function ambientSnapshot(w){
- return agentsOf(w).map(a=>{const p=a.profile;return {key:a.key,id:a.key,name:p.name,color:p.color,role:'fighter',npc:true,state:{position:a.position,rotation:a.rotation,animation:a.animation},profile:{key:a.key,level:p.level,hp:p.hp,maxHp:p.maxHp,equipment:p.equipment,deadUntil:p.deadUntil,spawnProtectedUntil:p.spawnProtectedUntil||0,effects:p.effects||{},hitReaction:p.hitReaction||null,admin:false}};});
+ return agentsOf(w).map(a=>{const p=a.profile;return {key:a.key,id:a.key,name:p.name,color:p.color,role:'fighter',npc:true,state:{position:a.position,rotation:a.rotation,animation:a.animation,sampleAt:w.ambientNpcs.lastStepAt||a.moveAt||0,spawnAt:a.lastRespawnAt||p.createdAt||0},profile:{key:a.key,level:p.level,hp:p.hp,maxHp:p.maxHp,equipment:p.equipment,deadUntil:p.deadUntil,spawnProtectedUntil:p.spawnProtectedUntil||0,effects:p.effects||{},hitReaction:p.hitReaction||null,admin:false}};});
 }
 // Bounded room record in the existing combat journal, not in real profiles.
 export function prepareAmbientNpcs(w,enabled,now,realActors=[],r=Math.random){
- if(!enabled){
+ if(!enabled||(w.ambientNpcs&&w.ambientNpcs.behaviorVersion!==AMBIENT_BEHAVIOR_VERSION)){
   if(!w.ambientNpcs)return false;
   detachAmbientProfiles(w);delete w.ambientNpcs;
   w.persistentAttacks=(w.persistentAttacks||[]).filter(a=>!isAmbientKey(a.owner));
   for(const field of ['prismLocks','tidalLocks'])for(const key of Object.keys(w[field]||{}))if(isAmbientKey(key))delete w[field][key];
   for(const p of Object.values(w.profiles||{}))for(const [key,e] of Object.entries(p.effects||{}))if(isAmbientKey(e?.owner))delete p.effects[key];
-  w.revision=(w.revision||0)+1;return true;
+  w.revision=(w.revision||0)+1;if(!enabled)return true;
  }
  if(w.ambientNpcs)return false;
- const count=5+Math.min(5,Math.floor(r()*6)),names=new Set(),agents=[];
- for(let i=0;i<count;i++){const a=createAgent(w,i,now,r,names,realActors.concat(agents));if(a)agents.push(a);}
+ const count=5+Math.min(5,Math.floor(r()*6)),names=new Set(realActors.map(a=>a.name)),agents=[],phase=between(r,-Math.PI,Math.PI);
+ // Guarantee both Chinese and Latin names, while shuffling the remaining
+ // distinct styles. No single naming pattern dominates the population.
+ const styles=[2,1,0,3,4,5,6,7];for(let i=styles.length-1;i>2;i--){const j=2+Math.floor(r()*(i-1));[styles[i],styles[j]]=[styles[j],styles[i]];}
+ for(let i=0;i<count;i++){const a=createAgent(w,i,now,r,names,realActors.concat(agents),count,phase,styles[i%styles.length]);if(a)agents.push(a);}
  if(!agents.length)return false;
- w.ambientNpcs={agents,nextBuildAt:now+18000,nextPaintAt:now+12000,lastStepAt:0};
+ w.ambientNpcs={behaviorVersion:AMBIENT_BEHAVIOR_VERSION,agents,phase,nextBuildAt:now+2500,nextPaintAt:now+1500,lastStepAt:0};
  return true;
 }
 function walk(w,a,goal,now){
  const dx=goal[0]-a.position[0],dz=goal[2]-a.position[2],d=Math.hypot(dx,dz);
  if(d<.6){a.animation='idle';return false;}
- const speed=3.6+(a.personality%3)*.4,step=Math.min(d,speed*.5),heading=Math.atan2(dz,dx);
+ const elapsed=Math.min(1,Math.max(.25,(now-(a.moveAt||now-500))/1000));
+ const slow=Math.max(0,Math.min(.85,effectActive(a.profile,'slow',now)?.power||0));
+ const speed=(3.6+(a.personality%3)*.4)*(1-slow),step=Math.min(d,speed*elapsed),heading=Math.atan2(dz,dx);
  for(const offset of [0,.55,-.55,1.1,-1.1]){
   const angle=heading+offset,c=Math.cos(angle),s=Math.sin(angle);
   const middle=[a.position[0]+c*step*.5,0,a.position[2]+s*step*.5],p=[round(a.position[0]+c*step),0,round(a.position[2]+s*step)];
   if(!freePosition(w,middle,a.position)||!freePosition(w,p,a.position))continue;
-  const checked=validateState({position:a.position,rotation:a.rotation,animation:a.animation},{position:p,rotation:Math.atan2(c,s),animation:'walk'},500,'fighter',null,null,now,{cityDamage:w.cityDamage||{},structures:nearbySnapshotRows(w.structures||[],p[0],p[2],64),spacePaint:w.spacePaint,effects:a.profile.effects});
+  const checked=validateState({position:a.position,rotation:a.rotation,animation:a.animation},{position:p,rotation:Math.atan2(c,s),animation:'walk'},elapsed*1000,'fighter',null,null,now,{cityDamage:w.cityDamage||{},structures:nearbySnapshotRows(w.structures||[],p[0],p[2],24),spacePaint:w.spacePaint,effects:a.profile.effects});
   if(checked.error||checked.authority?.kind==='immobilized')continue;
   a.position.splice(0,3,...p);a.rotation=round(Math.atan2(c,s));a.animation='walk';return true;
  }
  a.animation='idle';a.nextThink=Math.min(a.nextThink,now+500);return false;
 }
+function validTarget(w,a,t,now,range=52){
+ if(!t||t.key===a.key||insideSafeZone(t.position))return false;
+ const p=w.profiles[t.key];return !!p&&p.hp>0&&!p.focusMode&&!p.starterChoicePending&&!(p.admin&&p.gmInvincible!==false)&&!(p.spawnProtectedUntil>now)&&dist2(a.position,t.position)<=range*range&&Math.abs(t.position[1]-a.position[1])<18;
+}
 function nearbyTarget(w,a,actors,now){
- const lastHit=(w.damageEvents||[]).slice(-24).reverse().find(e=>e.target===a.key&&e.owner&&now-e.time<12000);
  let best=null,score=-Infinity;
- for(const t of actors){if(t.key===a.key||insideSafeZone(t.position))continue;
-  const p=w.profiles[t.key];if(!p||p.hp<=0||p.focusMode===true||p.starterChoicePending||(p.admin&&p.gmInvincible!==false)||(p.spawnProtectedUntil||0)>now)continue;
-  const d=dist2(a.position,t.position);if(d>38*38||Math.abs(t.position[1]-a.position[1])>4)continue;
-  const value=40-Math.sqrt(d)+(lastHit?.owner===t.key?35:0)+(a.personality===3?12*(1-p.hp/Math.max(1,p.maxHp)):0);
+ for(const t of actors){
+  if(!validTarget(w,a,t,now,a.personality===0?52:38))continue;
+  const p=w.profiles[t.key],d=dist2(a.position,t.position);
+  const value=55-Math.sqrt(d)+(t.npc?0:12)+(a.personality===3?18*(1-p.hp/Math.max(1,p.maxHp)):0);
   if(value>score){best=t;score=value;}
  }
  return best;
 }
+function retaliation(w,a,actors,now){
+ const aggro=a.profile.ambientAggro;
+ if(!aggro||now>=aggro.until)return null;
+ return actors.find(t=>t.key===aggro.key&&validTarget(w,a,t,now,100))||null;
+}
 function paintGoal(w,a,r){
  // Select a few nearest buildings only on a paint decision (never per frame).
- const nearby=[];
- for(const lot of CITY_LOTS){if(cityStage(w.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)===3)continue;
+ const nearby=[],candidates=cityCollisionCandidates(a.position[0],a.position[2],44);
+ for(const lot of (candidates.length?candidates:CITY_LOTS)){if(cityStage(w.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)===3)continue;
   const d=(lot.x-a.position[0])**2+(lot.z-a.position[2])**2;
   if(nearby.length===5&&d>=nearby[4].d)continue;
   nearby.push({lot,d});nearby.sort((x,y)=>x.d-y.d);if(nearby.length>5)nearby.pop();
@@ -126,8 +165,8 @@ function paintGoal(w,a,r){
 }
 function decide(w,a,actors,now,r){
  const target=nearbyTarget(w,a,actors,now),chance=r(),p=a.personality;
- if(target&&(p===0||p===3||p===4||chance<.28)){
-  a.mode='fight';a.target=target.key;a.goal=null;a.nextThink=now+between(r,2000,4200);return;
+ if(target&&(p===0||p===3||p===4||chance<.08)){
+  a.mode='fight';a.target=target.key;a.goal=null;a.nextThink=now+between(r,2600,5400);return;
  }
  if((p===1||chance<.12)&&now>=w.ambientNpcs.nextPaintAt){
   const paint=paintGoal(w,a,r);if(paint){a.mode='paint';a.paint=paint;a.goal=paint.goal;a.nextThink=now+45000;return;}
@@ -136,8 +175,10 @@ function decide(w,a,actors,now,r){
   a.mode='build';a.goal=null;a.nextThink=now+2500;return;
  }
  if(chance<.2){a.mode='idle';a.goal=null;a.animation='idle';a.nextThink=now+between(r,2500,6500);return;}
- const direction=between(r,-Math.PI,Math.PI),distance=between(r,6,24);
- a.mode='wander';a.goal=[a.position[0]+Math.cos(direction)*distance,0,a.position[2]+Math.sin(direction)*distance];
+ const direction=between(r,-Math.PI,Math.PI),distance=between(r,9,30);
+ const next=[a.position[0]+Math.cos(direction)*distance,0,a.position[2]+Math.sin(direction)*distance];
+ // Idle wanderers keep their district instead of migrating toward WRITE.
+ a.mode='wander';a.goal=Math.hypot(next[0],next[2])<35?a.home.slice():next;
  a.nextThink=now+between(r,4000,10000);
 }
 function buildNpc(w,a,actors,now,r){
@@ -173,27 +214,33 @@ export function stepAmbientNpcs(w,actors,now,r=Math.random){
  room.lastStepAt=now;const attacks=[];let budget=2;
  for(const a of room.agents){
   if(now<a.nextStep)continue;a.nextStep=now+500;
-  const p=a.profile;if(p.hp<=0||p.deadUntil>now){a.animation='idle';continue;}
-  if((p.lastRespawnAt||0)>a.lastRespawnAt){a.lastRespawnAt=p.lastRespawnAt;const spawn=spawnPoint(w,Number(a.key.slice(AMBIENT_PREFIX.length)),r,actors.filter(t=>t.key!==a.key));if(spawn)a.position.splice(0,3,...spawn);a.mode='idle';a.nextThink=now+2000;}
+  const p=a.profile;if(p.hp<=0||p.deadUntil>now){a.animation='idle';a.moveAt=now;continue;}
+  if((p.lastRespawnAt||0)>a.lastRespawnAt){a.lastRespawnAt=p.lastRespawnAt;const spawn=spawnPoint(w,a.spawnIndex??Number(a.key.slice(AMBIENT_PREFIX.length)),r,actors.filter(t=>t.key!==a.key),room.agents.length,room.phase);if(spawn){a.position.splice(0,3,...spawn);a.home=spawn.slice();}delete p.ambientAggro;a.mode='idle';a.nextThink=now+900;a.nextAttack=now+1200;a.moveAt=now;}
   if(slots.some(slot=>p.equipment[slot]&&isDelisted(w,p.equipment[slot]))){equipNpc(w,p,r);refreshStats(w,p,now);}
-  if(effectActive(p,'freeze',now)||effectActive(p,'stun',now)||effectActive(p,'root',now)){a.animation='idle';continue;}
-  if(now>=a.nextThink)decide(w,a,actors,now,r);
+  if(effectActive(p,'freeze',now)||effectActive(p,'stun',now)||effectActive(p,'root',now)){a.animation='idle';a.moveAt=now;continue;}
+  const counter=retaliation(w,a,actors,now);
+  if(counter){
+   if(a.mode!=='fight'||a.target!==counter.key){a.nextAttack=Math.min(a.nextAttack,now+180);a.goal=null;}
+   a.mode='fight';a.target=counter.key;a.nextThink=now+1500;
+  }else if(now>=a.nextThink)decide(w,a,actors,now,r);
   const actor=actors.find(t=>t.key===a.key);if(!actor)continue;
   if(a.mode==='fight'){
    const target=actors.find(t=>t.key===a.target),tp=target&&w.profiles[target.key],weapon=itemById(p.equipment.weapon);
-   if(!target||!tp||tp.hp<=0||tp.focusMode||insideSafeZone(target.position)||!weapon||dist2(a.position,target.position)>50*50){a.nextThink=now;a.animation='idle';continue;}
-   const range=Math.min(24,Math.max(1,attackStats(weapon,0).range||2))*.78,d=Math.sqrt(dist2(a.position,target.position));
-   if(p.hp<p.maxHp*.22&&a.personality!==0&&d<8){
-    const dx=a.position[0]-target.position[0],dz=a.position[2]-target.position[2];walk(w,a,[a.position[0]+dx,0,a.position[2]+dz],now);continue;
+   if(!validTarget(w,a,target,now,counter?100:65)||!weapon){a.nextThink=now;a.animation='idle';a.moveAt=now;continue;}
+   const range=Math.min(30,Math.max(1,attackStats(weapon,0).range||2))*.83,d=Math.sqrt(dist2(a.position,target.position));
+   if(!counter&&p.hp<p.maxHp*.18&&a.personality!==0&&d<8){
+    const dx=a.position[0]-target.position[0],dz=a.position[2]-target.position[2];walk(w,a,[a.position[0]+dx,0,a.position[2]+dz],now);a.moveAt=now;continue;
    }
-   if(d>range){walk(w,a,target.position,now);continue;}
-   a.animation='idle';const dx=target.position[0]-a.position[0],dz=target.position[2]-a.position[2];a.rotation=round(Math.atan2(dx,dz));
+   if(d>range){walk(w,a,target.position,now);a.moveAt=now;continue;}
+   a.animation='idle';const dx=target.position[0]-a.position[0],dz=target.position[2]-a.position[2];a.rotation=round(Math.atan2(dx,dz));actor.rotation=a.rotation;
    if(now>=a.nextAttack&&budget>0&&!effectActive(p,'paralysis',now)&&(p.spawnProtectedUntil||0)<=now){
-    a.nextAttack=now+between(r,1500,3100);budget--;
-    const origin=[a.position[0],a.position[1]+1.15,a.position[2]],direction=[dx,target.position[1]+1.15-origin[1],dz];
-    if(Math.hypot(...direction)>.01){
-     const result=applyAction(w,actor,{action:'attack',charge:0,direction,origin,scoped:weapon.id==='black-cat',aimMode:weapon.id==='black-cat'?'scope':'shoulder'},{now,actors,rng:r});
-     if(result.attackEvent)attacks.push(result.attackEvent);
+    const origin=[a.position[0],a.position[1]+1.16,a.position[2]],direction=[dx,target.position[1]+1.16-origin[1],dz],length=Math.hypot(...direction);
+    if(length>.01){
+     // Normalization is required by the SAME weapon input gate as humans
+     // (only vector lengths 0.5–1.5 accepted). V403 sent raw distances.
+     const result=applyAction(w,actor,{action:'attack',charge:0,direction:direction.map(n=>n/length),origin,scoped:weapon.id==='black-cat',aimMode:weapon.id==='black-cat'?'scope':'shoulder'},{now,actors,rng:r});
+     if(result.attackEvent){budget--;attacks.push(result.attackEvent);a.nextAttack=now+Math.max(weapon.cooldown||700,between(r,counter?700:1100,counter?1600:2600));}
+     else a.nextAttack=now+500;
     }
    }
   }else if(a.mode==='build'){
@@ -206,6 +253,7 @@ export function stepAmbientNpcs(w,actors,now,r=Math.random){
   }else if(a.mode==='wander'&&a.goal){
    if(!walk(w,a,a.goal,now))a.nextThink=Math.min(a.nextThink,now+500);
   }else a.animation='idle';
+  a.moveAt=now;
  }
  return {changed:true,attacks};
 }
