@@ -31,5 +31,8 @@ test('chat focus hides hotbar without disabling chat and restores on blur',()=>{
  const ui=readFileSync(new URL('../src/ui.js',import.meta.url),'utf8'),css=readFileSync(new URL('../fidelity-ui.css',import.meta.url),'utf8');
  assert.match(ui,/chatInput.addEventListener\('focus',\(\)=>chatFocus\(true\)\)/);
  assert.match(ui,/chatInput.addEventListener\('blur',\(\)=>chatFocus\(false\)\)/);
- assert.match(css,/body\.chat-typing #comfort-hotbar\{visibility:hidden!important;pointer-events:none!important\}/);
+ assert.match(css,/body\.chat-typing #comfort-hotbar,body:has\(#chat-input:focus\) #comfort-hotbar\{display:none!important;visibility:hidden!important;pointer-events:none!important\}/);
+ const layout=readFileSync(new URL('../src/chat-layout.js',import.meta.url),'utf8');
+ assert.match(layout,/function syncTypingViewport\(/);
+ assert.match(layout,/if\(performance\.now\(\)<session\.notBefore\|\|shortened\)return/);
 });

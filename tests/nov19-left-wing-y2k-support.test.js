@@ -77,6 +77,7 @@ test('editor overlap line matches the rest-pose mirrored wing centerline at ever
  }
  assert.ok(wingOverlapBoundary(5)<wingOverlapBoundary(1));
  const painter=read('src/gm-wing-painter.js'),texture=read('src/reletter/painted-wing-art.js');
- assert.match(painter,/wingOverlapBoundary\(tier,side\)\*w/);
+ assert.match(painter,/const boundary=wingOverlapBoundary\(tier,side\)/);
+ assert.match(painter,/guide\.style\.width=\(100\*\(side==='left'\?1-boundary:boundary\)\)/);
  assert.doesNotMatch(texture,/wingOverlapBoundary|紅色區域/);
 });

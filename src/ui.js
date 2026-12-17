@@ -173,9 +173,9 @@ export class TempleUI extends EventTarget{
     $('function-toggle').onclick=()=>{const open=this.hud.classList.toggle('functions-open');$('function-toggle').setAttribute('aria-expanded',String(open));};
     // A single IME Return commits and sends the completed text.
     const chatInput=$('chat-input');let composing=false,imeEnter=false;
-    const chatFocus=active=>{document.body.classList.toggle('chat-typing',active);this.chatLayout?.refit?.();};
+    const chatFocus=(active,force=false)=>{if(this.chatLayout?.setTyping)this.chatLayout.setTyping(active,force);else document.body.classList.toggle('chat-typing',active);};
     chatInput.addEventListener('focus',()=>chatFocus(true));chatInput.addEventListener('blur',()=>chatFocus(false));
-    window.addEventListener('pagehide',()=>chatFocus(false));
+    window.addEventListener('pagehide',()=>chatFocus(false,true));
     const sendChat=()=>{if(composing)return;const value=chatInput.value.trim();if(!value)return;chatInput.value='';imeEnter=false;chatInput.blur();this.emit('chat',value);};
     chatInput.addEventListener('compositionstart',()=>{composing=true;});
     chatInput.addEventListener('compositionend',()=>{composing=false;if(imeEnter){imeEnter=false;setTimeout(()=>{if(!composing)sendChat();},0);}});

@@ -20,6 +20,8 @@ export function bindChatLayout(){
  let unread=0;
  const refreshUnread=()=>{if(size==='min'&&unread){toggle.dataset.unread=unread>=9?'9+':String(unread);toggle.setAttribute('aria-label','Expand chat, '+(unread>=9?'9+':unread)+' unread messages');}else delete toggle.dataset.unread;};
  let size='medium',active=null,timer=null,ignoreClickUntil=0,manualPosition=false,manualAnchor=null,globalDefault=null,globalRevision=-1,globalConfig=null,layoutScope='';
+ const input=document.getElementById('chat-input');
+ let keyboardSession=null,settleTimers=[];
  const limit=(n,min,max)=>Math.max(min,Math.min(Math.max(min,max),n));
  const mediumHeight=92;
  const maxHeight=()=>Math.min(220,Math.max(114,viewHeight()*.42));
@@ -33,8 +35,74 @@ export function bindChatLayout(){
   manualPosition=false;manualAnchor=null;clearInline();
   try{localStorage.removeItem(storageKey());}catch{}
  };
+ function keyboardMetrics(){
+  const v=window.visualViewport;
+  return {width:v?.width||window.innerWidth,height:v?.height||window.innerHeight,
+   left:v?.offsetLeft||0,top:v?.offsetTop||0,x:window.scrollX||0,y:window.scrollY||0};
+ }
+ function clearSettleTimers(){for(const id of settleTimers)clearTimeout(id);settleTimers=[];}
+ function finishTyping(){
+  clearSettleTimers();keyboardSession=null;
+  window.visualViewport?.removeEventListener('scroll',scheduleFit);
+  window.removeEventListener('scroll',scheduleFit);
+  document.body.classList.remove('chat-typing');
+  // Keyboard fitting is temporary. Reapply the saved anchor or CSS default.
+  clearInline();applyDefault(globalConfig);
+ }
+ function setTyping(focused,force=false){
+  if(force){if(keyboardSession)finishTyping();else document.body.classList.remove('chat-typing');return;}
+  if(focused){
+   clearSettleTimers();
+   if(!keyboardSession){
+    keyboardSession={base:keyboardMetrics(),focused:true,seen:false,notBefore:0,deadline:0,resetKey:''};
+    window.visualViewport?.addEventListener('scroll',scheduleFit,{passive:true});
+    window.addEventListener('scroll',scheduleFit,{passive:true});
+   }else keyboardSession.focused=true;
+   document.body.classList.add('chat-typing');
+  }else if(keyboardSession){
+   keyboardSession.focused=false;const now=performance.now();keyboardSession.notBefore=now+(mobile?120:0);keyboardSession.deadline=now+1500;
+   clearSettleTimers();
+   // Bounded recovery probes cover Safari's delayed keyboard/viewport events.
+   // No interval, render-loop work or probes when the chat is idle.
+   for(const ms of mobile?[150,400,900,1600]:[0])settleTimers.push(setTimeout(scheduleFit,ms));
+  }
+  scheduleFit();
+ }
+ function syncTypingViewport(){
+  const session=keyboardSession;if(!session)return;
+  const now=keyboardMetrics(),b=session.base,sameWidth=Math.abs(now.width-b.width)<32;
+  const shortened=mobile&&sameWidth&&b.height-now.height>80;
+  if(shortened)session.seen=true;
+  if(session.focused&&session.seen&&sameWidth&&!shortened){
+   // iOS can dismiss the software keyboard while leaving the input focused.
+   // Only do this after observing an actual keyboard shrink and recovery.
+   input?.blur();if(session.focused)setTyping(false);
+  }
+  if(session.focused)return;
+  if(mobile&&(Math.abs(now.x-b.x)>1||Math.abs(now.y-b.y)>1||Math.abs(now.top-b.top)>8||Math.abs(now.left-b.left)>8)){
+   const key=[now.x,now.y,now.top,now.left].join(':');
+   if(key!==session.resetKey){session.resetKey=key;window.scrollTo(b.x,b.y);}
+  }
+  if(performance.now()<session.notBefore||shortened)return;
+  // Wait for the viewport's pan to return too, not just the keyboard height.
+  const after=keyboardMetrics();
+  if(mobile&&sameWidth&&(Math.abs(after.top-b.top)>8||Math.abs(after.left-b.left)>8||Math.abs(after.y-b.y)>1||Math.abs(after.x-b.x)>1)){
+   if(performance.now()<session.deadline)return;
+   // Do not permanently suppress the controls if Safari reports a stale pan
+   // after the keyboard has already returned to its full height.
+   window.scrollTo(b.x,b.y);
+  }
+  finishTyping();
+ }
  function bounds(){
-  const v=viewVisualViewport();
+  let v=viewVisualViewport();
+  if(keyboardSession&&gmMobilePreviewActive()&&window.visualViewport){
+   // The virtual portrait frame can overlap the real software keyboard.
+   // Intersect the physical visible viewport with the existing local frame.
+   const n=keyboardMetrics(),r=previewLocalRect({left:n.left,top:n.top,right:n.left+n.width,bottom:n.top+n.height,width:n.width,height:n.height});
+   const left=limit(r.left,0,viewWidth()),top=limit(r.top,0,viewHeight());
+   v={offsetLeft:left,offsetTop:top,width:Math.max(1,Math.min(viewWidth(),r.right)-left),height:Math.max(1,Math.min(viewHeight(),r.bottom)-top)};
+  }
   const left=(v?.offsetLeft||0)+8,top=(v?.offsetTop||0)+8;
   return {left,top,right:Math.max(left,(v?.offsetLeft||0)+(v?.width||viewWidth())-panel.offsetWidth-8),
    bottom:Math.max(top,(v?.offsetTop||0)+(v?.height||viewHeight())-panel.offsetHeight-8)};
@@ -70,13 +138,14 @@ export function bindChatLayout(){
   write('right','auto');write('bottom','auto','important');write('transform','none');
   return true;
  }
- const save=()=>{if(!manualPosition)return;try{const r=previewLocalRect(panel.getBoundingClientRect());
+ const save=()=>{if(!manualPosition||keyboardSession)return;try{const r=previewLocalRect(panel.getBoundingClientRect());
   manualAnchor=anchorAt(r.left,r.top);
   if(!gmMobilePreviewActive())localStorage.setItem(storageKey(),JSON.stringify({...manualAnchor,revision:globalRevision}));}catch{}};
  function fitSafely(){
+  syncTypingViewport();
   if(!panel.offsetWidth||!panel.offsetHeight||panel.closest('[hidden]')||getComputedStyle(panel).visibility==='hidden')return;
   if(active||miniDrag)return;
-  if(document.body.classList.contains('chat-typing')){const b=bounds(),r=previewLocalRect(panel.getBoundingClientRect());panel.style.setProperty('left',limit(r.left,b.left,b.right)+'px','important');panel.style.setProperty('top',limit(r.top,b.top,b.bottom)+'px','important');panel.style.setProperty('bottom','auto','important');panel.style.right='auto';panel.style.transform='none';return;}
+  if(keyboardSession){const b=bounds(),r=previewLocalRect(panel.getBoundingClientRect());place({left:limit(r.left,b.left,b.right),top:limit(r.top,b.top,b.bottom)});return;}
   const anchor=manualPosition?manualAnchor:gmPreviewDevice()==='mobile'&&size==='min'?{x:.94,y:.586}:globalDefault;
   // Fit must never change the selected size or search for a different HUD
   // position. The saved GM/user anchor (or the original CSS default) wins.
@@ -233,7 +302,7 @@ export function bindChatLayout(){
  let fitFrame=0;
  const scheduleFit=()=>{if(!fitFrame)fitFrame=requestAnimationFrame(()=>{fitFrame=0;fitSafely();});};
  const onViewportResize=()=>{
-  applyDefault(globalConfig);
+  if(!keyboardSession)applyDefault(globalConfig);
   if(size==='max')panel.style.setProperty('--chat-height',maxHeight()+'px');
   scheduleFit();
  };
@@ -243,5 +312,5 @@ export function bindChatLayout(){
  // not on world snapshots or game frames.
  if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(scheduleFit);observer.observe(panel);for(const el of document.querySelectorAll(obstacleSelector))observer.observe(el);}
  if(typeof MutationObserver==='function'){const observer=new MutationObserver(records=>{if(records.some(r=>r.target.getAttribute(r.attributeName)!==r.oldValue))scheduleFit();});for(const el of [document.body,document.getElementById('hud'),...document.querySelectorAll(obstacleSelector)])if(el)observer.observe(el,{attributes:true,attributeOldValue:true,attributeFilter:el===document.body||el.id==='hud'?['hidden','class']:['hidden']});}
- return {incoming:()=>{if(size==='min'){unread=Math.min(9,unread+1);refreshUnread();}},clearUnread:()=>{unread=0;refreshUnread();},applyDefault,refit:scheduleFit,position:()=>{const r=previewLocalRect(panel.getBoundingClientRect());return anchorAt(r.left,r.top);},prepare:()=>{setSize('medium');}};
+ return {incoming:()=>{if(size==='min'){unread=Math.min(9,unread+1);refreshUnread();}},clearUnread:()=>{unread=0;refreshUnread();},applyDefault,refit:scheduleFit,setTyping,position:()=>{const r=previewLocalRect(panel.getBoundingClientRect());return anchorAt(r.left,r.top);},prepare:()=>{setSize('medium');}};
 }
