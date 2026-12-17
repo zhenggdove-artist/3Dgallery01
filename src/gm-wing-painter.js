@@ -58,9 +58,17 @@ export function wingScaleFromDrag(art,b,h,start,point){
  return {scaleX:sx*fx,scaleY:sy*fy,offsetX:h.hx?ax+(.5+ox-ax)*fx-.5:ox,offsetY:h.hy?ay+(.5+oy-ay)*fy-.5:oy};
 }
 // Display-side reflection is reversible and includes offsets, contours and ink.
-export function reflectWingArtwork(art){
- const flip=points=>(points||[]).map(([x,y])=>[1-x,y]);
- return {...art,outline:flip(art.outline),...(Array.isArray(art.contours)?{contours:art.contours.map(c=>({...c,points:flip(c.points)}))}:{}),strokes:(art.strokes||[]).map(stroke=>({...stroke,points:flip(stroke.points)})),offsetX:-(art.offsetX||0)};
+export function reflectWingArtwork(art,memo=new WeakMap()){
+ // History states share immutable contours and strokes. Reflect each unique
+ // object/point list only once per side switch, retaining that sharing.
+ const once=(value,transform)=>{
+  if(!value)return [];
+  if(!memo.has(value))memo.set(value,transform(value));
+  return memo.get(value);
+ };
+ const flip=points=>once(points,list=>list.map(([x,y])=>[1-x,y]));
+ const flipList=list=>once(list,rows=>rows.map(row=>once(row,r=>({...r,points:flip(r.points)}))));
+ return {...art,outline:flip(art.outline),...(Array.isArray(art.contours)?{contours:flipList(art.contours)}:{}),strokes:flipList(art.strokes),offsetX:-(art.offsetX||0)};
 }
 export function pinchWingView(start,mid,distance,baseCenter){
  const zoom=clamp(start.zoom*distance/Math.max(1,start.distance),.65,5);
@@ -204,7 +212,8 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   const b=event.target.closest('button');if(!b)return;
   if(b.dataset.wingSide){
    const next=b.dataset.wingSide;if(next===side)return;cancelGesture();
-   Object.assign(design,reflectWingArtwork(design));history=history.map(reflectWingArtwork);redo=redo.map(reflectWingArtwork);
+   const reflected=new WeakMap(),flip=art=>reflectWingArtwork(art,reflected);
+   Object.assign(design,flip(design));history=history.map(flip);redo=redo.map(flip);
    side=design.editorSide=next;
    root.querySelectorAll('[data-wing-side]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.wingSide===side)));
    root.querySelector('[data-wing-side-label]').textContent=side==='left'?'LEFT WING · 左翅':'RIGHT WING · 右翅';
@@ -382,7 +391,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   if(!finished){pointerId=null;strokeBefore=null;return;}
   if(finished.tool==='brush'||finished.tool==='eraser'){
    // Preserve genuine ink even on browser cancellation/capture loss.
-   presentPaint();remember(before);
+   if(paintedPoints<finished.points.length)presentPaint();remember(before);
   }else if(finished.tool==='outline'){
    if(!interrupted&&finished.points.length>=3){
     const points=simplifyFreehandOutline(finished.points,96);
