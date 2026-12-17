@@ -18,15 +18,16 @@ try{
  assert.ok(initial.records.some(a=>Math.hypot(a.target[0],a.target[2])>125));
  const labels=await page.locator('.roster-npc .roster-name').allTextContents();
  assert.deepEqual(labels,initial.records.map(a=>a.name));assert.ok(labels.every(x=>!x.includes(' · NPC')));
- // Look directly toward a synthetic actor using the normal controller
- // camera. No NPC model is constructed for a record still outside its view.
- await page.evaluate(()=>{const t=templeTest,c=t.controller(),p=t.ambientDiagnostics().records[0].position,dx=p[0]-c.root.position.x,dz=p[2]-c.root.position.z;c.yaw=Math.atan2(dx,dz)+Math.PI;c.pitch=.05;});
- await page.waitForFunction(()=>templeTest.ambientDiagnostics().models.some(m=>m.visible),null,{timeout:45000});
+ // Choose an already-visible actor if possible, otherwise face the nearest
+ // actual authoritative position. Keep the same identity for both checks.
+ const key=await page.evaluate(()=>{const t=templeTest,c=t.controller(),d=t.ambientDiagnostics();return d.models.find(m=>m.visible)?.key||d.records.slice().sort((a,b)=>Math.hypot(a.position[0]-c.root.position.x,a.position[2]-c.root.position.z)-Math.hypot(b.position[0]-c.root.position.x,b.position[2]-c.root.position.z))[0].key;});
+ const face=async away=>page.evaluate(({key,away})=>{const t=templeTest,c=t.controller(),p=t.ambientDiagnostics().records.find(r=>r.key===key).position,dx=p[0]-c.root.position.x,dz=p[2]-c.root.position.z;c.yaw=Math.atan2(dx,dz)+(away?0:Math.PI);c.pitch=0;c.updateCamera(1,true);}, {key,away});
+ await face(false);
+ try{await page.waitForFunction(key=>templeTest.ambientDiagnostics().models.some(m=>m.key===key&&m.visible),key,{timeout:45000});}catch(e){console.log('Facing diagnostic',await page.evaluate(()=>templeTest.ambientDiagnostics()));throw e;}
  const seen=await page.evaluate(()=>templeTest.ambientDiagnostics());
  assert.ok(seen.models.length<=seen.records.length);
- const before=await page.evaluate(()=>templeTest.ambientDiagnostics().models.filter(m=>m.visible).map(m=>m.key));
- await page.evaluate(()=>{templeTest.controller().yaw+=Math.PI;});
- await page.waitForFunction(keys=>templeTest.ambientDiagnostics().models.some(m=>keys.includes(m.key)&&m.offscreen&&!m.visible),before,{timeout:45000});
+ await face(true);
+ try{await page.waitForFunction(key=>templeTest.ambientDiagnostics().models.some(m=>m.key===key&&m.offscreen&&!m.visible),key,{timeout:45000});}catch(e){console.log('Away diagnostic',await page.evaluate(()=>({ambient:templeTest.ambientDiagnostics(),yaw:templeTest.controller().yaw,camera:templeTest.camera.position.toArray()})));throw e;}
  assert.deepEqual(errors,[]);
  console.log('V404: actual browser roster names, dispersed server positions, model visibility and offscreen suppression verified');
 }finally{await browser.close();}
