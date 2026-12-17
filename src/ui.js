@@ -1,5 +1,6 @@
 import {ControlLayout} from './control-layout.js';
 import {bindAttackInput} from './attack-input.js';
+import {bindHudMultitouch} from './hud-multitouch.js';
 import {initUiLanguage,uiLanguage,setUiLanguage,translateUi} from './ui-language.js';
 import {loadFrameLimit,saveFrameLimit,GRAPHICS_QUALITIES,loadGraphicsQuality,saveGraphicsQuality} from './graphics-quality.js';
 import {gmArtworkGroups} from './shared/gm-artwork-manager.js';
@@ -258,6 +259,7 @@ export class TempleUI extends EventTarget{
       this.emit('join',{name:$('player-name').value.trim(),color:$('clothing-color').value,
         firebaseIdToken:this.firebaseIdToken,backendUrl:window.TEMPLE_CONFIG.backendUrl});
     });
+    bindHudMultitouch(this.hud,{blocked:()=>!!(this.controlLayout?.editor||this.operationPrompts?.editor)});
     bindAttackInput($('attack-button'),{emit:type=>this.emit(type)});
     const jump=document.querySelector('[data-action=jump]');
     let photoJumpPointer=null;

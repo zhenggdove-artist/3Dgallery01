@@ -1169,6 +1169,7 @@ body.panel-open #panel.gallery-guide-floating{
 
 #weapon-mana-cost{color:#89d9ff;font-size:10px;line-height:1.1;white-space:nowrap;text-shadow:0 1px 2px #000;font-weight:700}#weapon-mana-cost.mana-insufficient{color:#ff9ba8}.bag-mana-cost{color:#1958a9;font-weight:700;font-size:12px}
 body.chat-typing #comfort-hotbar,body:has(#chat-input:focus) #comfort-hotbar{display:none!important;visibility:hidden!important;pointer-events:none!important}
+#hud #chat-hud{z-index:29}
 body.chat-typing #chat-hud,body:has(#chat-input:focus) #chat-hud{z-index:190!important}
 body.chat-typing #comfort-hotbar *{pointer-events:none!important}
 
