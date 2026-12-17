@@ -229,6 +229,9 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    input.name=String(root.querySelector('[data-wing-field=name]').value||'').trim();
    input.tier=isGm?Number(root.querySelector('[data-wing-field=tier]').value):3;
    input.color=root.querySelector('[data-wing-field=color]').value;
+   // Match the server's existing 4-decimal normalization before measuring
+   // payload size; the in-editor artwork retains its original precision.
+   input.strokes=input.strokes.map(stroke=>({...stroke,points:stroke.points.map(p=>p.map(n=>Math.round(n*10000)/10000))}));
    input.abilities=isGm?[...root.querySelectorAll('[data-wing-ability]:checked')].map(el=>el.value):['glide','sparkle'];
    input.ability=input.abilities[0]||'glide';
    input.drawRatePct=isGm?Number(root.querySelector('[data-wing-field=drawRatePct]').value):0;
