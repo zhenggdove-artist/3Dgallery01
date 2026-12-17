@@ -20,7 +20,7 @@ test('share code isolated, snapshots overwritten rather than accumulated, expiry
 });
 
 test('diagnostics accept V400+ releases without weakening numeric payload validation',async()=>{
- const db=new DatabaseSync(':memory:');const sql={exec(q,...a){return {toArray:()=>db.prepare(q).all(...a)};}};const room={sql,consumeRate:()=>true};initializeIphoneDiagnostic(sql);
+ const db=new DatabaseSync(':memory:');const sql={exec(q,...a){const rows=db.prepare(q).all(...a);return {toArray:()=>rows};}};const room={sql,consumeRate:()=>true};initializeIphoneDiagnostic(sql);
  try{
   for(const version of ['V399-diag-r554','V401-diag-r556','V402-diag-r557','V500-diag-r1000']){
    const value={...payload,version,started:now+Number(version.match(/V(\d+)/)[1])};
