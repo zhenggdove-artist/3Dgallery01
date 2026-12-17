@@ -147,7 +147,11 @@ function syncAmbientPlayers(list,now=performance.now()){
   live.add(player.key);let record=ambientRecords.get(player.key);
   if(record&&(record.player.name!==player.name||record.player.color!==player.color)){removeAmbientRoot(player.key);record=null;}
   if(!record){record={player,motion:null,position:player.state.position.slice(),dirty:true};ambientRecords.set(player.key,record);}
-  record.player=player;record.motion=acceptAmbientSample(record.motion,player.state,now);record.dirty=true;
+  const old=record.player.profile,p=player.profile;
+  // Compare only the small visual projection; movement-only packets do not
+  // repeat equipment/status work. Effects are a bounded active-status map.
+  record.dirty=record.dirty||old.hp!==p.hp||old.maxHp!==p.maxHp||old.deadUntil!==p.deadUntil||old.level!==p.level||old.hitReaction?.id!==p.hitReaction?.id||['weapon','head','outfit','wings','shield'].some(k=>old.equipment?.[k]!==p.equipment?.[k])||JSON.stringify(old.effects||{})!==JSON.stringify(p.effects||{});
+  record.player=player;record.motion=acceptAmbientSample(record.motion,player.state,now);
  }
  for(const key of ambientRecords.keys())if(!live.has(key)){removeAmbientRoot(key);ambientRecords.delete(key);}
  const rosterChanged=!sameAmbientRoster(ambientPlayers,list);ambientPlayers=list;if(rosterChanged)ui.setAmbientPlayers(list);
@@ -245,7 +249,7 @@ function updatePlayerSpeech(now=performance.now()){
  // without rendering the hidden 3D scene beneath it.
  if(ui.panelName==='wing-shop')return;
 }
-const minimap=new Minimap();
+const minimap=new Minimap();minimap.ambientRecords=ambientRecords;
 // Match the logical canvas size, including desktop portrait, without
 // forcing a layout read immediately after health and HUD writes.
 const overlaySize=new THREE.Vector2();
@@ -1612,7 +1616,7 @@ function update(dt,time,movementDt=dt,animationDt=dt){
   for(const [key,value] of combatVitals)if(value.revision<=(world?.revision??-1))combatVitals.delete(key);
   showFastLocalHealth();const currentVitals=combatVital(self?.key,world?.profile);
   renderer.getSize(overlaySize);damageNumbers.update(camera,overlaySize.x,overlaySize.y);if(!contextLost&&!gpuAuxSuspended)vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);
-  if(joined)minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector,ui.teamKeys,ui.teamColor,arena.artworks,world,ambientRecords);
+  if(joined)minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector,ui.teamKeys,ui.teamColor,arena.artworks,world);
   logicStage=recordCameraStage(5,logicStage);
   if(joined&&controller){
    const debuffs=world?.profile?.effects||{};

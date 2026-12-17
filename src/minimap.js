@@ -38,7 +38,8 @@ export class Minimap{
   base.append(circle(0,0,SAFE_ZONE.radius,'#b5c7ad'));
 
  }
- update(time,roots,selfKey,monster,monsters=[],collector=null,teamKeys=null,teamColor=null,artworks=null,world=null,ambient=null){
+ update(time,roots,selfKey,monster,monsters=[],collector=null,teamKeys=null,teamColor=null,artworks=null,world=null){
+  const ambient=this.ambientRecords;
   if(time<this.next)return;
   this.next=time+.1;
   const me=roots.get(selfKey),origin=mapPosition(me?.position);

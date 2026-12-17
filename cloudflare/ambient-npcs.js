@@ -90,7 +90,7 @@ export function detachAmbientProfiles(w){
  for(const a of agentsOf(w))if(w.profiles[a.key]===a.profile)delete w.profiles[a.key];
 }
 export function ambientSnapshot(w){
- return agentsOf(w).map(a=>{const p=a.profile;return {key:a.key,id:a.key,name:p.name,color:p.color,role:'fighter',npc:true,state:{position:a.position,rotation:a.rotation,animation:a.animation,sampleAt:w.ambientNpcs.lastStepAt||a.moveAt||0,spawnAt:a.lastRespawnAt||p.createdAt||0},profile:{key:a.key,level:p.level,hp:p.hp,maxHp:p.maxHp,equipment:p.equipment,deadUntil:p.deadUntil,spawnProtectedUntil:p.spawnProtectedUntil||0,effects:p.effects||{},hitReaction:p.hitReaction||null,admin:false}};});
+ return agentsOf(w).map(a=>{const p=a.profile;return {key:a.key,id:a.key,name:p.name,color:p.color,role:'fighter',npc:true,state:{position:a.position,rotation:a.rotation,animation:a.animation,sampleAt:a.poseAt||a.profile.createdAt||0,spawnAt:a.lastRespawnAt||p.createdAt||0},profile:{key:a.key,level:p.level,hp:p.hp,maxHp:p.maxHp,equipment:p.equipment,deadUntil:p.deadUntil,spawnProtectedUntil:p.spawnProtectedUntil||0,effects:p.effects||{},hitReaction:p.hitReaction||null,admin:false}};});
 }
 // Bounded room record in the existing combat journal, not in real profiles.
 export function prepareAmbientNpcs(w,enabled,now,realActors=[],r=Math.random){
@@ -214,6 +214,8 @@ export function stepAmbientNpcs(w,actors,now,r=Math.random){
  room.lastStepAt=now;const attacks=[];let budget=2;
  for(const a of room.agents){
   if(now<a.nextStep)continue;a.nextStep=now+500;
+  const oldX=a.position[0],oldY=a.position[1],oldZ=a.position[2],oldRotation=a.rotation,oldAnimation=a.animation;
+  try{
   const p=a.profile;if(p.hp<=0||p.deadUntil>now){a.animation='idle';a.moveAt=now;continue;}
   if((p.lastRespawnAt||0)>a.lastRespawnAt){a.lastRespawnAt=p.lastRespawnAt;const spawn=spawnPoint(w,a.spawnIndex??Number(a.key.slice(AMBIENT_PREFIX.length)),r,actors.filter(t=>t.key!==a.key),room.agents.length,room.phase);if(spawn){a.position.splice(0,3,...spawn);a.home=spawn.slice();}delete p.ambientAggro;a.mode='idle';a.nextThink=now+900;a.nextAttack=now+1200;a.moveAt=now;}
   if(slots.some(slot=>p.equipment[slot]&&isDelisted(w,p.equipment[slot]))){equipNpc(w,p,r);refreshStats(w,p,now);}
@@ -254,6 +256,7 @@ export function stepAmbientNpcs(w,actors,now,r=Math.random){
    if(!walk(w,a,a.goal,now))a.nextThink=Math.min(a.nextThink,now+500);
   }else a.animation='idle';
   a.moveAt=now;
+  }finally{if(a.position[0]!==oldX||a.position[1]!==oldY||a.position[2]!==oldZ||a.rotation!==oldRotation||a.animation!==oldAnimation)a.poseAt=now;}
  }
  return {changed:true,attacks};
 }
