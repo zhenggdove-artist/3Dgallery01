@@ -71,6 +71,8 @@ jobs:
       - run: node scripts/check-release-bump.mjs
       - run: npm run check
       - run: npm test
+      - name: Verify isolated ambient NPC lifecycle and account separation
+        run: node tests/v403-ambient-npcs-worker.mjs
 
   durable-object-smoke:
     runs-on: ubuntu-latest

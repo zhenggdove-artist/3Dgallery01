@@ -1435,3 +1435,6 @@ body button[data-commit="busy"],body #build-mode #build-confirm[data-commit="bus
 @keyframes coin-warning{0%,100%{background:#ad0911;color:white}50%{background:#ff5353;color:#240000}}
 body #panel button[data-coin-error],body #toast.visible.coin-error{opacity:1!important;background:#ad0911;color:white;border:2px solid #fff;box-shadow:0 0 0 2px #b10000;animation:coin-warning .65s ease-in-out 3;z-index:2147483646}
 @media(prefers-reduced-motion:reduce){body #panel button[data-coin-error],body #toast.visible.coin-error{animation:none!important}}
+
+/* NPC rows remain separate from the original four real-player slots. */
+#player-roster .roster-npc{padding-block:2px;}

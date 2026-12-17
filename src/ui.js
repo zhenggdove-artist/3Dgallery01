@@ -544,9 +544,10 @@ export class TempleUI extends EventTarget{
    this.updateQuickCooldown();if(remaining)this.quickCooldownTimer=setInterval(()=>this.updateQuickCooldown(),100);
   }
   updateQuickCooldown(){let active=false;for(const b of document.querySelectorAll('#comfort-hotbar [data-quick-use]')){const overlay=b.querySelector('.comfort-cooldown');if(!overlay)continue;const remaining=Math.max(0,(this.quickCooldownUntil?.[Number(b.dataset.quickUse)]||0)-Date.now());active||=remaining>0;const hidden=!remaining,text=remaining?(remaining/1000).toFixed(1):'',disabled=!!remaining||b.classList.contains('depleted');if(overlay.hidden!==hidden)overlay.hidden=hidden;if(overlay.textContent!==text)overlay.textContent=text;if(b.disabled!==disabled)b.disabled=disabled;}if(!active)clearInterval(this.quickCooldownTimer);}
+  setAmbientPlayers(players){this.ambientPlayers=players||[];this.renderRoster();}
   renderRoster(){
     const box=$('player-roster');if(!box)return;
-    const team=this.teamKeys,players=this.players.filter(p=>p.role==='fighter').sort((a,b)=>Number(!!team?.has(b.key))-Number(!!team?.has(a.key))).slice(0,4);
+    const team=this.teamKeys,players=this.players.filter(p=>p.role==='fighter').sort((a,b)=>Number(!!team?.has(b.key))-Number(!!team?.has(a.key))).slice(0,4).concat(this.ambientPlayers||[]);
     const rows=this.rosterRows??=new Map(),live=new Set();let layoutChanged=false;
     const setAttr=(node,key,value)=>{const text=String(value);if(node.getAttribute(key)!==text)node.setAttribute(key,text);};
     for(let i=0;i<players.length;i++){
@@ -557,7 +558,7 @@ export class TempleUI extends EventTarget{
         e={row,name,score,track,fill};rows.set(p.key,e);layoutChanged=true;
       }
       if(box.children[i]!==e.row){box.insertBefore(e.row,box.children[i]||null);layoutChanged=true;}
-      const label=p.name||'PLAYER',className='roster-player'+(p.key===this.self?.key?' roster-self':''),max=Math.max(1,Number(p.profile?.maxHp)||100),hp=Math.max(0,Number(p.profile?.hp)||0),score=Math.ceil(hp)+' / '+max;
+      const label=(p.name||'PLAYER')+(p.npc?' · NPC':''),className='roster-player'+(p.key===this.self?.key?' roster-self':'')+(p.npc?' roster-npc':''),max=Math.max(1,Number(p.profile?.maxHp)||100),hp=Math.max(0,Number(p.profile?.hp)||0),score=Math.ceil(hp)+' / '+max;
       if(e.row.className!==className)e.row.className=className;
       if(e.name.textContent!==label)e.name.textContent=label;
       if(e.score.textContent!==score)e.score.textContent=score;

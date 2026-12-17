@@ -40,6 +40,8 @@ jobs:
       - run: npm test
       - name: Verify unrestricted fighter admission and GM spectator seat reservation
         run: node tests/v394-free-fighter-worker.mjs
+      - name: Verify isolated ambient NPC lifecycle and account separation
+        run: node tests/v403-ambient-npcs-worker.mjs
       - name: Measure authoritative stationary-target and building contact in isolated Worker
         run: |
           node tests/v093-contact-worker.mjs

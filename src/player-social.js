@@ -146,7 +146,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
   const start=press;press=null;if(!start||start.id!==e.pointerId||Math.hypot(e.clientX-start.x,e.clientY-start.y)>5||!canPick())return;
   const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);ray.setFromCamera(pointer,camera);
   let best=null,distance=Infinity;
-  for(const [key,root] of roots){if(key===ui.self?.key||!root.visible)continue;root.updateWorldMatrix(true,true);box.setFromObject(root);if(!ray.ray.intersectBox(box,hitPoint))continue;
+  for(const [key,root] of roots){if(key===ui.self?.key||root.userData.ambientNpc||!root.visible)continue;root.updateWorldMatrix(true,true);box.setFromObject(root);if(!ray.ray.intersectBox(box,hitPoint))continue;
    const hits=ray.intersectObject(root,true).filter(h=>{let o=h.object;while(o&&o!==root){if(!o.visible)return false;o=o.parent;}return true;});if(hits[0]?.distance<distance){best=key;distance=hits[0].distance;}}
   if(!best)return;
   // Do not select a character through a foreground artwork.

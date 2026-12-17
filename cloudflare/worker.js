@@ -30,6 +30,7 @@ import {SPACE_PAINT_ACTIONS,suspendSpacePaint,canSpacePaint} from '../src/shared
 import {initializeLargeReceipts,readActionReceipt,writeActionReceipt} from './large-action-receipts.js';
 import {initializeIphoneDiagnostic,iphoneDiagnosticApi} from './iphone-diagnostic.js';
 import {initializeIphoneCapture,iphoneCaptureApi} from './iphone-capture.js';
+import {ambientActors,ambientProfile,ambientSnapshot,attachAmbientProfiles,detachAmbientProfiles,prepareAmbientNpcs,stepAmbientNpcs} from './ambient-npcs.js';
 
 const MUSIC_CHUNK_BYTES=512*1024,MAX_GM_MUSIC_BYTES=7_500_000;
 const ROOM_ID='temple-main-v1',SESSION_MS=24*60*60*1000,SAVE_ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -335,7 +336,7 @@ export class TempleRoom extends DurableObject{
   connect(request,session,token){
     if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return json({error:'WebSocket required'},426);
     for(const ws of this.ctx.getWebSockets(session.id)){this.closed.add(ws);try{ws.close(1000,'Reconnected');}catch{}}
-    const [client,server]=Object.values(new WebSocketPair()),protocol=new URL(request.url).searchParams.get('patch'),compact=protocol==='2',patch=compact||protocol==='1';this.ctx.acceptWebSocket(server,[session.id]);server.serializeAttachment({sessionId:session.id,profileKey:session.profile_key,role:session.role,seat:session.seat,lastStateAt:0,patch,compact,surfaceDelta:new URL(request.url).searchParams.get('surfaceDelta')==='1',paintDelta:new URL(request.url).searchParams.get('paintDelta')==='1'});
+    const [client,server]=Object.values(new WebSocketPair()),protocol=new URL(request.url).searchParams.get('patch'),compact=protocol==='2',patch=compact||protocol==='1';this.ctx.acceptWebSocket(server,[session.id]);server.serializeAttachment({sessionId:session.id,profileKey:session.profile_key,role:session.role,seat:session.seat,lastStateAt:0,patch,compact,surfaceDelta:new URL(request.url).searchParams.get('surfaceDelta')==='1',paintDelta:new URL(request.url).searchParams.get('paintDelta')==='1',ambientSupport:new URL(request.url).searchParams.get('ambientNpcs')==='1'});this.ambientCheckAt=0;
     const view=worldView(this.readWorld(),session.profile_key);if(patch)this.worldBaselines.set(server,view);
     server.send(JSON.stringify({type:'welcome',data:{paintOwnershipV115:true,paintArchiveV118:true,self:this.self(session),players:this.roster(),world:view,compactCombat:compact,combatSocketActions:compact,fastActionsV087:compact,fastCastV089:compact,contactFastV093:compact}}));this.broadcastRoster();this.armAlarm();
     return new Response(null,{status:101,webSocket:client});
@@ -380,6 +381,10 @@ export class TempleRoom extends DurableObject{
   async webSocketMessage(ws,message){
     const meta=ws.deserializeAttachment();if(!meta||this.closed.has(ws))return;const session=this.session(meta.sessionId);if(!session){this.closed.add(ws);ws.close(4001,'Session expired');return;}
     let event;const raw=String(message);if(raw.length>320000)return;try{event=JSON.parse(raw);}catch{return;}
+    if(event?.type==='ambient-ready'){
+     if(meta.ambientSupport&&!meta.ambientReadyAt){meta.ambientReadyAt=Date.now()+3000;ws.serializeAttachment(meta);this.ambientCheckAt=0;await this.armAlarm();}
+     return;
+    }
     if(event?.type==='combat-action'){
      // Only the negotiated, authenticated fighter socket can submit attacks.
      // All existing action validation, receipts and persistence are shared.
@@ -418,6 +423,7 @@ export class TempleRoom extends DurableObject{
   webSocketError(ws){this.releaseClosedSocket(ws);try{ws.close(1011,'Socket error');}catch{}this.broadcastRoster();}
 
   releaseClosedSocket(ws){
+    this.ambientCheckAt=0;
     const meta=ws.deserializeAttachment();this.closed.add(ws);if(!meta?.sessionId)return;
     const replacement=this.ctx.getWebSockets(meta.sessionId).some(other=>other!==ws&&other.readyState===1&&!this.closed.has(other));
     if(!replacement)this.sql.exec('UPDATE sessions SET expires=MIN(expires,?) WHERE id=?',Date.now()+45_000,meta.sessionId);
@@ -440,6 +446,10 @@ export class TempleRoom extends DurableObject{
      if(!state?.position&&!spectatorWrite&&!noPoseAction)return json({error:'Connect and enter the Temple first'},409);
      const artworkSave=body.action==='set-artwork-layout',compactArtworkSave=artworkSave&&body.artworkSaveV293===true;
      const paintMutation=['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface'].includes(body.action),deltaMutation=artworkSave||paintMutation||isRealtimeAction(body.action),world=deltaMutation?this.combatWorld():this.world(),actor={key:session.profile_key,name:session.name,color:session.color,role:session.role,admin:!!world.profiles[session.profile_key]?.admin,position:spectatorWrite||!state?.position?[0,0,0]:state.position},actors=this.actors();
+     // Synthetic actors are visible only to combat/build rules, never to account/GM/shop APIs.
+     const ambientCombat=body.action==='attack'&&world.ambientNpcs&&this.ambientInterest(receivedAt);
+     if(ambientCombat){attachAmbientProfiles(world);actors.push(...ambientActors(world));}
+     else if(body.action==='build'&&world.ambientNpcs&&this.ambientInterest(receivedAt))actors.push(...ambientActors(world));
      // The delta cache shares frozen gallery data. Copy only the containers
      // and selected record/history that setArtworkLayout can mutate.
      if(artworkSave){
@@ -473,6 +483,7 @@ export class TempleRoom extends DurableObject{
     // Account only for actual server elapsed time during action processing;
     // do not trust client clocks or jump a projectile to its final target.
     if(result.attackEvent)advanceCombatContacts(world,actors,Math.max(receivedAt,Date.now()));
+    if(ambientCombat)detachAmbientProfiles(world);
     const contactVisuals=world.pendingArtworkVisualEvents?.splice(0)||[];
     // Handle explicit or login-time revivals during an HTTP action too.
     const newProfile=world.profiles[session.profile_key];
@@ -755,7 +766,7 @@ export class TempleRoom extends DurableObject{
    if(!events.length)return;
    const keys=new Set(events.map(e=>e.target)),vitals=[];
    for(const key of keys){
-    const p=world.profiles?.[key];
+    const p=world.profiles?.[key]||ambientProfile(world,key);
     const target=p||[world.monster,...(world.monsters||[])].find(m=>m?.id===key);
     if(target)vitals.push({key,hp:target.hp,maxHp:target.maxHp,player:!!p,...(p?{shield:p.shield,hitReaction:p.hitReaction,...(events.some(e=>e.target===key&&e.kind==='art-explosion')?{deadUntil:p.deadUntil||0}:{})}: {})});
    }
@@ -776,24 +787,47 @@ export class TempleRoom extends DurableObject{
    const delay=Math.max(8,50-(Date.now()-this.lastTick));
    this.combatTimer=setTimeout(()=>{this.combatTimer=null;void this.tick(true).catch(error=>console.error('Combat tick failed',error)).finally(()=>this.scheduleCombatTick());},delay);
   }
+  ambientInterest(now){
+   if(now>=(this.ambientCheckAt||0)){
+    this.ambientCheckAt=now+500;
+    const live=this.sockets().map(ws=>({ws,meta:ws.deserializeAttachment()}));
+    this.ambientReadySockets=live.filter(x=>x.meta?.ambientSupport&&x.meta.ambientReadyAt&&x.meta.ambientReadyAt<=now).map(x=>x.ws);
+    // Older clients must not be hit by an actor they cannot see.
+    this.ambientAllowed=this.ambientReadySockets.length>0&&!live.some(x=>x.meta?.role==='fighter'&&!x.meta.ambientSupport);
+   }
+   return this.ambientAllowed===true;
+  }
+  broadcastAmbientNpcs(world,now){
+   if(!world.ambientNpcs&&!this.ambientSent)return;
+   if(now-(this.lastAmbientAt||0)<750&&world.ambientNpcs)return;
+   this.lastAmbientAt=now;this.ambientSent=!!world.ambientNpcs;
+   const packet=JSON.stringify({type:'ambient-npcs',data:ambientSnapshot(world)});
+   for(const ws of this.ambientReadySockets||[])if(ws.readyState===1&&!this.closed.has(ws))try{ws.send(packet);}catch{this.closed.add(ws);}
+  }
   async tick(fromState=false){
    const now=Date.now(),current=this.readWorld(),movingEffects=(current.persistentAttacks||[]).length>0||(current.pendingArtworkFlights||[]).length>0||Object.keys(current.prismLocks||{}).length>0||Object.keys(current.tidalLocks||{}).length>0||Object.values(current.profiles||{}).some(p=>p.tidalChannelStats||p.channelWeapon)||(current.monster?.tidePush!=null)||(current.monsters||[]).some(m=>m.tidePush);
    if(fromState&&now-this.lastTick<(movingEffects?50:500))return;
    const world=this.combatWorld();
    const previousDamageSequence=world.damageSequence||0;
    this.lastTick=now;
-   const actors=this.actors();
+   const realActors=this.actors();
+   const ambientChanged=prepareAmbientNpcs(world,this.ambientInterest(now),now,realActors);
+   attachAmbientProfiles(world);
+   const actors=world.ambientNpcs?realActors.concat(ambientActors(world)):realActors;
    setCombatTeams(world,teamMembershipMap(this));
-   const previousRespawns=new Map(actors.map(actor=>[actor.key,world.profiles[actor.key]?.lastRespawnAt||0]));
+   const previousRespawns=new Map(realActors.map(actor=>[actor.key,world.profiles[actor.key]?.lastRespawnAt||0]));
    const previousCollectSaleId=current.lastCollectorSale?.id;
-   if(tickWorld(world,{now:Date.now(),activeFighters:actors.filter(a=>a.role==='fighter').length,actors,alreadyMigrated:true,collectorCommentCount:id=>artworkCreditCount(this.sql,id)})){
+   const ambientStep=stepAmbientNpcs(world,actors,now);
+   const worldChanged=tickWorld(world,{now:Date.now(),activeFighters:realActors.length,actors,alreadyMigrated:true,collectorCommentCount:id=>artworkCreditCount(this.sql,id)});
+   detachAmbientProfiles(world);
+   if(worldChanged||ambientChanged||ambientStep.changed){
     // Artwork impacts are created by the authoritative time-stepped flight,
     // never by the initial throw action. Deliver shakes/collapse only now.
     const artworkVisualEvents=world.pendingArtworkVisualEvents?.splice(0)||[];
     // Do not leave remote replicas or the authoritative actor at the old
     // death location. Move every newly revived fighter into the WRITE hub.
     let respawned=false;
-    for(const actor of actors){
+    for(const actor of realActors){
      const profile=world.profiles[actor.key];
      if(actor.role!=='fighter'||!profile?.lastRespawnAt||
         profile.lastRespawnAt<=(previousRespawns.get(actor.key)||0))continue;
@@ -810,6 +844,8 @@ export class TempleRoom extends DurableObject{
     this.ctx.storage.transactionSync(()=>{this.saveCombat(world,encoded,rows);if(collectSales.length)persistCollectSales(this.sql,world,collectSales);});
     this.installCombat(world,encoded,rows);
     this.broadcastNewDamage(world,previousDamageSequence);
+    for(const event of ambientStep.attacks)this.broadcast('attack',event);
+    this.broadcastAmbientNpcs(world,now);
     // Building impacts are authoritative contact events, not scene updates.
     // Send the complete batch before any large world/roster serialization.
     this.broadcastStructureEvents(artworkVisualEvents.filter(v=>v?.kind==='structure-hit').map(v=>v.event),artworkVisualEvents.filter(v=>v?.kind==='structure-destroyed').map(v=>v.event),world);
@@ -820,7 +856,8 @@ export class TempleRoom extends DurableObject{
     // Keep the authoritative simulation at its independent contact cadence, but
     // send coalesced 180ms snapshots (no damage or detail is discarded).
     // Respawn state is always delivered immediately through the state stream.
-    if(respawned||now-(this.lastCombatWorldAt||0)>=180){
+    if(world.revision===current.revision){/* NPC movement has its own compact packet. */}
+    else if(respawned||now-(this.lastCombatWorldAt||0)>=180){
      this.lastCombatWorldAt=now;
      this.broadcastWorld(world);
     }else this.scheduleCombatWorld(Math.max(8,180-(now-(this.lastCombatWorldAt||0))));
