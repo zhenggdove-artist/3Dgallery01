@@ -58,8 +58,13 @@ export function bindEntrySettings(ui,network){
   const setBusy=v=>{busy=v;for(const el of form.querySelectorAll('button,input,textarea,select'))if(!el.closest('.entry-login-sample'))el.disabled=v;};
   const previewGuide=()=>renderGalleryGuideText(form.querySelector('[data-guide-format-preview]'),draft,f.formatLanguage.value==='guideEn'?'en':'zh');
   const read=()=>{for(const key of ['guide','guideEn']){if(draft[key]!==f[key].value){draft.guideFormats[key]=adjustGuideFormats(draft.guideFormats[key],draft[key],f[key].value);draft[key]=f[key].value;}}draft.loadingOpacity=+f.loadingOpacity.value;draft.loginOpacity=+f.loginOpacity.value;};
-  for(const key of ['guide','guideEn'])f[key].addEventListener('focus',()=>{f.formatLanguage.value=key;previewGuide();});
-  const formatSelection=clear=>{if(busy)return;read();const key=f.formatLanguage.value,input=f[key],start=input.selectionStart,end=input.selectionEnd;if(start===end){status.textContent='請先反白要設定格式的文字';return;}draft.guideFormats[key]=replaceGuideFormat(draft.guideFormats[key],start,end,clear?null:{color:f.useColor.checked?f.formatColor.value:null,background:f.useBackground.checked?f.formatBackground.value:null,bold:f.formatBold.checked,italic:f.formatItalic.checked},draft[key].length);previewGuide();status.textContent='文字格式已更新，請儲存全服設定';};
+  const selections={};for(const key of ['guide','guideEn']){
+   const remember=()=>{const input=f[key];if(input.selectionEnd>input.selectionStart)selections[key]=[input.selectionStart,input.selectionEnd];else if(document.activeElement===input)delete selections[key];};
+   for(const event of ['select','keyup','pointerup','blur'])f[key].addEventListener(event,remember);
+   f[key].addEventListener('focus',()=>{f.formatLanguage.value=key;previewGuide();});
+   f[key].addEventListener('input',()=>delete selections[key]);
+  }
+  const formatSelection=clear=>{if(busy)return;read();const key=f.formatLanguage.value,input=f[key],[start,end]=input.selectionEnd>input.selectionStart?[input.selectionStart,input.selectionEnd]:selections[key]||[0,0];if(start===end){status.textContent='請先反白要設定格式的文字';return;}draft.guideFormats[key]=replaceGuideFormat(draft.guideFormats[key],start,end,clear?null:{color:f.useColor.checked?f.formatColor.value:null,background:f.useBackground.checked?f.formatBackground.value:null,bold:f.formatBold.checked,italic:f.formatItalic.checked},draft[key].length);previewGuide();status.textContent='文字格式已更新，請儲存全服設定';};
   form.querySelector('[data-apply-guide-format]').onclick=()=>formatSelection(false);
   form.querySelector('[data-clear-guide-format]').onclick=()=>formatSelection(true);
   f.formatLanguage.onchange=previewGuide;

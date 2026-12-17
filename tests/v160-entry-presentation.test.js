@@ -19,7 +19,7 @@ test('image magic is checked and unauthorized writes are rejected before reading
 });
 test('public entry metadata loads before main without blocking it; shared perimeter and safe guide rendering',()=>{
  const h=read('index.html'),ui=read('src/ui.js'),entry=read('src/entry-presentation.js'),worker=read('cloudflare/worker.js');
- assert.ok(h.includes('"src/shared/entry-settings.js"'));assert.match(h,/startEntryPresentation/);assert.match(entry,/mountWantedFrame\(card,zalgo\)/);assert.match(entry,/stopWantedFrame\(card\)/);assert.match(ui,/p\.textContent=galleryGuideCopy/);assert.ok(worker.indexOf("path==='/api/entry-settings'")<worker.indexOf('const token=this.token(request,url),session=this.session(token)'));
+ assert.ok(h.includes('"src/shared/entry-settings.js"'));assert.match(h,/startEntryPresentation/);assert.match(entry,/mountWantedFrame\(card,zalgo\)/);assert.match(entry,/stopWantedFrame\(card\)/);assert.match(ui,/renderGalleryGuideText\(p,this\.world\?\.entrySettings,this\.galleryGuideLanguage\)/);assert.match(entry,/span\.textContent=copy\.slice/);assert.match(entry,/document\.createTextNode\(copy\.slice/);assert.ok(worker.indexOf("path==='/api/entry-settings'")<worker.indexOf('const token=this.token(request,url),session=this.session(token)'));
 });
 
 test('loading and login share device-specific image variables without changing opacity or fallback',()=>{
@@ -40,6 +40,6 @@ test('bilingual guide migration preserves existing Chinese and old-client writes
 });
 test('guide language toggle is scoped and safe; GM edits both text fields independently',()=>{
  const ui=read('src/ui.js'),entry=read('src/entry-presentation.js'),css=read('fidelity-ui.css');
- assert.match(ui,/button\.textContent='中 \/ EN'/);assert.match(ui,/this\.galleryGuideLanguage=this\.galleryGuideLanguage==='en'\?'zh':'en'/);assert.match(ui,/p\.textContent=galleryGuideCopy\(this\.world\?\.entrySettings,this\.galleryGuideLanguage\)/);
+ assert.match(ui,/button\.textContent='中 \/ EN'/);assert.match(ui,/this\.galleryGuideLanguage=this\.galleryGuideLanguage==='en'\?'zh':'en'/);assert.match(ui,/renderGalleryGuideText\(p,this\.world\?\.entrySettings,this\.galleryGuideLanguage\)/);
  assert.match(entry,/language==='en'\?settings\.guideEn/);assert.match(entry,/textarea name="guide" lang="zh-Hant"/);assert.match(entry,/textarea name="guideEn" lang="en"/);assert.match(entry,/guide:draft\.guide,guideEn:draft\.guideEn/);assert.match(css,/#panel\.gallery-guide-floating button\.gallery-guide-language/);
 });

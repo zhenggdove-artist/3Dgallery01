@@ -32,13 +32,13 @@ export class ControlLayout{
   if(this.ui.self?.role!=='fighter'||this.ui.photoMode){this.ui.toast('Enter as a fighter to edit controls');return;}
   this.ui.closePanel();
   const overlay=document.createElement('section');overlay.id='gm-control-layout-editor';
-  overlay.innerHTML='<div class="control-layout-tools"><strong>全服操作介面配置</strong><div><button type="button" data-layout-device="mobile">手機</button><button type="button" data-layout-device="tablet">平板</button><button type="button" data-layout-device="desktop">電腦</button></div><small>實際遊戲預覽 · 四角等比、四邊單軸縮放</small><div>'+CONTROL_KEYS.map(k=>'<button type="button" data-layout-select="'+k+'">'+LABELS[k]+'</button>').join('')+'</div><div><button type="button" data-layout-save>儲存此裝置</button><button type="button" data-layout-reset>還原此裝置</button><button type="button" data-layout-cancel>關閉</button></div><small role="status" data-layout-status></small></div>';
+  overlay.innerHTML='<div class="control-layout-tools"><strong>全服操作介面配置</strong><div><button type="button" data-layout-device="mobile">手機</button><button type="button" data-layout-device="tablet">平板</button><button type="button" data-layout-device="desktop">電腦</button></div><small>實際遊戲預覽 · 四角等比、四邊單軸縮放</small><div>'+CONTROL_KEYS.map(k=>'<button type="button" data-layout-select="'+k+'">'+LABELS[k]+'</button>').join('')+'</div><div><button type="button" data-layout-save>儲存此裝置</button><button type="button" data-layout-reset>還原此裝置</button><button type="button" data-layout-tools-position>工具列移上／下</button><button type="button" data-layout-cancel>關閉</button></div><small role="status" data-layout-status></small></div>';
   const boxes=new Map();
   for(const key of CONTROL_KEYS){const box=document.createElement('div');box.className='control-layout-box';box.dataset.control=key;box.innerHTML='<span>'+LABELS[key]+'</span>'+(ICON_SLOTS[key]?'':edges.map(h=>'<i data-edge="'+h+'" aria-hidden="true"></i>').join(''));overlay.append(box);boxes.set(key,box);}
   document.body.append(overlay);
   const drafts=Object.fromEntries(CONTROL_DEVICES.map(k=>[k,structuredClone(controlsForDevice(this.config,k))]));
   let device=controlDevice(),drag=null,busy=false,selected='attack';
-  const status=overlay.querySelector('[data-layout-status]');
+  const status=overlay.querySelector('[data-layout-status]'),tools=overlay.querySelector('.control-layout-tools');let toolsBottom=false;const placeTools=bottom=>{toolsBottom=bottom;tools.style.top=bottom?'auto':'8px';tools.style.bottom=bottom?'8px':'auto';};
   const dimensions=()=>({w:viewWidth(),h:viewHeight()});
   const rectFor=key=>{const {w,h}=dimensions();if(drafts[device][key])return pixelsFor(key,drafts[device][key],w,h);const r=previewLocalRect(el(key)?.getBoundingClientRect());if(ICON_SLOTS[key]&&(!r?.width||!r?.height)){const cluster=previewLocalRect(document.getElementById('map-cluster').getBoundingClientRect()),[top,size]=ICON_SLOTS[key];return {x:cluster.left-size-(size===26?7:5),y:cluster.top+top,w:size,h:size};}return {x:r?.left||0,y:r?.top||0,w:r?.width||30,h:r?.height||30};};
   const render=()=>{if(!gmPreviewDevice())return;for(const [key,box] of boxes){const r=rectFor(key);Object.assign(box.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',zIndex:key===selected?'2':'1'});}for(const b of overlay.querySelectorAll('[data-layout-device]'))b.setAttribute('aria-pressed',String(b.dataset.layoutDevice===device));};
@@ -60,7 +60,8 @@ export class ControlLayout{
   overlay.addEventListener('click',e=>{
    const b=e.target.closest('button');if(!b||busy)return;
    if(b.dataset.layoutDevice){try{switchTo(b.dataset.layoutDevice);status.textContent='';}catch(error){status.textContent=error.message;}return;}
-   if(b.dataset.layoutSelect){selected=b.dataset.layoutSelect;render();return;}
+   if(b.dataset.layoutSelect){selected=b.dataset.layoutSelect;placeTools(!!ICON_SLOTS[selected]);render();return;}
+   if(b.hasAttribute('data-layout-tools-position')){placeTools(!toolsBottom);return;}
    if(b.hasAttribute('data-layout-cancel')){stop();return;}
    if(b.hasAttribute('data-layout-reset')){drafts[device]={};this.apply();render();return;}
    if(!b.hasAttribute('data-layout-save'))return;
