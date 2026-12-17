@@ -9,6 +9,6 @@ test('vortex travels twice as fast and swept contact retains the intermediate ta
 test('chat storage key is stable and only explicit drags persist position',()=>{
  const src=readFileSync(new URL('../src/chat-layout.js',import.meta.url),'utf8');
  assert.match(src,/STORAGE_KEY='temple-chat-position-v3'/);
- assert.match(src,/if\(!manualPosition\)return;try/);
+ assert.match(src,/if\(!manualPosition\|\|keyboardSession\)return;try/);
  assert.match(src,/window\.visualViewport\?\.addEventListener\('resize'/);
 });
