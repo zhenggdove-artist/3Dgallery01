@@ -6,6 +6,7 @@ const edges=['nw','n','ne','e','se','s','sw','w'];
 const props=['left','top','right','bottom','width','height','min-width','min-height','max-width','max-height','transform','--control-slot-w','--control-slot-h'];
 const el=k=>document.querySelector(SELECTORS[k]);
 const ICON_SLOTS={guide:[0,30],photo:[36,30],graphics:[72,30],mail:[108,30],wingGift:[144,26],artistGift:[180,26]};
+const NOTICE_SLOTS=['mail','wingGift','artistGift'];
 const pixelsFor=(k,r,w,h)=>{if(!ICON_SLOTS[k])return controlPixels(r,w,h);const size=ICON_SLOTS[k][1];return {x:r.x*Math.max(0,w-size),y:r.y*Math.max(0,h-size),w:size,h:size};};
 export class ControlLayout{
  constructor(ui){this.ui=ui;this.config=null;this.revision=-1;this.editor=null;this.frame=0;this.applied=null;
@@ -18,8 +19,18 @@ export class ControlLayout{
   const device=controlDevice();document.getElementById('hud').dataset.controlDevice=device;
   const draft=this.editor&&gmPreviewDevice()?this.editor.drafts[device]:controlsForDevice(this.config,device);
   if(!draft)return;
+  const cluster=document.getElementById('map-cluster');
+  const editing=!!(this.editor&&gmPreviewDevice());
+  if(cluster)cluster.toggleAttribute('data-notice-layout-editing',editing);
   const signature=JSON.stringify([device,width,height,draft]);if(signature===this.applied)return;this.applied=signature;
-  for(const k of CONTROL_KEYS){const node=el(k);if(!node)continue;const rect=draft[k];
+  // These three coordinates are ordered notification slots, not pinned icons.
+  // CSS fills the first visible slot; the editor always displays the original slots.
+  if(cluster)for(const k of NOTICE_SLOTS){const rect=draft[k],prefix='--notice-'+k+'-';
+   const r=rect?pixelsFor(k,rect,width,height):null;
+   const values=r?{position:'fixed',top:r.y+'px',left:r.x+'px',right:'auto'}:{};
+   for(const p of ['position','top','left','right']){const name=prefix+p;if(r)cluster.style.setProperty(name,values[p]);else cluster.style.removeProperty(name);}
+  }
+  for(const k of CONTROL_KEYS){if(NOTICE_SLOTS.includes(k))continue;const node=el(k);if(!node)continue;const rect=draft[k];
    if(!rect){if(node.dataset.gmControlLayout){delete node.dataset.gmControlLayout;for(const p of props)node.style.removeProperty(p);if(ICON_SLOTS[k])node.style.removeProperty('position');}continue;}
    const r=pixelsFor(k,rect,width,height);node.dataset.gmControlLayout=k;if(ICON_SLOTS[k])node.style.setProperty('position','fixed','important');
    for(const [p,v] of Object.entries({left:r.x+'px',top:r.y+'px',right:'auto',bottom:'auto',width:r.w+'px',height:r.h+'px','min-width':'0','min-height':'0','max-width':'none','max-height':'none',transform:'none'}))if(node.style.getPropertyValue(p)!==v||node.style.getPropertyPriority(p)!=='important')node.style.setProperty(p,v,'important');
@@ -32,7 +43,7 @@ export class ControlLayout{
   if(this.ui.self?.role!=='fighter'||this.ui.photoMode){this.ui.toast('Enter as a fighter to edit controls');return;}
   this.ui.closePanel();
   const overlay=document.createElement('section');overlay.id='gm-control-layout-editor';
-  overlay.innerHTML='<div class="control-layout-tools"><strong>全服操作介面配置</strong><div><button type="button" data-layout-device="mobile">手機</button><button type="button" data-layout-device="tablet">平板</button><button type="button" data-layout-device="desktop">電腦</button></div><small>實際遊戲預覽 · 四角等比、四邊單軸縮放</small><div>'+CONTROL_KEYS.map(k=>'<button type="button" data-layout-select="'+k+'">'+LABELS[k]+'</button>').join('')+'</div><div><button type="button" data-layout-save>儲存此裝置</button><button type="button" data-layout-reset>還原此裝置</button><button type="button" data-layout-tools-position>工具列移上／下</button><button type="button" data-layout-cancel>關閉</button></div><small role="status" data-layout-status></small></div>';
+  overlay.innerHTML='<div class="control-layout-tools"><strong>全服操作介面配置</strong><div><button type="button" data-layout-device="mobile">手機</button><button type="button" data-layout-device="tablet">平板</button><button type="button" data-layout-device="desktop">電腦</button></div><small>實際遊戲預覽 · 四角等比、四邊單軸縮放 · 通知依郵件、紅盒、金盒槽位自動遞補</small><div>'+CONTROL_KEYS.map(k=>'<button type="button" data-layout-select="'+k+'">'+LABELS[k]+'</button>').join('')+'</div><div><button type="button" data-layout-save>儲存此裝置</button><button type="button" data-layout-reset>還原此裝置</button><button type="button" data-layout-tools-position>工具列移上／下</button><button type="button" data-layout-cancel>關閉</button></div><small role="status" data-layout-status></small></div>';
   const boxes=new Map();
   for(const key of CONTROL_KEYS){const box=document.createElement('div');box.className='control-layout-box';box.dataset.control=key;box.innerHTML='<span>'+LABELS[key]+'</span>'+(ICON_SLOTS[key]?'':edges.map(h=>'<i data-edge="'+h+'" aria-hidden="true"></i>').join(''));overlay.append(box);boxes.set(key,box);}
   document.body.append(overlay);

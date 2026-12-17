@@ -129,7 +129,8 @@ try {
  await page.evaluate(()=>{const ui=templeTest.ui;window.layoutOriginalSelf=ui.self;ui.setSelf({...ui.self,profile:{...ui.self.profile,admin:true}});ui.controlLayout.edit();});
  const layout=page.locator('#gm-control-layout-editor'),box=layout.locator('[data-control=attack]');
  await layout.waitFor({state:'visible'});
- assert.equal(await layout.locator('.control-layout-box').count(),4);
+ assert.deepEqual((await layout.locator('.control-layout-box').evaluateAll(nodes=>nodes.map(n=>n.dataset.control))).sort(),['artistGift','attack','graphics','guide','jump','mail','photo','quickbar','stick','wingGift'].sort());
+ for(const key of ['guide','photo','graphics','mail','wingGift','artistGift'])assert.equal(await layout.locator('[data-control='+key+'] [data-edge]').count(),0,'notification and HUD icons must remain move-only');
  assert.equal(await layout.locator('[data-edge]').count(),32);
  const mobileView=await page.evaluate(async()=>{const p=await import('/src/gm-mobile-preview.js');return [p.gmPreviewDevice(),p.viewWidth(),p.viewHeight()];});assert.deepEqual(mobileView,['mobile',375,628]);
  const originalRect=await box.boundingBox();
