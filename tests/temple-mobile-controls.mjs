@@ -88,8 +88,10 @@ try {
  await page.locator('#photo-button').tap();
  await page.waitForFunction(()=>templeTest.ui.photoMode&&document.body.classList.contains('photo-mode'));
  assert.equal(await page.locator('#gm-title').isVisible(),true);
- for(const id of ['photo-button','gallery-guide','minimap','dock','chat-hud','vitals'])assert.equal(await page.locator('#'+id).isVisible(),false,id);
- const stick=page.locator('#mobile-stick'),notice=page.locator('#photo-notice');
+ for(const id of ['photo-button','gallery-guide','minimap','chat-hud','vitals'])assert.equal(await page.locator('#'+id).isVisible(),false,id);
+ const stick=page.locator('#mobile-stick'),notice=page.locator('#photo-notice'),photoJump=page.locator('#dock [data-action=jump]');
+ assert.equal(await photoJump.isVisible(),true);
+ assert.ok(await page.locator('#dock > :not([data-action=jump])').evaluateAll(nodes=>nodes.every(n=>getComputedStyle(n).display==='none')));
  assert.equal(await stick.isVisible(),true);assert.equal(await stick.evaluate(n=>getComputedStyle(n).opacity),'0.5');assert.equal(await notice.isVisible(),true);
  await page.waitForFunction(()=>getComputedStyle(document.getElementById('mobile-stick')).opacity==='0');
  assert.equal(await notice.isVisible(),true,'notice persists after joystick idle timeout');
@@ -104,6 +106,12 @@ try {
  await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
  await page.waitForFunction(()=>templeTest.controller().move.length()===0);
  await page.waitForFunction(()=>getComputedStyle(document.getElementById('mobile-stick')).opacity==='0');
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#dock [data-action=jump]')).opacity==='0'&&templeTest.controller().grounded);
+ const jumpBox=await photoJump.boundingBox();
+ await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:jumpBox.x+jumpBox.width/2,y:jumpBox.y+jumpBox.height/2,id:7}]});
+ await page.waitForFunction(()=>!templeTest.controller().grounded&&getComputedStyle(document.querySelector('#dock [data-action=jump]')).opacity==='0.5');
+ await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('#dock [data-action=jump]')).opacity==='0');
  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:165,y:420,id:1}]});
  await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:225,y:440,id:1}]});
  await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
