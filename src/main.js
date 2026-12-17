@@ -158,7 +158,7 @@ function showPlayerSpeech(message){
  const key=String(message?.profileKey||''),root=roots.get(key);if(!key||!root||!message?.text)return;
  let entry=speechBubbles.get(key);
  if(!entry){const element=document.createElement('div');element.className='player-chat-bubble';speechLayer.append(element);entry={element,expires:0};speechBubbles.set(key,entry);}
- entry.element.textContent=String(message.text);entry.expires=performance.now()+3000;
+ entry.element.textContent=String(message.text);entry.expires=performance.now()+6000;
 }
 function updatePlayerSpeech(now=performance.now()){
  for(const [key,entry] of speechBubbles){

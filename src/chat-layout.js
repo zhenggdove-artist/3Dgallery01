@@ -6,6 +6,7 @@ import {viewWidth,viewHeight,viewVisualViewport,gmMobilePreviewActive,gmPreviewD
 export function bindChatLayout(){
  const panel=document.getElementById('chat-hud');
  const handle=document.getElementById('chat-resize');
+ const log=document.getElementById('chat-messages');
  const toggle=document.getElementById('chat-toggle');
  if(!panel||!handle||!toggle)return;
  const mobile=matchMedia('(pointer:coarse)').matches;
@@ -110,7 +111,11 @@ export function bindChatLayout(){
   toggle.setAttribute('aria-label',size==='min'?'Expand chat; hold to move':
    size==='medium'?'Minimize chat; drag to move':'Show two chat lines; hold to move');
   toggle.title=size==='min'?'Open full chat; drag to move':size==='max'?'Show two lines; hold to move':'Minimize chat; drag to move';
-  refreshUnread();requestAnimationFrame(fitSafely);
+  refreshUnread();
+  // A smaller viewport otherwise retains the old scrollTop, hiding the newest line.
+  // Read/write once after the size classes change; leave normal manual scrolling alone.
+  if(size==='medium'&&log)log.scrollTop=log.scrollHeight;
+  requestAnimationFrame(fitSafely);
  }
  setSize('medium');
  const cycleSize=()=>setSize(sizes[(sizes.indexOf(size)+1)%sizes.length]);
