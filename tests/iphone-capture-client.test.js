@@ -22,3 +22,16 @@ test('startup is journaled synchronously, failed transport survives reload, ackn
  await settle();b.tick();await settle();b.tick();await settle();assert.ok(sent.some(x=>x.run===old.run));assert.equal(storage.has(pending[0][0]),false);
  const encrypted=sent.find(x=>x.run===old.run),aes=await webcrypto.subtle.importKey('raw',Buffer.from(key,'hex'),'AES-GCM',false,['decrypt']);const bytes=await webcrypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(encrypted.iv,'base64'),additionalData:new TextEncoder().encode(channel+':'+encrypted.run+':'+encrypted.first+':'+encrypted.last)},aes,Buffer.from(encrypted.data,'base64'));const payload=JSON.parse(Buffer.from(bytes).toString());assert.deepEqual(payload.events.map(e=>e[1][1]),['html-config-ready','renderer-start']);
 });
+
+test('one synchronous heartbeat persists all probe events in two storage writes',()=>{
+ let writes=0;
+ const storage=new class extends Map {set(k,v){writes++;return super.set(k,v);}};
+ const a=start(storage,async()=>{throw Error('offline');});
+ const diag=a.window.templeIphoneDiag;
+ diag.setProbe(()=>{for(let i=0;i<20;i++)diag.mark('geometry-category',i);return [42];});
+ writes=0;a.tick();
+ const events=JSON.parse([...storage].find(([k])=>k.startsWith('temple-capture-pending-v1:'))[1]).events;
+ assert.equal(events.filter(([,e])=>e[1]==='geometry-category').length,20);
+ assert.equal(events.at(-1)[1][1],'capture-heartbeat');
+ assert.equal(writes,2);
+});
