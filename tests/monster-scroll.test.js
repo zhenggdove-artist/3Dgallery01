@@ -47,6 +47,8 @@ test('iPad entry releases input with the warm frame pending and still bounds GPU
  const run=Function('gpuFrames','vhs','arena','renderer',`const camera={},scene={},appleTouch=true,iphoneDiag=null,residencyView=()=>({}),lowPeakGalleryEntry=()=>true;
  ${warm}
  return warmPlayableScene();`);
- await run(gpu,{warm:async()=>{}},{prepareCoinVisibility(){}},{domElement:{}});
+ const fence=await run(gpu,{warm:async()=>{}},{prepareCoinVisibility(){}},{domElement:{}});
+ assert.equal(fence,gpu.pending[0]);
+ assert.ok(code.includes('if(entryWarmFence&&!gpuFrames.pending.includes(entryWarmFence))startEntryGallery()'));
  assert.equal(gpu.pending.length,1);assert.ok(gpu.canSubmit());gpu.submitted();assert.equal(gpu.canSubmit(),false);
 });

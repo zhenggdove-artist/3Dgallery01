@@ -1090,12 +1090,12 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      <header class="wing-shop-hero">
       <svg aria-hidden="true" width="64" height="48" viewBox="0 0 64 48"><path d="M31 36C11 35 4 20 4 7c12 1 22 9 27 24m2 5C53 35 60 20 60 7c-12 1-22 9-27 24" fill="#e6dcff" stroke="#574279" stroke-width="2"/><path d="M12 19c9 2 15 7 19 16m21-16c-9 2-15 7-19 16M32 3v12m-6-6h12" fill="none" stroke="#8c6ab3" stroke-width="2"/></svg>
       <div><h3 data-design-title>Make your own wings.</h3>
-      <label>Reward <select data-design-reward ${busy?'disabled':''}><option value="wing">Wing canvas · 翅膀繪製</option><option value="monster" ${draft.reward==='monster'?'selected':''}>Monster scroll · 怪物繪製卷</option></select></label></div>
+      <label><select aria-label="Reward" data-design-reward ${busy?'disabled':''}><option value="wing">Wing canvas · 翅膀繪製</option><option value="monster" ${draft.reward==='monster'?'selected':''}>Monster scroll · 怪物繪製卷</option></select></label><p data-design-info>Support GGTEMPLE and unlock your own wing canvases.</p></div>
      </header>
      <section class="wing-payment-preview">
       <div class="wing-order-line"><span><span data-design-unit>Wing canvas</span> · NT$${amount} each</span><strong><label>Qty <select data-wing-order-quantity aria-label="Number of wing canvases" ${!flexible||busy?'disabled':''}>${Array.from({length:maxQuantity},(_,i)=>`<option value="${i+1}" ${quantity===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label></strong></div>
       <div class="wing-order-line"><label for="wing-extra-support">Custom total (optional)</label><input id="wing-extra-support" data-wing-order-amount type="number" inputmode="numeric" min="${quantity*amount}" max="${maxAmount}" step="1" placeholder="NT$${quantity*amount}" value="${escape(draft.extra)}" ${!flexible||busy?'disabled':''} style="width:8em;max-width:45%;min-height:32px"></div>
-      <small>Each design costs NT$30. Any extra amount is additional support.</small>
+      <small>Each canvas costs NT$30. Monster scrolls are NT$30 each. Any extra amount is additional support.</small>
       <div class="wing-order-line"><span data-wing-order-summary>${quantity} × Wing canvas</span><strong data-wing-order-total>NT$${quantity*amount}</strong></div>
       <button type="button" class="panel-button wing-support-pay" data-wing-checkout ${ready&&!busy?'':'disabled'}>${busy?'Opening checkout…':ready?stage?'Open test checkout':'Continue to ECPay ↗':status?'Checkout unavailable':'Checking availability…'}</button>
       <small class="wing-payment-hint" role="status">${busy?'Preparing your order.':ready?stage?'Test mode · no real charge.':'Payment takes place on ECPay.':status?'Online checkout is not available right now.':'Checking payment status.'}</small>
@@ -1116,6 +1116,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     draft.reward=this.content.querySelector('[data-design-reward]').value;
     const monster=draft.reward==='monster',unit=monster?'Monster scroll':'Wing canvas';
     this.content.querySelector('[data-design-title]').textContent=monster?'Draw your monster.':'Make your own wings.';
+    this.content.querySelector('[data-design-info]').textContent=monster?'背包 → 全部 → 怪物繪製卷。每卷可生成一次。':'Support GGTEMPLE and unlock your own wing canvases.';
     this.content.querySelector('[data-design-unit]').textContent=unit;
     this.content.querySelector('[data-wing-order-summary]').textContent=n+' × '+unit;
     this.content.querySelector('[data-wing-order-total]').textContent=valid?'NT$'+total.toLocaleString('en-US'):'Invalid amount';
