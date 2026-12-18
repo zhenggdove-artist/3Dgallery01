@@ -77,6 +77,10 @@ try{
  await input.blur();
  await page.waitForFunction(()=>!document.body.classList.contains('chat-typing'));
  assert.equal(await page.evaluate(()=>window.globalResizes),0,'blur dispatched a global resize at keyboard height');
+ assert.equal(await page.evaluate(async()=>{
+  window.dispatchEvent(new Event('resize'));
+  return (await import('/src/gm-mobile-preview.js')).viewHeight();
+ }),844,'late native resize must not shrink the drawing buffer');
  await page.evaluate(()=>{
   Object.defineProperty(window,'innerHeight',window.savedHeight);
   viewport(844);window.dispatchEvent(new Event('resize'));

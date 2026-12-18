@@ -60,6 +60,9 @@ export function bindChatLayout(){
   if(session.frame){
    const frame=session.frame;
    releaseFrame();
+   if(frame.width===innerWidth&&frame.height-innerHeight>80){
+    frame.recovering=true;setChatFrame(frame);
+   }
    const v=keyboardMetrics();
    restoredFrame=frame.width===innerWidth&&(frame.height-v.height>80||v.top>8)?frame:null;
    if(v.x||v.y||v.top)window.scrollTo(0,0);
@@ -80,7 +83,7 @@ export function bindChatLayout(){
    if(!keyboardSession){
     keyboardSession={base:keyboardMetrics(),focused:true,seen:false,notBefore:0,deadline:0,resetKey:''};
     if(nativeMobile()){
-     const frame=keyboardSession.frame={width:innerWidth,height:innerHeight};
+     const frame=keyboardSession.frame={width:innerWidth,height:viewHeight()};
      const b=keyboardSession.base;
      b.height=Math.max(frame.height,b.height);b.x=b.y=b.top=b.left=0;
      restoredFrame=null;
