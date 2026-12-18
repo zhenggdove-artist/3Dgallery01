@@ -84,6 +84,17 @@ export function migrateWorld(raw,now=Date.now()){
   if(!world.version)world.version=1;
   world.profiles??={};world.equipmentTuning??={};migrateSkillQuality(world);migrateStaffBalance(world);migrateEmberCadence(world);world.customWings??=[];migrateArtistMarket(world,now);registerCustomWings(world.customWings);
   world.environment??={skyBaseColor:'#101b36'};world.removedArtworkIds??=[];world.coins??={};world.artworks??={};world.artworkLayout??={};world.floatingPlatforms??=clone(layoutDefaults.floatingPlatforms||[]);world.customPedestals??=[];world.platformOverrides??={};world.removedPlatformIds??=[];world.persistentAttacks??=[];world.prismLocks??={};world.pendingArtworkFlights??=[];world.groundDrops??=[];world.structures??=[];world.cityDamage??={};world.wallPaint??={};world.wallPaintRevision??=0;world.plants??=[];
+  if(!world.ggOriginalShop){
+   const shops=world.structures.filter(s=>s.gmHouse&&s.house?.bookstore);
+   if(shops.length>1){
+    const first=shops.reduce((a,b)=>(b.createdAt??Infinity)<(a.createdAt??Infinity)?b:a);
+    const duplicates=new Set(shops.filter(s=>s!==first));
+    world.structures=world.structures.filter(s=>!duplicates.has(s));
+    for(const s of duplicates)if(world.wallPaint?.[s.id]){delete world.wallPaint[s.id];world.wallPaintRevision++;}
+    settleHomes(world);world.revision++;
+   }
+   world.ggOriginalShop=true;
+  }
   if(!world.ggBookstoreV2){
    world.ggBookstoreV2=true;
    let upgraded=false;
@@ -805,6 +816,7 @@ export function applyAction(world,actor,body,context={}){
    const existing=(world.structures||[]).find(s=>s.id===body.structureId&&s.gmHouse===true);
    if(body.action==='gm-delete-house'){if(!existing)return {error:'House not found'};world.structures.splice(world.structures.indexOf(existing),1);settleHomes(world);if(world.wallPaint?.[existing.id]){delete world.wallPaint[existing.id];world.wallPaintRevision=(world.wallPaintRevision||0)+1;}world.revision++;return {structureId:existing.id,notice:'房屋已刪除'};}
    const shop=body.action==='gm-create-house'?body.bookstore===true:existing?.house?.bookstore===true;
+   if(shop&&body.action==='gm-create-house'&&world.structures.some(s=>s.house?.bookstore))return {error:'gg bookstore already exists'};
    if(shop&&body.action==='gm-create-house'&&existing)return {error:'Invalid shop id'};
    const draft=validateGmHouse(shop?{...body,house:bookstoreSpec()}:body);if(!draft)return {error:'Invalid house dimensions or position'};
    if(body.action==='gm-update-house'&&!existing)return {error:'House not found'};
@@ -2104,7 +2116,10 @@ function damageCityLot(world,lot,part,damage,now,position=null){
 
 // Buildings are tested against their actual rotated volume, not a single
 // midpoint at a fixed height. The spatial index bounds all city queries.
-const destructibleStructure=s=>s.hp>0&&!s.house?.bookstore&&(s.owner!=='temple'||s.kind==='house');
+function shopContact(s,time){
+ return {id:id(),structureId:s.id,kind:s.kind,bookstore:true,position:[...s.position],hp:s.hp,maxHp:s.maxHp,damage:0,time};
+}
+const destructibleStructure=s=>s.hp>0&&(s.owner!=='temple'||s.kind==='house');
 const returningStructureWeapon=w=>w.id==='giraffe'||w.family==='wave';
 function structureBoxes(s){
  const plan=seededHouse(s)?stuffPlan(s.seed):s.gmHouse?s.house:null;
@@ -2235,7 +2250,7 @@ function persistentBuildingContacts(world,fx,now,contact,damage,interval=Infinit
  const amount=Math.max(1,Math.round(damage));let changed=false;
  for(const s of [...(world.structures||[])]){
   if(!destructibleStructure(s)||!due(s.id)||!(s.kind==='house'?housePoint(structureBoxes(s)):intersects(structureBoxes(s))))continue;
-  mark(s.id);s.maxHp??=s.kind==='house'?220:s.kind==='tree'?90:140;setStructureHealth(world,s,Math.max(0,s.hp-amount));
+  mark(s.id);if(s.house?.bookstore){queueBuildingHit(world,shopContact(s,now));changed=true;continue;}s.maxHp??=s.kind==='house'?220:s.kind==='tree'?90:140;setStructureHealth(world,s,Math.max(0,s.hp-amount));
   const hit={id:id(),structureId:s.id,kind:s.kind,position:[...s.position],hp:s.hp,maxHp:s.maxHp,damage:amount,time:now};
   queueBuildingHit(world,hit,s.hp===0?structureEvent(s,now,world):null);
   if(s.hp===0)retireStructure(world,s);changed=true;
@@ -2291,6 +2306,9 @@ function immediateStructureDamage(world,weapon,stats,area,origin,direction,charg
   }).filter(v=>v.inside).sort((a,b)=>a.along-b.along);
   for(const {v:source,along} of (returningGiraffe||waveVortex?[]:area&&['area','sector'].includes(area.mode)?candidates:candidates.slice(0,1))){
    const damage=tuningRatio===0?0:Math.round(Math.max(8,Math.round(structuralPower*.7))*(weapon.pattern==='scatter'?shotgunDistanceScale(offset+along,totalRange):1))*hitScale;if(damage<=0)continue;
+   if(source.house?.bookstore){
+    const event=shopContact(source,now);structureHit??=event;structureHits.push(event);continue;
+   }
    const structure=previewWritableStructure(world,source);
    structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;
    setStructureHealth(world,structure,Math.max(0,structure.hp-damage));
@@ -3156,6 +3174,7 @@ function tickPersistentAttacks(world,actors,now,rng){
       if(Math.hypot(point[0]-structure.position[0],point[2]-structure.position[2])>
         fx.radius+structureRadius(structure))continue;
       structureSeen.push(structure.id);
+      if(structure.house?.bookstore){queueBuildingHit(world,shopContact(structure,now));changed=true;continue;}
       structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;
       const damage=Math.max(8,Math.round(fx.damage*.5));
       setStructureHealth(world,structure,Math.max(0,structure.hp-damage));

@@ -44,7 +44,7 @@ import {samplePanBlastPosition} from './shared/pan-blast-flight.js';
 import {houseFloor,gmHouseBlocked,seededHouse,stuffPlan} from './shared/arena.js';
 import {spacePaintMoveFraction,spacePaintFloor} from './shared/space-paint-collision.js';
 import {stuffBatch,syncHomeTiers} from './stuff-house.js';
-import {originalBuildSizes,buildGeometry,buildMaterial,facadeMaterial,facadeBox,createGmHouseMesh,disposeGmHouseMesh,retireUnusedBuildTextures,buildTextureCount} from './build-style.js';
+import {animateBookBurst,originalBuildSizes,buildGeometry,buildMaterial,facadeMaterial,facadeBox,createGmHouseMesh,disposeGmHouseMesh,retireUnusedBuildTextures,buildTextureCount} from './build-style.js';
 import {inPlaceLocomotion} from './locomotion-clips.js';
 import {updateStructureInstanceBases,animateStructureInstanceHits} from './structure-instance-visuals.js';
 
@@ -283,6 +283,7 @@ export class TempleArena{
    if(this.seenStructureHits.size>128)this.seenStructureHits.delete(this.seenStructureHits.values().next().value);
    const now=performance.now();
    this.structureHitTimes.set(event.structureId,{start:now,until:now+550});
+   if(event.bookstore)return;
    // Every hit sheds small chips; a final sign hit throws colored sign fragments.
    const home=this.world?.structures?.find(s=>s.stuff&&s.kind==='house'&&s.id===event.structureId);
    let position=event.position;
@@ -304,6 +305,10 @@ export class TempleArena{
    for(const mesh of this.structureGroup.children){
     if(mesh.userData.gmHouseId){
      const hit=this.structureHitTimes.get(mesh.userData.gmHouseId),wasHit=mesh.userData.gmHouseFlashing;
+     if(mesh.bookstoreAsset){
+      if(hit||mesh.bookBurst?.visible)animateBookBurst(mesh,hit,now);
+      continue;
+     }
      if(hit||wasHit){const age=hit?Math.min(1,(now-hit.start)/550):1;for(const mat of mesh.userData.gmHouseMaterials||[]){if(mat.userData.damageColor)mat.color.copy(mat.userData.damageColor).lerp(new THREE.Color('#ff253d'),(1-age)*.75);}mesh.userData.gmHouseFlashing=!!hit;}
      continue;
     }

@@ -299,9 +299,26 @@ function bakeBookstore(){
   }
  }
  // Brick party walls and a deep, lamp-lit arcade.
- for(let i=0;i<3;i++)block(0,1+i*2,-.57,5.1,2,3.11,brick,brick);
+ block(0,1,-1.39,5.1,2,1.47,brick,brick);
+ for(const side of [-1,1])block(side*2.34,1,.17,.42,2,1.68,brick,brick);
+ for(let i=1;i<3;i++)block(0,1+i*2,-.57,5.1,2,3.11,brick,brick);
  block(0,6.12,-.57,5.1,.24,3.11,stone,stone);
- block(0,1.03,1,4.4,2.04,.06,shop,wood);
+ // Recess the rear wall; foreground tables, aisles and ceiling lights
+ // shift against the back shelves as the viewer moves. No transparent pass.
+ block(0,1.03,-.58,4.4,2.04,.06,shop,wood);
+ const shelves=[23,123,192,293];
+ for(const side of [-1,1]){
+  block(side*1.88,1.02,.64,.22,1.92,2.34,shelves,wood,-side*Math.PI/2);
+  block(side*1.18,.41,.37,.72,.76,.87,shelves,wood);
+  block(side*1.18,.81,.37,.79,.07,.94,wood,stone);
+  block(side*1.18,.92,.42,.42,.14,.34,shelves,wood);
+ }
+ block(0,.35,1.18,1.02,.62,.47,shelves,wood);
+ block(0,.7,1.18,1.09,.08,.55,wood,stone);
+ block(0,.82,1.19,.76,.16,.32,shelves,wood);
+ block(0,2.04,.2,4.38,.08,1.56,wood,wood);
+ block(0,.04,.2,4.38,.08,1.56,wood,stone);
+ block(0,1.94,.2,.66,.1,.31,lamp,lamp);
  block(0,.045,1.55,4.55,.09,1.15,wood,stone);
  for(const side of [-1,1]){
   const x=side*2.34;
@@ -343,6 +360,33 @@ function bakeBookstore(){
   geometry.setAttribute(name,new THREE.Float32BufferAttribute(data,size));
  geometry.setIndex(indices);
  return {geometry,material:new THREE.MeshBasicMaterial({map,vertexColors:true,toneMapped:false})};
+}
+// Three lightweight hardbacks share one instanced draw during contact only.
+export function animateBookBurst(root,hit,now){
+ let burst=root.bookBurst;
+ if(!burst){
+  const geo=new THREE.BoxGeometry(.30,.07,.22),c=[];
+  for(let i=0;i<24;i++)c.push(...(i<8||i>=16?[1,.84,.57]:[.38,.13,.07]));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(c,3));
+  burst=new THREE.InstancedMesh(geo,new THREE.MeshBasicMaterial({vertexColors:true}),3);
+  burst.frustumCulled=false;burst.pose=new THREE.Object3D();root.add(burst);
+  Object.defineProperty(root,'bookBurst',{value:burst,configurable:true});
+ }
+ if(hit&&hit.start!==burst.hitAt){
+  burst.hitAt=hit.start;
+  if(!burst.visible||burst.start==null||now-burst.start>470)burst.start=hit.start;
+ }
+ const t=(now-burst.start)/1000;
+ root.children[0].material.color.setScalar(1+Math.max(0,1-(now-burst.hitAt)/230)*2);
+ burst.visible=t<1.18;
+ if(!burst.visible)return;
+ for(let i=0;i<3;i++){
+  const o=burst.pose,u=Math.max(0,t-i*.055);
+  o.position.set((i-1)*u*1.45,Math.max(.13,1.3+(2.7+i*.35)*u-6*u*u),2.28+u*(1.5+i*.23));
+  o.rotation.set(u*8,i+u*4,u*(i-1)*6);o.scale.setScalar(Math.min(1,(1.18-t)*6));
+  o.updateMatrix();burst.setMatrixAt(i,o.matrix);
+ }
+ burst.instanceMatrix.needsUpdate=true;
 }
 function createBookstore(spec){
  bookstoreAssets??=new SharedRenderResources('buildTexture');
@@ -386,6 +430,7 @@ export function createGmHouseMesh(spec,{preview=false,seed=0}={}){
 }
 export function disposeGmHouseMesh(root){if(!root)return;root.removeFromParent();
  if(root.bookstoreAsset){
+  if(root.bookBurst){const b=root.bookBurst;b.geometry.dispose();b.material.dispose();b.dispose();delete root.bookBurst;}
   releaseWearable(root,()=>{bookstoreAssets.release('bookstore-v2',root.bookstoreAsset);root.clear();delete root.bookstoreAsset;});
   return;
  }

@@ -29,7 +29,7 @@ test('GM bookstore permissions, collision, damage and removal',()=>{
  assert.ok(!gmHouseBlocked(world.structures,80,0,0));
 });
 test('bookstores share one bake and release after final removal',async t=>{
- const {createGmHouseMesh,disposeGmHouseMesh}=await import('../src/build-style.js');
+ const {createGmHouseMesh,disposeGmHouseMesh,animateBookBurst}=await import('../src/build-style.js');
  const {bookstoreSpec}=await import('../src/shared/arena.js');
  const original=globalThis.document;
  t.after(()=>{if(original===undefined)delete globalThis.document;else globalThis.document=original;});
@@ -39,7 +39,7 @@ test('bookstores share one bake and release after final removal',async t=>{
  const shops=Array.from({length:64},()=>createGmHouseMesh({...bookstoreSpec(),bookstore:true}));
  const {geometry,material}=shops[0].children[0];
  geometry.computeBoundingBox();
- assert.ok(geometry.index.count>36&&geometry.index.count<=3000);
+ assert.ok(geometry.index.count>36&&geometry.index.count<=3600);
  for(const attr of Object.values(geometry.attributes))assert.ok(attr.array.every(Number.isFinite));
  assert.ok(geometry.boundingBox.max.y<=.501&&geometry.boundingBox.min.y>=-.501);
  assert.ok(geometry.boundingBox.max.z<=.501&&geometry.boundingBox.min.z>=-.501);
@@ -53,6 +53,8 @@ test('bookstores share one bake and release after final removal',async t=>{
  const last=shops.pop();
  for(const shop of shops){disposeGmHouseMesh(shop);disposeGmHouseMesh(shop);}
  assert.equal(released,0);
+ animateBookBurst(last,{start:100},100);assert.equal(last.bookBurst.count,3);assert.ok(material.color.r>1);
+ animateBookBurst(last,null,1500);assert.equal(last.bookBurst.visible,false);assert.equal(material.color.r,1);
  disposeGmHouseMesh(last);assert.equal(released,3);
  assert.equal(material.map.image.width,0);
 });
@@ -65,4 +67,11 @@ test('a stored V412 shop gets a matching roof and collision exactly once',()=>{
  assert.ok(gmHouseBlocked(w.structures,80,0,5));
  migrateWorld(w);
  assert.equal(w.revision,revision);
+});
+test('retain earliest bookstore across migration, preserving other houses',()=>{
+ const w=createInitialWorld();delete w.ggOriginalShop;
+ const house={bookstore:true,floors:3,height:6.4,width:5.1,depth:4.25};
+ const base={kind:'house',gmHouse:true,hp:240,house,position:[80,0,0]};
+ w.structures=[{...base,id:'new',createdAt:2},{...base,id:'old',createdAt:1},{...base,id:'regular',house:{...house,bookstore:false}}];
+ migrateWorld(w);assert.deepEqual(w.structures.map(s=>s.id),['old','regular']);
 });
