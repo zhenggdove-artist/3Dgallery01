@@ -821,7 +821,8 @@ export class TempleRoom extends DurableObject{
    const previousRespawns=new Map(realActors.map(actor=>[actor.key,world.profiles[actor.key]?.lastRespawnAt||0]));
    const previousCollectSaleId=current.lastCollectorSale?.id;
    const ambientStep=stepAmbientNpcs(world,actors,now);
-   const worldChanged=tickWorld(world,{now:Date.now(),activeFighters:realActors.length,actors,alreadyMigrated:true,collectorCommentCount:id=>artworkCreditCount(this.sql,id)});
+   let paperEvents;
+   const worldChanged=tickWorld(world,{now:Date.now(),activeFighters:realActors.length,actors,alreadyMigrated:true,emitPaperAttack:event=>(paperEvents??=[]).push(event),collectorCommentCount:id=>artworkCreditCount(this.sql,id)});
    detachAmbientProfiles(world);
    if(worldChanged||ambientChanged||ambientStep.changed){
     // Artwork impacts are created by the authoritative time-stepped flight,
@@ -848,6 +849,7 @@ export class TempleRoom extends DurableObject{
     this.ctx.storage.transactionSync(()=>{this.saveCombat(world,encoded,rows);if(collectSales.length)persistCollectSales(this.sql,world,collectSales);});
     this.installCombat(world,encoded,rows);
     this.broadcastNewDamage(world,previousDamageSequence);
+    if(paperEvents)for(const event of paperEvents)this.broadcast(event.stop?'channel-stop':'attack',event);
     for(const event of ambientStep.attacks)this.broadcast('attack',event);
     if(ambientStep.stop)this.broadcast('channel-stop',ambientStep.stop);
     if(ambientStep.throwEvent)this.broadcast('artwork-throw',ambientStep.throwEvent);

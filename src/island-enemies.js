@@ -86,7 +86,7 @@ export class IslandEnemies{
    if(archive)try{const bytes=await archive(renderer,wait);globalThis.templeIphoneDiag?.mark('island-immutable-archive',bytes,this.immutableAttributeSavings(),this.immutableAttributes.length);}catch(error){console.warn('Island immutable attribute archive unavailable',error);}
   }
  }
- sync(state,extras=[]){
+ sync(state,extras=[],paperRigs=null){
   this.state=state;
   const next=state?.active?this.models.get(state.model)||this.models.get(ISLAND_ENEMIES[0]):null;
   if(this.current!==next||this.generation!==state?.id){
@@ -109,18 +109,19 @@ export class IslandEnemies{
     this.extraLive.push({root,state:mob});
    }else if(root.parent===this.scene)root.removeFromParent();
   }
-  this.syncTestModels(extras);
+  this.syncTestModels(extras,paperRigs);
  }
  // Model clones are allocated only for real live command-spawned entities.
  // Geometry and textures belong to the existing shared GLTF cache.
  disposeTestModel(root){
   this.onTestRemoved?.(root);root.removeFromParent();
+  if(root.releasePaper)return root.releasePaper();
   const u=root.userData;u.mixer?.stopAllAction();if(u.mixer)u.mixer.uncacheRoot(u.mixer.getRoot());
   for(const [material] of u.materials||[])material.dispose();
   const skeletons=new Set();root.traverse(o=>{if(o.isSkinnedMesh&&o.skeleton)skeletons.add(o.skeleton);});
   for(const skeleton of skeletons)skeleton.dispose();
  }
- syncTestModels(extras){
+ syncTestModels(extras,paperRigs){
   if(!this.testModels.size&&!extras.at(-1)?.gmTest)return;
   const live=new Set();
   for(const mob of extras){
@@ -128,7 +129,10 @@ export class IslandEnemies{
    live.add(mob.id);let entry=this.testModels.get(mob.id);
    if(!entry){
     entry={state:mob,root:null};this.testModels.set(mob.id,entry);
-    Promise.resolve().then(()=>this.loadTestModel(mob.model,ENEMY_HEIGHT)).then(root=>{
+    const paper=paperRigs?.[mob.id];
+    Promise.resolve().then(()=>paper?
+     import('./paper-model.js').then(({createPaperModel})=>createPaperModel(paper,ENEMY_HEIGHT)):
+     this.loadTestModel(mob.model,ENEMY_HEIGHT)).then(root=>{
      if(this.testModels.get(mob.id)!==entry){this.disposeTestModel(root);return;}
      entry.root=root;root.name='GM test Art Master';root.userData.monsterId=mob.id;
      root.position.fromArray(entry.state.position);root.visible=true;this.scene.add(root);
@@ -142,8 +146,9 @@ export class IslandEnemies{
    this.testModels.delete(id);if(entry.root)this.disposeTestModel(entry.root);
   }
  }
- updateModel(root,state,dt,now){
+ updateModel(root,state,dt,now,camera){
   if(!root||!state?.active)return;
+  if(root.paperPose)return root.paperPose(state,now,camera);
   const restore=root.userData.attackRestore??=new Map();
   for(const [bone,q] of restore)bone.quaternion.copy(q);
   restore.clear();root.userData.pivot.rotation.x=0;root.userData.pivot.position.y=0;
@@ -215,7 +220,7 @@ export class IslandEnemies{
   if(flight)target.fromArray(samplePanBlastPosition(flight,now).position);
   else target.fromArray(state.position);
   // Keep rendering motion continuous between discrete authoritative packets.
-  const next=flight?target:root.position.clone().lerp(target,1-Math.exp(-dt*10));
+  const next=flight?target:(root.userData.interpolatedPosition??=new THREE.Vector3()).copy(root.position).lerp(target,1-Math.exp(-dt*10));
   const damage=this.cityDamage||{};
   // Server uses swept city collision. Client interpolation must respect the
   // same walls; otherwise two valid packet endpoints can visually cut through
@@ -231,27 +236,27 @@ export class IslandEnemies{
   const motion=state.skills?.find(s=>s.motion==='beam'&&(s.phase==='warning'||s.phase==='active'));
   if(motion){
    const end=motion.motion==='beam'?monsterBeamEndpoint(motion,now,state.position):motion.aim;
-   const delta=new THREE.Vector3(...end).sub(new THREE.Vector3(...state.position));
+   const delta=previous.fromArray(end).sub(target.fromArray(state.position));
    if(delta.lengthSq()>.001)root.rotation.y=Math.atan2(delta.x,delta.z);
   }else{
-   const delta=root.position.clone().sub(previous);
+   const delta=previous.subVectors(root.position,previous);
    if(delta.lengthSq()>.00025)root.rotation.y=Math.atan2(delta.x,delta.z);
   }
  }
  update(dt,now,viewport,camera,vitalFor=null){
   if(this.current&&this.state?.active)this.placeModel(this.current,this.state,dt,now);
   this.updateModel(this.current,this.state,dt,now);
-  const sources=[this.state?.active?this.state:null];
+  const sources=this.frameSources??=[];sources.length=1;sources[0]=this.state?.active?this.state:null;
   for(const {root,state} of this.extraLive){
    this.placeModel(root,state,dt,now);
-   this.updateModel(root,state,dt,now);
+   this.updateModel(root,state,dt,now,camera);
    const vital=vitalFor?.(state.id,state)||state;
    setHealthBar(root,vital.hp,vital.maxHp,ENEMY_HEIGHT+.65);
    if(camera)faceHealthBar(root,camera);
    sources.push(state);
   }
-  const live=new Set();
-  const modelById=new Map();
+  const live=this.frameSpells??=new Set();live.clear();
+  const modelById=this.frameModels??=new Map();modelById.clear();
   if(this.state?.active&&this.current)modelById.set(this.state.id,this.current);
   for(const {root,state} of this.extraLive)if(state?.active)modelById.set(state.id,root);
   this.attackEffects.sync(sources,now,state=>this.mouthWorld(modelById.get(state.id),camera,viewport));

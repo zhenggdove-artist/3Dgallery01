@@ -1,3 +1,4 @@
+import {itemById,attackStats} from './catalog.js';
 import {spellContains} from '../reletter/enemy-spell-catalog.js';
 
 // RELETTER Nangan normal-enemy scale and shockwave timing. Foreman is
@@ -62,7 +63,7 @@ export function monsterSkillContains(skill,p,now,origin=skill.origin){
  }
  return segmentDistance(p,skill.origin,skill.aim)<=config.radius;
 }
-export function advanceIslandEnemy(monster,targets,now,{move,hit,disabled=false,silenced=false,slow=0}){
+export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,disabled=false,silenced=false,slow=0}){
  const dt=Math.min(.5,Math.max(0,(now-(monster.updatedAt??now-500))/1000));
  monster.updatedAt=now;monster.moving=false;monster.patrolling=false;monster.skills??=[];
  // Eliminate persisted dashes before collision and skill gating.
@@ -103,13 +104,35 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,disabled=false,
  const target=aggro?ranked.find(t=>t.a.key===aggro.key):ranked.find(t=>t.d<40);
  if(!target||monster.skills.some(s=>s.phase==='warning'||s.motion!=='venom'))return;
  const count=monster.attackCount||0;
+ const selected=monster.paperBrain?.skills[monster.paperBrain.cursor];
+ if(monster.paperBrain){
+  const b=monster.paperBrain;
+  if(target.d>3.2){move(target.a.position,(aggro?5:3.6)*(1-slow)*dt);monster.moving=true;}
+  if(now<(monster.nextAttackAt||0))return;
+  const choice=b.skills[b.cursor];
+  if(!Object.hasOwn(SKILLS,choice)){
+   const basic=choice.startsWith('basic:');
+   const weapon=itemById(basic?choice.slice(6):choice);if(!weapon)return;
+   const range=choice==='black-cat'?40:Math.max(3.2,attackStats(weapon,basic?0:1).range||3);
+   if(target.d>range)return;
+   if(!basic&&!b.started&&choice!=='black-cat'){
+    b.started=now;monster.nextAttackAt=now+(weapon.chargeMs||1500);return;
+   }
+   cast?.(target.a,choice);b.started=0;b.cursor=(b.cursor+1)%b.skills.length;
+   monster.nextAttackAt=now+Math.max(1900,weapon.cooldown||0);
+   monster.attackCount=count+1;return;
+  }
+  if(target.d>SKILLS[choice].range)return;
+  b.cursor=(b.cursor+1)%b.skills.length;
+ }
+
  // Prefer a usable ability at distance: the outer mobs MUST engage at range.
- const choices=(target.d>12?['beam','freeze','venom']:target.d>6?['freeze','beam','venom','stomp']:['swipe','stomp','venom','freeze','beam'])
+ const choices=selected?[selected]:(target.d>12?['beam','freeze','venom']:target.d>6?['freeze','beam','venom','stomp']:['swipe','stomp','venom','freeze','beam'])
   .filter(motion=>target.d<=SKILLS[motion].range);
  if(!choices.length)return;
  const motion=choices[count%choices.length],config=SKILLS[motion];
  // Even while preparing a warning the enemy continues to pursue its attacker.
- if(target.d>3.2){move(target.a.position,(aggro?5:3.6)*(1-slow)*dt);monster.moving=true;}
+ if(!selected&&target.d>3.2){move(target.a.position,(aggro?5:3.6)*(1-slow)*dt);monster.moving=true;}
  if(now>=(monster.nextAttackAt||0)&&target.d<=config.range){
   monster.attackCount=count+1;monster.aggroTarget=target.a.key;monster.aggroUntil=now+9000;
   const aim=[...target.a.position];aim[1]=0;

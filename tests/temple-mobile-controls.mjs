@@ -252,6 +252,40 @@ try {
  assert.equal(await page.evaluate(()=>window.mobileTestShots),2,
   'A near a writing plant should still send one normal attack');
  await page.screenshot({path:output+'/mobile-a-near-writing-tree.png'});
+ // The editor is lazy-loaded. Exercise it independently of administrator
+ // credentials; server permission and actual attacks are covered in node tests.
+ await page.evaluate(async()=>{
+  const {openPaperEditor}=await import('/src/paper-editor.js');
+  openPaperEditor({ui:{world:{},closePanel(){}},network:{base:location.origin,token:'fixture'},
+   sendAction:async(action,data)=>{window.paperDrawn={action,data};return {monsterId:'fixture'};}});
+ });
+ let uploads=0;
+ await page.route('**/api/media',async route=>{
+  const bytes=route.request().postDataBuffer();uploads++;
+  assert.ok(bytes.length>0&&bytes.length<=1500000);
+  await route.fulfill({json:{type:route.request().headers()['content-type'],id:'00000000-0000-4000-8000-000000000010'}});
+ });
+ const paper=page.locator('#paper-editor');
+ await paper.locator('canvas').tap();
+ await paper.locator('[data-tab="1"]').tap();
+ await paper.locator('[data-color]').evaluate(el=>el.value='#fb496c');
+ await paper.locator('canvas').tap();
+ await paper.locator('[data-type]').selectOption({index:1});
+ await paper.locator('[data-tab="2"]').tap();
+ await paper.locator('summary').tap();
+ await paper.locator('[data-items] input').first().check();
+ await paper.locator('[data-next]').tap();
+ await paper.locator('summary').tap();
+ await paper.locator('[data-save]').tap();
+ await paper.waitFor({state:'detached',timeout:15000});
+ assert.equal(uploads,1);
+ const submission=await page.evaluate(()=>window.paperDrawn);
+ assert.equal(submission.action,'gm-enemy-spawn');
+ assert.equal(submission.data.paper.quad,true);
+ assert.equal(submission.data.paper.skills.length,3);
+ assert.equal(submission.data.media.type,'image/webp');
+ assert.equal(submission.data.paper.bounds.length,64);
+ console.log('PAPER_EDITOR_TOUCH_OK');
  assert.deepEqual(errors,[],errors.join('; '));
  console.log(JSON.stringify({mobileA:true,scope:true,dedicatedScopeFire:true,writingTreeAStaysCombat:true,eButtonHidden:true}));
 } finally {await browser.close();}
