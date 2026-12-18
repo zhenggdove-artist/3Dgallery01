@@ -251,7 +251,7 @@ export class IslandEnemies{
    this.placeModel(root,state,dt,now);
    this.updateModel(root,state,dt,now,camera);
    const vital=vitalFor?.(state.id,state)||state;
-   setHealthBar(root,vital.hp,vital.maxHp,ENEMY_HEIGHT+.65);
+   setHealthBar(root,vital.hp,vital.maxHp,(state.bodyHeight||ENEMY_HEIGHT)+.65);
    if(camera)faceHealthBar(root,camera);
    sources.push(state);
   }

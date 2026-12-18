@@ -169,7 +169,7 @@ export function createProfile(key,name,color,now=Date.now(),admin=false,pendingS
   return {key,name:String(name||'Pilgrim').slice(0,24),color:validColor(color)?color:'#43b59a',admin:!!admin,
     wallet:1000,level:1,xp:0,hp:100,maxHp:100,mana:100,maxMana:100,manaAt:now,restorativeCooldowns:{health:0,mana:0},consumableCooldownUntil:0,deadUntil:0,starterChoicePending,starterWeaponId:starter,inventory:admin?ITEMS.filter(item=>item.slot!=='armor'&&!isRetiredHeadgear(item)).map(item=>item.id):starter?[starter]:[],quickSlots:[null,null,null],equipment:{...STARTER_LOADOUT,weapon:starter,wings:null},gmWingsInitialized:!!admin,gmInvincible:admin?true:undefined,focusMode:false,
     gmAllItemsGranted:!!admin,gmKnownCustomWingIds:[],collectorSoldArtworks:{},
-    fusion:{},wingTrialDraws:0,wingPaidDraws:0,wingDesignCredits:0,createdAt:now,updatedAt:now,lastAttackAt:0};
+    fusion:{},wingTrialDraws:0,wingPaidDraws:0,monsterScrolls:0,wingDesignCredits:0,createdAt:now,updatedAt:now,lastAttackAt:0};
 }
 
 // Rebuild the authoritative safe-zone spawn on every revival, including
@@ -200,6 +200,7 @@ export function ensureProfile(world,key,name,color,now=Date.now(),admin=false,pe
   refreshMana(current,now,world);current.xp=Math.max(0,Math.floor(current.xp||0));
   current.wingTrialDraws=Number.isFinite(current.wingTrialDraws)?Math.max(0,Math.min(FREE_WING_TRIAL_LIMIT,Math.floor(current.wingTrialDraws))):0;
   current.wingPaidDraws=Number.isSafeInteger(current.wingPaidDraws)?Math.max(0,Math.min(100000,Math.floor(current.wingPaidDraws))):0;
+  current.monsterScrolls=Number.isSafeInteger(current.monsterScrolls)?Math.max(0,current.monsterScrolls):0;
   current.wingDesignCredits=Number.isSafeInteger(current.wingDesignCredits)?Math.max(0,current.wingDesignCredits):0;
   if(!current.collectorSoldArtworks||typeof current.collectorSoldArtworks!=='object'||Array.isArray(current.collectorSoldArtworks))
    current.collectorSoldArtworks={};
@@ -301,7 +302,7 @@ export function validName(value){return typeof value==='string'&&value.trim().le
 
 export function publicProfile(profile,spacePaintSuspended=false){
   return {key:profile.key,name:profile.name,color:profile.color,wallet:profile.admin?'∞':profile.wallet,hp:profile.hp,maxHp:profile.maxHp,
-    level:profile.level,xp:profile.xp,mana:profile.mana??manaCapacity(profile.level),maxMana:manaCapacity(profile.level),consumableCooldownUntil:0,restorativeCooldowns:clone(profile.restorativeCooldowns||{health:profile.consumableCooldownUntil||0,mana:profile.consumableCooldownUntil||0}),lastWingCanvasGrant:clone(profile.lastWingCanvasGrant||null),wingTrialDraws:profile.wingTrialDraws||0,wingPaidDraws:Math.max(0,Number(profile.wingPaidDraws)||0),wingDesignCredits:Math.max(0,Number(profile.wingDesignCredits)||0),deadUntil:profile.deadUntil,lastRespawnAt:profile.lastRespawnAt||0,
+    level:profile.level,xp:profile.xp,mana:profile.mana??manaCapacity(profile.level),maxMana:manaCapacity(profile.level),consumableCooldownUntil:0,restorativeCooldowns:clone(profile.restorativeCooldowns||{health:profile.consumableCooldownUntil||0,mana:profile.consumableCooldownUntil||0}),lastWingCanvasGrant:clone(profile.lastWingCanvasGrant||null),wingTrialDraws:profile.wingTrialDraws||0,wingPaidDraws:Math.max(0,Number(profile.wingPaidDraws)||0),monsterScrolls:profile.monsterScrolls||0,wingDesignCredits:Math.max(0,Number(profile.wingDesignCredits)||0),deadUntil:profile.deadUntil,lastRespawnAt:profile.lastRespawnAt||0,
     respawnPosition:clone(profile.respawnPosition||null),
     spawnProtectedUntil:profile.spawnProtectedUntil||0,focusMode:profile.focusMode===true,artworkProtectedUntil:profile.focusMode===true?(profile.artworkWork?.until||0):0,lastKilledBy:profile.lastKilledBy||null,equipment:clone(profile.equipment),shield:clone(profile.shield||null),hitReaction:profile.hitReaction||null,whipPull:profile.whipPull||null,tidePush:profile.tidePush||null,vortexSpin:profile.vortexSpin||null,effects:clone(profile.effects||{}),admin:profile.admin,spacePaintEnabled:canSpacePaint(profile,spacePaintSuspended),spacePaintEpoch:profile.spacePaintEpoch||0,gmInvincible:profile.admin&&profile.gmInvincible!==false,gmFusionChance:profile.admin?(Number.isFinite(profile.gmFusionChance)?profile.gmFusionChance:1):undefined};
 }
@@ -459,10 +460,14 @@ function readPaper(world,body){
     typeof d.pivots!=='string'||!(/^[0-9a-f]{32}$/).test(d.pivots)||
     typeof d.bounds!=='string'||!(/^[0-9a-f]{64}$/).test(d.bounds)||
     !Array.isArray(d.skills)||!d.skills.length||d.skills.length>SHOP_ITEMS.length*2+5)return null;
+ const {sx=1,sy=1,pace=1,drive=50,path='direct'}=d;
+ if(![sx,sy].every(v=>Number.isFinite(v)&&v>=.4&&v<=2)||
+   !Number.isFinite(pace)||pace<.5||pace>1.5||!Number.isInteger(drive)||drive<0||drive>100||
+   !['direct','flank','weave'].includes(path))return null;
  const skills=[...new Set(d.skills)];
  if(!skills.every(k=>typeof k==='string'&&(Object.hasOwn(MONSTER_SKILLS,k)||
    SHOP_ITEMS.some(w=>w.slot==='weapon'&&(w.id===k||w.id!=='black-cat'&&'basic:'+w.id===k)&&!isDelisted(world,w.id)))))return null;
- return {paper:{media:body.media.id,quad:d.quad,pivots:d.pivots,bounds:d.bounds},paperBrain:{skills,cursor:0},level:d.level};
+ return {paper:{media:body.media.id,quad:d.quad,pivots:d.pivots,bounds:d.bounds,sx,sy},paperBrain:{skills,cursor:0,pace,drive,path},level:d.level};
 }
 function publicMonster(m){
  if(!m?.paperBrain)return m;
@@ -541,9 +546,12 @@ export function applyAction(world,actor,body,context={}){
    return {starterSelected:id};
   }
   if(starterProfile?.starterChoicePending)return {error:'Choose your starter weapon first'};
-  if(body.action==='gm-enemy-spawn'){
+  if(body.action==='gm-enemy-spawn'||body.action==='redeem-monster-scroll'){
+   const redeem=body.action==='redeem-monster-scroll';
    const gm=world.profiles?.[actor.key];
-   if(gm?.admin!==true||actor.admin!==true)return {error:'GM only'};
+   if(redeem){
+    if(!gm||!body.paper||!Number.isSafeInteger(gm.monsterScrolls)||gm.monsterScrolls<1)return {error:'No monster scroll available'};
+   }else if(gm?.admin!==true||actor.admin!==true)return {error:'GM only'};
    if(actor.role!=='fighter'||gm.hp<=0||gm.deadUntil>(context.now??Date.now()))return {error:'Enter the Temple as a living fighter first'};
    const custom=body.paper?readPaper(world,body):null;
    if(body.paper&&!custom)return {error:'Invalid drawing or skills'};
@@ -552,6 +560,8 @@ export function applyAction(world,actor,body,context={}){
    world.revision=(world.revision||0)+1;
    if(custom){
     const m=result.monster;Object.assign(m,custom);
+    if(redeem)gm.monsterScrolls--;
+    m.bodyHeight=ENEMY_HEIGHT*custom.paper.sy;m.bodyRadius=ENEMY_RADIUS*custom.paper.sx;
     m.hp=m.maxHp=350+20*(m.level-1);m.damage=10+Math.floor((m.level-1)/2);
    }
    return {monsterId:result.monster.id,notice:custom?'Paper enemy spawned':'Test Art Master spawned'};
@@ -588,7 +598,7 @@ export function applyAction(world,actor,body,context={}){
   }
   if(profile.focusMode===true&&(['throw-artwork','pickup-artwork','destroy','monster-hit'].includes(body.action)||(body.action==='attack'&&body.phase!=='channel-stop')))return {error:'Combat is disabled in Focus mode'};
   if(artworkWorkProtected(profile,now)&&(['throw-artwork','pickup-artwork','destroy','monster-hit'].includes(body.action)||(body.action==='attack'&&body.phase!=='channel-stop')))return {error:'Finish artwork work before fighting'};
-  if(['gm-player-level','gm-wing-canvas'].includes(body.action)){
+  if(['gm-player-level','gm-wing-canvas','gm-monster-scroll'].includes(body.action)){
    if(!profile.admin||actor.admin!==true)return {error:'GM only'};
    const target=world.profiles[String(body.targetKey||'')];
    if(!target)return {error:'Player not found'};
@@ -597,6 +607,11 @@ export function applyAction(world,actor,body,context={}){
     target.level=body.level;target.xp=0;refreshStats(world,target,now);
     if(target.hp>0)target.hp=target.maxHp;target.mana=target.maxMana;target.manaAt=now;
    }else{
+    if(body.action==='gm-monster-scroll'){
+     target.monsterScrolls=(target.monsterScrolls||0)+1;
+     target.lastWingCanvasGrant={id:id(),time:now,quantity:1,source:'gm',reward:'monster'};
+     world.revision++;return {notice:'MONSTER SCROLL GRANTED · '+target.name};
+    }
     target.wingDesignCredits=(Number(target.wingDesignCredits)||0)+1;
     if(target.key.startsWith('guest:'))target.gmGuestWingCredits=(Number(target.gmGuestWingCredits)||0)+1;
     target.lastWingCanvasGrant={id:id(),time:now,quantity:1,source:'gm'};
@@ -2086,7 +2101,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
    for(const mob of world.monsters||[]){
     if(!mob?.active)continue;
     if(insideArtSanctuary(mob.position)){if(mob.gmTest){mob.moving=false;continue;}mob.position=[...MONSTER_SPAWNS[(mob.slot||0)%MONSTER_SPAWNS.length]];}
-    mob.bodyHeight=ENEMY_HEIGHT;mob.bodyRadius=ENEMY_RADIUS;
+    mob.bodyHeight=ENEMY_HEIGHT*(mob.paper?.sy??1);mob.bodyRadius=ENEMY_RADIUS*(mob.paper?.sx??1);
     const fighters=actors.filter(a=>a.role==='fighter'&&world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.focusMode!==true&&!insideArtSanctuary(a.position));
     mob.lastPosition=[...mob.position];
     if(mob.paperBrain?.channel&&now>=mob.paperBrain.until){
@@ -2109,7 +2124,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
  const angle=(now/217+(mob.slot||0)*1.73)%(Math.PI*2);
  moveMonster(world,mob,[mob.position[0]+Math.cos(angle)*8,mob.position[1],mob.position[2]+Math.sin(angle)*8],.21);
 }else if(!mob.panBlastFlight&&!mob.whipPull&&!mob.vortexSpin&&!effectActive(mob,'root',now)&&!effectActive(mob,'freeze',now)&&
- !mob.aggroTarget&&!fighters.some(a=>distance2d(a.position,mob.position)<18))
+ !mob.aggroTarget&&!(mob.paperBrain&&mob.moving)&&!fighters.some(a=>distance2d(a.position,mob.position)<18))
  patrolMonster(mob,now,rng,(target,distance)=>moveMonster(world,mob,target,distance));
     advancePanBlastMonster(mob,now);advanceWhipPullMonster(world,mob,now);advanceVortexMonster(world,mob,now);changed=true;
    }

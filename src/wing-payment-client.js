@@ -10,11 +10,12 @@ export async function beginWingCheckout(network,ui,selection={quantity:1,amount:
   const status=await network.request('/api/wing-pay/status',{timeoutMs:12000});
   if(!status.checkoutEnabled)throw Error('Payments are currently unavailable.');
   if(!['production','stage-only'].includes(status.checkoutMode))throw Error('Invalid checkout configuration.');
-  const {quantity,amount}=selection;
+  const {quantity,amount,reward='wing'}=selection;
+  if(!['monster','wing'].includes(reward))throw Error('Invalid design reward');
   if(!Number.isSafeInteger(quantity)||quantity<1||quantity>(status.maxQuantity||1)||!Number.isSafeInteger(amount)||amount<quantity*30||amount>(status.maxAmount||30))throw Error('Invalid support amount or quantity.');
-  const order=await network.request('/api/wing-pay/checkout',{method:'POST',body:{quantity,amount},timeoutMs:20000});
+  const order=await network.request('/api/wing-pay/checkout',{method:'POST',body:reward==='monster'?{quantity,amount,reward}:{quantity,amount},timeoutMs:20000});
   if(order.gateway!==GATEWAYS[status.checkoutMode]||order.checkoutMode!==status.checkoutMode||
-     order.amount!==amount||order.designCredits!==quantity||!order.fields?.CheckMacValue||
+     (order.reward||'wing')!==reward||order.amount!==amount||order.designCredits!==quantity||!order.fields?.CheckMacValue||
      !/^GW[A-Z0-9]{18}$/.test(order.orderId)||order.fields.TotalAmount!==String(amount))
    throw Error('The checkout could not be verified.');
   if(order.fields.MerchantTradeNo!==order.orderId)throw Error('Checkout order mismatch.');
@@ -44,7 +45,8 @@ export async function resumeWingCheckout(network,ui){
   const order=await network.request('/api/wing-pay/order?id='+encodeURIComponent(id));
   if(order.status==='paid'){
    sessionStorage.removeItem('ggtemple-wing-pending-order');
-   ui.toast('Payment confirmed. '+order.designCredits+' wing canvas'+(order.designCredits===1?' is':'es are')+' ready.');
+   if(order.reward==='monster')ui.toast('付款已確認 · 怪物繪製卷 ×'+order.designCredits);
+   else ui.toast('Payment confirmed. '+order.designCredits+' wing canvas'+(order.designCredits===1?' is':'es are')+' ready.');
    return order;
   }
   ui.toast('Payment pending. Please do not pay again.');

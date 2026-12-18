@@ -8,7 +8,8 @@ export function normalizeWingOrder(body={}){
  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>MAX_WING_QUANTITY)throw Error('Choose 1–100 canvases.');
  const min=quantity*WING_PRICE_TWD,amount=body.amount===undefined?min:body.amount;
  if(!Number.isSafeInteger(amount)||amount<min||amount>MAX_WING_AMOUNT)throw Error('Enter a whole TWD amount between NT$'+min+' and NT$'+MAX_WING_AMOUNT+'.');
- return {amount,designCredits:quantity};
+ if(body.reward!==undefined&&!['wing','monster'].includes(body.reward))throw Error('Invalid design reward');
+ return {amount,designCredits:quantity,...(body.reward==='monster'?{reward:'monster'}:{})};
 }
 export const WING_DRAWS_PER_ORDER=0; // Deprecated; the random lottery is removed.
 export const STAGE_GATEWAY='https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5';
@@ -73,7 +74,7 @@ async function signedCheckoutFields(tradeNo,returnUrl,clientBackUrl,credentials,
  const fields={MerchantID:credentials.id,MerchantTradeNo:tradeNo,
   MerchantTradeDate:taipeiTradeDate(),PaymentType:'aio',TotalAmount:String(order.amount),
   TradeDesc:stage?'GGTEMPLE Wing Design Test':'GGTEMPLE Original Wing Design',
-  ItemName:'GGTEMPLE Personal Wing Design x '+order.designCredits+(order.amount>order.designCredits*WING_PRICE_TWD?' + Additional Support':''),
+  ItemName:(order.reward==='monster'?'GGTEMPLE Monster Drawing Scroll x ':'GGTEMPLE Personal Wing Design x ')+order.designCredits+(order.amount>order.designCredits*WING_PRICE_TWD?' + Additional Support':''),
   ReturnURL:returnUrl,ClientBackURL:clientBackUrl,ChoosePayment:'Credit',EncryptType:'1'};
  fields.CheckMacValue=await ecpayCheckMac(fields,credentials.key,credentials.iv);
  return fields;
@@ -89,6 +90,7 @@ export function initializeWingOrders(sql){
  const columns=sql.exec('PRAGMA table_info(wing_design_orders)').toArray();
  if(!columns.some(c=>c.name==='total_amount'))sql.exec('ALTER TABLE wing_design_orders ADD COLUMN total_amount INTEGER NOT NULL DEFAULT 30');
  if(!columns.some(c=>c.name==='design_credits'))sql.exec('ALTER TABLE wing_design_orders ADD COLUMN design_credits INTEGER NOT NULL DEFAULT 1');
+ if(!columns.some(c=>c.name==='reward'))sql.exec("ALTER TABLE wing_design_orders ADD COLUMN reward TEXT NOT NULL DEFAULT 'wing' CHECK(reward IN ('wing','monster'))");
  sql.exec('CREATE INDEX IF NOT EXISTS idx_wing_design_profile ON wing_design_orders(profile_key,created_at)');
 }
 export async function wingCheckoutApi(room,request,session){
@@ -109,18 +111,18 @@ export async function wingCheckoutApi(room,request,session){
  const back=new URL(gameUrl);back.searchParams.set('wingOrder',tradeNo);
  const credentials=mode==='production'?{id:room.env.ECPAY_MERCHANT_ID,key:room.env.ECPAY_HASH_KEY,iv:room.env.ECPAY_HASH_IV}:stageKeys();
  const fields=await signedCheckoutFields(tradeNo,base+'/api/wing-pay/notify',back.toString(),credentials,mode!=='production',order);
- room.sql.exec("INSERT INTO wing_design_orders(merchant_trade_no,profile_key,amount,product,mode,status,created_at,total_amount,design_credits) VALUES(?,?,?,?,?,?,?,?,?)",
-  tradeNo,session.profile_key,WING_PRICE_TWD,'personal-wing-design',mode,'pending',now,order.amount,order.designCredits);
+ room.sql.exec("INSERT INTO wing_design_orders(merchant_trade_no,profile_key,amount,product,mode,status,created_at,total_amount,design_credits,reward) VALUES(?,?,?,?,?,?,?,?,?,?)",
+  tradeNo,session.profile_key,WING_PRICE_TWD,'personal-wing-design',mode,'pending',now,order.amount,order.designCredits,order.reward||'wing');
  return json({gateway:mode==='production'?PRODUCTION_GATEWAY:STAGE_GATEWAY,stage:mode!=='production',
-  checkoutMode:mode,fields,orderId:tradeNo,amount:order.amount,designCredits:order.designCredits});
+  checkoutMode:mode,fields,orderId:tradeNo,reward:order.reward||'wing',amount:order.amount,designCredits:order.designCredits});
 }
 export function wingOrderStatus(room,request,session){
  const orderId=new URL(request.url).searchParams.get('id')||'';
  if(!/^GW[A-Z0-9]{18}$/.test(orderId))return json({error:'Invalid order ID'},400);
- const row=room.sql.exec('SELECT merchant_trade_no,status,total_amount,design_credits,mode,created_at,paid_at FROM wing_design_orders WHERE merchant_trade_no=? AND profile_key=?',orderId,session.profile_key).toArray()[0];
+ const row=room.sql.exec('SELECT merchant_trade_no,status,total_amount,design_credits,reward,mode,created_at,paid_at FROM wing_design_orders WHERE merchant_trade_no=? AND profile_key=?',orderId,session.profile_key).toArray()[0];
  if(!row)return json({error:'Order not found'},404);
  return json({orderId:row.merchant_trade_no,status:row.status,amount:row.total_amount,
-  mode:row.mode,designCredits:row.status==='paid'?row.design_credits:0,paidAt:row.paid_at||null});
+  mode:row.mode,reward:row.reward||'wing',designCredits:row.status==='paid'?row.design_credits:0,paidAt:row.paid_at||null});
 }
 export async function wingNotifyApi(room,request){
  if(request.method!=='POST')return new Response('0|METHOD',{status:405});
@@ -153,8 +155,13 @@ export async function wingNotifyApi(room,request){
   if(current?.status==='paid')return;
   const world=room.world(),profile=world.profiles[row.profile_key];
   if(!profile||!row.profile_key.startsWith('firebase:'))throw Error('Missing authenticated profile');
+  if(row.reward==='monster'){
+   profile.monsterScrolls=Math.max(0,Number(profile.monsterScrolls)||0)+row.design_credits;
+   profile.lastWingCanvasGrant={id:tradeNo,time:Date.now(),quantity:row.design_credits,source:'payment',reward:'monster'};
+  }else{
   profile.wingDesignCredits=Math.max(0,Number(profile.wingDesignCredits)||0)+row.design_credits;
   profile.lastWingCanvasGrant={id:tradeNo,time:Date.now(),quantity:row.design_credits,source:'payment'};
+  }
   profile.updatedAt=Date.now();
   world.revision=(world.revision||0)+1;
   room.save(world);

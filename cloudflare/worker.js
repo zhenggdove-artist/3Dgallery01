@@ -442,7 +442,7 @@ export class TempleRoom extends DurableObject{
      const spectatorWrite=session.role==='spectator'&&body.action==='plant';
      // Public spectators do not transmit a player pose. Only WRITE is allowed
      // to use the fixed central plant position, never combat or BUILD actions.
-     const noPoseAction=['choose-starter','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode',...ARTIST_MARKET_ACTIONS].includes(body.action);
+     const noPoseAction=['choose-starter','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-wing-canvas','gm-monster-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode',...ARTIST_MARKET_ACTIONS].includes(body.action);
      if(!state?.position&&!spectatorWrite&&!noPoseAction)return json({error:'Connect and enter the Temple first'},409);
      const artworkSave=body.action==='set-artwork-layout',compactArtworkSave=artworkSave&&body.artworkSaveV293===true;
      const paintMutation=['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface'].includes(body.action),deltaMutation=artworkSave||paintMutation||isRealtimeAction(body.action),world=deltaMutation?this.combatWorld():this.world(),actor={key:session.profile_key,name:session.name,color:session.color,role:session.role,admin:!!world.profiles[session.profile_key]?.admin,position:spectatorWrite||!state?.position?[0,0,0]:state.position},actors=this.actors();
@@ -474,6 +474,11 @@ export class TempleRoom extends DurableObject{
      }
     }
     if(body.media||body.surface){const mediaId=body.media?.id||body.surface,media=this.sql.exec('SELECT id,type,owner FROM plant_media WHERE id=?',mediaId).toArray()[0];if(!media||media.owner!==session.profile_key||body.surface&&!media.type.startsWith('image/'))return json({error:'Upload your own media first'},400);if(body.media)body.media={id:media.id,type:media.type};}
+    if(body.action==='redeem-monster-scroll'||body.action==='gm-enemy-spawn'&&body.paper){
+     if(!body.media?.id)return json({error:'Missing paper atlas'},400);
+     const head=this.sql.exec('SELECT substr(data,1,32) AS header FROM plant_media WHERE id=?',body.media.id).toArray()[0]?.header;
+     if(!validPaperAtlas(head,body.media.type))return json({error:'Invalid paper atlas'},400);
+    }
     const previousRespawnAt=world.profiles[session.profile_key]?.lastRespawnAt||0;
     const previousDamageSequence=world.damageSequence||0;
     const surfaceAction=['paint-space-surface','gm-edit-3d','gm-erase-3d','gm-space-paint-clear'].includes(body.action),previousSurfaces=surfaceAction?world.spacePaintSurface:null;
@@ -887,6 +892,24 @@ export class TempleRoom extends DurableObject{
 }
 
 function json(value,status=200,headers={}){return new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}});}
+// Verify the encoded dimensions before forwarding a user asset to every GPU.
+function validPaperAtlas(header,type){
+ if(!header)return false;
+ const b=new Uint8Array(header);if(b.length<30)return false;
+ const u16=i=>b[i]+256*b[i+1],u24=i=>u16(i)+65536*b[i+2];
+ const tag=i=>String.fromCharCode(b[i],b[i+1],b[i+2],b[i+3]);
+ if(type==='image/png'){
+  const v=new DataView(b.buffer);
+  return v.getUint32(0)===0x89504e47&&tag(12)==='IHDR'&&v.getUint32(16)===1024&&v.getUint32(20)===512;
+ }
+ if(type!=='image/webp'||tag(0)!=='RIFF'||tag(8)!=='WEBP')return false;
+ switch(tag(12)){
+  case 'VP8X':return !(b[20]&2)&&u24(24)===1023&&u24(27)===511;
+  case 'VP8 ':return (u16(26)&16383)===1024&&(u16(28)&16383)===512;
+  case 'VP8L':return b[20]===47&&(u16(21)&16383)===1023&&((u24(22)>>6)&16383)===511;
+  default:return false;
+ }
+}
 async function readBody(request,limit){const text=await request.text();if(text.length>limit)throw Error('Body too large');try{return JSON.parse(text||'{}');}catch{throw Error('Invalid JSON');}}
 function normalizeCode(value){const code=String(value||'').trim().toUpperCase();return code?/^[A-Z2-9]{4}$/.test(code)?code:'INVALID':'';}
 function randomCode(){let result='';const bytes=crypto.getRandomValues(new Uint8Array(4));for(const value of bytes)result+=SAVE_ALPHABET[value%SAVE_ALPHABET.length];return result;}
