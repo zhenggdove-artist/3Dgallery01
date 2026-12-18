@@ -167,30 +167,80 @@ function paintGoal(w,a,r){
  }
  return best;
 }
-const exchanges=[
- ["who threw that","the art moved me","it moved ME"],
- ["nice aim","i was aiming for the house","sure you were"],
- ["anyone seen the collector?","follow the flying paintings"],
- ["that wall needed colour","that wall needed a roof"],
- ["ok rematch","let me find my dignity first"],
- ["did you just sell that","rent is due"],
- ["can we keep one building intact","no promises"],
- ["brb hiding","i can see your wings"],
- ["this place was quieter yesterday","you were offline"],
- ["you missed","warning shot","all six?"]
-];
-function chatter(room,now,r){
+// Grammar, not a dialogue deck. A turn stores the topic and two actors only.
+// Openings are >=65s apart (>=14s even on a fresh room). Permute 14s
+// slots with reversible xor shifts and odd multiplication modulo 2^24 with two extra random bits.
+// Distinct slots select distinct syntax/verb/adjective/noun/location tuples
+// for ~680 days, without storing transcripts or scanning past messages.
+const qualities='wonky neon tiny cursed shiny crooked pink giant wobbly priceless haunted soggy floating dusty golden bootleg'.split(' ');
+const objects='portrait canvas statue sketch mural frame painting sculpture print poster mask drawing collage bust masterpiece landscape'.split(' ');
+const landmarks='shop roof gate wall door tower bench sign tree corner collector stage entrance window gallery garden'.split(' ');
+const relations=['by','behind','near','just past','beside','opposite','past','not far from','next to','in front of','across from','right by','somewhere near','way past','close to','around'];
+const intent='really seriously actually secretly just also personally finally maybe casually quietly boldly openly literally simply immediately'.split(' ');
+const manner='secretly accidentally totally casually somehow proudly nearly barely actually just finally probably already immediately quietly deliberately'.split(' ');
+const moves='hide sell grab move borrow yeet rescue paint trade steal dodge launch guard drop chase smash'.split(' ');
+const past='hid sold grabbed moved borrowed yeeted rescued painted traded stole dodged launched guarded dropped chased smashed'.split(' ');
+const subjects={fight:'target',paint:'tag',raid:'wall',build:'house',carry:'cargo',fetch:'prize'};
+function compose(turn,other){
+ const reply=turn.index===1,back=turn.index===2;
+ let x=turn.seed^(turn.index*0x25ad39);
+ x=Math.imul(x^(x>>>12),0x2c1b3d)&0xffffff;
+ x=Math.imul(x^(x>>>9),0x297a2d)&0xffffff;
+ x^=x>>>11;
+ const action=x&15,verb=moves[action],done=past[action],adj=qualities[(x>>>4)&15];
+ const n=(x>>>8)&15,place=landmarks[(x>>>12)&15],where=relations[(x>>>16)&15]+' the '+place;
+ const form=(x>>>20)&3,style=x>>>22,goal=subjects[turn.mode];
+ const address=style===1?other+', ':'',early=style===2;
+ let subject,object,modal='',lead='',question=false,modifier='',tail='';
+ if(!turn.index){
+  turn.topic=objects[n];
+  object='the '+adj+' '+turn.topic;
+  subject=form===0?'who':form===1?'we':form===2?'i':'you';
+  modal=form===1?'can':form===3?'did':'';
+  question=form!==2;
+  if(!question)lead=goal?'went for the '+goal+', ':'oops ';
+  if(style===3)tail=question?' again':' by mistake';
+ }else{
+  // Answer with a correction, an excuse or a reversal of who did what.
+  // Keep the referent across turns, even when the two speakers move.
+  const topic=turn.topic;
+  if(reply){
+   subject=form===0?'i':form===1?'you':form===2?'someone':'the '+topic;
+   lead=form===0?'nah ':form===1?'wait ':form===2?'lol ':'';
+   if(form===1){modal='did';question=true;}
+  }else if(back){
+   subject=form===0?'nobody':form===1?'i':form===2?'we':'that '+topic;
+   lead=form===0?'good, ':form===1?'fine, ':form===2?'ok but ':'bruh ';
+   modal=form===1?'might':form===2?'should':'';
+  }
+  if(form===3){
+   object='my '+adj+' '+objects[n];
+  }else{
+   modifier=(modal?intent:manner)[n];
+   object='the '+adj+' '+topic;
+  }
+  if(style===3)tail=back?(modal?' next time':' anyway'):question?' too':' first';
+ }
+ const predicate=modal?verb:done;
+ const clause=(question&&modal?[modal,subject]:[subject,modal]).concat(modifier,predicate,object).filter(Boolean).join(' ');
+ return address+lead+(early?where+', ':'')+clause+(early?'':' '+where)+tail+(question?'?':'');
+}
+export function chatter(room,now,r){
  if(now<room.chatAt)return;
  const speakers=room.agents.filter(a=>a.profile.hp>0&&/^[a-z0-9_. ]+$/i.test(a.profile.name)&&/[a-z]/i.test(a.profile.name));
  let turn=room.turn;
+ // Retire a V407 exchange without replaying any old indexed response.
+ if(turn&&!Number.isInteger(turn.seed)){turn=null;delete room.lastLine;}
+
  if(!turn&&speakers.length>=2){
   const first=pick(speakers,r),second=pick(speakers.filter(a=>a!==first),r);
-  const line=((room.lastLine??-1)+1+Math.floor(r()*(exchanges.length-1)))%exchanges.length;
-  room.lastLine=line;turn={keys:[first.key,second.key],line,index:0};
+  const roll=r(),slot=Math.floor(now/14000)&0x3fffff;
+  turn={keys:[first.key,second.key],seed:slot|(Math.floor(roll*4)<<22),mode:first.mode,index:0,count:roll<.30?3:2};
  }
  const speaker=turn&&speakers.find(a=>a.key===turn.keys[turn.index%2]);
- const text=speaker&&exchanges[turn.line][turn.index++];
- room.turn=text&&turn.index<exchanges[turn.line].length?turn:null;
+ const other=turn&&speakers.find(a=>a.key===turn.keys[1-turn.index%2]);
+ const text=speaker&&other&&compose(turn,other.profile.name);
+ room.turn=text&&++turn.index<turn.count?turn:null;
  room.chatAt=now+(room.turn?between(r,2300,5400):between(r,65000,145000));
  if(text)return {id:crypto.randomUUID(),npc:true,profileKey:speaker.key,name:speaker.profile.name,text,time:now};
 }
