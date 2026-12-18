@@ -30,10 +30,13 @@ try{
   const media=await call('/api/art-media/'+art.mediaId);assert.equal(media.status,200);assert.equal(media.headers.get('content-type'),art.mime);await media.body.cancel();
  }
  const a=await checked(call('/api/join',{mode:'guest',name:'Collect mixed tester',color:'#43b59a'}));
+ const credits=async()=> (await checked(call('/api/world',undefined,a.token))).world.profile.wingDesignCredits;
+ assert.equal(await credits(),1,'one welcome canvas on join');
  for(const art of [video,model,...items.filter(a=>a.type==='image').slice(0,8)])await checked(call('/api/artwork-comments?id='+encodeURIComponent(art.id),{text:'Collect verification'},a.token));
  const c=await checked(call('/api/collect?page=0',{},a.token));assert.equal(c.comments,10);assert.equal(c.rewarded,true);assert.ok(c.entries.some(x=>x.kind==='video'));assert.ok(c.entries.some(x=>x.kind==='model'));
+ assert.equal(await credits(),2,'ten distinct comments grant one additional canvas');
  await checked(call('/api/artwork-comments?id='+encodeURIComponent(model.id),{text:'Repeat'},a.token));
  const again=await checked(call('/api/collect?page=0',{},a.token));assert.equal(again.comments,10);assert.equal(again.rewarded,true);
- const world=await checked(call('/api/world',undefined,a.token));assert.equal(world.world.profile.wingDesignCredits,1);
+ assert.equal(await credits(),2,'repeat comment must not grant another canvas');
  console.log('V354 Collect preview: real model/video media, static thumbnails, comments, one canvas reward verified');
 }finally{await mf.dispose();}
