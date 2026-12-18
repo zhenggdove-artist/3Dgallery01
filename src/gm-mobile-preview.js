@@ -14,7 +14,12 @@ export function controlDevice(){
 export const gmEditingEnabled=(profile,preview=active)=>profile?.admin===true&&!preview;
 export const gmPreviewBlocksAction=(action,preview=active)=>preview&&(String(action).startsWith('gm-')||['add-artwork','repair-artwork','recover-artworks','recover-misplaced-artwork','reset-player-artworks','reset-buildings','clean-graffiti','reset-messages'].includes(action));
 export const viewWidth=()=>active?view.width:globalThis.innerWidth;
-export const viewHeight=()=>active?view.height:globalThis.innerHeight;
+// Keyboard resizes are visual only. The HUD, camera and drawing buffers
+// keep the same layout height. A width change (rotation) always wins.
+let chatFrame=null;
+export function setChatFrame(frame){chatFrame=frame;}
+export const viewHeight=()=>active?view.height:
+ chatFrame&&chatFrame.width===globalThis.innerWidth?chatFrame.height:globalThis.innerHeight;
 export const viewVisualViewport=(host=window)=>active&&host===window?view:host.visualViewport;
 // The simulated viewport's layout coordinates remain local to the body.
 // Only browser-client coordinates include the centered frame's translation.

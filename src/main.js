@@ -2023,7 +2023,10 @@ function applyGraphicsResolution(){
  const ratio=graphicsPixelRatio(graphicsQuality,devicePixelRatio,basePixelRatio);
  if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
  renderer.getSize(editorRendererSize);
- if(editorRendererSize.x!==viewWidth()||editorRendererSize.y!==viewHeight())renderer.setSize(viewWidth(),viewHeight(),false);
+ if(editorRendererSize.x!==viewWidth()||editorRendererSize.y!==viewHeight()){
+  iphoneDiag?.rare('canvas-resize',editorRendererSize.x,editorRendererSize.y,viewWidth(),viewHeight(),+document.body.classList.contains('chat-typing'));
+  renderer.setSize(viewWidth(),viewHeight(),false);
+ }
 }
 function applyEditorSettings(next){basePixelRatio=next.pixelRatio;applyGraphicsResolution();localFogDensity=next.fog;applyDistanceFog(activeFogDistance);arena.artFloat=next.artFloat;}
 function loadEditorSettings(){try{return JSON.parse(localStorage.getItem('temple-editor-settings')||'{}');}catch{return {};}}

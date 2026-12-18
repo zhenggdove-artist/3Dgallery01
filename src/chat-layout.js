@@ -1,4 +1,4 @@
-import {viewWidth,viewHeight,viewVisualViewport,gmMobilePreviewActive,gmPreviewDevice,controlDevice,previewLocalRect,viewScale} from './gm-mobile-preview.js';
+import {setChatFrame,viewWidth,viewHeight,viewVisualViewport,gmMobilePreviewActive,gmPreviewDevice,controlDevice,previewLocalRect,viewScale} from './gm-mobile-preview.js';
 // Three-step chat sizing: max -> two-line medium -> + only -> max.
 // Tap +/− to cycle size. Drag the toggle 5px at any size; the panel body retains its existing long-press gesture.
 // The manual-position key is stable across game releases. Default placement
@@ -21,7 +21,14 @@ export function bindChatLayout(){
  const refreshUnread=()=>{if(size==='min'&&unread){toggle.dataset.unread=unread>=9?'9+':String(unread);toggle.setAttribute('aria-label','Expand chat, '+(unread>=9?'9+':unread)+' unread messages');}else delete toggle.dataset.unread;};
  let size='medium',active=null,timer=null,ignoreClickUntil=0,manualPosition=false,manualAnchor=null,globalDefault=null,globalRevision=-1,globalConfig=null,layoutScope='';
  const input=document.getElementById('chat-input');
- let keyboardSession=null,settleTimers=[];
+ let keyboardSession=null,settleTimers=[],restoredFrame=null;
+ const diag=globalThis.templeIphoneDiag;
+ const nativeMobile=()=>mobile&&!gmMobilePreviewActive();
+ if(diag)input?.addEventListener('input',()=>{
+  if(!keyboardSession||keyboardSession.typed)return;
+  keyboardSession.typed=true;
+  diag.rare('chat-input-start',innerHeight,window.visualViewport?.height||0);
+ });
  const limit=(n,min,max)=>Math.max(min,Math.min(Math.max(min,max),n));
  const mediumHeight=92;
  const maxHeight=()=>Math.min(220,Math.max(114,viewHeight()*.42));
@@ -41,8 +48,24 @@ export function bindChatLayout(){
    left:v?.offsetLeft||0,top:v?.offsetTop||0,x:window.scrollX||0,y:window.scrollY||0};
  }
  function clearSettleTimers(){for(const id of settleTimers)clearTimeout(id);settleTimers=[];}
+ function releaseFrame(){
+  setChatFrame(null);
+  document.body.classList.remove('chat-native-frame');
+  document.body.style.removeProperty('--chat-frame-h');
+  document.body.style.removeProperty('--chat-frame-y');
+ }
  function finishTyping(){
+  const session=keyboardSession;
   clearSettleTimers();keyboardSession=null;
+  if(session.frame){
+   const frame=session.frame;
+   releaseFrame();
+   const v=keyboardMetrics();
+   restoredFrame=frame.width===innerWidth&&(frame.height-v.height>80||v.top>8)?frame:null;
+   if(v.x||v.y||v.top)window.scrollTo(0,0);
+   diag?.rare('chat-restored',innerWidth,innerHeight,v.height,v.top,+!!restoredFrame);
+   if(frame.width===innerWidth&&frame.height!==innerHeight)window.dispatchEvent(new Event('resize'));
+  }
   window.visualViewport?.removeEventListener('scroll',scheduleFit);
   window.removeEventListener('scroll',scheduleFit);
   document.body.classList.remove('chat-typing');
@@ -55,11 +78,23 @@ export function bindChatLayout(){
    clearSettleTimers();
    if(!keyboardSession){
     keyboardSession={base:keyboardMetrics(),focused:true,seen:false,notBefore:0,deadline:0,resetKey:''};
+    if(nativeMobile()){
+     const frame=keyboardSession.frame={width:innerWidth,height:innerHeight};
+     const b=keyboardSession.base;
+     b.height=Math.max(frame.height,b.height);b.x=b.y=b.top=b.left=0;
+     restoredFrame=null;
+     keyboardSession.anchor=panel.getBoundingClientRect();
+     setChatFrame(frame);
+     document.body.style.setProperty('--chat-frame-h',frame.height+'px');
+     document.body.classList.add('chat-native-frame');
+     diag?.rare('chat-focus',frame.width,frame.height,window.visualViewport?.height||0);
+    }
     window.visualViewport?.addEventListener('scroll',scheduleFit,{passive:true});
     window.addEventListener('scroll',scheduleFit,{passive:true});
    }else keyboardSession.focused=true;
    document.body.classList.add('chat-typing');
   }else if(keyboardSession){
+   diag?.rare('chat-blur',innerHeight,window.visualViewport?.height||0,window.visualViewport?.offsetTop||0);
    keyboardSession.focused=false;const now=performance.now();keyboardSession.notBefore=now+(mobile?120:0);keyboardSession.deadline=now+1500;
    clearSettleTimers();
    // Bounded recovery probes cover Safari's delayed keyboard/viewport events.
@@ -72,7 +107,18 @@ export function bindChatLayout(){
   const session=keyboardSession;if(!session)return;
   const now=keyboardMetrics(),b=session.base,sameWidth=Math.abs(now.width-b.width)<32;
   const shortened=mobile&&sameWidth&&b.height-now.height>80;
-  if(shortened)session.seen=true;
+  if(session.frame&&session.frame.width!==innerWidth){
+   // Don't restore portrait coordinates into a rotated landscape viewport.
+   session.frame=null;session.anchor=null;
+   releaseFrame();
+  }
+  if(session.frame&&session.pan!==now.top){
+   session.pan=now.top;document.body.style.setProperty('--chat-frame-y',now.top+'px');
+  }
+  if(shortened&&!session.seen){
+   session.seen=true;
+   diag?.rare('chat-keyboard',innerHeight,now.height,now.top,viewHeight());
+  }
   if(session.focused&&session.seen&&sameWidth&&!shortened){
    // iOS can dismiss the software keyboard while leaving the input focused.
    // Only do this after observing an actual keyboard shrink and recovery.
@@ -83,7 +129,9 @@ export function bindChatLayout(){
    const key=[now.x,now.y,now.top,now.left].join(':');
    if(key!==session.resetKey){session.resetKey=key;window.scrollTo(b.x,b.y);}
   }
-  if(performance.now()<session.notBefore||shortened)return;
+  // A stale reduced visual viewport must not outlive the blur deadline.
+  const time=performance.now();
+  if(time<session.notBefore||(shortened&&time<session.deadline))return;
   // Wait for the viewport's pan to return too, not just the keyboard height.
   const after=keyboardMetrics();
   if(mobile&&sameWidth&&(Math.abs(after.top-b.top)>8||Math.abs(after.left-b.left)>8||Math.abs(after.y-b.y)>1||Math.abs(after.x-b.x)>1)){
@@ -96,6 +144,11 @@ export function bindChatLayout(){
  }
  function bounds(){
   let v=viewVisualViewport();
+  if(restoredFrame&&nativeMobile()){
+   if(innerWidth!==restoredFrame.width||(!v?.offsetTop&&restoredFrame.height-(v?.height||innerHeight)<=80))restoredFrame=null;
+   else v=restoredFrame;
+  }
+  if(keyboardSession?.frame&&v)v={width:v.width,height:v.height,offsetLeft:v.offsetLeft,offsetTop:0};
   if(keyboardSession&&gmMobilePreviewActive()&&window.visualViewport){
    // The virtual portrait frame can overlap the real software keyboard.
    // Intersect the physical visible viewport with the existing local frame.
@@ -145,7 +198,7 @@ export function bindChatLayout(){
   syncTypingViewport();
   if(!panel.offsetWidth||!panel.offsetHeight||panel.closest('[hidden]')||getComputedStyle(panel).visibility==='hidden')return;
   if(active||miniDrag)return;
-  if(keyboardSession){const b=bounds(),r=previewLocalRect(panel.getBoundingClientRect());place({left:limit(r.left,b.left,b.right),top:limit(r.top,b.top,b.bottom)});return;}
+  if(keyboardSession){const b=bounds(),r=keyboardSession.anchor||previewLocalRect(panel.getBoundingClientRect());place({left:limit(r.left,b.left,b.right),top:limit(r.top,b.top,b.bottom)});return;}
   const anchor=manualPosition?manualAnchor:gmPreviewDevice()==='mobile'&&size==='min'?{x:.94,y:.586}:globalDefault;
   // Fit must never change the selected size or search for a different HUD
   // position. The saved GM/user anchor (or the original CSS default) wins.
