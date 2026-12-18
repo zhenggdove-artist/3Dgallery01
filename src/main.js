@@ -273,7 +273,13 @@ const minimap=new Minimap();minimap.ambientRecords=ambientRecords;
 // forcing a layout read immediately after health and HUD writes.
 const overlaySize=new THREE.Vector2();
 const damageNumbers=createDamageNumbers(THREE),statusVisuals=new ElementalStatusVisuals();
-arena.islandEnemies.onTestRemoved=root=>statusVisuals.clear(root);
+function attackRoot(owner){
+ return owner?.startsWith?.('paper:')?arena.islandEnemies.testModels.get(owner.slice(6))?.root:roots.get(owner);
+}
+arena.islandEnemies.onTestRemoved=root=>{
+ if(root.paperPose)arena.presentation.vfx.stopChannel(root);
+ statusVisuals.clear(root);
+};
 arena.islandEnemies.onTestAdded=(root,state)=>statusVisuals.sync(root,state.effects);
 let healVisualSeq=0,lastHealVisualAt=0;
 const performanceSamples={logic:[],submit:[],frame:[],submissionGap:[]};
@@ -765,8 +771,8 @@ function receiveCombatDamage(packet){
 }
 network.addEventListener('combat-damage',event=>receiveCombatDamage(event.detail));
 network.addEventListener('channel-stop',event=>{
- const owner=event.detail.owner,root=roots.get(owner);
- if(ambientKey(owner))arena.presentation.vfx.stopChannel(root,owner);
+ const owner=event.detail.owner,root=attackRoot(owner);
+ if(ambientKey(owner)||(!root&&owner?.startsWith?.('paper:')))arena.presentation.vfx.stopChannel(root,owner);
  else if(root)arena.presentation.vfx.stopChannel(root);
  if(root)root.userData.staffCastingUntil=0;
 });
@@ -2044,7 +2050,7 @@ function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=
 requestAnimationFrame(frame);
 
 function playAttackAudio(item,gain,ultimate,local){audio.playWeapon(item,gain,ultimate);if(local&&(item?.firstPerson||item?.id==='calico-cat'))gun.kick(item);}
-const heardAttacks=new Set();function showAttack(event){const synthetic=ambientKey(event.owner);if(synthetic&&!ambientAttackVisible(event))return;if(iphoneDiag&&synthetic)iphoneDiag.rare('npc-cast',+!!event.ultimate,+!!event.channel,ambientRoots.size,arena.presentation.vfx.numberedEffects.active.length,renderer.info.memory.textures,renderer.info.memory.geometries);if(!heardAttacks.has(event.id)){heardAttacks.add(event.id);if(heardAttacks.size>128)heardAttacks.delete(heardAttacks.values().next().value);const item=itemById(event.weapon),gain=event.owner===self?.key?1:.38;const predicted=event.owner===self?.key&&(arena.presentation.normalPreviews?.has(event.inputId)||arena.presentation.ultimatePreviews?.has(event.inputId));if(!predicted)playAttackAudio(item,gain,!!event.ultimate,event.owner===self?.key);if(!predicted&&event.ultimate&&item?.family!=='fire'){audio.play('ultimate',gain*.45);if(['pan','swatter','lightning','wave','beam','planter','palm'].includes(item?.family)||Number(event.area?.radius)>1.5)audio.play('explosion',gain*.95);}}const root=roots.get(event.owner);arena.presentation.play(event,synthetic&&root?.userData.ambientOffscreen?null:root);}
+const heardAttacks=new Set();function showAttack(event){const synthetic=ambientKey(event.owner);if(synthetic&&!ambientAttackVisible(event))return;if(iphoneDiag&&synthetic)iphoneDiag.rare('npc-cast',+!!event.ultimate,+!!event.channel,ambientRoots.size,arena.presentation.vfx.numberedEffects.active.length,renderer.info.memory.textures,renderer.info.memory.geometries);if(!heardAttacks.has(event.id)){heardAttacks.add(event.id);if(heardAttacks.size>128)heardAttacks.delete(heardAttacks.values().next().value);const item=itemById(event.weapon),gain=event.owner===self?.key?1:.38;const predicted=event.owner===self?.key&&(arena.presentation.normalPreviews?.has(event.inputId)||arena.presentation.ultimatePreviews?.has(event.inputId));if(!predicted)playAttackAudio(item,gain,!!event.ultimate,event.owner===self?.key);if(!predicted&&event.ultimate&&item?.family!=='fire'){audio.play('ultimate',gain*.45);if(['pan','swatter','lightning','wave','beam','planter','palm'].includes(item?.family)||Number(event.area?.radius)>1.5)audio.play('explosion',gain*.95);}}const root=attackRoot(event.owner);arena.presentation.play(event,synthetic&&root?.userData.ambientOffscreen?null:root);}
 function showThrowPulse(event){artworkThrow.queue(event);}
 const editorRendererSize=new THREE.Vector2();
 function applyGraphicsResolution(){

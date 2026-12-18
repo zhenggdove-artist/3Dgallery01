@@ -312,10 +312,22 @@ export function worldProfileView(world,actorKey,now){
 }
 
 export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,shareFrozenScene=false){
+  // Keep immutable paper definitions separate from changing movement packets.
+  // Empty rooms use the original pack and a null sentinel to clear old rigs.
+  let paperRigs=null,monsters=world.monsters||[];
+  if(monsters.at(-1)?.gmTest){
+   for(let i=monsters.length-1;i>=0&&monsters[i].gmTest;i--){
+    const m=monsters[i];
+    if(!m.paper)continue;
+    if(!paperRigs){paperRigs={};monsters=monsters.slice();}
+    paperRigs[m.id]={...m.paper};
+    monsters[i]=publicMonster(m);
+   }
+  }
   const scene=value=>shareFrozenScene&&value&&typeof value==='object'&&Object.isFrozen(value)?value:clone(value);
   return {version:world.version,revision:world.revision,serverTime:now,
     coins:Object.fromEntries(PLATFORMS.map(p=>[p.id,{available:now>=(world.coins[p.id]?.availableAt||0),availableAt:world.coins[p.id]?.availableAt||0}])),
-    environment:clone(world.environment||{skyBaseColor:'#101b36'}),removedArtworkIds:scene(world.removedArtworkIds||[]),artworks:clone(world.artworks),artworkLayout:scene(world.artworkLayout||{}),customArtworks:scene(world.customArtworks||[]),customWings:includeCustomWings?scene(world.customWings||[]):undefined,floatingPlatforms:scene(world.floatingPlatforms||[]),customPedestals:scene(world.customPedestals||[]),platformOverrides:scene(world.platformOverrides||{}),removedPlatformIds:scene(world.removedPlatformIds||[]),groundDrops:clone(world.groundDrops),structures:clone(world.structures),ruinCount:world.ruinCount||0,cityDamage:clone(world.cityDamage||{}),wallPaint:scene(world.wallPaint||{}),wallPaintRevision:world.wallPaintRevision||0,plants:scene(world.plants),monster:clone(world.monster),monsters:clone(world.monsters?.at(-1)?.gmTest?world.monsters.map(publicMonster):world.monsters||[]),audioSettings:clone(world.audioSettings||{}),musicVersion:world.musicVersion||0,
+    environment:clone(world.environment||{skyBaseColor:'#101b36'}),removedArtworkIds:scene(world.removedArtworkIds||[]),artworks:clone(world.artworks),artworkLayout:scene(world.artworkLayout||{}),customArtworks:scene(world.customArtworks||[]),customWings:includeCustomWings?scene(world.customWings||[]):undefined,floatingPlatforms:scene(world.floatingPlatforms||[]),customPedestals:scene(world.customPedestals||[]),platformOverrides:scene(world.platformOverrides||{}),removedPlatformIds:scene(world.removedPlatformIds||[]),groundDrops:clone(world.groundDrops),structures:clone(world.structures),ruinCount:world.ruinCount||0,cityDamage:clone(world.cityDamage||{}),wallPaint:scene(world.wallPaint||{}),wallPaintRevision:world.wallPaintRevision||0,plants:scene(world.plants),monster:clone(world.monster),monsters:clone(monsters),paperRigs,audioSettings:clone(world.audioSettings||{}),musicVersion:world.musicVersion||0,
     prismLocks:Object.fromEntries(Object.entries(world.prismLocks||{}).map(([key,lock])=>[
       key,{targetKey:lock.targetKey,kind:lock.kind,position:clone(lock.position),since:lock.since,
         multiplier:prismDamageMultiplier(now-lock.since),range:lock.range}
@@ -454,7 +466,7 @@ function readPaper(world,body){
 }
 function publicMonster(m){
  if(!m?.paperBrain)return m;
- const {paperBrain,...visible}=m;return visible;
+ const {paperBrain,paper,...visible}=m;return visible;
 }
 const paperProfiles=new WeakMap();
 function paperProfile(m,now){

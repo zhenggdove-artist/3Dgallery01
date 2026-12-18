@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createInitialWorld,ensureProfile,applyAction,tickWorld,worldView} from '../src/shared/temple-rules.js';
+import {createWorldPatch,applyWorldPatch} from '../src/shared/world-patch.js';
 import {SHOP_ITEMS} from '../src/shared/catalog.js';
 function setup(skills){
  const now=19000000,w=createInitialWorld(now);
@@ -17,8 +18,16 @@ test('GM paper validation and compact snapshot',()=>{
  const {w,act,gm,player,tick,body,now}=setup(['invalid']);
  assert.ok(act(player).error);assert.ok(act(gm).error);
  body.paper.skills=['swipe'];assert.ok(act(gm).monsterId);
- tick(2000);const m=worldView(w,gm.key,now+2000).monsters.at(-1);
- assert.equal(m.level,3);assert.equal(m.paper.media,body.media.id);assert.ok(!m.paperBrain);
+ const before=worldView(w,gm.key,now);
+ tick(2000);const after=worldView(w,gm.key,now+2000),m=after.monsters.at(-1);
+ const patch=createWorldPatch(before,after);
+ assert.ok(!JSON.stringify(patch).includes(body.media.id));
+ assert.ok(!JSON.stringify(patch).includes('pivots'));
+ assert.equal(applyWorldPatch(before,patch).paperRigs[m.id].media,body.media.id);
+ w.monsters.pop();w.revision++;
+ const removal=createWorldPatch(after,worldView(w,gm.key,now+2100));
+ assert.equal(applyWorldPatch(after,removal).paperRigs,null);
+ assert.equal(m.level,3);assert.ok(!m.paper);assert.ok(!m.paperBrain);
  assert.equal(m.skills[0]?.motion,'swipe');
 });
 test('store weapons cast via authoritative combat without registering a player',()=>{

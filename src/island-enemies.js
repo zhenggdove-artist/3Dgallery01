@@ -86,7 +86,7 @@ export class IslandEnemies{
    if(archive)try{const bytes=await archive(renderer,wait);globalThis.templeIphoneDiag?.mark('island-immutable-archive',bytes,this.immutableAttributeSavings(),this.immutableAttributes.length);}catch(error){console.warn('Island immutable attribute archive unavailable',error);}
   }
  }
- sync(state,extras=[]){
+ sync(state,extras=[],paperRigs=null){
   this.state=state;
   const next=state?.active?this.models.get(state.model)||this.models.get(ISLAND_ENEMIES[0]):null;
   if(this.current!==next||this.generation!==state?.id){
@@ -109,7 +109,7 @@ export class IslandEnemies{
     this.extraLive.push({root,state:mob});
    }else if(root.parent===this.scene)root.removeFromParent();
   }
-  this.syncTestModels(extras);
+  this.syncTestModels(extras,paperRigs);
  }
  // Model clones are allocated only for real live command-spawned entities.
  // Geometry and textures belong to the existing shared GLTF cache.
@@ -121,7 +121,7 @@ export class IslandEnemies{
   const skeletons=new Set();root.traverse(o=>{if(o.isSkinnedMesh&&o.skeleton)skeletons.add(o.skeleton);});
   for(const skeleton of skeletons)skeleton.dispose();
  }
- syncTestModels(extras){
+ syncTestModels(extras,paperRigs){
   if(!this.testModels.size&&!extras.at(-1)?.gmTest)return;
   const live=new Set();
   for(const mob of extras){
@@ -129,8 +129,9 @@ export class IslandEnemies{
    live.add(mob.id);let entry=this.testModels.get(mob.id);
    if(!entry){
     entry={state:mob,root:null};this.testModels.set(mob.id,entry);
-    Promise.resolve().then(()=>mob.paper?
-     import('./paper-model.js').then(({createPaperModel})=>createPaperModel(mob.paper,ENEMY_HEIGHT)):
+    const paper=paperRigs?.[mob.id];
+    Promise.resolve().then(()=>paper?
+     import('./paper-model.js').then(({createPaperModel})=>createPaperModel(paper,ENEMY_HEIGHT)):
      this.loadTestModel(mob.model,ENEMY_HEIGHT)).then(root=>{
      if(this.testModels.get(mob.id)!==entry){this.disposeTestModel(root);return;}
      entry.root=root;root.name='GM test Art Master';root.userData.monsterId=mob.id;

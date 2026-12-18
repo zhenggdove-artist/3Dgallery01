@@ -1,7 +1,7 @@
 import {SHOP_ITEMS} from './shared/catalog.js';
 import {isDelisted} from './shared/shop-retirement.js';
 import {previewMarkup,hydrateItemPreviews,releaseInventoryPreviews} from './item-preview.js';
-import {uploadMedia} from './media-ui.js';
+import {uploadEncodedMedia} from './media-ui.js';
 
 const human=[[128,88,128,155],[128,72,128,30],[109,64,145,64],[91,88,45,143],[165,88,211,143],[109,162,87,237],[147,162,169,237],[0,0,0,0]];
 const animal=[[85,114,165,114],[182,89,214,58],[193,91,236,98],[153,139,148,219],[177,139,199,219],[70,139,52,219],[94,139,105,219],[62,107,20,61]];
@@ -146,7 +146,9 @@ export function openPaperEditor({network,sendAction,ui}){
  $('[data-close]').onclick=()=>dlg.close();
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
- dlg.onclose=()=>{releaseInventoryPreviews(items);history.length=0;dlg.remove();};
+ dlg.onclose=()=>{releaseInventoryPreviews(items);history.length=0;
+  for(const c of [view,flat,...layers])c.canvas.width=c.canvas.height=0;
+  dlg.remove();};
  $('[data-save]').onclick=async()=>{
   if(busy||drag)return;
   const status=$('[data-status]'),level=$('[data-level]').valueAsNumber;
@@ -155,13 +157,15 @@ export function openPaperEditor({network,sendAction,ui}){
   try{
    if(!cached){
     const {canvas:atlas,pivots,bounds}=bake(flat,bones,quad);
-    const blob=await new Promise(resolve=>atlas.toBlob(resolve,'image/png'));
+    const blob=await new Promise(resolve=>atlas.toBlob(resolve,'image/webp',.9));
+    atlas.width=atlas.height=0;
     if(!blob)throw Error('無法輸出圖像');
-    const media=await uploadMedia(network,blob);
+    const media=await uploadEncodedMedia(network,blob);
     cached={media,pivots,bounds};
    }
    const {media,pivots,bounds}=cached;
-   await sendAction('gm-enemy-spawn',{paper:{quad,pivots,bounds,skills:[...chosen],level},media},{throwOnError:true});
+   const result=await sendAction('gm-enemy-spawn',{paper:{quad,pivots,bounds,skills:[...chosen],level},media},{throwOnError:true});
+   if(!result)throw Error('請重新連線');
    dlg.close();ui.closePanel();
   }catch(error){status.textContent=error.message;}
   finally{busy=false;dlg.inert=false;}
