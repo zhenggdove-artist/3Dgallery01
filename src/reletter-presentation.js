@@ -1,4 +1,4 @@
-import {disposeOwnedVisual,registerRenderOwner,runtimeResource} from './shared-render-resources.js';
+import {SharedRenderResources,disposeOwnedVisual,registerRenderOwner,runtimeResource} from './shared-render-resources.js';
 import {animateFlightVehicle} from './reletter/flight-vehicle.js';
 import * as THREE from 'three';
 import {CITY_OUTER_RADIUS} from './shared/city-layout.js';
@@ -50,7 +50,7 @@ export class ReletterPresentation{
      if(d.headgear)disposeHeadgear(d.headgear);d.headgear=equipment.head?attachHeadgear(THREE,d.model,itemById(equipment.head)):null;
     }
     if(next[2]!==last[2]||(equipment.outfit&&Boolean(next[1])!==Boolean(last[1]))){
-     if(d.outfit)disposeOutfit(d.outfit);d.outfit=equipment.outfit?attachOutfit(THREE,d.model,itemById(equipment.outfit),{hood:!equipment.head}):null;
+     if(d.outfit)disposeOutfit(d.outfit);d.outfit=equipment.outfit?attachOutfit(THREE,d.model,itemById(equipment.outfit),{hood:!equipment.head,sharedBodies:d.ambientNpc?(this.ambientBodies??=new SharedRenderResources('sharedGeometry')):null}):null;
     }
     if(next[3]!==last[3]||next[4]!==last[4]){
      if(d.wings)disposeGardenModel(d.wings);d.wings=wing?attachWings(THREE,d.model,wing):null;

@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import {SharedRenderResources} from '../src/shared-render-resources.js';
+import {attachOutfit,disposeOutfit} from '../src/reletter/outfit-model.js';
+test('NPC outfit bodies share only identical immutable masks and release with the last owner',t=>{
+ const old=globalThis.document;
+ globalThis.document={createElement:()=>({getContext:()=>({fillRect(){}})})};
+ t.after(()=>{if(old===undefined)delete globalThis.document;else globalThis.document=old;});
+ const g=new T.BufferGeometry(),sharedBodies=new SharedRenderResources('sharedGeometry');
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0],3));
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute([1,0,0,0],4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0],4));
+ const create=(id,bone,color,shared=true)=>{
+  const model=new T.Group(),mesh=new T.SkinnedMesh(g,new T.MeshStandardMaterial());
+  const bones=['Head',bone].map(name=>Object.assign(new T.Bone(),{name}));
+  model.add(...bones,mesh);mesh.bind(new T.Skeleton(bones));
+  const r=attachOutfit(T,model,{id,design:'suit',color,tier:1},{hood:false,sharedBodies:shared?sharedBodies:null});
+  t.after(()=>{disposeOutfit(r);mesh.material.dispose();mesh.skeleton.dispose();});
+  return r;
+ };
+ const a=create('a','Spine','#ff0000'),b=create('b','Spine','#00ffff'),c=create('c','Jaw','#00ffff'),d=create('d','Spine','#00ffff',false);
+ const [first,second,other,local]=[a,b,c,d].map(r=>r.surfaces[0]);
+ assert.equal(first.geometry,second.geometry);
+ assert.notEqual(first.mesh.skeleton,second.mesh.skeleton);
+ assert.notEqual(first.mats[0],second.mats[0]);assert.notEqual(a.texture,b.texture);
+ assert.notEqual(other.geometry,first.geometry);assert.notEqual(local.geometry,first.geometry);
+ assert.equal(other.geometry.attributes.outfitMask.getX(0),0);
+ assert.equal(first.geometry.attributes.outfitMask.getX(0),1);
+ assert.equal(g.attributes.outfitMask,undefined);
+ let releases=0;first.geometry.addEventListener('dispose',()=>releases++);
+ disposeOutfit(a);disposeOutfit(a);assert.equal(releases,0);assert.equal(first.mesh.geometry,g);
+ assert.equal(second.mesh.geometry,first.geometry);disposeOutfit(b);assert.equal(releases,1);
+ disposeOutfit(c);disposeOutfit(d);assert.equal(sharedBodies.refs,0);assert.equal(sharedBodies.entries.size,0);g.dispose();
+});

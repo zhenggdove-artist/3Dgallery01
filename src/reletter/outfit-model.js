@@ -232,10 +232,28 @@ function attachRockDisguise(T,model,bones,height,record,mat){
  model.add(g);g.updateMatrixWorld(true);record.parts.push(g);return record;
 }
 
-function buildOutfit(T,model,item,{hood=true}={}){if(!item)return null;model.updateMatrixWorld(true);const bones=new Map();model.traverse(o=>{if(o.isBone)bones.set(o.name.replace(/^mixamorig/,''),o);});const head=bones.get('Head');if(!head)return null;const top=bones.get('HeadTop_End'),height=top?head.getWorldPosition(new T.Vector3()).distanceTo(top.getWorldPosition(new T.Vector3())):.28,forward=head.getWorldQuaternion(new T.Quaternion()),fabricRef=acquireFabric(T,item),texture=fabricRef.texture,record={id:item.id,parts:[],surfaces:[],texture,fabricKey:fabricRef.key};
+// Immutable vertex data only. Skeletons, material uniforms, accessories and
+// animation remain private. Match the exact rig classification used by the mask.
+const coveredBone=/Hips|Spine|Arm|Leg|Foot|Toe/;
+function maskedBody(T,mesh){
+ const geometry=mesh.geometry.clone(),si=geometry.attributes.skinIndex,sw=geometry.attributes.skinWeight;
+ const mask=new Float32Array(si.count);
+ for(let i=0;i<si.count;i++)for(let k=0;k<4;k++){
+  const idx=si.array[i*si.itemSize+k];
+  if(coveredBone.test(mesh.skeleton.bones[idx]?.name||''))mask[i]+=sw.array[i*sw.itemSize+k];
+ }
+ geometry.setAttribute('outfitMask',new T.BufferAttribute(mask,1));
+ return geometry;
+}
+function buildOutfit(T,model,item,{hood=true,sharedBodies=null}={}){if(!item)return null;model.updateMatrixWorld(true);const bones=new Map();model.traverse(o=>{if(o.isBone)bones.set(o.name.replace(/^mixamorig/,''),o);});const head=bones.get('Head');if(!head)return null;const top=bones.get('HeadTop_End'),height=top?head.getWorldPosition(new T.Vector3()).distanceTo(top.getWorldPosition(new T.Vector3())):.28,forward=head.getWorldQuaternion(new T.Quaternion()),fabricRef=acquireFabric(T,item),texture=fabricRef.texture,record={id:item.id,parts:[],surfaces:[],texture,fabricKey:fabricRef.key};
  const meshes=[];model.traverse(o=>{if(o.isSkinnedMesh&&o.geometry.attributes.skinIndex)meshes.push(o);});
- if(item.creature!=='wheelchair-disguise')for(const mesh of meshes){const originalGeometry=mesh.geometry,originalMaterial=mesh.material,geometry=originalGeometry.clone(),si=geometry.attributes.skinIndex,sw=geometry.attributes.skinWeight,mask=new Float32Array(si.count);for(let i=0;i<si.count;i++)for(let k=0;k<4;k++){const idx=si.array[i*si.itemSize+k],name=mesh.skeleton.bones[idx]?.name||'';if(/Hips|Spine|Arm|Leg|Foot|Toe/.test(name))mask[i]+=sw.array[i*sw.itemSize+k];}geometry.setAttribute('outfitMask',new T.BufferAttribute(mask,1));const mats=(Array.isArray(originalMaterial)?originalMaterial:[originalMaterial]).map(source=>{const m=source.clone(),before=source.onBeforeCompile,key=source.customProgramCacheKey();m.onBeforeCompile=function(shader){before.call(m,shader);shader.uniforms.outfitFabric={value:texture};shader.vertexShader='attribute float outfitMask;varying float vOutfitMask;varying vec2 vOutfitUV;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvOutfitMask=outfitMask;vOutfitUV=uv*3.;');shader.fragmentShader='uniform sampler2D outfitFabric;varying float vOutfitMask;varying vec2 vOutfitUV;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
- ${item.exposedHead||item.creature==='rock-disguise'?'if(vOutfitMask>.48) discard;':''}\n vec3 cloth=texture2D(outfitFabric,vOutfitUV).rgb;float shade=clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)),.4,1.);diffuseColor.rgb=mix(diffuseColor.rgb,cloth*(.82+.18*shade),smoothstep(.35,.8,vOutfitMask));`);};m.customProgramCacheKey=()=>key+'-outfit-'+item.id;m.needsUpdate=true;return m;});mesh.geometry=geometry;mesh.material=Array.isArray(originalMaterial)?mats:mats[0];record.surfaces.push({mesh,originalGeometry,originalMaterial,geometry,mats});}
+ if(item.creature!=='wheelchair-disguise')for(const mesh of meshes){
+  const originalGeometry=mesh.geometry,originalMaterial=mesh.material;
+  const bodyKey=sharedBodies&&originalGeometry.id+':'+mesh.skeleton.bones.map(b=>+coveredBone.test(b?.name||'')).join('');
+  const geometry=sharedBodies?sharedBodies.acquire(bodyKey,()=>maskedBody(T,mesh),g=>g.dispose()):maskedBody(T,mesh);
+  const cutout=item.exposedHead||item.creature==='rock-disguise';
+  const mats=(Array.isArray(originalMaterial)?originalMaterial:[originalMaterial]).map(source=>{const m=source.clone(),before=source.onBeforeCompile,key=source.customProgramCacheKey();m.onBeforeCompile=function(shader){before.call(m,shader);shader.uniforms.outfitFabric={value:texture};shader.vertexShader='attribute float outfitMask;varying float vOutfitMask;varying vec2 vOutfitUV;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvOutfitMask=outfitMask;vOutfitUV=uv*3.;');shader.fragmentShader='uniform sampler2D outfitFabric;varying float vOutfitMask;varying vec2 vOutfitUV;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+ ${cutout?'if(vOutfitMask>.48) discard;':''}\n vec3 cloth=texture2D(outfitFabric,vOutfitUV).rgb;float shade=clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)),.4,1.);diffuseColor.rgb=mix(diffuseColor.rgb,cloth*(.82+.18*shade),smoothstep(.35,.8,vOutfitMask));`);};m.customProgramCacheKey=()=>key+'-outfit-'+(sharedBodies?(cutout?'npc-cut':'npc-full'):item.id);m.needsUpdate=true;return m;});mesh.geometry=geometry;mesh.material=Array.isArray(originalMaterial)?mats:mats[0];record.surfaces.push({mesh,originalGeometry,originalMaterial,geometry,mats,sharedBodies,bodyKey});}
  const materials=[],mat=(color,metal=0)=>{return wearableMaterial(T,materials,color,.72,metal);},main=mat(item.color),cream=mat('#e8dfcf'),dark=mat('#514b62'),trim=mat('#c9b58b',.3),pink=mat('#c597a2');record.materials=materials;
  function anchor(name){const bone=bones.get(name)||head,g=new T.Group(),scale=bone.getWorldScale(new T.Vector3());g.name=item.id;g.userData.outfit=item.id;bone.add(g);g.quaternion.copy(bone.getWorldQuaternion(new T.Quaternion()).invert().multiply(forward));g.scale.set(height/scale.x,height/scale.y,height/scale.z);record.parts.push(g);return g;}
  const add=(g,geo,p,scale,m=main)=>{const o=new T.Mesh(geo,m);o.position.set(...p);o.scale.set(...scale);g.add(o);return o;},ball=(g,p,s,m=main)=>add(g,new T.SphereGeometry(1,16,12),p,s,m),box=(g,p,s,m=main)=>add(g,new T.BoxGeometry(1,1,1),p,s,m),cone=(g,p,r,h,m=main)=>add(g,new T.ConeGeometry(r,h,12),p,[1,1,1],m),tube=(g,pts,r,m=main)=>add(g,new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(p=>new T.Vector3(...p))),18,r,6,false),[0,0,0],[1,1,1],m);
@@ -668,7 +686,10 @@ export function disposeOutfit(record){return releaseWearable(record,()=>{
  // Nested headwear has its own owner, including asynchronous portrait textures.
  for(const headpiece of record.headpieces||[])disposeHeadgear(headpiece);
  const geometries=[],materials=[...record.materials];
- for(const r of record.surfaces){r.mesh.geometry=r.originalGeometry;r.mesh.material=r.originalMaterial;geometries.push(r.geometry);materials.push(...r.mats);}
+ for(const r of record.surfaces){r.mesh.geometry=r.originalGeometry;r.mesh.material=r.originalMaterial;
+  if(r.sharedBodies)r.sharedBodies.release(r.bodyKey,r.geometry);
+  else geometries.push(r.geometry);
+  materials.push(...r.mats);}
  disposeWearableParts(record.parts,materials,geometries);
  record.extraTextures?.forEach(t=>{const key=record.sharedExtraTextures?.get(t);if(!key||!releaseOutfitTexture(key,t))disposeOutfitTexture(t);});
  releaseFabric(record);

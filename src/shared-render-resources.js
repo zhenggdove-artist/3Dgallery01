@@ -1,10 +1,10 @@
 // Shared immutable render assets, with explicit ownership and final-release disposal.
 // Never share mutable materials, per-instance geometry, or live video/canvas surfaces.
 export class SharedRenderResources{
- constructor(){this.entries=new Map();this.refs=0;}
+ constructor(kind='sharedTexture'){this.kind=kind;this.entries=new Map();this.refs=0;}
  acquire(key,create,dispose,bytes=()=>0){
   let entry=this.entries.get(key);
-  if(!entry){const value=create();entry={value,dispose,bytes:Math.max(0,Number(bytes(value))||0),refs:0};registerRenderOwner(entry,'sharedTexture');this.entries.set(key,entry);}
+  if(!entry){const value=create();entry={value,dispose,bytes:Math.max(0,Number(bytes(value))||0),refs:0};registerRenderOwner(entry,this.kind);this.entries.set(key,entry);}
   entry.refs++;this.refs++;return entry.value;
  }
  release(key,value){
@@ -22,7 +22,7 @@ export function releaseOutfitTexture(key,t){return outfitTextureResources.releas
 // Legacy wearable exports remain compatible; no resource class may guess shared ownership.
 // Weak keys never retain an abandoned model; counts are diagnostic, not an eviction policy.
 const wearableOwners=new WeakMap();
-const wearableCounts=Object.fromEntries(['head','outfit','wing','weapon','effect','shield','pickup','artwork','video','gif','sharedTexture','buildTexture'].map(kind=>[kind,{active:0,created:0,released:0}]));
+const wearableCounts=Object.fromEntries(['head','outfit','wing','weapon','effect','shield','pickup','artwork','video','gif','sharedTexture','sharedGeometry','buildTexture'].map(kind=>[kind,{active:0,created:0,released:0}]));
 export function registerWearable(owner,kind){
  if(!owner||!wearableCounts[kind])throw Error('Invalid wearable owner');
  if(wearableOwners.has(owner))throw Error('Wearable registered twice');
