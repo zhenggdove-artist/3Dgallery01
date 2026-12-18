@@ -34,5 +34,8 @@ test('chat focus hides hotbar without disabling chat and restores on blur',()=>{
  assert.match(css,/body\.chat-typing #comfort-hotbar,body:has\(#chat-input:focus\) #comfort-hotbar\{display:none!important;visibility:hidden!important;pointer-events:none!important\}/);
  const layout=readFileSync(new URL('../src/chat-layout.js',import.meta.url),'utf8');
  assert.match(layout,/function syncTypingViewport\(/);
- assert.match(layout,/if\(performance\.now\(\)<session\.notBefore\|\|shortened\)return/);
+ // A stale keyboard height may hold the hotbar only through the existing
+ // deadline. The browser test checks delayed pan and missing resize events.
+ assert.match(layout,/if\(time<session\.notBefore\|\|\(shortened&&time<session\.deadline\)\)return/);
+ assert.match(layout,/if\(performance\.now\(\)<session\.deadline\)return/);
 });
