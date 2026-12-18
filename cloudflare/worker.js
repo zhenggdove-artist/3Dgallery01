@@ -30,7 +30,7 @@ import {SPACE_PAINT_ACTIONS,suspendSpacePaint,canSpacePaint} from '../src/shared
 import {initializeLargeReceipts,readActionReceipt,writeActionReceipt} from './large-action-receipts.js';
 import {initializeIphoneDiagnostic,iphoneDiagnosticApi} from './iphone-diagnostic.js';
 import {initializeIphoneCapture,iphoneCaptureApi} from './iphone-capture.js';
-import {ambientActors,ambientProfile,ambientSnapshot,attachAmbientProfiles,detachAmbientProfiles,prepareAmbientNpcs,stepAmbientNpcs} from './ambient-npcs.js';
+import {isAmbientKey,ambientActors,ambientProfile,ambientSnapshot,attachAmbientProfiles,detachAmbientProfiles,prepareAmbientNpcs,stepAmbientNpcs} from './ambient-npcs.js';
 
 const MUSIC_CHUNK_BYTES=512*1024,MAX_GM_MUSIC_BYTES=7_500_000;
 const ROOM_ID='temple-main-v1',SESSION_MS=24*60*60*1000,SAVE_ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -841,13 +841,17 @@ export class TempleRoom extends DurableObject{
       role:actor.role,seat:actor.seat,state});
      respawned=true;
     }
-    const collectSales=newCollectSales(world,previousCollectSaleId,current.collectorSales||[]);
+    let collectSales=newCollectSales(world,previousCollectSaleId,current.collectorSales||[]);
+    if(collectSales.length)collectSales=collectSales.filter(s=>!isAmbientKey(s.buyer));
     if(collectSales.length)prepareCollectSales(world,collectSales);
     const encoded=encodeCombatWorld(world,this.combatStateCache),rows=combatRows(world,encoded,true);
     this.ctx.storage.transactionSync(()=>{this.saveCombat(world,encoded,rows);if(collectSales.length)persistCollectSales(this.sql,world,collectSales);});
     this.installCombat(world,encoded,rows);
     this.broadcastNewDamage(world,previousDamageSequence);
     for(const event of ambientStep.attacks)this.broadcast('attack',event);
+    if(ambientStep.stop)this.broadcast('channel-stop',ambientStep.stop);
+    if(ambientStep.throwEvent)this.broadcast('artwork-throw',ambientStep.throwEvent);
+    if(ambientStep.chat)this.broadcast('chat',ambientStep.chat);
     this.broadcastAmbientNpcs(world,now);
     // Building impacts are authoritative contact events, not scene updates.
     // Send the complete batch before any large world/roster serialization.

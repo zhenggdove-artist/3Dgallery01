@@ -97,10 +97,12 @@ export function tickCollector(world,actors,now=Date.now(),rng=Math.random,onShoo
    insideKeys[actor.key]=encounter;
    if(entry&&!previouslySold){
     const [,art]=entry;
-    const price=collectorOffer(rng(),commentCount?.(artworkId)??0);
+    const price=collectorOffer(rng(),profile.ambientNpc?0:commentCount?.(artworkId)??0);
+    if(!profile.ambientNpc){
     if(!profile.admin)profile.wallet+=price;
     world.activity??={coinMinted:0,coinBurned:0,itemsSpawned:0,itemsClaimed:0};
     world.activity.coinMinted+=price;
+    }
     // Per-account/per-artwork durable receipt: sold artwork may respawn,
     // but ordinary players cannot sell its platform ID again. GMs may repeat sales.
     profile.collectorSoldArtworks??={};
