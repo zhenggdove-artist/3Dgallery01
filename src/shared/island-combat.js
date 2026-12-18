@@ -100,14 +100,29 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,disabled=f
  monster.skills=monster.skills.filter(s=>SKILLS[s.motion]&&now<s.end);
  if(!targets.length){monster.aggroTarget=null;monster.aggroUntil=0;return;}
  const aggro=monster.aggroTarget&&now<(monster.aggroUntil||0)?targets.find(a=>a.key===monster.aggroTarget):null;
- const ranked=targets.map(a=>({a,d:flatDistance(a.position,monster.position)})).sort((a,b)=>a.d-b.d);
- const target=aggro?ranked.find(t=>t.a.key===aggro.key):ranked.find(t=>t.d<40);
+ // Stable nearest target without sorting or allocating one object per fighter.
+ const brain=monster.paperBrain,drive=brain?.drive??50;
+ let nearest=aggro,best=aggro?flatDistance(aggro.position,monster.position):40+(drive-50)*.4;
+ if(!aggro)for(const actor of targets){
+  const d=flatDistance(actor.position,monster.position);
+  if(d<best){best=d;nearest=actor;}
+ }
+ const target=nearest&&{a:nearest,d:best};
  if(!target||monster.skills.some(s=>s.phase==='warning'||s.motion!=='venom'))return;
  const count=monster.attackCount||0;
  const selected=monster.paperBrain?.skills[monster.paperBrain.cursor];
  if(monster.paperBrain){
   const b=monster.paperBrain;
-  if(target.d>3.2){move(target.a.position,(aggro?5:3.6)*(1-slow)*dt);monster.moving=true;}
+  if(target.d>3.2){
+   const pos=target.a.position,from=monster.position;
+   let aim=pos;
+   if(target.d>4&&b.path&&b.path!=='direct'){
+    const side=b.path==='weave'?Math.sin((now-monster.spawnedAt)*.003):count%2?-1:1;
+    const k=side*Math.min(.7,(target.d-4)/5);
+    aim=[pos[0]-(pos[2]-from[2])*k,pos[1],pos[2]+(pos[0]-from[0])*k];
+   }
+   move(aim,(aggro?5:3.6)*(b.pace??1)*(1-slow)*dt);monster.moving=true;
+  }
   if(now<(monster.nextAttackAt||0))return;
   const choice=b.skills[b.cursor];
   if(!Object.hasOwn(SKILLS,choice)){
@@ -119,7 +134,7 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,disabled=f
     b.started=now;monster.nextAttackAt=now+(weapon.chargeMs||1500);return;
    }
    cast?.(target.a,choice);b.started=0;b.cursor=(b.cursor+1)%b.skills.length;
-   monster.nextAttackAt=now+Math.max(1900,weapon.cooldown||0);
+   monster.nextAttackAt=now+Math.max(1900+(50-drive)*8,weapon.cooldown||0);
    monster.attackCount=count+1;return;
   }
   if(target.d>SKILLS[choice].range)return;
@@ -145,7 +160,7 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,disabled=f
   const id=crypto.randomUUID();
   const s={id,type:'shockwave',motion,origin:[...monster.position],aim,phase:'warning',start:now,end:now+config.warning,hit:[],radius:config.radius,height:1.3,damage:motion==='venom'?5:motion==='stomp'?12:motion==='beam'?8:motion==='freeze'?8:monster.damage||12,island:true,lastTick:{}};
   monster.skills.push(s);
-  monster.nextAttackAt=now+1900+(monster.slot||0)*140;
+  monster.nextAttackAt=now+1900+(50-drive)*8+(monster.slot||0)*140;
   return;
  }
  // Movement is handled before windup to keep persistent aggro responsive.

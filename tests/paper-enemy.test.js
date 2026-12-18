@@ -66,3 +66,17 @@ test('paper reuses one texture and releases once after last mesh',async()=>{
  a.releasePaper();a.releasePaper();assert.equal(released,0);
  b.releasePaper();assert.equal(released,1);
 });
+test('only a GM grants scrolls, failures keep the scroll, successful spawn consumes it once',()=>{
+ const {w,gm,player,body,now}=setup(['swipe']);
+ const send=(actor,action,data)=>applyAction(w,actor,{...data,action},{actors:[gm,player],now});
+ const redeem=()=>send(player,'redeem-monster-scroll',body);
+ assert.ok(redeem().error);
+ assert.ok(send(player,'gm-monster-scroll',{targetKey:player.key}).error);
+ assert.ok(!send(gm,'gm-monster-scroll',{targetKey:player.key}).error);
+ assert.equal(worldView(w,player.key,now).profile.monsterScrolls,1);
+ body.paper.sx=3;assert.ok(redeem().error);
+ Object.assign(body.paper,{sx:.8,sy:1.6,pace:1.2,path:'weave',drive:72});
+ assert.ok(redeem().monsterId);
+ assert.ok(redeem().error);assert.equal(w.profiles[player.key].monsterScrolls,0);
+ const m=w.monsters.at(-1);assert.equal(m.paper.sx,.8);assert.equal(m.paperBrain.drive,72);
+});

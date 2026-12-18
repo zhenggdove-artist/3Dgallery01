@@ -266,7 +266,24 @@ try {
   await route.fulfill({json:{type:route.request().headers()['content-type'],id:'00000000-0000-4000-8000-000000000010'}});
  });
  const paper=page.locator('#paper-editor');
- await paper.locator('canvas').tap();
+ const sheet=paper.locator('canvas');
+ const drawLine=async points=>{
+  await sheet.scrollIntoViewIfNeeded();
+  const r=await sheet.boundingBox();
+  for(const [i,[x,y]] of points.entries()){
+   await page.mouse.move(r.x+x*r.width/256,r.y+y*r.height/256);
+   if(!i)await page.mouse.down();
+  }
+  await page.mouse.up();
+ };
+ await drawLine([[40,40],[210,40],[210,210],[40,210]]);
+ await paper.locator('[data-tab="3"]').tap();
+ await paper.locator('[data-color]').evaluate(el=>{el.value='#41bc5c';el.dispatchEvent(new Event('input'));});
+ assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
+ await paper.locator('[data-tab="4"]').tap();
+ await paper.locator('[data-lock]').uncheck();
+ await drawLine([[184,128],[210,128]]);
+ await paper.locator('[data-path]').selectOption('weave');
  await paper.locator('[data-tab="1"]').tap();
  await paper.locator('[data-color]').evaluate(el=>el.value='#fb496c');
  await paper.locator('canvas').tap();
@@ -282,6 +299,8 @@ try {
  const submission=await page.evaluate(()=>window.paperDrawn);
  assert.equal(submission.action,'gm-enemy-spawn');
  assert.equal(submission.data.paper.quad,true);
+ assert.ok(submission.data.paper.sx>1&&submission.data.paper.sy===1);
+ assert.equal(submission.data.paper.path,'weave');
  assert.equal(submission.data.paper.skills.length,3);
  assert.equal(submission.data.media.type,'image/webp');
  assert.equal(submission.data.paper.bounds.length,64);

@@ -82,10 +82,10 @@ function ultimateHint(fields,tuning){
 }
 
 export function inventoryPanelSignature(profile,panel='shop'){
- if(panel==='wing-shop')return String(Math.max(0,Number(profile?.wingDesignCredits)||0));
+ if(panel==='wing-shop')return (profile?.monsterScrolls||0)+':'+String(Math.max(0,Number(profile?.wingDesignCredits)||0));
  return JSON.stringify([
   profile?.inventory,profile?.equipment,profile?.equippedInstanceIds,panel==='bag'?null:profile?.wallet,profile?.fusion,profile?.inventoryCapacity,profile?.admin,
-  profile?.wingDesignCredits,profile?.quickSlots,profile?.level,
+  profile?.wingDesignCredits,profile?.monsterScrolls,profile?.quickSlots,profile?.level,
   (profile?.inventoryInstances||[]).map(row=>[row.uid,row.itemId,row.shopTier])
  ]);
 }
@@ -336,7 +336,7 @@ export class TempleUI extends EventTarget{
       else if(action==='player-mail-artists'){if(this.gmMailPending)return;const sender=this.self.key,target='all-artists',body=this.content.querySelector('[data-gm-mail-body]')?.value.trim();if(!body||body.length>500)return this.toast('請輸入訊息（1–500 字元）');if(!confirm('以 GM 身分寄送給所有目前有上傳作品的藝術家（包含離線玩家）？'))return;const previous=this.gmMailRequest,requestId=previous?.sender===sender&&previous?.target===target&&previous?.body===body?previous.requestId:crypto.randomUUID();this.gmMailRequest={sender,target,body,requestId,broadcast:true};this.emit('gm-player-mail',this.gmMailRequest);}
       else if(action==='player-mail-send'){if(this.gmMailPending)return;const sender=this.gmMailSender||this.self.key,target=this.gmTargetKey,body=this.content.querySelector('[data-gm-mail-body]')?.value.trim();if(!target||target===sender||!body||body.length>500)return this.toast('請選擇不同的寄件人與收件人並輸入訊息');const previous=this.gmMailRequest,requestId=previous?.sender===sender&&previous?.target===target&&previous?.body===body?previous.requestId:crypto.randomUUID();this.gmMailRequest={sender,target,body,requestId};this.emit('gm-player-mail',this.gmMailRequest);}
       else if(action==='player-prev'||action==='player-next'){this.gmTargetPage=Math.max(0,(this.gmTargetPage||0)+(action==='player-next'?1:-1));this.gmTargetKey='';this.refreshGmPlayerTargets();}
-      else if(['self-level','player-level','player-canvas','player-3d-grant','player-3d-revoke','player-3d-clear','player-gift-item','player-gift-coins'].includes(action)){
+      else if(['self-level','player-level','player-canvas','player-monster','player-3d-grant','player-3d-revoke','player-3d-clear','player-gift-item','player-gift-coins'].includes(action)){
        if(this.gmPlayerActionPending)return;
        if(action.startsWith('player-3d-')&&this.world?.environment?.spacePaintSuspended===true)return;
        const selfOnly=action==='self-level',targetKey=selfOnly?this.self.key:this.gmTargetKey;
@@ -355,6 +355,7 @@ export class TempleUI extends EventTarget{
         }
        }else if(action==='player-3d-grant'||action==='player-3d-revoke'){if(targetKey===this.self.key)return this.toast('GM 已具有 3D 畫筆權限');if(action==='player-3d-grant'&&!target.online&&target.persistent===false)return this.toast('訪客已離線，請指定仍在線或 Google 登入的玩家');this.emit('server-action',{action:'gm-space-paint-access',targetKey,enabled:action==='player-3d-grant'});}
        else if(action==='player-3d-clear'){if(confirm('永久移除 '+target.name+' 的所有 3D 筆跡及其表面塗鴉？'))this.emit('server-action',{action:'gm-space-paint-clear',targetKey});}
+       else if(action==='player-monster'){if(!target.online&&target.persistent===false)return this.toast('訪客需在線才能領取');this.emit('server-action',{action:'gm-monster-scroll',targetKey});}
        else if(action==='player-canvas'){if(!target.online&&target.persistent===false)return this.toast('訪客帳號不保留登入身分，請待玩家上線後贈送');this.emit('server-action',{action:'gm-wing-canvas',targetKey});}
        else{const level=Number(this.content.querySelector(selfOnly?'[data-gm-self-level]':'[data-gm-level]')?.value);if(!Number.isInteger(level)||level<1||level>999)return this.toast('等級須為 1–999');this.emit('server-action',{action:'gm-player-level',targetKey,level});}
       }
@@ -509,10 +510,11 @@ export class TempleUI extends EventTarget{
    if(this.seenCanvasGrant===grant.id)return;
    try{if(localStorage.getItem(key)===grant.id)return;localStorage.setItem(key,grant.id);}catch{}
    this.seenCanvasGrant=grant.id;
-   if(!(profile.wingDesignCredits>0))return;
+   const monster=grant.reward==='monster';
+   if(!(monster?profile.monsterScrolls>0:profile.wingDesignCredits>0))return;
    document.querySelector('.canvas-grant-celebration')?.remove();
    const el=document.createElement('div');el.className='canvas-grant-celebration';el.setAttribute('role','status');
-   el.innerHTML=`<strong>THANK YOU!</strong><span>WING CANVAS ×${Number(grant.quantity)||1}</span><small>${grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
+   el.innerHTML=`<strong>THANK YOU!</strong><span>${monster?'怪物繪製卷':'WING CANVAS'} ×${Number(grant.quantity)||1}</span><small>${grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
    document.body.append(el);setTimeout(()=>el.remove(),3600);
   }
   renderQuickBar(profile){
@@ -812,7 +814,7 @@ export class TempleUI extends EventTarget{
    for(const button of this.content.querySelectorAll('.gm-player-controls [data-gm-action^="player-"]')){
     const action=button.dataset.gmAction;
     if(action==='player-mail-artists'){button.disabled=!!pending||!!this.gmMailPending;continue;}
-    button.disabled=!!pending||(action==='player-mail-send'&&(this.gmMailPending||selected?.key===(this.gmMailSender||this.self.key)))||(action==='player-prev'?this.gmTargetPage===0:action==='player-next'?this.gmTargetPage>=pages-1:!selected||((action==='player-canvas'||action.startsWith('player-gift-'))&&!selected.online&&selected.persistent===false));
+    button.disabled=!!pending||(action==='player-mail-send'&&(this.gmMailPending||selected?.key===(this.gmMailSender||this.self.key)))||(action==='player-prev'?this.gmTargetPage===0:action==='player-next'?this.gmTargetPage>=pages-1:!selected||((action==='player-canvas'||action==='player-monster'||action.startsWith('player-gift-'))&&!selected.online&&selected.persistent===false));
    }
   }
   gmRosterMarkup(search='',filter='all'){
@@ -862,6 +864,7 @@ export class TempleUI extends EventTarget{
        ${this.gmRosterMarkup(saved['player-search']||'',saved['player-filter']||'all')}
        <div class="gm-player-row"><input data-gm-level aria-label="指定玩家等級" type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(target?(selectedLevel??target.level):1)}"><button type="button" data-gm-action="player-level" ${disabled}>調整玩家等級</button></div>
        <button class="gm-canvas-gift" type="button" data-gm-action="player-canvas" ${disabled}>贈送翅膀畫布 ×1</button>
+       <button class="gm-canvas-gift" type="button" data-gm-action="player-monster" ${disabled}>贈送怪物繪製卷 ×1</button>
        <small>商店商品請直接在 SHOP 選擇品質與數量後按「贈送」。</small>
        <label>贈送金幣</label><div class="gm-player-row"><input data-gm-gift-coins type="number" inputmode="numeric" min="1" step="1" value="${escape(saved['gift-coins']??'')}" placeholder="金幣數量" aria-label="金幣數量"><button type="button" data-gm-action="player-gift-coins" ${disabled}>贈送金幣</button></div>
 ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使用（全服）</small>':`       <div class="gm-player-row"><button type="button" data-gm-action="player-3d-grant" ${disabled}>開通 3D PAINT</button><button type="button" data-gm-action="player-3d-revoke" ${disabled}>回收 3D PAINT</button></div>
@@ -1086,16 +1089,18 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     <div class="wing-support-controls">
      <header class="wing-shop-hero">
       <svg aria-hidden="true" width="64" height="48" viewBox="0 0 64 48"><path d="M31 36C11 35 4 20 4 7c12 1 22 9 27 24m2 5C53 35 60 20 60 7c-12 1-22 9-27 24" fill="#e6dcff" stroke="#574279" stroke-width="2"/><path d="M12 19c9 2 15 7 19 16m21-16c-9 2-15 7-19 16M32 3v12m-6-6h12" fill="none" stroke="#8c6ab3" stroke-width="2"/></svg>
-      <div><h3>Make your own wings.</h3><p>Support GGTEMPLE and unlock your own wing canvases.</p></div>
+      <div><h3 data-design-title>Make your own wings.</h3>
+      <label>Reward <select data-design-reward ${busy?'disabled':''}><option value="wing">Wing canvas · 翅膀繪製</option><option value="monster" ${draft.reward==='monster'?'selected':''}>Monster scroll · 怪物繪製卷</option></select></label></div>
      </header>
      <section class="wing-payment-preview">
-      <div class="wing-order-line"><span>Wing canvas · NT$${amount} each</span><strong><label>Qty <select data-wing-order-quantity aria-label="Number of wing canvases" ${!flexible||busy?'disabled':''}>${Array.from({length:maxQuantity},(_,i)=>`<option value="${i+1}" ${quantity===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label></strong></div>
+      <div class="wing-order-line"><span><span data-design-unit>Wing canvas</span> · NT$${amount} each</span><strong><label>Qty <select data-wing-order-quantity aria-label="Number of wing canvases" ${!flexible||busy?'disabled':''}>${Array.from({length:maxQuantity},(_,i)=>`<option value="${i+1}" ${quantity===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label></strong></div>
       <div class="wing-order-line"><label for="wing-extra-support">Custom total (optional)</label><input id="wing-extra-support" data-wing-order-amount type="number" inputmode="numeric" min="${quantity*amount}" max="${maxAmount}" step="1" placeholder="NT$${quantity*amount}" value="${escape(draft.extra)}" ${!flexible||busy?'disabled':''} style="width:8em;max-width:45%;min-height:32px"></div>
-      <small>Each canvas costs NT$30. Any amount above your selected canvas cost is additional support.</small>
+      <small>Each design costs NT$30. Any extra amount is additional support.</small>
       <div class="wing-order-line"><span data-wing-order-summary>${quantity} × Wing canvas</span><strong data-wing-order-total>NT$${quantity*amount}</strong></div>
       <button type="button" class="panel-button wing-support-pay" data-wing-checkout ${ready&&!busy?'':'disabled'}>${busy?'Opening checkout…':ready?stage?'Open test checkout':'Continue to ECPay ↗':status?'Checkout unavailable':'Checking availability…'}</button>
       <small class="wing-payment-hint" role="status">${busy?'Preparing your order.':ready?stage?'Test mode · no real charge.':'Payment takes place on ECPay.':status?'Online checkout is not available right now.':'Checking payment status.'}</small>
       ${status?.requestFailed&&!busy?'<button type="button" class="panel-button" data-wing-status-retry>Retry payment status</button>':''}
+      ${profile.monsterScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-monster-scroll>怪物繪製卷 ×${profile.monsterScrolls}</button>`:''}
       ${credits>0?`<button type="button" class="panel-button wing-gift-action" data-open-gift>Open your canvas (${credits})</button>`:''}
      </section>
     </div>
@@ -1108,12 +1113,17 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     const total=custom.value===''?min:Number(custom.value);
     const valid=Number.isSafeInteger(n)&&n>=1&&n<=maxQuantity&&Number.isSafeInteger(total)&&total>=min&&total<=maxAmount&&!custom.validity.badInput;
     draft.quantity=n;draft.extra=custom.value;
-    this.content.querySelector('[data-wing-order-summary]').textContent=n+' × Wing canvas';
+    draft.reward=this.content.querySelector('[data-design-reward]').value;
+    const monster=draft.reward==='monster',unit=monster?'Monster scroll':'Wing canvas';
+    this.content.querySelector('[data-design-title]').textContent=monster?'Draw your monster.':'Make your own wings.';
+    this.content.querySelector('[data-design-unit]').textContent=unit;
+    this.content.querySelector('[data-wing-order-summary]').textContent=n+' × '+unit;
     this.content.querySelector('[data-wing-order-total]').textContent=valid?'NT$'+total.toLocaleString('en-US'):'Invalid amount';
     custom.setCustomValidity(valid?'':'Enter a whole amount from NT$'+min+' to NT$'+maxAmount+'.');
-    pay.disabled=!ready||busy||!valid;this.wingSupportSelection=valid?{quantity:n,amount:total}:null;
+    pay.disabled=!ready||busy||!valid;this.wingSupportSelection=valid?{quantity:n,amount:total,...(monster?{reward:'monster'}:{})}:null;
    };
    qty.addEventListener('change',()=>{if(custom.value!==''&&Number(custom.value)<Number(qty.value)*amount)custom.value='';refresh();});
+   this.content.querySelector('[data-design-reward]').addEventListener('change',refresh);
    custom.addEventListener('input',refresh);refresh();
   }
   setWingPaymentStatus(value){
@@ -1326,6 +1336,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      if(button.hasAttribute('data-plant-page')){this.plantPage=Number(button.dataset.plantPage);this.renderPlantList();return;}
      if(button.dataset.openPlant){const plant=(this.world?.plants||[]).find(p=>p.id===button.dataset.openPlant);if(plant){this.selectedPlant=plant;if(this.panelName==='plant-list')this.renderPlantList();else this.showPlantList(plant.id);}return;}if(button.hasAttribute('data-open-wing-shop')){this.openPanel('wing-shop');return;}
     if(button.hasAttribute('data-open-wing-painter')){this.openPanel('wing-painter');return;}
+    if(button.hasAttribute('data-monster-scroll')){this.emit('use-monster-scroll');return;}
     if(button.hasAttribute('data-open-gift')){this.openPanel('wing-personal-painter');return;}
     if(button.hasAttribute('data-wing-status-retry')){this.setWingPaymentStatus(null);this.emit('wing-payment-status-request');return;}
     if(button.hasAttribute('data-wing-checkout')){if(this.wingSupportSelection)this.emit('wing-payment-checkout',{...this.wingSupportSelection});return;}
