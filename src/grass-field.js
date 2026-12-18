@@ -165,7 +165,10 @@ void main(){
  if(uGrassSight.w<1.&&all(greaterThanEqual(p.xz,uGrassSightBounds.xy))&&all(lessThanEqual(p.xz,uGrassSightBounds.zw))){
   vec3 delta=p-cameraPosition;
   float along=dot(delta,uGrassSightDirection.xyz);
-  if(along>0.&&along<uGrassSightDirection.w){
+  // Fade entire tufts intersecting the near plane, including their bases
+  // behind the eye. Otherwise opaque vertices interpolate across the clip.
+  if(distanceSquared<1.0||dot(delta,delta)<1.0)vSightOpacity=uGrassSight.w;
+  else if(along>0.&&along<uGrassSightDirection.w){
    vec3 lateral=delta-along*uGrassSightDirection.xyz;
    if(dot(lateral,lateral)<1.)vSightOpacity=uGrassSight.w;
   }
