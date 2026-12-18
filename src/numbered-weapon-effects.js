@@ -302,10 +302,15 @@ export class NumberedWeaponEffects {
   play(event,item,root) {
   const spec=requestedEffect(item,event);
   if(!spec)return false;
-  const key=spec.number===20&&event.persistentAttackId?'vortex:'+event.persistentAttackId:event.channel&&root?root.uuid+':'+spec.number+':'+(event.fusionEcho?'fusion'+(event.fusionSlot||0):'main'):null;
+  // An NPC beam can intersect the view before its caster is admitted.
+  // Keep projectile IDs independent; a travelling vortex outlives the cast.
+  const ambient=event.channel&&event.owner?.startsWith?.('ambient-npc:');
+  const caster=ambient?event.owner:root?.uuid;
+  const key=spec.number===20&&event.persistentAttackId?'vortex:'+event.persistentAttackId:event.channel&&caster?caster+':'+spec.number+':'+(event.fusionEcho?'fusion'+(event.fusionSlot||0):'main'):null;
   const live=key?this.active.find(e=>e.key===key):null;
   const direction=vector(event.direction,FORWARD).normalize();
   if(live) {
+   if(ambient)live.root=root;
    live.direction.copy(direction);
    live.origin.copy(vector(event.origin,live.origin));
    live.range=Math.max(.5,Number(event.range)||live.range);
@@ -766,8 +771,8 @@ export class NumberedWeaponEffects {
   }
   renderer.render(world,camera);
  }
- stop(root){
-  for(const e of [...this.active])if(e.channel&&e.root===root&&(e.spec.number!==20||e.fusionEcho))this.remove(e);
+ stop(root,ambientOwner=null){
+  for(const e of [...this.active])if(e.channel&&(ambientOwner?e.owner===ambientOwner:root&&e.root===root)&&(e.spec.number!==20||e.fusionEcho))this.remove(e);
  }
  remove(e){
   const i=this.active.indexOf(e);
