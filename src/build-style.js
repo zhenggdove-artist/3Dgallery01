@@ -1,6 +1,6 @@
 import {facadeLight} from './facade-light.js';
 import * as THREE from 'three';
-import {registerRenderOwner,releaseWearable} from './shared-render-resources.js';
+import {SharedRenderResources,disposeOutfitTexture,registerRenderOwner,releaseWearable} from './shared-render-resources.js';
 import {houseSignSpecs,gmRooftopVisual,highRiseCompanySign,CITY_SHOP_STYLES} from './shared/city-layout.js';
 import {drawStreetSign,installRooftopSignLighting,rooftopBillboardParts,rooftopBillboardFaces} from './sign-art.js';
 export const originalBuildSizes={cube:[2,2,2],bar:[6,2,2],cylinder:[2,2,2],wall:[5,2.5,.45],column:[1.4,4,1.4],platform:[4,.7,4]};
@@ -210,7 +210,75 @@ function roofSolidGeometry(parts,s){
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(norm,3));g.setIndex(ids);return g;
 }
 function roofFaceGeometry(v,s){const p=[],uv=[],ids=[];for(const points of rooftopBillboardFaces(v)){const at=p.length/3;for(const q of points)p.push(q[0]-s.x,q[1]-s.y,q[2]-s.z);uv.push(0,0,1,0,1,1,0,1);ids.push(at,at+1,at+2,at,at+2,at+3);}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(ids);g.computeVertexNormals();return g;}
+// One opaque draw per visible storefront. Bake the sign, book spines,
+// recessed shelves and lamp falloff once, shared until the last shop leaves.
+let bookstoreAssets;
+function bakeBookstore(){
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+ const g=canvas.getContext('2d');
+ function rect(x,y,w,h,color){g.fillStyle=color;g.fillRect(x,y,w,h);}
+ rect(0,0,512,512,'#857362');
+ let seed=27;
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+ for(let y=0;y<512;y+=10)for(let x=-12*(y/10%2);x<512;x+=24)
+  rect(x,y,23,9,'hsl(35,21%,'+(53+rand()*12)+'%)');
+ for(let i=0;i<4200;i++)rect(rand()*512,rand()*512,1+rand()*3,1,'#42241038');
+ rect(0,0,512,14,'#433932');rect(0,14,512,4,'#c98d51');
+ rect(10,24,492,78,'#39261f');rect(13,27,486,69,'#14463f');
+ rect(17,31,478,2,'#ecbe71');rect(17,90,478,2,'#ecbe71');
+ g.fillStyle='#ffedb4';g.font='bold 44px sans-serif';g.textAlign='center';
+ g.fillText('書店  BOOKSTORE',295,77,382);
+ for(const x of [29,61]){
+  g.beginPath();g.moveTo(59,49);g.lineTo(x===29?29:89,41);g.lineTo(x===29?29:89,73);g.lineTo(59,82);g.fill();
+ }
+ rect(58,48,3,36,'#14463f');
+ rect(14,106,484,207,'#392519');
+ const colors=['#d58e54','#b34f3a','#54766c','#d8bb82','#5a5649','#bfa388','#98402b'];
+ for(const left of [23,319]){
+  for(let y=162;y<300;y+=41){
+   rect(left,y,170,5,'#91623d');rect(left,y+5,170,4,'#231713');
+   for(let x=left+2;x<left+160;){
+    const w=4+Math.floor(rand()*8),h=19+Math.floor(rand()*13);
+    rect(x,y-h,w-1,h,colors[Math.floor(rand()*colors.length)]);
+    rect(x,y-h+4,w-1,1,'#ffe4a2');rect(x+1,y-6,w-3,3,'#483129');
+    x+=w;
+   }
+  }
+ }
+ rect(202,115,108,193,'#986744');rect(207,119,98,184,'#423029');
+ rect(211,126,90,131,'#966645');rect(211,261,90,37,'#67432a');
+ rect(222,175,67,28,'#183732');g.fillStyle='#fff1ba';g.font='bold 18px sans-serif';g.fillText('OPEN',255,196);
+ rect(292,222,4,25,'#f7cc80');
+ for(const x of [107,256,404]){
+  const light=g.createRadialGradient(x,123,1,x,123,116);
+  light.addColorStop(0,'#ffefa3ed');light.addColorStop(.4,'#ffc55660');light.addColorStop(1,'#ff993300');
+  rect(x-116,110,232,130,light);rect(x-28,114,56,5,'#fff7c2');
+ }
+ for(const x of [24,320]){
+  rect(x,123,167,170,'#ffd57b18');rect(x+80,121,5,172,'#402c22');
+  rect(x,293,168,11,'#96704a');
+ }
+ const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
+ const geometry=new THREE.BoxGeometry(1,1,1),uv=geometry.attributes.uv;
+ for(let i=0;i<24;i++){
+  const front=(i>>2)===4;
+  uv.setXY(i,(1+510*uv.getX(i))/512,1-((front?1:325)+(1-uv.getY(i))*(front?317:185))/512);
+ }
+ return {geometry,material:new THREE.MeshBasicMaterial({map,toneMapped:false})};
+}
+function createBookstore(spec){
+ bookstoreAssets??=new SharedRenderResources('buildTexture');
+ const asset=bookstoreAssets.acquire('bookstore-v1',bakeBookstore,a=>{
+  a.geometry.dispose();disposeOutfitTexture(a.material.map);a.material.dispose();
+ },()=>512*512*4);
+ const root=new THREE.Group(),mesh=new THREE.Mesh(asset.geometry,asset.material);
+ mesh.scale.set(spec.width,spec.height+.14,spec.depth);mesh.position.y=mesh.scale.y/2;
+ root.add(mesh);registerRenderOwner(root,'sharedGeometry');
+ Object.defineProperty(root,'bookstoreAsset',{value:asset,configurable:true});
+ return root;
+}
 export function createGmHouseMesh(spec,{preview=false,seed=0}={}){
+ if(spec.bookstore)return createBookstore(spec);
  const root=new THREE.Group(),{width:w,depth:d,height:h,floors,windows,signs,pipes,metal}=spec;
  const tile=houseWallMaterial(spec.wallColor||'#b4a395'),roofMat=new THREE.MeshStandardMaterial({color:spec.roofColor||'#8b8073',roughness:.96}),trim=new THREE.MeshStandardMaterial({color:'#8b8073',roughness:.96}),glass=facadeMaterial('#d4e7e5'),steel=new THREE.MeshStandardMaterial({color:'#83837e',roughness:.78,metalness:.25}),sign=new THREE.MeshStandardMaterial({color:'#964b42',roughness:.8}),black=new THREE.MeshStandardMaterial({color:spec.doorColor||'#292b2b'});
  glass.roughness=.42;glass.metalness=.12;
@@ -238,4 +306,9 @@ export function createGmHouseMesh(spec,{preview=false,seed=0}={}){
  if(preview)for(const m of materials){m.transparent=true;m.opacity=.86;}
  root.userData.gmHouseMaterials=materials;return root;
 }
-export function disposeGmHouseMesh(root){if(!root)return;root.removeFromParent();root.traverse(o=>o.geometry?.dispose());for(const m of root.userData.gmHouseMaterials||[]){if(m.userData.ownedSignMap&&m.map){const t=m.map;t.dispose();if(t.isCanvasTexture&&t.image)t.image.width=t.image.height=0;}m.dispose();}}
+export function disposeGmHouseMesh(root){if(!root)return;root.removeFromParent();
+ if(root.bookstoreAsset){
+  releaseWearable(root,()=>{bookstoreAssets.release('bookstore-v1',root.bookstoreAsset);root.clear();delete root.bookstoreAsset;});
+  return;
+ }
+ root.traverse(o=>o.geometry?.dispose());for(const m of root.userData.gmHouseMaterials||[]){if(m.userData.ownedSignMap&&m.map){const t=m.map;t.dispose();if(t.isCanvasTexture&&t.image)t.image.width=t.image.height=0;}m.dispose();}}

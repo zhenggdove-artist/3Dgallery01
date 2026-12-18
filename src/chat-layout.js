@@ -64,7 +64,8 @@ export function bindChatLayout(){
    restoredFrame=frame.width===innerWidth&&(frame.height-v.height>80||v.top>8)?frame:null;
    if(v.x||v.y||v.top)window.scrollTo(0,0);
    diag?.rare('chat-restored',innerWidth,innerHeight,v.height,v.top,+!!restoredFrame);
-   if(frame.width===innerWidth&&frame.height!==innerHeight)window.dispatchEvent(new Event('resize'));
+   // A timed-out blur can still report keyboard height. Only native window
+   // resize events should resize the camera and WebGL buffer here.
   }
   window.visualViewport?.removeEventListener('scroll',scheduleFit);
   window.removeEventListener('scroll',scheduleFit);

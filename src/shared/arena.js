@@ -70,6 +70,12 @@ export function stuffPlan(seed){
  const height=[0,2.76,4.32,6.2][floors]+(key>=216?.34:0);
  return plans[key]={floors,layout,variant,width,height,depth,radius:Math.hypot(width,depth)*.5};
 }
+// Use an existing one-storey ghost with the same footprint as the solid shop.
+export const BOOKSTORE_SEED=3;
+export function bookstoreSpec(){
+ const {width,depth,height}=stuffPlan(BOOKSTORE_SEED);
+ return {...GM_HOUSE_DEFAULT,width,depth,height:height-.14,floors:1,windows:0,signs:0,bladeCount:0,roofCount:0,pipes:false,metal:false};
+}
 export function seededHouse(s){return s.stuff&&s.kind==='house'&&validHouseSeed(s.seed);}
 export function stuffHeight(s){
  const plan=stuffPlan(s.seed);
