@@ -18,8 +18,16 @@ export const viewWidth=()=>active?view.width:globalThis.innerWidth;
 // keep the same layout height. A width change (rotation) always wins.
 let chatFrame=null;
 export function setChatFrame(frame){chatFrame=frame;}
-export const viewHeight=()=>active?view.height:
- chatFrame&&chatFrame.width===globalThis.innerWidth?chatFrame.height:globalThis.innerHeight;
+export function viewHeight(){
+ if(active)return view.height;
+ const h=globalThis.innerHeight;
+ if(!chatFrame)return h;
+ // Late native resize events may still carry the keyboard height after blur.
+ if(chatFrame.width!==globalThis.innerWidth||chatFrame.recovering&&chatFrame.height-h<=80){
+  chatFrame=null;return h;
+ }
+ return chatFrame.height;
+}
 export const viewVisualViewport=(host=window)=>active&&host===window?view:host.visualViewport;
 // The simulated viewport's layout coordinates remain local to the body.
 // Only browser-client coordinates include the centered frame's translation.
