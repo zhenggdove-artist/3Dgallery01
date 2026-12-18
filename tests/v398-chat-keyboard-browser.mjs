@@ -65,6 +65,22 @@ try{
  await input.blur();await page.evaluate(()=>viewport(844));
  await page.waitForFunction(()=>!document.body.classList.contains('chat-typing'));
  assert.deepEqual(await chat.boundingBox(),original);
+ // Visual viewport and innerHeight can both remain stale beyond blur.
+ await input.focus();
+ await page.evaluate(()=>{
+  window.savedHeight=Object.getOwnPropertyDescriptor(window,'innerHeight');
+  Object.defineProperty(window,'innerHeight',{value:395,configurable:true});
+  window.globalResizes=0;
+  window.addEventListener('resize',()=>window.globalResizes++,{once:true});
+  viewport(395,100);
+ });
+ await input.blur();
+ await page.waitForFunction(()=>!document.body.classList.contains('chat-typing'));
+ assert.equal(await page.evaluate(()=>window.globalResizes),0,'blur dispatched a global resize at keyboard height');
+ await page.evaluate(()=>{
+  Object.defineProperty(window,'innerHeight',window.savedHeight);
+  viewport(844);window.dispatchEvent(new Event('resize'));
+ });
  // Force an overlap outside typing; chat must own hit-testing in all sizes.
  await page.evaluate(()=>{
   const c=document.querySelector('#chat-hud'),h=document.querySelector('#comfort-hotbar'),r=c.getBoundingClientRect();
