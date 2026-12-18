@@ -92,7 +92,7 @@ export function migrateWorld(raw,now=Date.now()){
   for(const record of world.customArtworks||[]){
     world.artworks[record.id]??={availableAt:0,holder:null,throwEvent:null};
     const art=world.artworks[record.id];
-    if(art?.holder&&!world.profiles[art.holder]){art.holder=null;art.throwEvent=null;art.availableAt=0;}
+    if(art?.holder&&!world.profiles[art.holder]&&!world.ambientNpcs?.agents?.some(a=>a.key===art.holder&&a.holding&&a.artId===record.id)){art.holder=null;art.throwEvent=null;art.availableAt=0;}
     if(isArtwork22(record)){
       // v1 used a single room-wide boolean keyed on display title '22'.
       // A subsequent upload or an original filename '22.png' could bypass it.
