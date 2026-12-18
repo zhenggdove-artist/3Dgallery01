@@ -881,7 +881,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
         <button type="button" data-gm-action="wing-painter">畫翅膀／上架翅膀</button><button type="button" data-gm-action="wing-player-preview">測試玩家已開通的繪圖介面</button>
         <button type="button" data-gm-action="wing-manage">翅膀上架管理／刪除／中獎率</button>
 
-        <button type="button" data-gm-action="bookstore">Build Bookstore · 建造書店</button>
+        <button type="button" data-gm-action="bookstore">Build gg bookstore · 建造書店</button>
         <button type="button" data-gm-action="reset-buildings">/reset building · 復原所有房屋（保留塗鴉）</button>
          <button type="button" data-gm-action="clean-graffiti">/clean graffic · 永久清除牆面塗鴉</button>
         <button type="button" data-gm-action="reset-messages">/reset message · 清空留言</button>

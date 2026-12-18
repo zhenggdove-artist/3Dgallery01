@@ -84,6 +84,14 @@ export function migrateWorld(raw,now=Date.now()){
   if(!world.version)world.version=1;
   world.profiles??={};world.equipmentTuning??={};migrateSkillQuality(world);migrateStaffBalance(world);migrateEmberCadence(world);world.customWings??=[];migrateArtistMarket(world,now);registerCustomWings(world.customWings);
   world.environment??={skyBaseColor:'#101b36'};world.removedArtworkIds??=[];world.coins??={};world.artworks??={};world.artworkLayout??={};world.floatingPlatforms??=clone(layoutDefaults.floatingPlatforms||[]);world.customPedestals??=[];world.platformOverrides??={};world.removedPlatformIds??=[];world.persistentAttacks??=[];world.prismLocks??={};world.pendingArtworkFlights??=[];world.groundDrops??=[];world.structures??=[];world.cityDamage??={};world.wallPaint??={};world.wallPaintRevision??=0;world.plants??=[];
+  if(!world.ggBookstoreV2){
+   world.ggBookstoreV2=true;
+   let upgraded=false;
+   for(const s of world.structures)if(s.gmHouse&&s.house?.bookstore&&s.house.floors===1){
+    s.house={...bookstoreSpec(),bookstore:true};upgraded=true;
+   }
+   if(upgraded){settleHomes(world);world.revision++;}
+  }
   world.activity??={coinMinted:0,coinBurned:0,itemsSpawned:0,itemsClaimed:0};
   for(const p of PLATFORMS){world.coins[p.id]??={availableAt:0};if(world.removedArtworkIds.includes(p.id)){delete world.artworks[p.id];delete world.artworkLayout[p.id];continue;}world.artworks[p.id]??={availableAt:0,holder:null,throwEvent:null};if(!world.artworkLayout[p.id]&&layoutDefaults.artworkLayout?.[p.id])world.artworkLayout[p.id]=clone(layoutDefaults.artworkLayout[p.id]);}
   // Older uploaded artworks can have a surviving catalog record but no

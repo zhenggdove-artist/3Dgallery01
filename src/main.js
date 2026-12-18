@@ -1474,7 +1474,7 @@ ui.addEventListener('gm-bookstore',()=>{
  if(!gmEditingEnabled(self?.profile)||!controller||buildPlacement||artworkWork||artBombUploading)return;
  ui.closePanel();
  startBuildPlacement(null,'house',BOOKSTORE_SEED);
- if(buildPlacement){buildPlacement.bookstore=true;document.getElementById('build-kind').textContent='BOOKSTORE · 書店';}
+ if(buildPlacement){buildPlacement.bookstore=true;document.getElementById('build-kind').textContent='gg bookstore · 書店';}
 });
 ui.addEventListener('build-stuff',({detail:{kind,seed}})=>{
  if(!controller||buildPlacement||artworkWork||artBombUploading||!['cube','house'].includes(kind))return;

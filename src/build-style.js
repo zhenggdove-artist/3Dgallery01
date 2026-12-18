@@ -221,13 +221,13 @@ function bakeBookstore(){
  let seed=27;
  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
  for(let y=0;y<512;y+=10)for(let x=-12*(y/10%2);x<512;x+=24)
-  rect(x,y,23,9,'hsl(35,21%,'+(53+rand()*12)+'%)');
+  rect(x,y,23,9,'hsl(10,36%,'+(33+rand()*16)+'%)');
  for(let i=0;i<4200;i++)rect(rand()*512,rand()*512,1+rand()*3,1,'#42241038');
  rect(0,0,512,14,'#433932');rect(0,14,512,4,'#c98d51');
  rect(10,24,492,78,'#39261f');rect(13,27,486,69,'#14463f');
  rect(17,31,478,2,'#ecbe71');rect(17,90,478,2,'#ecbe71');
  g.fillStyle='#ffedb4';g.font='bold 44px sans-serif';g.textAlign='center';
- g.fillText('書店  BOOKSTORE',295,77,382);
+ g.fillText('gg bookstore',295,77,382);
  for(const x of [29,61]){
   g.beginPath();g.moveTo(59,49);g.lineTo(x===29?29:89,41);g.lineTo(x===29?29:89,73);g.lineTo(59,82);g.fill();
  }
@@ -258,17 +258,95 @@ function bakeBookstore(){
   rect(x,123,167,170,'#ffd57b18');rect(x+80,121,5,172,'#402c22');
   rect(x,293,168,11,'#96704a');
  }
- const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
- const geometry=new THREE.BoxGeometry(1,1,1),uv=geometry.attributes.uv;
- for(let i=0;i<24;i++){
-  const front=(i>>2)===4;
-  uv.setXY(i,(1+510*uv.getX(i))/512,1-((front?1:325)+(1-uv.getY(i))*(front?317:185))/512);
+ // Atlas: carved limestone, shaded wood sash and lit glass.
+ rect(0,322,512,62,'#a6a39a');
+ for(let i=0;i<2400;i++)rect(rand()*512,322+rand()*60,1+rand()*4,1,rand()<.5?'#473e3333':'#fffbe539');
+ for(const y of [324,330,375,380]){
+  rect(0,y,512,2,'#655f58');rect(0,y+2,512,1,'#eee7cf');
  }
- return {geometry,material:new THREE.MeshBasicMaterial({map,toneMapped:false})};
+ g.font='34px serif';g.textAlign='center';
+ for(let x=25;x<512;x+=51){
+  g.fillStyle='#645f55';g.fillText('❦',x,367);
+  g.fillStyle='#e1dcca';g.fillText('❦',x-1,365);
+ }
+ rect(365,390,147,122,'#38261f');
+ const pane=g.createRadialGradient(438,496,1,438,496,106);
+ pane.addColorStop(0,'#fff0ac');pane.addColorStop(.45,'#d99645');pane.addColorStop(1,'#443636');
+ rect(371,396,135,110,pane);
+ for(const y of [418,454,485])rect(370,y,136,4,'#4b3227');
+ for(const x of [402,438,474])rect(x,396,4,112,'#38271e');
+ rect(371,396,135,20,'#98b8cd66');
+ rect(354,391,8,115,'#4c342b');
+ const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
+ // Build one indexed mesh directly. Coordinates are metres from the pavement.
+ const pos=[],uv=[],shades=[],indices=[];
+ const brick=[3,390,346,507],stone=[5,335,15,344],frieze=[3,323,509,383],
+ sash=[367,392,510,509],wood=[356,402,360,470],shop=[14,107,498,312],
+ sign=[12,25,500,100],lamp=[103,115,117,117];
+ const cube=new THREE.BoxGeometry(),p=cube.attributes.position,t=cube.attributes.uv;
+ function block(x,y,z,w,h,d,front=stone,side=stone,yaw=0,roll=0,light=1){
+  const c=Math.cos(yaw),s=Math.sin(yaw),a=Math.cos(roll),b=Math.sin(roll);
+  for(let i=0;i<24;i++){
+   const face=i>>2,X=p.getX(i)*w,Y=p.getY(i)*h,Z=p.getZ(i)*d,U=X*a-Y*b;
+   if(face===5&&z-d/2>.99&&!yaw)continue;
+   if(face===3&&y-h/2<=0)continue;
+   if(i%4===0){const n=pos.length/3;indices.push(n,n+2,n+1,n+2,n+3,n+1);}
+   pos.push((x+c*U+s*Z)/5.1,(y+b*X+a*Y)/6.54-.5,(z-s*U+c*Z)/4.25);
+   const [l,top,r,bottom]=face===4?front:side;
+   uv.push((l+(r-l)*t.getX(i))/512,1-(bottom+(top-bottom)*t.getY(i))/512);
+   const k=light*[.63,.48,1.12,.29,1,.7][face];
+   shades.push(k,k,k);
+  }
+ }
+ // Brick party walls and a deep, lamp-lit arcade.
+ for(let i=0;i<3;i++)block(0,1+i*2,-.57,5.1,2,3.11,brick,brick);
+ block(0,6.12,-.57,5.1,.24,3.11,stone,stone);
+ block(0,1.03,1,4.4,2.04,.06,shop,wood);
+ block(0,.045,1.55,4.55,.09,1.15,wood,stone);
+ for(const side of [-1,1]){
+  const x=side*2.34;
+  for(let i=0;i<3;i++)block(x,1+i*2,1.49,.42,2,1.02,brick,brick);
+  block(x,.15,1.49,.42,.3,1.11);
+  block(x,6.13,1.49,.42,.32,1.09);
+  block(x,6.34,1.49,.42,.1,1.19);
+  block(side*2.08,1,1.43,.12,1.83,.86,shop,wood,-side*Math.PI/2);
+  block(side*1.99,1.91,1.89,.12,.52,.22,stone,stone,0,-side*.76);
+ }
+ block(0,2.08,1.52,4.4,.12,1.08,wood,wood);
+ for(const z of [1.23,1.78])block(0,1.99,z,.64,.09,.19,lamp,lamp);
+ block(0,2.41,1.55,4.32,.55,1.02,frieze);
+ block(0,2.41,2.09,3.12,.49,.065,sign);
+ for(const y of [2.12,2.71,4.24,5.94,6.19])block(0,y,1.54,5.08,.09,1.16,frieze);
+ for(const [y,h] of [[3.47,1.43],[5.29,1.21]]){
+  for(const x of [-1.42,0,1.42]){
+   block(x,y,1.37,1.39,h,.78,sash,brick);
+   block(x,y,1.79,.045,h,.07,wood,wood);
+   block(x,y+.21,1.79,1.32,.05,.07,wood,wood);
+  }
+  for(const x of [-.71,.71])block(x,y,1.46,.21,h,.94,brick,brick);
+ }
+ // Segmented bowed balcony with a darker return under the cap.
+ for(let i=-4;i<=4;i++){
+  const theta=i*.16,x=3.18*Math.sin(theta),z=3.18*Math.cos(theta)-1.46;
+  block(x,4.47,z,.55,.42,.66,frieze,stone,theta);
+  for(const y of [4.27,4.7])block(x,y,z,.56,.065,.78,stone,stone,theta);
+ }
+ block(0,6.06,1.49,4.45,.22,1.01,frieze);
+ for(const side of [-1,1]){
+  block(side*.64,6.36,1.94,1.36,.095,.28,stone,stone,0,-side*.195);
+  block(side*1.59,6.33,1.53,.28,.26,.77,frieze);
+ }
+ block(0,6.39,1.51,.32,.3,1,frieze);
+ cube.dispose();
+ const geometry=new THREE.BufferGeometry();
+ for(const [name,data,size] of [['position',pos,3],['uv',uv,2],['color',shades,3]])
+  geometry.setAttribute(name,new THREE.Float32BufferAttribute(data,size));
+ geometry.setIndex(indices);
+ return {geometry,material:new THREE.MeshBasicMaterial({map,vertexColors:true,toneMapped:false})};
 }
 function createBookstore(spec){
  bookstoreAssets??=new SharedRenderResources('buildTexture');
- const asset=bookstoreAssets.acquire('bookstore-v1',bakeBookstore,a=>{
+ const asset=bookstoreAssets.acquire('bookstore-v2',bakeBookstore,a=>{
   a.geometry.dispose();disposeOutfitTexture(a.material.map);a.material.dispose();
  },()=>512*512*4);
  const root=new THREE.Group(),mesh=new THREE.Mesh(asset.geometry,asset.material);
@@ -308,7 +386,7 @@ export function createGmHouseMesh(spec,{preview=false,seed=0}={}){
 }
 export function disposeGmHouseMesh(root){if(!root)return;root.removeFromParent();
  if(root.bookstoreAsset){
-  releaseWearable(root,()=>{bookstoreAssets.release('bookstore-v1',root.bookstoreAsset);root.clear();delete root.bookstoreAsset;});
+  releaseWearable(root,()=>{bookstoreAssets.release('bookstore-v2',root.bookstoreAsset);root.clear();delete root.bookstoreAsset;});
   return;
  }
  root.traverse(o=>o.geometry?.dispose());for(const m of root.userData.gmHouseMaterials||[]){if(m.userData.ownedSignMap&&m.map){const t=m.map;t.dispose();if(t.isCanvasTexture&&t.image)t.image.width=t.image.height=0;}m.dispose();}}

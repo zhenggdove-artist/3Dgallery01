@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createInitialWorld,ensureProfile,applyAction,canPlaceBookstore} from '../src/shared/temple-rules.js';
+import {createInitialWorld,migrateWorld,ensureProfile,applyAction,canPlaceBookstore} from '../src/shared/temple-rules.js';
 import {gmHouseBlocked} from '../src/shared/arena.js';
 test('GM bookstore permissions, collision, damage and removal',()=>{
  let now=19000000;
@@ -18,6 +18,8 @@ test('GM bookstore permissions, collision, damage and removal',()=>{
  assert.ok(act(gm,create).error);
  const target={structureId:s.id};
  assert.ok(gmHouseBlocked(world.structures,80,0,0));
+ assert.ok(gmHouseBlocked(world.structures,80,0,5));
+ assert.ok(!gmHouseBlocked(world.structures,80,0,6.55));
  assert.ok(!gmHouseBlocked(world.structures,75,0,0));
  assert.ok(act(player,{action:'destroy',...target}).error);
  assert.ok(act(gm,{action:'destroy',...target}).error);
@@ -36,6 +38,11 @@ test('bookstores share one bake and release after final removal',async t=>{
  globalThis.document={createElement(){canvases++;return {getContext:()=>ctx};}};
  const shops=Array.from({length:64},()=>createGmHouseMesh({...bookstoreSpec(),bookstore:true}));
  const {geometry,material}=shops[0].children[0];
+ geometry.computeBoundingBox();
+ assert.ok(geometry.index.count>36&&geometry.index.count<=3000);
+ for(const attr of Object.values(geometry.attributes))assert.ok(attr.array.every(Number.isFinite));
+ assert.ok(geometry.boundingBox.max.y<=.501&&geometry.boundingBox.min.y>=-.501);
+ assert.ok(geometry.boundingBox.max.z<=.501&&geometry.boundingBox.min.z>=-.501);
  let released=0;
  for(const item of [geometry,material,material.map])item.addEventListener('dispose',()=>released++);
  assert.equal(canvases,1);
@@ -48,4 +55,14 @@ test('bookstores share one bake and release after final removal',async t=>{
  assert.equal(released,0);
  disposeGmHouseMesh(last);assert.equal(released,3);
  assert.equal(material.map.image.width,0);
+});
+test('a stored V412 shop gets a matching roof and collision exactly once',()=>{
+ const w=createInitialWorld();
+ delete w.ggBookstoreV2;
+ w.structures.push({id:'old-shop',kind:'house',gmHouse:true,position:[80,0,0],hp:240,house:{bookstore:true,width:5.1,depth:4.25,height:2.96,floors:1}});
+ migrateWorld(w);
+ const revision=w.revision;
+ assert.ok(gmHouseBlocked(w.structures,80,0,5));
+ migrateWorld(w);
+ assert.equal(w.revision,revision);
 });
