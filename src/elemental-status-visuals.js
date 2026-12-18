@@ -156,18 +156,27 @@ export class ElementalStatusVisuals{
    // Equipment changes may have already replaced a mesh's old material.
    if(owned.includes(mesh.material)||Array.isArray(mesh.material)&&
     mesh.material.some(material=>owned.includes(material)))mesh.material=original;
-   for(const material of owned)material.dispose();
+  }
+  if(entry.tints){
+   for(const material of entry.tints.values())material?.dispose();
+   entry.tints=null;
   }
   entry.materials.length=0;
  }
  applyTint(root,entry){
   this.detachTint(entry);
   const body=root.userData?.model||root.userData?.pivot||root;
-  const uniforms=entry.uniforms;
+  // A single actor's meshes often share a source. Keep the same sharing
+  // for the filter, but never share hit colors or uniforms between actors.
+  const tints=entry.tints=new Map();
+  const patch=source=>{
+   if(!tints.has(source))tints.set(source,tintMaterial(source,entry.uniforms));
+   return tints.get(source)||source;
+  };
   body.traverse(obj=>{
    if(!obj.isMesh||!obj.material)return;
    const originals=Array.isArray(obj.material)?obj.material:[obj.material],
-    patched=originals.map(mat=>tintMaterial(mat,uniforms)||mat),
+    patched=originals.map(patch),
     owned=patched.filter((mat,i)=>mat!==originals[i]);
    if(!owned.length)return;
    entry.materials.push({mesh:obj,original:obj.material,owned});

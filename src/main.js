@@ -157,15 +157,28 @@ function syncAmbientPlayers(list,now=performance.now()){
  const rosterChanged=!sameAmbientRoster(ambientPlayers,list);ambientPlayers=list;if(rosterChanged)ui.setAmbientPlayers(list);
 }
 function ambientInView(position,view){ambientCullSphere.center.set(position[0],position[1]+2,position[2]);ambientCullSphere.radius=10;return view.guardFrustum.intersectsSphere(ambientCullSphere);}
+// A fatal hit can clear channelWeapon on the server before the next AI
+// step sends channel-stop. Resolve both damage and roster updates here,
+// including an offscreen caster whose model has never been admitted.
+function syncAmbientDeath(key,record,root,dead){
+ if(dead){
+  if(record.dead)return;
+  record.dead=true;
+  arena.presentation.vfx.stopChannel(root,key);
+  if(root){root.userData.staffCastingUntil=0;statusVisuals.clear(root);}
+  iphoneDiag?.rare('npc-death',+!!root,arena.presentation.vfx.numberedEffects.active.length,statusVisuals.entries.size,renderer.info.memory.textures,renderer.info.memory.geometries);
+ }else if(record.dead){record.dead=false;record.dirty=true;}
+}
 function syncAmbientAppearance(root,record,visible,now){
  const p=record.player.profile;
  if(!visible){if(!root.userData.ambientOffscreen)statusVisuals.clear(root);if(p.hitReaction)root.userData.lastHitReaction=p.hitReaction.id;root.userData.ambientOffscreen=true;root.visible=false;return;}
  const entering=root.userData.ambientOffscreen===true;
- root.userData.ambientOffscreen=false;root.visible=!(p.deadUntil>Date.now());
+ root.userData.ambientOffscreen=false;root.visible=!record.dead;
  if(record.dirty||entering){
   arena.setPlayerEquipment(root,p.equipment);syncLevel(root,p);root.userData.deadUntil=p.deadUntil||0;setHealthBar(root,p.hp,p.maxHp);
   if(!entering)applyHitReaction(root,p);else if(p.hitReaction)root.userData.lastHitReaction=p.hitReaction.id;
-  statusVisuals.sync(root,p.effects);record.dirty=false;
+  if(!record.dead)statusVisuals.sync(root,p.effects);
+  record.dirty=false;
  }
 }
 function updateAmbientPresentation(now){
@@ -174,7 +187,9 @@ function updateAmbientPresentation(now){
  for(const [key,record] of ambientRecords){
   const pose=record.motion;sampleAmbientMotion(pose,now,record.position);
   const root=ambientRoots.get(key),visible=ambientInView(record.position,view);
-  if(!root){if(visible&&!(record.player.profile.deadUntil>wallNow)){const d=ambientCullSphere.center.distanceToSquared(view.eye);if(d<nearest){nearest=d;ambientPending=key;}}continue;}
+  const dead=record.player.profile.deadUntil>wallNow;
+  if(dead||record.dead)syncAmbientDeath(key,record,root,dead);
+  if(!root){if(visible&&!dead){const d=ambientCullSphere.center.distanceToSquared(view.eye);if(d<nearest){nearest=d;ambientPending=key;}}continue;}
   // Advance the data-only trajectory even offscreen, but do not update a
   // hidden skeleton, equipment, particles, status tint or its transform.
   if(visible){root.position.fromArray(record.position);root.rotation.y=pose.rotation;arena.setPlayerAnimation(root,pose.animation);}
@@ -205,6 +220,8 @@ function ambientAttackVisible(event){
  return residencyView(camera).guardFrustum.intersectsSphere(ambientCullSphere)||!!localRoot&&ambientCullSphere.center.distanceToSquared(localRoot.position)<(ambientCullSphere.radius+10)**2;
 }
 function visibleDamageEvent(event){
+ if(iphoneDiag&&((ambientKey(event.owner)&&event.target===self?.key)||(ambientKey(event.target)&&event.owner===self?.key)))
+  iphoneDiag.rare('npc-hit',+(event.target===self?.key),arena.presentation.vfx.numberedEffects.active.length,statusVisuals.entries.size,renderer.info.memory.textures,renderer.info.memory.geometries);
  if(!ambientKey(event.owner)&&!ambientKey(event.target)||event.owner===self?.key||event.target===self?.key)return true;
  if(!Array.isArray(event.position))return true;
  ambientCullSphere.center.fromArray(event.position);ambientCullSphere.radius=3;return residencyView(camera).guardFrustum.intersectsSphere(ambientCullSphere);
