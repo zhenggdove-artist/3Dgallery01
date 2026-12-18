@@ -137,8 +137,8 @@ const roots=new Map(),remoteTargets=new Map(),effects=[];
 let ambientPlayers=[],ambientPending=null,nextAmbientModelAt=0;
 const ambientRecords=new Map(),ambientRoots=new Map(),ambientCullSphere=new THREE.Sphere(new THREE.Vector3(),10);
 const ambientKey=key=>typeof key==='string'&&key.startsWith('ambient-npc:');
-function removeAmbientRoot(key){const root=ambientRoots.get(key);if(!root)return;statusVisuals.clear(root);arena.removePlayer(root);ambientRoots.delete(key);roots.delete(key);remoteTargets.delete(key);}
-function clearAmbientPlayers(){ambientPlayers=[];ambientPending=null;for(const key of ambientRoots.keys())removeAmbientRoot(key);ambientRecords.clear();ui.setAmbientPlayers([]);}
+function removeAmbientRoot(key){const root=ambientRoots.get(key);arena.presentation.vfx.stopChannel(root,key);if(!root)return;statusVisuals.clear(root);arena.removePlayer(root);ambientRoots.delete(key);roots.delete(key);remoteTargets.delete(key);}
+function clearAmbientPlayers(){ambientPlayers=[];ambientPending=null;for(const key of ambientRecords.keys())removeAmbientRoot(key);ambientRecords.clear();ui.setAmbientPlayers([]);}
 function sameAmbientRoster(a,b){return a.length===b.length&&a.every((x,i)=>x.key===b[i].key&&x.name===b[i].name&&x.profile.hp===b[i].profile.hp&&x.profile.maxHp===b[i].profile.maxHp);}
 function syncAmbientPlayers(list,now=performance.now()){
  if(!roomSceneReady)return;
@@ -186,10 +186,12 @@ function admitAmbientModel(now){
  const key=ambientPending,record=ambientRecords.get(key);ambientPending=null;
  if(!record||ambientRoots.has(key)||!ambientInView(record.position,residencyView(camera))||record.player.profile.deadUntil>Date.now())return;
  const p=record.player;nextAmbientModelAt=now+500;
+ iphoneDiag?.rare('npc-model-begin',ambientRoots.size,renderer.info.memory.textures,renderer.info.memory.geometries,gpuFrames.pending.length);
  const root=arena.createPlayer(p.color,false,p.name);root.name='Player '+p.name;root.userData.ambientNpc=true;root.userData.mixer.templeAmbientRoot=root;
  root.userData.ambientOffscreen=true;root.position.fromArray(record.position);root.rotation.y=record.motion.rotation;
  scene.add(root);roots.set(key,root);ambientRoots.set(key,root);
  arena.setPlayerAnimation(root,record.motion.animation);syncAmbientAppearance(root,record,true,now);
+ iphoneDiag?.rare('npc-model-ready',ambientRoots.size,renderer.info.memory.textures,renderer.info.memory.geometries);
 }
 function ambientAttackVisible(event){
  const origin=event.origin,direction=event.direction;
@@ -745,7 +747,12 @@ function receiveCombatDamage(packet){
  showFastLocalHealth();
 }
 network.addEventListener('combat-damage',event=>receiveCombatDamage(event.detail));
-network.addEventListener('channel-stop',event=>{const root=roots.get(event.detail.owner);if(root){arena.presentation.vfx.stopChannel(root);root.userData.staffCastingUntil=0;}});
+network.addEventListener('channel-stop',event=>{
+ const owner=event.detail.owner,root=roots.get(owner);
+ if(ambientKey(owner))arena.presentation.vfx.stopChannel(root,owner);
+ else if(root)arena.presentation.vfx.stopChannel(root);
+ if(root)root.userData.staffCastingUntil=0;
+});
 network.addEventListener('structure-destroyed',event=>arena.applyStructureEvents([],[event.detail]));
 network.addEventListener('structure-hit',event=>arena.applyStructureEvents([event.detail],[]));
 network.addEventListener('structure-events',event=>arena.applyStructureEvents(event.detail.hits,event.detail.broken));
@@ -1990,7 +1997,7 @@ function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=
 requestAnimationFrame(frame);
 
 function playAttackAudio(item,gain,ultimate,local){audio.playWeapon(item,gain,ultimate);if(local&&(item?.firstPerson||item?.id==='calico-cat'))gun.kick(item);}
-const heardAttacks=new Set();function showAttack(event){const synthetic=ambientKey(event.owner);if(synthetic&&!ambientAttackVisible(event))return;if(!heardAttacks.has(event.id)){heardAttacks.add(event.id);if(heardAttacks.size>128)heardAttacks.delete(heardAttacks.values().next().value);const item=itemById(event.weapon),gain=event.owner===self?.key?1:.38;const predicted=event.owner===self?.key&&(arena.presentation.normalPreviews?.has(event.inputId)||arena.presentation.ultimatePreviews?.has(event.inputId));if(!predicted)playAttackAudio(item,gain,!!event.ultimate,event.owner===self?.key);if(!predicted&&event.ultimate&&item?.family!=='fire'){audio.play('ultimate',gain*.45);if(['pan','swatter','lightning','wave','beam','planter','palm'].includes(item?.family)||Number(event.area?.radius)>1.5)audio.play('explosion',gain*.95);}}const root=roots.get(event.owner);arena.presentation.play(event,synthetic&&root?.userData.ambientOffscreen?null:root);}
+const heardAttacks=new Set();function showAttack(event){const synthetic=ambientKey(event.owner);if(synthetic&&!ambientAttackVisible(event))return;if(iphoneDiag&&synthetic)iphoneDiag.rare('npc-cast',+!!event.ultimate,+!!event.channel,ambientRoots.size,arena.presentation.vfx.numberedEffects.active.length,renderer.info.memory.textures,renderer.info.memory.geometries);if(!heardAttacks.has(event.id)){heardAttacks.add(event.id);if(heardAttacks.size>128)heardAttacks.delete(heardAttacks.values().next().value);const item=itemById(event.weapon),gain=event.owner===self?.key?1:.38;const predicted=event.owner===self?.key&&(arena.presentation.normalPreviews?.has(event.inputId)||arena.presentation.ultimatePreviews?.has(event.inputId));if(!predicted)playAttackAudio(item,gain,!!event.ultimate,event.owner===self?.key);if(!predicted&&event.ultimate&&item?.family!=='fire'){audio.play('ultimate',gain*.45);if(['pan','swatter','lightning','wave','beam','planter','palm'].includes(item?.family)||Number(event.area?.radius)>1.5)audio.play('explosion',gain*.95);}}const root=roots.get(event.owner);arena.presentation.play(event,synthetic&&root?.userData.ambientOffscreen?null:root);}
 function showThrowPulse(event){artworkThrow.queue(event);}
 const editorRendererSize=new THREE.Vector2();
 function applyGraphicsResolution(){

@@ -178,7 +178,7 @@ export class WeaponVFX{
  playWaterStream(data,item,root,origin,direction,range){
   // Native 00GameDevs venom-stream beam. One recycled source per caster,
   // blue re-tint only; collisions remain exclusively server-owned.
-  const key=root?.uuid||data.owner;
+  const key=data.owner?.startsWith?.('ambient-npc:')?data.owner:root?.uuid||data.owner;
   if(!key)return;
   let entry=this.waterStreams.get(key);
   if(entry&&!this.active.includes(entry)){this.waterStreams.delete(key);entry=null;}
@@ -301,11 +301,12 @@ export class WeaponVFX{
   }
   this.iceEruptions=this.iceEruptions.filter(c=>c.next<c.segments.length);
  }
- stopChannel(root){
-  this.restoration.stop(root);
+ stopChannel(root,ambientOwner=null){
+  if(root)this.restoration.stop(root);
   for(const entry of [...this.waterStreams.values()])
-   if(entry.host===root)this.release(entry);
-  this.numberedEffects.stop(root);
+   if(ambientOwner?entry.waterOwner===ambientOwner:root&&entry.host===root)this.release(entry);
+  this.numberedEffects.stop(root,ambientOwner);
+  if(!root)return;
   for(const [key,entry] of [...this.channelStreams])if(entry.channelKey===key&&entry.host===root){
    this.particleSkills.remove(entry);this.channelStreams.delete(key);
   }
