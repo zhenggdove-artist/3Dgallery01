@@ -1,4 +1,4 @@
-import {houseBuildY} from './shared/arena.js';
+import {houseBuildY,BOOKSTORE_SEED} from './shared/arena.js';
 import {acceptAmbientSample,sampleAmbientMotion} from './ambient-motion.js';
 import {actionFeedback} from './action-feedback.js';
 import {RuinView} from './ruin-view.js';
@@ -55,7 +55,7 @@ import {projectileFlightMs,SNIPER_RANGE} from './shared/combat-balance.js';
 import {chargedVisualData} from './shared/charged-visual-data.js';
 import {TempleUI} from './ui.js';
 import {PLAYER_SPAWNS,insideSafeZone} from './shared/arena.js';
-import {canPlaceStuff,canPlaceArtworkAt,previewImmediateBuildingDamage,houseVisualContact,previewActorContacts} from './shared/temple-rules.js';
+import {canPlaceBookstore,canPlaceStuff,canPlaceArtworkAt,previewImmediateBuildingDamage,houseVisualContact,previewActorContacts} from './shared/temple-rules.js';
 import {updateHitFlash} from './hit-flash.js';
 import {itemById,ITEMS,EQUIPPABLE_SLOTS,attackStats} from './shared/catalog.js';
 import {bindStarterWeaponWindow} from './starter-weapon-window.js';
@@ -1470,6 +1470,12 @@ if(localRoot&&profile){syncLevel(localRoot,profile);if(self.name!==profile.name)
 
 async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(action)){const error=new Error('GM tools are disabled in mobile preview');if(options.throwOnError)throw error;ui.toast(error.message);return null;}const inventoryAction=['buy','sell','sell-bulk','equip','unequip','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-equipment-tuning','gm-player-level','gm-wing-canvas','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear',...ARTIST_MARKET_ACTIONS].includes(action);if(!joined||!controller&&!inventoryAction&&action!=='focus-mode'){if(inventoryAction)ui.toast('CONNECT TO TEMPLE FIRST');return null;}try{const result=await network.action(action,data,{preferHttp:action==='attack'&&!network.contactFastV093});if(result.contactDamage)receiveCombatDamage(result.contactDamage);if(result.contactStructures)arena.applyStructureEvents(result.contactStructures.hits,result.contactStructures.broken);if(result.purchased){const purchased=itemById(result.purchased.itemId);ui.purchaseNotice(purchased?.name||result.purchased.itemId,result.purchased.quantity);}if(inventoryAction){ui.inventoryActionError='';ui.inventoryActionNotice=result.sold?`SOLD ${result.sold.count} · BAG ${result.sold.remaining}/${result.sold.capacity}`:'';}if(action==='swap-inventory'&&result.inventoryReordered&&data.order)ui.bagSort='manual';if(result.world)acceptWorldView(result.world,true);else if(action!=='attack'&&action!=='set-artwork-layout'&&Number.isFinite(result.worldRevision)){const authoritative=network.wireWorld;if(authoritative?.revision>=result.worldRevision){if(queuedWorld?.revision<=authoritative.revision)queuedWorld=null;acceptWorldView(authoritative);}}if(inventoryAction&&['bag','shop','shop-prices'].includes(ui.panelName)){document.activeElement?.blur();if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel();}if(!result.purchased&&result.notice)ui.toast(result.notice);if(result.resetMessages)ui.clearChat();if(['gm-wing-draw','wing-draw'].includes(action)&&result.wingDraw)ui.showWingDraw(result.wingDraw);if(['gm-wing-remove','gm-wing-set-rate'].includes(action)&&ui.panelName==='wing-manage')ui.renderPanel();if(action==='fuse'&&result.fusion){ui.fusionFeedback(!!result.fusion.success,result.notice);audio.play(result.fusion.success?'fusion-success':'fusion-fail',1);}if(result.attackEvent)showAttack(result.attackEvent);if(result.throwEvent)showThrowPulse(result.throwEvent);if(action==='pickup-coin'||action==='pickup-drop')audio.play('coin');for(const hit of result.structureHits||(result.structureHit?[result.structureHit]:[]))arena.showStructureHit(hit);for(const broken of result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[]))arena.showStructureBreak(broken);if(result.hit?.defeated)ui.toast(`DEFEATED · ${result.hit.lostCoins} COINS DROPPED`);return result;}catch(error){if(['gm-wing-draw','wing-draw'].includes(action))ui.cancelWingDraw();if(options.throwOnError)throw error;if(/^Weapon is recovering$/i.test(error.message||''))return null;if(action==='fuse')ui.fusionFeedback(false,error.message);if(['buy','sell','sell-bulk','equip'].includes(action)){ui.inventoryActionNotice='';ui.inventoryActionError=String(error.message||'Transaction failed');const status=ui.content.querySelector('[data-inventory-error]');if(status){status.textContent=ui.inventoryActionError;status.hidden=false;}if(action==='buy'&&/item is not sold|invalid weapon quality|unknown action/i.test(ui.inventoryActionError)){void network.request('/health',{auth:false,timeoutMs:5000}).then(health=>{if(health?.features?.wearableCatalog!==SHOP_CATALOG_REVISION){ui.inventoryActionError='SERVER CATALOG OUT OF DATE · '+String(error.message);const node=ui.content.querySelector('[data-inventory-error]');if(node){node.textContent=ui.inventoryActionError;node.hidden=false;}}}).catch(()=>{});}}if((action==='pickup-artwork'||!/^Move closer to (?:the )?(?:artwork|coin|drop)/i.test(error.message||''))&&performance.now()-toastErrorAt>400){toastErrorAt=performance.now();ui.toast(error.message);}return null;}}
 
+ui.addEventListener('gm-bookstore',()=>{
+ if(!gmEditingEnabled(self?.profile)||!controller||buildPlacement||artworkWork||artBombUploading)return;
+ ui.closePanel();
+ startBuildPlacement(null,'house',BOOKSTORE_SEED);
+ if(buildPlacement){buildPlacement.bookstore=true;document.getElementById('build-kind').textContent='BOOKSTORE · 書店';}
+});
 ui.addEventListener('build-stuff',({detail:{kind,seed}})=>{
  if(!controller||buildPlacement||artworkWork||artBombUploading||!['cube','house'].includes(kind))return;
  if(self?.role!=='fighter')return ui.toast('SPECTATORS CANNOT BUILD');
@@ -1483,8 +1489,16 @@ function updateBuildPlacement(draft){
  const p=controller.buildPosition(art?3.2:draft.kind==='house'?5.4:3.2,art);
  if(!art){
   p[0]=Math.round(p[0]*100)/100;p[2]=Math.round(p[2]*100)/100;
-  if(draft.kind==='house')p[1]=houseBuildY(world,p[0],p[2]);
-  draft.valid=canPlaceStuff(world,origin,p,draft.kind,players,draft.seed,draft.rotation);
+  if(draft.bookstore){
+   p[1]=0;
+   // Reuse the site verdict while stationary. The Worker always checks again.
+   if(draft.siteRevision!==undefined&&draft.siteRevision===world.revision&&draft.sitePlayers===players&&
+      draft.position[0]===p[0]&&draft.position[2]===p[2]&&draft.siteRotation===draft.rotation&&
+      draft.siteX===origin[0]&&draft.siteZ===origin[2])return;
+   draft.siteRevision=world.revision;draft.sitePlayers=players;
+   draft.siteRotation=draft.rotation;draft.siteX=origin[0];draft.siteZ=origin[2];
+  }else if(draft.kind==='house')p[1]=houseBuildY(world,p[0],p[2]);
+  draft.valid=draft.bookstore?canPlaceBookstore(world,origin,p,players,draft.rotation):canPlaceStuff(world,origin,p,draft.kind,players,draft.seed,draft.rotation);
  }else draft.valid=canPlaceArtworkAt(world,origin,p)&&p[1]+1.5*(draft.artwork?.size||1)<=30;
  draft.position=p;
  arena.setBuildPreview(draft.kind,p,draft.rotation,draft.valid,draft.artwork?.size||1,draft.artwork?.previewFile||null,draft.seed);
@@ -1498,7 +1512,9 @@ async function confirmBuildPlacement(){
  const feedback=button?.dataset?actionFeedback(button,null,true):null;
  if(draft.kind==='cube'||draft.kind==='house'){
   try{
-   const result=await sendAction('build',{kind:draft.kind,stuff:true,seed:draft.seed,requestId:draft.requestId,position:draft.position,rotation:draft.rotation});
+   const result=draft.bookstore?
+    await sendAction('gm-create-house',{bookstore:true,position:draft.position,rotation:draft.rotation}):
+    await sendAction('build',{kind:draft.kind,stuff:true,seed:draft.seed,requestId:draft.requestId,position:draft.position,rotation:draft.rotation});
    feedback?.(!!result?.structure);
    if(result?.structure&&buildPlacement===draft){draft.publishing=false;cancelBuildPlacement();}
   }finally{draft.publishing=false;if(button)button.disabled=false;}

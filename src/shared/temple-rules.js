@@ -1,7 +1,7 @@
 import {recordRuin} from './ruin-record.js';
 import {validControlLayout,CONTROL_DEVICES} from './control-layout.js';
 import {normalizeEntrySettings} from './entry-settings.js';
-import {validateGmHouse,gmHouseBlocked,houseBuildY,walkableHouse,seededHouse,stuffPlan,stuffHeight,validHouseSeed} from './arena.js';
+import {BOOKSTORE_SEED,bookstoreSpec,validateGmHouse,gmHouseBlocked,houseBuildY,walkableHouse,seededHouse,stuffPlan,stuffHeight,validHouseSeed} from './arena.js';
 import {isDelisted,reclaimDelisted,retireShopItem,relistShopItem,removeShopAsset} from './shop-retirement.js';
 import {validateDiscPaint} from './disc-paint.js';
 import {applySpacePaint,SPACE_PAINT_ACTIONS,canSpacePaint} from './space-paint.js';
@@ -796,10 +796,16 @@ export function applyAction(world,actor,body,context={}){
    if(!profile.admin||actor.admin!==true)return {error:'GM only'};
    const existing=(world.structures||[]).find(s=>s.id===body.structureId&&s.gmHouse===true);
    if(body.action==='gm-delete-house'){if(!existing)return {error:'House not found'};world.structures.splice(world.structures.indexOf(existing),1);settleHomes(world);if(world.wallPaint?.[existing.id]){delete world.wallPaint[existing.id];world.wallPaintRevision=(world.wallPaintRevision||0)+1;}world.revision++;return {structureId:existing.id,notice:'房屋已刪除'};}
-   const draft=validateGmHouse(body);if(!draft)return {error:'Invalid house dimensions or position'};
+   const shop=body.action==='gm-create-house'?body.bookstore===true:existing?.house?.bookstore===true;
+   if(shop&&body.action==='gm-create-house'&&existing)return {error:'Invalid shop id'};
+   const draft=validateGmHouse(shop?{...body,house:bookstoreSpec()}:body);if(!draft)return {error:'Invalid house dimensions or position'};
    if(body.action==='gm-update-house'&&!existing)return {error:'House not found'};
    if(body.action==='gm-create-house'&&world.structures.filter(s=>s.gmHouse).length>=64)return {error:'GM house limit 64'};
    const house=existing||{id:id(),kind:'house',gmHouse:true,variant:0,owner:actor.key,hp:240,maxHp:240,createdAt:now};
+   if(shop){
+    if(!canPlaceBookstore(world,actor.position,draft.position,context.actors,draft.rotation,existing))return {error:'Invalid bookstore site'};
+    draft.house.bookstore=true;
+   }
    Object.assign(house,draft);if(!existing)world.structures.push(house);else settleHomes(world);
    world.revision++;return {structureId:house.id,structure:house,notice:'GM 房屋已儲存'};
   }
@@ -1630,7 +1636,7 @@ function build(world,profile,actor,body,now,rng,actors){
   if(!spend(profile,cost,world))return {error:'Not enough coins'};const structure={id:id(),kind,surface:typeof body.surface==='string'?body.surface:null,...(stuff&&body.stuff===true?{stuff:true,variant:0,...(seeded?{seed}:{})}:{variant:Math.floor(rng()*4)}),position:position.map(n=>+n.toFixed(2)),rotation:+(Number(body.rotation)||0).toFixed(3),owner:actor.key,hp:kind==='house'?220:kind==='tree'?90:140,maxHp:kind==='house'?220:kind==='tree'?90:140,createdAt:now};world.structures.push(structure);
   return {notice:`Built ${kind}`,structure};
 }
-function destroy(world,profile,actor,body,now){if(insideSafeZone(actor.position))return {error:'Combat is disabled in the central WRITE zone'};const structure=world.structures.find(entry=>entry.id===body.structureId);if(!structure)return {error:'Structure is gone'};if(distance2d(actor.position,structure.position)>12)return {error:'Move closer to the structure'};if(isDelisted(world,profile.equipment.weapon||STARTER_LOADOUT.weapon))return {error:'Weapon is delisted'};const weapon=itemById(profile.equipment.weapon)||itemById(STARTER_LOADOUT.weapon);if(now-profile.lastAttackAt<weapon.cooldown)return {error:'Weapon is recovering'};profile.lastAttackAt=now;const damage=Math.max(8,(equippedItem(profile,weapon).damage+(profile.fusion[weapon.id]?.bonus||0))*playerStats(world,profile,now).attack);structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;setStructureHealth(world,structure,Math.max(0,structure.hp-damage));const structureHit={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage,time:now};let structureDestroyed=null;if(structure.hp<=0){structureDestroyed=structureEvent(structure,now,world);retireStructure(world,structure);}return {notice:structureDestroyed?'Structure destroyed':`${Math.ceil(structure.hp)} structure HP`,structureDestroyed,structureHit,attackEvent:{id:id(),owner:actor.key,origin:actor.position,direction:normalDirection(body.direction)||[0,0,-1],weapon:weapon.id,time:now}};}
+function destroy(world,profile,actor,body,now){if(insideSafeZone(actor.position))return {error:'Combat is disabled in the central WRITE zone'};const structure=world.structures.find(entry=>entry.id===body.structureId);if(!structure)return {error:'Structure is gone'};if(structure.house?.bookstore)return {error:'Bookstore is protected'};if(distance2d(actor.position,structure.position)>12)return {error:'Move closer to the structure'};if(isDelisted(world,profile.equipment.weapon||STARTER_LOADOUT.weapon))return {error:'Weapon is delisted'};const weapon=itemById(profile.equipment.weapon)||itemById(STARTER_LOADOUT.weapon);if(now-profile.lastAttackAt<weapon.cooldown)return {error:'Weapon is recovering'};profile.lastAttackAt=now;const damage=Math.max(8,(equippedItem(profile,weapon).damage+(profile.fusion[weapon.id]?.bonus||0))*playerStats(world,profile,now).attack);structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;setStructureHealth(world,structure,Math.max(0,structure.hp-damage));const structureHit={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage,time:now};let structureDestroyed=null;if(structure.hp<=0){structureDestroyed=structureEvent(structure,now,world);retireStructure(world,structure);}return {notice:structureDestroyed?'Structure destroyed':`${Math.ceil(structure.hp)} structure HP`,structureDestroyed,structureHit,attackEvent:{id:id(),owner:actor.key,origin:actor.position,direction:normalDirection(body.direction)||[0,0,-1],weapon:weapon.id,time:now}};}
 
 // Structures are stored in build order. Only recompute elevated bases at a
 // support change, bottom first. No parent IDs, physics bodies or frame tick.
@@ -1663,6 +1669,7 @@ function retireStructure(world,s){
 function removeStructure(world,profile,actor,body,now){
   const structure=(world.structures||[]).find(s=>s.id===body.structureId);
   if(!structure)return {error:'Structure is gone'};
+  if(structure.house?.bookstore&&(!profile.admin||!actor.admin))return {error:'GM only'};
   if(structure.owner!==actor.key&&!profile.admin)return {error:'Only the creator or GM can remove this structure'};
   retireStructure(world,structure);
   return {notice:'Structure removed',structureDestroyed:structureEvent(structure,now,world)};
@@ -1722,6 +1729,15 @@ function houseSiteFree(world,p,seed,rotation){
  for(const a of PLATFORMS)if(occupied(a))return false;
  for(const a of world.customArtworks||[])if(occupied(a))return false;
  return true;
+}
+export function canPlaceBookstore(world,origin,p,actors,rotation,existing){
+ if(!canPlaceStuff(world,origin,p,'house',actors,BOOKSTORE_SEED,rotation)||p[1]!==0)return false;
+ const plan=stuffPlan(BOOKSTORE_SEED),radius=plan.radius;
+ const distance=Math.hypot(p[0],p[2]);
+ if(distance<SAFE_ZONE.radius+radius+1||!insideArena(p,-radius)||cityBlocked(p[0],p[2],0,world.cityDamage,radius))return false;
+ for(const s of world.structures||[])if(s!==existing&&distance2d(s.position,p)<radius+structureRadius(s))return false;
+ for(const a of actors||[])if(a.role!=='spectator'&&a.position&&distance2d(a.position,p)<radius+.35)return false;
+ return distance2d(origin,p)>=radius+.35;
 }
 export function canPlaceStuff(world,origin,p,kind,actors,seed,rotation=0){
  if(kind==='house'){
@@ -1802,7 +1818,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
    mark('hitMonsters',mob.id);if(hit)changed=true;
   };
   const hitStructure=(structure)=>{
-   if(structure.owner==='temple'||tracked('hitStructures',structure.id))return;
+   if(structure.house?.bookstore||structure.owner==='temple'||tracked('hitStructures',structure.id))return;
    mark('hitStructures',structure.id);
    structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;
    const damage=Math.round(70*event.power);
@@ -1851,7 +1867,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
     if(touching)hitMonster(mob);
    }
    for(const structure of [...(world.structures||[])]){
-    if(structure.owner==='temple'||tracked('hitStructures',structure.id))continue;
+    if(structure.house?.bookstore||structure.owner==='temple'||tracked('hitStructures',structure.id))continue;
     const vertical=point[1]>=structure.position[1]-artRadius&&
      point[1]<=structure.position[1]+structureHeight(structure)+artRadius;
     const touching=blast?artworkBlastHits(point,structure.position,ARTWORK_BLAST_RADIUS,structureRadius(structure)):
@@ -2029,7 +2045,7 @@ function previewWritableStructure(world,source){
 export function structureSignHits(world,origin,direction,range,area,damage,now,due=()=>true,mark=()=>{}){
  const hits=[],candidates=[];
  for(const structure of world.structures||[]){
-  if(structure.kind!=='house'||structure.hp<=0)continue;
+  if(structure.kind!=='house'||structure.hp<=0||structure.house?.bookstore)continue;
   const lot={x:structure.position[0],y:structure.position[1],z:structure.position[2],yaw:structure.rotation||0};
   for(const sign of structureSignSpecs(structure)){
    if((structure.signDamage?.[sign.id]??SIGN_HP)<=0||!due(structure.id+':'+sign.id))continue;
@@ -2080,7 +2096,7 @@ function damageCityLot(world,lot,part,damage,now,position=null){
 
 // Buildings are tested against their actual rotated volume, not a single
 // midpoint at a fixed height. The spatial index bounds all city queries.
-const destructibleStructure=s=>s.hp>0&&(s.owner!=='temple'||s.kind==='house');
+const destructibleStructure=s=>s.hp>0&&!s.house?.bookstore&&(s.owner!=='temple'||s.kind==='house');
 const returningStructureWeapon=w=>w.id==='giraffe'||w.family==='wave';
 function structureBoxes(s){
  const plan=seededHouse(s)?stuffPlan(s.seed):s.gmHouse?s.house:null;

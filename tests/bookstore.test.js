@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createInitialWorld,ensureProfile,applyAction,canPlaceBookstore} from '../src/shared/temple-rules.js';
+import {gmHouseBlocked} from '../src/shared/arena.js';
+test('GM bookstore permissions, collision, damage and removal',()=>{
+ let now=19000000;
+ const world=createInitialWorld(now);
+ const gm={key:'gm',name:'GM',role:'fighter',admin:true,position:[75,0,0],color:'#ffffff'};
+ const player={...gm,admin:false,key:'visitor'};
+ for(const a of [gm,player])ensureProfile(world,a.key,a.name,a.color,now,a.admin);
+ const act=(actor,body)=>applyAction(world,actor,body,{now:now+=1500,actors:[gm,player],rng:()=>.5});
+ const position=[80,0,0],rotation=Math.PI/4;
+ const create={action:'gm-create-house',bookstore:true,position,rotation};
+ assert.ok(act(player,create).error);
+ assert.ok(canPlaceBookstore(world,gm.position,position,[gm],rotation));
+ const result=act(gm,create),s=result.structure;
+ assert.ok(s?.house.bookstore,result.error);
+ assert.ok(act(gm,create).error);
+ const target={structureId:s.id};
+ assert.ok(gmHouseBlocked(world.structures,80,0,0));
+ assert.ok(!gmHouseBlocked(world.structures,75,0,0));
+ assert.ok(act(player,{action:'destroy',...target}).error);
+ assert.ok(act(gm,{action:'destroy',...target}).error);
+ assert.ok(act(player,{action:'remove-structure',...target}).error);
+ assert.equal(s.hp,s.maxHp);
+ assert.ok(!act(gm,{action:'gm-delete-house',...target}).error);
+ assert.ok(!gmHouseBlocked(world.structures,80,0,0));
+});
+test('bookstores share one bake and release after final removal',async t=>{
+ const {createGmHouseMesh,disposeGmHouseMesh}=await import('../src/build-style.js');
+ const {bookstoreSpec}=await import('../src/shared/arena.js');
+ const original=globalThis.document;
+ t.after(()=>{if(original===undefined)delete globalThis.document;else globalThis.document=original;});
+ let canvases=0;
+ const ctx={fillRect(){},fillText(){},beginPath(){},moveTo(){},lineTo(){},fill(){},createRadialGradient(){return {addColorStop(){}};}};
+ globalThis.document={createElement(){canvases++;return {getContext:()=>ctx};}};
+ const shops=Array.from({length:64},()=>createGmHouseMesh({...bookstoreSpec(),bookstore:true}));
+ const {geometry,material}=shops[0].children[0];
+ let released=0;
+ for(const item of [geometry,material,material.map])item.addEventListener('dispose',()=>released++);
+ assert.equal(canvases,1);
+ for(const shop of shops){
+  assert.equal(shop.children[0].geometry,geometry);
+  assert.equal(shop.children[0].material,material);
+ }
+ const last=shops.pop();
+ for(const shop of shops){disposeGmHouseMesh(shop);disposeGmHouseMesh(shop);}
+ assert.equal(released,0);
+ disposeGmHouseMesh(last);assert.equal(released,3);
+ assert.equal(material.map.image.width,0);
+});
