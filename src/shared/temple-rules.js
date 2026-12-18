@@ -28,7 +28,7 @@ import {fuseOriginal,equippedItem} from './fusion-adapter.js';
 import {fuseTemple} from './temple-fusion.js';
 import {ensureFusionIdentity,ensureWeaponAffixes,appendInventoryInstance,appendInventoryInstances,removeInventoryInstance,selectEquipmentInstance,swapInventoryInstances,reorderInventoryInstances,removeInventoryInstances} from './fusion-instances.js';
 import {sniperMaterialStat} from './fusion-balance.js';
-import {advanceIslandEnemy,ISLAND_ENEMIES,ENEMY_HEIGHT,ENEMY_RADIUS} from './island-combat.js';
+import {MONSTER_SKILLS,advanceIslandEnemy,ISLAND_ENEMIES,ENEMY_HEIGHT,ENEMY_RADIUS} from './island-combat.js';
 import {spawnMonsterPack,spawnGmTestMonster,MONSTER_PACK_SIZE} from './monster-pack.js';
 import {patrolMonster} from './monster-patrol.js';
 import {calicoPellets,shotgunDistanceScale} from './calico-pellets.js';
@@ -315,7 +315,7 @@ export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,
   const scene=value=>shareFrozenScene&&value&&typeof value==='object'&&Object.isFrozen(value)?value:clone(value);
   return {version:world.version,revision:world.revision,serverTime:now,
     coins:Object.fromEntries(PLATFORMS.map(p=>[p.id,{available:now>=(world.coins[p.id]?.availableAt||0),availableAt:world.coins[p.id]?.availableAt||0}])),
-    environment:clone(world.environment||{skyBaseColor:'#101b36'}),removedArtworkIds:scene(world.removedArtworkIds||[]),artworks:clone(world.artworks),artworkLayout:scene(world.artworkLayout||{}),customArtworks:scene(world.customArtworks||[]),customWings:includeCustomWings?scene(world.customWings||[]):undefined,floatingPlatforms:scene(world.floatingPlatforms||[]),customPedestals:scene(world.customPedestals||[]),platformOverrides:scene(world.platformOverrides||{}),removedPlatformIds:scene(world.removedPlatformIds||[]),groundDrops:clone(world.groundDrops),structures:clone(world.structures),ruinCount:world.ruinCount||0,cityDamage:clone(world.cityDamage||{}),wallPaint:scene(world.wallPaint||{}),wallPaintRevision:world.wallPaintRevision||0,plants:scene(world.plants),monster:clone(world.monster),monsters:clone(world.monsters||[]),audioSettings:clone(world.audioSettings||{}),musicVersion:world.musicVersion||0,
+    environment:clone(world.environment||{skyBaseColor:'#101b36'}),removedArtworkIds:scene(world.removedArtworkIds||[]),artworks:clone(world.artworks),artworkLayout:scene(world.artworkLayout||{}),customArtworks:scene(world.customArtworks||[]),customWings:includeCustomWings?scene(world.customWings||[]):undefined,floatingPlatforms:scene(world.floatingPlatforms||[]),customPedestals:scene(world.customPedestals||[]),platformOverrides:scene(world.platformOverrides||{}),removedPlatformIds:scene(world.removedPlatformIds||[]),groundDrops:clone(world.groundDrops),structures:clone(world.structures),ruinCount:world.ruinCount||0,cityDamage:clone(world.cityDamage||{}),wallPaint:scene(world.wallPaint||{}),wallPaintRevision:world.wallPaintRevision||0,plants:scene(world.plants),monster:clone(world.monster),monsters:clone(world.monsters?.at(-1)?.gmTest?world.monsters.map(publicMonster):world.monsters||[]),audioSettings:clone(world.audioSettings||{}),musicVersion:world.musicVersion||0,
     prismLocks:Object.fromEntries(Object.entries(world.prismLocks||{}).map(([key,lock])=>[
       key,{targetKey:lock.targetKey,kind:lock.kind,position:clone(lock.position),since:lock.since,
         multiplier:prismDamageMultiplier(now-lock.since),range:lock.range}
@@ -438,6 +438,68 @@ export function prepareStarterChoice(profile){
  }
  profile.starterChoicePending=true;
 }
+// The bitmap is an owned media asset. Only the compact joint pivots and media
+// id travel with the monster. Choices and cooldowns stay on the server.
+function readPaper(world,body){
+ const d=body.paper;
+ if(!d||typeof d.quad!=='boolean'||!Number.isSafeInteger(d.level)||d.level<1||d.level>999||
+    !/^image\/(webp|png)$/.test(body.media?.type)||!/^[-0-9a-f]{36}$/.test(body.media?.id)||
+    typeof d.pivots!=='string'||!(/^[0-9a-f]{32}$/).test(d.pivots)||
+    typeof d.bounds!=='string'||!(/^[0-9a-f]{64}$/).test(d.bounds)||
+    !Array.isArray(d.skills)||!d.skills.length||d.skills.length>SHOP_ITEMS.length*2+5)return null;
+ const skills=[...new Set(d.skills)];
+ if(!skills.every(k=>typeof k==='string'&&(Object.hasOwn(MONSTER_SKILLS,k)||
+   SHOP_ITEMS.some(w=>w.slot==='weapon'&&(w.id===k||w.id!=='black-cat'&&'basic:'+w.id===k)&&!isDelisted(world,w.id)))))return null;
+ return {paper:{media:body.media.id,quad:d.quad,pivots:d.pivots,bounds:d.bounds},paperBrain:{skills,cursor:0},level:d.level};
+}
+function publicMonster(m){
+ if(!m?.paperBrain)return m;
+ const {paperBrain,...visible}=m;return visible;
+}
+const paperProfiles=new WeakMap();
+function paperProfile(m,now){
+ let p=paperProfiles.get(m);
+ if(!p){
+  p=createProfile('paper:'+m.id,'Paper',null,now);p.ambientNpc=true;p.level=m.level;
+  paperProfiles.set(m,p);
+ }
+ return p;
+}
+function paperFxOwner(world,key,now){
+ if(!key?.startsWith?.('paper:'))return;
+ const m=world.monsters?.find(v=>v.active&&v.paperBrain&&v.id===key.slice(6));
+ if(!m)return;
+ const p=paperProfile(m,now);
+ p.channelWeapon=m.paperBrain.until>now?m.paperBrain.channel:null;
+ return p;
+}
+function paperCast(world,m,target,choice,now,actors,rng,emit){
+ const basic=choice.startsWith('basic:'),weapon=basic?choice.slice(6):choice;
+ const b=m.paperBrain,p=paperProfile(m,now),w=itemById(weapon);
+ if(!w||isDelisted(world,weapon))return false;
+ const sniper=weapon==='black-cat',channel=!basic&&isChannelStaff(w)&&w.family!=='ice';
+ const actor={key:p.key,role:'fighter',position:m.position,npc:true};
+ const origin=[m.position[0],m.position[1]+1.16,m.position[2]];
+ const direction=[target.position[0]-origin[0],target.position[1]+1.16-origin[1],target.position[2]-origin[2]];
+ if(Math.hypot(...direction)<.001)direction[2]=1;
+ const length=Math.hypot(...direction);
+ p.equipment.weapon=weapon;p.inventory=[weapon];p.channelWeapon=null;
+ delete p.prismChannelStats;delete p.tidalChannelStats;
+ refreshStats(world,p,now);p.mana=p.maxMana;p.hp=p.maxHp;
+ p.chargeStartedAt=sniper?0:b.started;
+ const result=attack(world,p,actor,{origin,direction:direction.map(n=>n/length),charge:sniper||basic?0:1,
+  scoped:sniper,aimMode:sniper?'scope':'shoulder',...(channel?{phase:'channel',startChannelV089:true}:{})},{actors,rng},now);
+ if(!result.attackEvent)return false;
+ if(channel){
+  b.channel=weapon;b.until=now+1500;
+  b.lockStats=p.prismChannelStats||p.tidalChannelStats||null;
+ }
+ m.paperStrike=now;
+ emit?.(result.attackEvent);
+ for(const event of result.structureHits||[])queueBuildingHit(world,event);
+ for(const event of result.structureDestroyedEvents||[])(world.pendingArtworkVisualEvents??=[]).push({kind:'structure-destroyed',event});
+ return true;
+}
 export function applyAction(world,actor,body,context={}){
   // New characters enter unarmed; existing characters keep all saved gear.
   // The persisted pending flag is the sole one-time selection authority.
@@ -471,9 +533,16 @@ export function applyAction(world,actor,body,context={}){
    const gm=world.profiles?.[actor.key];
    if(gm?.admin!==true||actor.admin!==true)return {error:'GM only'};
    if(actor.role!=='fighter'||gm.hp<=0||gm.deadUntil>(context.now??Date.now()))return {error:'Enter the Temple as a living fighter first'};
+   const custom=body.paper?readPaper(world,body):null;
+   if(body.paper&&!custom)return {error:'Invalid drawing or skills'};
+   if(custom&&insideArtSanctuary(actor.position))return {error:'Leave WRITE before spawning'};
    const result=spawnGmTestMonster(world,actor.position,context.now??Date.now());if(result.error)return result;
    world.revision=(world.revision||0)+1;
-   return {monsterId:result.monster.id,notice:'Test Art Master spawned'};
+   if(custom){
+    const m=result.monster;Object.assign(m,custom);
+    m.hp=m.maxHp=350+20*(m.level-1);m.damage=10+Math.floor((m.level-1)/2);
+   }
+   return {monsterId:result.monster.id,notice:custom?'Paper enemy spawned':'Test Art Master spawned'};
   }
   if(SPACE_PAINT_ACTIONS.includes(body.action))return applySpacePaint(world,actor,body,context);
   if(['gm-gift-item','gm-gift-coins'].includes(body.action))return gmGift(world,actor,body,context);
@@ -1923,13 +1992,30 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
  return changed;
 }
 
+// Include active paper casters only as sources, never player targets or accounts.
+function spellSources(world,actors,now){
+ const pack=world.monsters;
+ if(!pack?.at(-1)?.gmTest)return actors;
+ let sources;
+ for(let i=pack.length-1;i>=0&&pack[i].gmTest;i--){
+  const m=pack[i],b=m.paperBrain;
+  if(!m.active||!b?.lockStats||now>=b.until)continue;
+  const p=paperProfile(m,now);
+  p.equipment.weapon=p.channelWeapon=b.channel;
+  p.lastChannelPulseAt=b.until-1500;
+  p[b.channel.startsWith('tide-')?'tidalChannelStats':'prismChannelStats']=b.lockStats;
+  (sources??=actors.slice()).push({role:'fighter',key:p.key,position:m.position,paperCaster:p});
+ }
+ return sources||actors;
+}
 export function advanceCombatContacts(world,actors,now=Date.now(),rng=Math.random){
  let changed=tickPersistentAttacks(world,actors,now,rng);
- changed=tickPrismChannels(world,actors,now,rng)||changed;
- changed=tickTidalChannels(world,actors,now,rng)||changed;
+ const sources=spellSources(world,actors,now);
+ changed=tickPrismChannels(world,actors,now,rng,sources)||changed;
+ changed=tickTidalChannels(world,actors,now,rng,sources)||changed;
  return changed;
 }
-export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0,actors=[],alreadyMigrated=false,collectorCommentCount=null}={}){
+export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0,actors=[],alreadyMigrated=false,emitPaperAttack=null,collectorCommentCount=null}={}){
   // Apply damage strictly when the server-observed artwork touches a collider.
   const artworkChanged=tickArtworkFlights(world,actors,now,rng);
   if(!alreadyMigrated)migrateWorld(world,now);
@@ -1990,7 +2076,15 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
     if(insideArtSanctuary(mob.position)){if(mob.gmTest){mob.moving=false;continue;}mob.position=[...MONSTER_SPAWNS[(mob.slot||0)%MONSTER_SPAWNS.length]];}
     mob.bodyHeight=ENEMY_HEIGHT;mob.bodyRadius=ENEMY_RADIUS;
     const fighters=actors.filter(a=>a.role==='fighter'&&world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.focusMode!==true&&!insideArtSanctuary(a.position));
-    mob.lastPosition=[...mob.position];advanceIslandEnemy(mob,fighters,now,{disabled:!!mob.panBlastFlight||!!mob.whipPull||!!mob.vortexSpin&&now<mob.vortexSpin.time+(mob.vortexSpin.durationMs??VORTEX_SPIN_MS)||!!effectActive(mob,'stun',now)||!!effectActive(mob,'root',now)||!!effectActive(mob,'freeze',now),silenced:!!effectActive(mob,'paralysis',now),slow:effectActive(mob,'root',now)?1:effectActive(mob,'slow',now)?.power||0,
+    mob.lastPosition=[...mob.position];
+    if(mob.paperBrain?.channel&&now>=mob.paperBrain.until){
+     const owner='paper:'+mob.id;
+     emitPaperAttack?.({owner,time:now,stop:true});
+     mob.paperBrain.channel=null;delete mob.paperBrain.lockStats;
+     if(world.prismLocks)delete world.prismLocks[owner];
+     if(world.tidalLocks)delete world.tidalLocks[owner];
+    }
+    advanceIslandEnemy(mob,fighters,now,{cast:mob.paperBrain?(target,weapon)=>paperCast(world,mob,target,weapon,now,actors,rng,emitPaperAttack):null,disabled:!!mob.panBlastFlight||!!mob.whipPull||!!mob.vortexSpin&&now<mob.vortexSpin.time+(mob.vortexSpin.durationMs??VORTEX_SPIN_MS)||!!effectActive(mob,'stun',now)||!!effectActive(mob,'root',now)||!!effectActive(mob,'freeze',now),silenced:!!effectActive(mob,'paralysis',now),slow:effectActive(mob,'root',now)?1:effectActive(mob,'slow',now)?.power||0,
      move:(target,distance)=>{
        const confused=effectActive(mob,'confuse',now);
        if(confused){
@@ -2545,13 +2639,13 @@ function guidedHousePulse(world,weapon,params,endpoints,now){
  }
  return changed;
 }
-export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random){
+export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random,sources=actors){
  const locks=world.prismLocks??={};
  let changed=false;
  // Every live caster has one channel and at most one locked target.
  const active=new Set();
- for(const caster of actors){
-  const profile=world.profiles[caster.key],weapon=itemById(profile?.channelWeapon);
+ for(const caster of sources){
+  const profile=caster.paperCaster||world.profiles[caster.key],weapon=itemById(profile?.channelWeapon);
   if(caster.role!=='fighter'||!profile||insideSafeZone(caster.position)||profile.focusMode===true||profile.hp<=0||profile.deadUntil>now||
      !weapon||weapon.family!=='beam'||weapon.exotic||
      profile.equipment.weapon!==weapon.id||!isLiveStaffChannel(profile,now,world))continue;
@@ -2559,8 +2653,8 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random){
   const params=profile.prismChannelStats;
   if(!params)continue; // A charged channel must emit its first authenticated pulse.
   const range=Math.max(2,Number(params.range)||12);
-  const living=[...(world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
-    ...(world.monsters||[]).filter(m=>m.active&&m.hp>0).map(value=>({kind:'monster',value})),
+  const living=[...(caster.paperCaster?[]:world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
+    ...(caster.paperCaster?[]:world.monsters||[]).filter(m=>m.active&&m.hp>0).map(value=>({kind:'monster',value})),
     ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&artworkWorkDamageRatio(world,world.profiles[a.key],now)>0&&!sameCombatTeam(world,caster.key,a.key)&&
      world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
      !insideSafeZone(a.position)&&!insideArtSanctuary(a.position))
@@ -2616,7 +2710,7 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random){
 
 // Dedicated triple-target tide channels: server decides every target and
 // applies DPS on a bounded 250ms cadence. Never trust client-side VFX hits.
-export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random){
+export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random,sources=actors){
  const locks=world.tidalLocks??={};
  let changed=false;
  const active=new Set();
@@ -2630,8 +2724,8 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random){
   if(delta>0){const moved=[value.position[0]+push.vector[0]*push.distance*delta,value.position[1],value.position[2]+push.vector[2]*push.distance*delta];if(insideArena(moved,-2)&&!insideArtSanctuary(moved)&&!cityBlocked(moved[0],moved[2],moved[1],world.cityDamage||{},.5))value.position=moved;push.progress=progress;changed=true;}
   if(progress>=1)delete value.tidePush;
  }
- for(const caster of actors){
-  const profile=world.profiles[caster.key],weapon=itemById(profile?.channelWeapon);
+ for(const caster of sources){
+  const profile=caster.paperCaster||world.profiles[caster.key],weapon=itemById(profile?.channelWeapon);
   if(caster.role!=='fighter'||!profile||insideSafeZone(caster.position)||profile.focusMode===true||profile.hp<=0||profile.deadUntil>now||
      !weapon||!/^tide-[1-5]$/.test(weapon.id)||
      profile.equipment.weapon!==weapon.id||!isLiveStaffChannel(profile,now,world))continue;
@@ -2639,7 +2733,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random){
   const stats=profile.tidalChannelStats;
   if(!stats)continue;
   const range=Math.max(2,Number(stats.range)||12);
-  const candidates=[...monsterTargets,
+  const candidates=[...(caster.paperCaster?[]:monsterTargets),
    ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&artworkWorkDamageRatio(world,world.profiles[a.key],now)>0&&!sameCombatTeam(world,caster.key,a.key)&&
     world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
     !insideSafeZone(a.position))
@@ -2756,9 +2850,10 @@ function tickPersistentAttacks(world,actors,now,rng){
  for(const fx of attacks){
   // The primary cast owns the endpoint; each borrowed skill retains its own
   // area, directional collider, and independently applied damage rules.
-  const teams=combatTeams.get(world);const targets=teams?.has(fx.owner)?potentialTargets.filter(t=>t.kind!=='player'||!sameCombatTeam(world,fx.owner,t.value.key)):potentialTargets;
+  const teams=combatTeams.get(world);const targets=fx.owner?.startsWith?.('paper:')?potentialTargets.filter(t=>t.kind==='player'):teams?.has(fx.owner)?potentialTargets.filter(t=>t.kind!=='player'||!sameCombatTeam(world,fx.owner,t.value.key)):potentialTargets;
   // A cleared or expired channel may not damage anything on a late tick.
-  if(fx.channel&&!world.profiles[fx.owner]?.channelWeapon){fx.expiresAt=now;fx.lastAt=now;continue;}
+  const owner=world.profiles[fx.owner]||paperFxOwner(world,fx.owner,now);
+  if(fx.channel&&!owner?.channelWeapon){fx.expiresAt=now;fx.lastAt=now;continue;}
   // Persistent hazards must not cause a final phantom hit AFTER the visual
   // has vanished. Ordinary short projectiles still sweep on a late tick.
   if(fx.kind==='projectile'&&fx.flightMs&&
@@ -2768,7 +2863,6 @@ function tickPersistentAttacks(world,actors,now,rng){
   const flight=fx.kind==='projectile'&&(Number(fx.flightMs)||0)>0?fx.flightMs:fx.expiresAt-fx.createdAt;
   const prev=Math.max(0,Math.min(1,(fx.lastAt-fx.createdAt)/flight));
   const next=Math.max(0,Math.min(1,(now-fx.createdAt)/flight));
-  const owner=world.profiles[fx.owner];
   if(!owner||owner.focusMode===true||fx.hubCast||actors.some(a=>a.key===fx.owner&&insideSafeZone(a.position))){fx.lastAt=now;fx.expiresAt=now;continue;}
   if(fx.kind==='projectile'){
    const baseWeapon=itemById(fx.weapon),weapon=baseWeapon?{...baseWeapon,gmTuning:fx.gmTuning||{}}:null;

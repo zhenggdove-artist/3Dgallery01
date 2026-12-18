@@ -115,6 +115,7 @@ export class IslandEnemies{
  // Geometry and textures belong to the existing shared GLTF cache.
  disposeTestModel(root){
   this.onTestRemoved?.(root);root.removeFromParent();
+  if(root.releasePaper)return root.releasePaper();
   const u=root.userData;u.mixer?.stopAllAction();if(u.mixer)u.mixer.uncacheRoot(u.mixer.getRoot());
   for(const [material] of u.materials||[])material.dispose();
   const skeletons=new Set();root.traverse(o=>{if(o.isSkinnedMesh&&o.skeleton)skeletons.add(o.skeleton);});
@@ -128,7 +129,9 @@ export class IslandEnemies{
    live.add(mob.id);let entry=this.testModels.get(mob.id);
    if(!entry){
     entry={state:mob,root:null};this.testModels.set(mob.id,entry);
-    Promise.resolve().then(()=>this.loadTestModel(mob.model,ENEMY_HEIGHT)).then(root=>{
+    Promise.resolve().then(()=>mob.paper?
+     import('./paper-model.js').then(({createPaperModel})=>createPaperModel(mob.paper,ENEMY_HEIGHT)):
+     this.loadTestModel(mob.model,ENEMY_HEIGHT)).then(root=>{
      if(this.testModels.get(mob.id)!==entry){this.disposeTestModel(root);return;}
      entry.root=root;root.name='GM test Art Master';root.userData.monsterId=mob.id;
      root.position.fromArray(entry.state.position);root.visible=true;this.scene.add(root);
@@ -142,8 +145,9 @@ export class IslandEnemies{
    this.testModels.delete(id);if(entry.root)this.disposeTestModel(entry.root);
   }
  }
- updateModel(root,state,dt,now){
+ updateModel(root,state,dt,now,camera){
   if(!root||!state?.active)return;
+  if(root.paperPose)return root.paperPose(state,now,camera);
   const restore=root.userData.attackRestore??=new Map();
   for(const [bone,q] of restore)bone.quaternion.copy(q);
   restore.clear();root.userData.pivot.rotation.x=0;root.userData.pivot.position.y=0;
@@ -244,7 +248,7 @@ export class IslandEnemies{
   const sources=this.frameSources??=[];sources.length=1;sources[0]=this.state?.active?this.state:null;
   for(const {root,state} of this.extraLive){
    this.placeModel(root,state,dt,now);
-   this.updateModel(root,state,dt,now);
+   this.updateModel(root,state,dt,now,camera);
    const vital=vitalFor?.(state.id,state)||state;
    setHealthBar(root,vital.hp,vital.maxHp,ENEMY_HEIGHT+.65);
    if(camera)faceHealthBar(root,camera);
