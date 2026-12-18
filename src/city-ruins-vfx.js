@@ -106,19 +106,51 @@ export function packStaticRubblePiece(root,material){
   oldBytes+=(g.index?.array.byteLength||0)+Object.values(a).reduce((sum,x)=>sum+x.array.byteLength,0);
  });
  if(!compatible||meshes.length<2||!vertices||!indices)return null;
- const positions=new Float32Array(vertices*3),normals=new Float32Array(vertices*3),colors=new Float32Array(vertices*3),local=new Float32Array(vertices*3),surface=new Float32Array(vertices*2),index=vertices<=65535?new Uint16Array(indices):new Uint32Array(indices);
- let base=0,at=0;
+ // Extruded plates repeat the same corners in every cap triangle.
+ // Deduplicate within a single source mesh only: transform, color and scar
+ // uniforms are then identical. Never weld seams with different normals.
+ // One bounded scratch table per piece, no string keys or persistent cache.
+ const remap=new Uint32Array(vertices),slots=new Uint16Array(128);
+ let offset=0,unique=0;
+ for(const o of meshes){
+  const {position,normal}=o.geometry.attributes,count=position.count;
+  if(count>96||position.itemSize!==3||normal.itemSize!==3||position.isInterleavedBufferAttribute||normal.isInterleavedBufferAttribute||
+     !(position.array instanceof Float32Array)||!(normal.array instanceof Float32Array)){
+   for(let i=0;i<count;i++)remap[offset++]=unique++;
+   continue;
+  }
+  const xyz=new Uint32Array(position.array.buffer,position.array.byteOffset,count*3);
+  const dir=new Uint32Array(normal.array.buffer,normal.array.byteOffset,count*3);
+  slots.fill(0);
+  for(let i=0;i<count;i++){
+   const k=i*3;
+   let h=Math.imul(xyz[k]^xyz[k+1]^xyz[k+2]^dir[k]^dir[k+1]^dir[k+2],0x9e3779b1)>>>25;
+   while(slots[h]){
+    const j=(slots[h]-1)*3;
+    if(xyz[k]===xyz[j]&&xyz[k+1]===xyz[j+1]&&xyz[k+2]===xyz[j+2]&&
+       dir[k]===dir[j]&&dir[k+1]===dir[j+1]&&dir[k+2]===dir[j+2])break;
+    h=(h+1)&127;
+   }
+   if(slots[h])remap[offset+i]=remap[offset+slots[h]-1];
+   else{slots[h]=i+1;remap[offset+i]=unique++;}
+  }
+  offset+=count;
+ }
+ const positions=new Float32Array(unique*3),normals=new Float32Array(unique*3),colors=new Float32Array(unique*3),local=new Float32Array(unique*3),surface=new Float32Array(unique*2),index=unique<=65535?new Uint16Array(indices):new Uint32Array(indices);
+ let base=0,at=0,written=0;
  for(const o of meshes){
   const g=o.geometry,m=o.material,a=g.attributes;
   matrix.multiplyMatrices(inv,o.matrixWorld);normalMatrix.getNormalMatrix(matrix);
   for(let i=0;i<a.position.count;i++){
-   const v=base+i,k=v*3;
-   p.fromBufferAttribute(a.position,i);local.set([p.x,p.y,p.z],k);p.applyMatrix4(matrix);positions.set([p.x,p.y,p.z],k);
-   n.fromBufferAttribute(a.normal,i).applyNormalMatrix(normalMatrix);normals.set([n.x,n.y,n.z],k);
+   const v=remap[base+i];if(v<written)continue;
+   written++;
+   const k=v*3;
+   p.fromBufferAttribute(a.position,i).toArray(local,k);p.applyMatrix4(matrix).toArray(positions,k);
+   n.fromBufferAttribute(a.normal,i).applyNormalMatrix(normalMatrix).toArray(normals,k);
    colors[k]=m.color.r;colors[k+1]=m.color.g;colors[k+2]=m.color.b;
    surface[v*2]=m.userData.cityScarSeed??-1;surface[v*2+1]=m.metalness||0;
   }
-  for(let i=0,count=g.index?.count||a.position.count;i<count;i++)index[at++]=base+(g.index?g.index.getX(i):i);
+  for(let i=0,count=g.index?.count||a.position.count;i<count;i++)index[at++]=remap[base+(g.index?g.index.getX(i):i)];
   base+=a.position.count;
  }
  const g=new THREE.BufferGeometry();
