@@ -31,6 +31,40 @@ try{
  assert.equal(await input.evaluate(n=>n===document.activeElement),false);
  assert.deepEqual(await chat.boundingBox(),original);
  assert.equal(await hotbar.isVisible(),true);
+ // Safari can stop sending viewport events after blur with both a stale
+ // offset and a stale keyboard height. Recovery must not need another tap.
+ await input.focus();await page.evaluate(()=>viewport(395,100));
+ await page.waitForFunction(()=>document.querySelector('#chat-hud').getBoundingClientRect().bottom<=487);
+ const pinned=await page.evaluate(()=>{
+  const r=document.querySelector('#hud').getBoundingClientRect();
+  return [r.top-visualViewport.offsetTop,r.height];
+ });
+ assert.deepEqual(pinned,[0,844],'HUD must stay pinned to the original visible origin and layout size');
+ await input.blur();await page.waitForTimeout(1850);
+ assert.equal(await hotbar.isVisible(),true,'stale visual viewport must not leave typing active');
+ assert.deepEqual(await chat.boundingBox(),original,'stale metrics cannot replace the anchor');
+ await page.evaluate(()=>viewport(844,0));
+ // WebViews that also shrink innerHeight must not constantly resize WebGL.
+ await input.focus();
+ const heights=await page.evaluate(async()=>{
+  const originalHeight=Object.getOwnPropertyDescriptor(window,'innerHeight');const {viewHeight}=await import('/src/gm-mobile-preview.js'),out=[];
+  for(const h of [745,600,409,470,720,844]){
+   Object.defineProperty(window,'innerHeight',{value:h,configurable:true});
+   viewport(h);window.dispatchEvent(new Event('resize'));
+   await new Promise(requestAnimationFrame);out.push(viewHeight());
+  }
+  Object.defineProperty(window,'innerHeight',originalHeight);return out;
+ });
+ assert.deepEqual(heights,Array(6).fill(844));
+ await page.waitForFunction(()=>!document.body.classList.contains('chat-typing'));
+ assert.deepEqual(await chat.boundingBox(),original);
+
+ // Reopening while a delayed blur is settling must cancel its cleanup.
+ await input.focus();await page.evaluate(()=>viewport(450));await input.blur();await input.focus();
+ await page.waitForTimeout(220);assert.equal(await hotbar.isVisible(),false);
+ await input.blur();await page.evaluate(()=>viewport(844));
+ await page.waitForFunction(()=>!document.body.classList.contains('chat-typing'));
+ assert.deepEqual(await chat.boundingBox(),original);
  // Force an overlap outside typing; chat must own hit-testing in all sizes.
  await page.evaluate(()=>{
   const c=document.querySelector('#chat-hud'),h=document.querySelector('#comfort-hotbar'),r=c.getBoundingClientRect();
