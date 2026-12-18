@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+test('continuous short idle callbacks still drain cold resources without full scans',()=>{
+ let now=0,callback=null,queued=10,work=0;
+ const context={assetsReady:true,joined:true,document:{hidden:false},contextLost:false,gpuAuxSuspended:false,
+  performance:{now:()=>now},camera:{},graphicsResizePending:false,profileRender:true,renderDiagnostics:{},
+  requestIdleCallback:f=>{callback=f;return 1;},recordCameraStage(){},console:{warn:(m,e)=>{throw e;}},
+  arena:{presentation:{vfx:{}},retireIdleMediaScratch(){}},
+  renderMemory:{hasPendingMaintenance:()=>queued>0,beginMaintenance(){work++;},poolScan:{},frameRetires:1,
+   advancePoolScan:n=>assert.equal(n,16),advanceSceneRetirement:n=>{assert.equal(n,1);queued--;}}};
+ vm.runInNewContext(main.slice(main.indexOf('let maintenanceHandle='),main.indexOf('function scheduleRenderMaintenance'))+
+  main.slice(main.indexOf('function scheduleRenderMaintenance'),main.indexOf('\n}',main.indexOf('function scheduleRenderMaintenance'))+2),context);
+ for(now=0;now<=10000;now+=50){
+  context.scheduleRenderMaintenance(now);
+  if(callback){const f=callback;callback=null;f({didTimeout:false,timeRemaining:()=>1});}
+ }
+ assert.equal(work,10);assert.equal(queued,0);
+});

@@ -53,3 +53,8 @@ dw/dk **不得**寫入 repository、AGENTS.md、workflow、Actions log、URL que
 優先恢復可讀診斷 → 根因分析 → 最小修改 → 回歸/實機測試 → 精確 commit 部署核對。每次留下數據來源、版本、SHA、實際測量、推測、未驗證項目和回溯點。未取得實機資料時，不把 CI 通過視為裝置穩定性證據。
 
 相關檔案：docs/recovery/V342-capture-capacity-20261210.md（診斷修復分支）；docs/recovery/V342-before-native-video-20261210.md（V343 候選分支）；tests/iphone-capture.test.js、tests/iphone-capture-client.test.js、tests/iphone-crash-diag.test.js。
+
+## V415 (2026-12-18)
+- 本機讀取頁新增 renderHealth，僅輸出已存的數值白名單、獨立版本時間與最多 8 筆摘要。可能來自較早遊戲，須與 sessions.started、版本和時間核對。沒有紀錄時為 null。
+- 診斷模式進場 15 秒後的 play-raf-gap 記錄 ≥250 ms 幀間隔，每兩秒至多一次。數值依序為間隔毫秒、GPU 待處理、contextLost、作品載入數、貼圖、幾何體、場景回收佇列、資源池候選、距上次維護毫秒、Chat 輸入中。背景切回亦可能造成間隔。
+- 加密心跳的同步探針共用一次本機及一次待送寫入，序號、上限、回執和加密格式不變。一般事件仍同步保存。

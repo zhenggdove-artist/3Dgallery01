@@ -1901,10 +1901,12 @@ function runRenderMaintenanceWork(deadline){
  // A timeout may reclaim one cold resource and inspect a bounded pool slice.
  // Never scan/sort an entire pool or sample diagnostics on a forced deadline.
  const ample=!deadline.didTimeout&&deadline.timeRemaining()>=4;
- if(!ample&&!deadline.didTimeout){
+ // Some browsers repeatedly deliver 0–3 ms callbacks before timeout.
+ // Carry elapsed time across callbacks, using only the bounded timeout path.
+ if(!ample&&!deadline.didTimeout&&now-lastMaintenanceAt<1000){
   // A new idle callback per RAF cannot create idle time. Back off only
   // maintenance probes that performed no work, never simulation/rendering.
-  nextMaintenanceProbeAt=now+250;return;
+  nextMaintenanceProbeAt=Math.min(now+250,lastMaintenanceAt+1000);return;
  }
  nextMaintenanceProbeAt=0;
  lastMaintenanceAt=now;renderMemory.beginMaintenance();
@@ -1995,6 +1997,11 @@ function recordRenderHealth(now){
 canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;geometryCapture?.reset();arena.largeArtworkUploads?.invalidate(true);suspendGpuAuxiliary();gpuFrames.reset();renderDiagnostics.contextLosses++;renderDiagnostics.lastError='WebGL context lost';try{localStorage.setItem(runtimeHealthKey,JSON.stringify({...renderDiagnostics.latest,version:gameReleaseVersion,time:Date.now(),contextLosses:renderDiagnostics.contextLosses,lastError:renderDiagnostics.lastError}));}catch{}if(gpuRecoveryExtension){const ext=gpuRecoveryExtension;gpuRecoveryExtension=null;gpuRecoveryState='lost';setTimeout(()=>{if(!contextLost)return;try{ext.restoreContext();}catch(error){gpuRecoveryState='restore-failed';renderDiagnostics.lastError=String(error?.message||error);}},0);}});
 canvas.addEventListener('webglcontextrestored',()=>{try{arena.outerCity?.restoreSignPixels();}catch(error){gpuRecoveryState='restore-failed';renderDiagnostics.lastError=String(error?.message||error);iphoneDiag?.mark('static-atlas-restore-failed');return;}contextLost=false;arena.largeArtworkUploads?.invalidate(false);gpuFrames.restore(renderer.getContext());if(gpuRecoveryState==='lost'||gpuRecoveryState==='requested')gpuRecoveryState='restored';try{wallPainter.space.restoreSurfaceTextures();}catch(error){console.warn('Paint texture restore failed',error);}renderDiagnostics.contextRestores++;if(iphoneDiag)iphoneRecoveryFrame=true;last=performance.now();lastSuccessfulSubmissionAt=0;});
 function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=elapsed/1000,dt=Math.min(.10,seconds),catchUpDt=Math.min(.24,seconds);last=now;if(!assetsReady||!joined||!roomSceneReady||document.hidden)return;profileRender=explicitProfileRender||self?.profile?.admin===true;const started=performance.now();if(iphoneDiag&&iphoneIdleStart&&iphoneIdleIndex<iphoneIdleMilestones.length&&now-iphoneIdleStart>=iphoneIdleMilestones[iphoneIdleIndex]){const milestone=iphoneIdleMilestones[iphoneIdleIndex++];iphoneDiag.mark('room-sample-'+milestone/1000,...arena.iphoneVideoCounts(),gpuFrames.pending.length,renderer.info.memory.textures,renderer.info.memory.geometries,lastSuccessfulSubmissionAt?now-lastSuccessfulSubmissionAt:-1);}if(iphoneDiag&&iphoneIdleStart&&now-iphoneIdleStart<15000&&elapsed>=250)iphoneDiag.rare('entry-raf-gap',elapsed,now-iphoneIdleStart,gpuFrames.pending.length,Number(contextLost),arena.customLoads.size);
+ if(iphoneDiag&&elapsed>=250&&iphoneIdleStart&&now-iphoneIdleStart>=15000){
+  iphoneDiag.rare('play-raf-gap',elapsed,gpuFrames.pending.length,Number(contextLost),arena.customLoads.size,
+   renderer.info.memory.textures,renderer.info.memory.geometries,renderMemory.sceneRetirements.size,
+   renderMemory.retireCandidates.length,now-lastMaintenanceAt,+document.body.classList.contains('chat-typing'));
+ }
  runtimeStalls.frames++;runtimeStalls.lastFrameAt=now;runtimeStalls.maxGapMs=Math.max(runtimeStalls.maxGapMs,elapsed);if(elapsed>50)runtimeStalls.over50++;if(elapsed>250)runtimeStalls.over250++;renderMemory.beginFrame();if(arena.outerCity)arena.outerCity.memoryManager=renderMemory;
  // An unexpected model/animation exception cannot prevent the render pass.
  // Individual effects are also contained at source; this is a final guard.
