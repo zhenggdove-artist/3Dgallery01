@@ -16,7 +16,7 @@ import {useStablePaintPixels} from './paint-texture-source.js';
 import {PickupScheduler} from './auto-pickup.js';
 import {residencyView,RenderMemoryManager} from './render-residency.js';
 import {terrainStyle,TERRAIN_DEFAULTS} from './shared/terrain-style.js';
-import {artworkOccluders,setArtworkOcclusion,restoreArtworkOcclusion} from './artwork-visibility.js';
+import {artworkOccluders,setArtworkOcclusion,restoreArtworkOcclusion,orderArtworkEntry} from './artwork-visibility.js';
 import {bindCollect} from './collect.js';
 import {bindWantedList,syncWantedButton,stopWantedFrame,clearIdleWantedAtlas} from './wanted-list.js';
 import {tunedEquipment,weaponManaQuote,restorativeCooldown,equipmentTuning,bloomHealRate} from './shared/equipment-tuning.js';
@@ -507,7 +507,8 @@ async function warmPlayableScene(){
 function startEntryGallery(){
  entryWarmFence=null;
  iphoneDiag?.mark('room-gallery-start');
- void arena.loadCustomArtworks(world.customArtworks,network.base,{background:true,layouts:world.artworkLayout}).catch(error=>ui.toast(error.message));
+ const records=lowPeakGalleryEntry()?world.customArtworks:orderArtworkEntry(world.customArtworks,world.artworkLayout,localRoot?.position||camera.position);
+ void arena.loadCustomArtworks(records,network.base,{background:true,layouts:world.artworkLayout}).catch(error=>ui.toast(error.message));
 }
 function lowPeakGalleryEntry(){return useStablePaintPixels()||matchMedia('(pointer:coarse)').matches;}
 async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.90,report=ui.setLoading.bind(ui)}={}){
