@@ -343,12 +343,12 @@ try {
  const cell=inventory.locator('[data-guard-item]');
  assert.equal(await cell.textContent(),'');
  await cell.tap();
- assert.match(await inventory.locator('#bag-detail').innerText(),/Ink.*Lv 7/);
+ assert.match(await inventory.locator('#bag-detail').innerText(),/Ink\s*· Lv 7/);
  assert.match(await inventory.locator('#bag-detail').innerText(),/HP 50 \/ 470 · ATK 13/);
  await inventory.locator('[data-category="artist-list"]').tap();
  await inventory.locator('[data-artist-list-select="ink"]').tap();
  assert.equal(await inventory.locator('#bag-detail input[name=price]').count(),1);
- assert.match(await inventory.locator('#bag-detail').innerText(),/Ink.*Lv 7/);
+ assert.match(await inventory.locator('#bag-detail').innerText(),/Ink\s*· Lv 7/);
  const colors=await page.evaluate(async()=>{
   const {releaseInventoryPreviews}=await import('/src/item-preview.js');
   const root=document.querySelector('#test-guard-bag');
