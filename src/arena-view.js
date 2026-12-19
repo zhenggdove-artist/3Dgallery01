@@ -124,6 +124,10 @@ export class TempleArena{
     }else{
       [character,coin]=await Promise.all([loadCharacter(),loadCoin(),this.islandEnemies.load(),loadArt()]);
     }
+    // Built-ins keep their original boot path. Stream desktop uploads through
+    // the existing native queue and retain exact native maps, never proxies.
+    if(!this.largeArtworkUploads&&this.renderer.capabilities?.isWebGL2)
+      this.largeArtworkUploads=new LargeArtworkUploads(this.renderer,{wait:awaitNativeWarmGpu,manageOriginals:true,budgetBytes:192*1024*1024});
     character.animations=character.animations.map(inPlaceLocomotion);
     this.characterAsset=character;this.coinAsset=coin;this.createCoinInstances();this.bootModelsLoaded=true;this.releaseIdleModelDecoder();progress(.85,'All models loaded');
   }
@@ -433,21 +437,20 @@ export class TempleArena{
       else if(video&&this.artworkCamera&&this.renderer.compileAsync){try{if(this.prepareArtworkShaders)await this.prepareArtworkShaders(root);else await this.renderer.compileAsync(root,this.artworkCamera,this.scene);}catch(error){console.warn('Artwork shader prewarm failed',error);}}
       const image=artworkImageResidency.get(root),depth=root.userData.depthParts;
       this.bindArtworkBudget(root,image,depth);
-      if(largeArtworkMember(image)&&!image.lod&&this.artworkCamera&&root.visible&&depth&&artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum)&&!this.largeArtworkUploads.useNativeMip(image)){try{const generation=this.largeArtworkUploads.generation;const dimensions=originalArtworkDimensions(image.texture);globalThis.templeIphoneDiag?.mark('image-gpu-upload-start',dimensions?.width||0,dimensions?.height||0,this.renderer.info.memory.textures);const uploaded=await this.largeArtworkUploads.upload(image);globalThis.templeIphoneDiag?.mark('image-gpu-upload-ready',Number(uploaded),this.renderer.info.memory.textures);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('Artwork installation upload unconfirmed');if(uploaded)this.largeArtworkUploads.releaseConfirmed(image);}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
+      if(largeArtworkMember(image)&&!image.lod&&this.artworkCamera&&depth&&image.liveVisibility()===2&&!this.largeArtworkUploads.useNativeMip(image)){try{const generation=this.largeArtworkUploads.generation;const dimensions=originalArtworkDimensions(image.texture);globalThis.templeIphoneDiag?.mark('image-gpu-upload-start',dimensions?.width||0,dimensions?.height||0,this.renderer.info.memory.textures);const uploaded=await this.largeArtworkUploads.upload(image);globalThis.templeIphoneDiag?.mark('image-gpu-upload-ready',Number(uploaded),this.renderer.info.memory.textures);if(!uploaded&&generation===this.largeArtworkUploads.generation&&!this.renderer.getContext().isContextLost())throw Error('Artwork installation upload unconfirmed');if(uploaded)this.largeArtworkUploads.releaseConfirmed(image);}catch(error){if(!this.renderer.getContext().isContextLost()){disposeArtworkRoot(root);throw error;}}}
       if(!current()){disposeArtworkRoot(root);return;}
       // Keep nearby guarded images ready for a turn, but do not retain the
       // decoded pixels of never-submitted artwork outside that wider guard.
       // The existing exact visibility gate restores full original pixels
       // before a newly visible draw; already resident GPU maps stay resident.
       if(largeArtworkMember(image)&&!image.lod&&this.artworkCamera&&depth&&!root.userData.editing){
-       const view=residencyView(this.artworkCamera,75);
-       const uploads=this.largeArtworkUploads,guarded=!artworkDepthFar(root,depth,view)&&artworkDepthVisible(root,depth,view.artworkGuardFrustum);
+       const uploads=this.largeArtworkUploads,rank=image.liveVisibility();
        // A denied guard upload must not leave full decoded pixels parked in
        // RAM. Try only no-eviction admission, then keep the original Blob.
-       if(!image.nativeMipTail?.confirmed&&!uploads.ready(image)&&!artworkDepthVisible(root,depth,view.frustum)){
+       if(!image.nativeMipTail?.confirmed&&!uploads.ready(image)&&rank<2){
         try{
-         if((guarded||uploads.inRegion(image)&&uploads.regionalFits())&&await uploads.upload(image,{speculative:true}))uploads.releaseConfirmed(image);
-         else if(!artworkDepthVisible(root,depth,residencyView(this.artworkCamera,75).frustum))uploads.parkUnseen(image);
+         if((rank===1||uploads.inRegion(image)&&uploads.regionalFits())&&await uploads.upload(image,{speculative:true}))uploads.releaseConfirmed(image);
+         else if(image.liveVisibility()<2)uploads.parkUnseen(image);
         }catch(error){disposeArtworkRoot(root);throw error;}
        }
       }
@@ -457,7 +460,7 @@ export class TempleArena{
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);if(diag){const dim=image&&(originalArtworkDimensions(image.texture)||image.texture.image);diag.mark('art-installed-size',dim?.width||root.userData.video?.videoWidth||0,dim?.height||root.userData.video?.videoHeight||0,Number(!!root.userData.gpuCompressed),this.artworks.size,this.renderer.info.memory.textures);}
      };
      let pending;
-     if(preparing||touch||useStablePaintPixels()){
+     if(preparing||touch||this.largeArtworkUploads){
       // Avoid overlapping high-resolution image, model and video native
       // allocations. The queue includes installation and shader warmup.
       const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();

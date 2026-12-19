@@ -8,7 +8,7 @@ try{
  if(/^V[0-9]{3,5}$/.test(h?.version)&&Number.isSafeInteger(h.time)){
   const pick=(o,keys)=>Object.fromEntries(keys.filter(k=>Number.isFinite(o?.[k])).map(k=>[k,o[k]]));
   const counts=['time','textures','geometries','programs','gpuPending'];
-  renderHealth={version:h.version,...pick(h,[...counts,'sessionStartedAt','uptimeMs','fps','gpuSkipped','gpuPeak','drawCalls','bufferWidth','bufferHeight']),
+  renderHealth={version:h.version,...pick(h,[...counts,'sessionStartedAt','uptimeMs','fps','gpuSkipped','gpuPeak','gpuFenceFailures','contextLosses','contextRestores','renderFaults','drawCalls','bufferWidth','bufferHeight']),
    stalls:pick(h.runtime,['maxGapMs','over50','over250','logicFaults','maxLongTaskMs']),
    submission:pick(h.submissionTiming,['p95Ms','maxMs']),
    recent:Array.isArray(h.recent)?h.recent.slice(-8).map(x=>pick(x,counts)):[]};

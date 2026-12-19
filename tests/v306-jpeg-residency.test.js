@@ -542,3 +542,36 @@ test('V379 a blocked frame can request an early fence poll but still waits for r
  finish(false);assert.equal(await normal,false);assert.equal(u.retirementConfirmed,1);
  releaseOriginalImageSource(f.source);
 });
+
+test('desktop streaming validates once, keeps native dimensions and parks only an unused original',async()=>{
+ const {isStaticArtworkImage}=await import('../src/artwork-image-residency.js');
+ const head=Uint8Array.of(137,80,78,71,13,10,26,10),ihdr=pngChunk('IHDR',13);
+ // Split the next header across the read boundary. Animation may be declared late.
+ const body=pngChunk('IDAT',256*1024-8-25-12-3),end=pngChunk('IEND');
+ const make=(...extra)=>new Blob([head,ihdr,body,...extra,end],{type:'image/png'});
+ for(const tag of ['acTL','fcTL','fdAT'])assert.equal(await isStaticArtworkImage(make(pngChunk(tag,10)),'image/png'),false);
+ const blob=make(...Array(646).fill(pngChunk('IDAT',13)));
+ let reads=0;const slice=blob.slice.bind(blob);
+ blob.slice=(a,b)=>{reads++;assert.ok(b-a<=256*1024);return slice(a,b);};
+ assert.equal(await isStaticArtworkImage(blob,blob.type),true);assert.equal(reads,2);
+ const owner=new LargeArtworkUploads(mockRenderer(),{wait:async()=>true,manageOriginals:true,budgetBytes:192*1024*1024});
+ const texture=new T.Texture({width:2160,height:2700,removeAttribute(){}}),source=texture.source;
+ await prepareOriginalImageSource(source,blob,blob.type,owner);assert.equal(reads,2);
+ const member={texture};registerOriginalImageMember(member,owner);assert.equal(largeArtworkMember(member),true);
+ assert.equal(source.data.width,2160);assert.equal(source.data.height,2700);
+ assert.equal(owner.parkUnseen(member),true);assert.equal(source.data,null);
+ assert.equal(owner.needsVisibility(member),true);removeOriginalImageMember(member);releaseOriginalImageSource(source);
+});
+
+test('a full static budget skips repeat predictions, but a turn or retirement immediately reopens admission',async()=>{
+ const f=await fixture(),m=f.add(),u=f.uploads;
+ u.budgetBytes=192*1024*1024;m.liveVisibility=()=>1;
+ u.parkUnseen(m);const queue={count:0,enqueue(){this.count++;return new Promise(()=>{});}};
+ const snapshot=u.budgetSnapshot.bind(u);
+ u.budgetSnapshot=()=>({bytes:u.budgetBytes-1,handles:new Map()});
+ assert.equal(u.makeRoom(m,1024,true),false);
+ for(let i=0;i<60;i++)u.observe(m,true,queue,{priority:1});
+ assert.equal(queue.count,0);u.observe(m,true,queue,{priority:2});assert.equal(queue.count,1);
+ m.restoreJob=null;u.budgetSnapshot=snapshot;u.noteRetirement();u.observe(m,true,queue,{priority:1});
+ assert.equal(queue.count,2);releaseOriginalImageSource(f.source);
+});

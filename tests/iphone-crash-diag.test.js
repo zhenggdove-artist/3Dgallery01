@@ -19,7 +19,7 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V432-diag-r601');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V433-diag-r602');
  }
 });
 test('bounded current and prior record and privacy-safe numeric payload',()=>{
@@ -74,10 +74,11 @@ test('standalone reader includes pending V401+ capture without mutating storage'
 test('local reader exports numeric health with independent version and bounded history',()=>{
  const source=readFileSync(new URL('../iphone-diagnostics.html',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0];
  const nodes=new Map();
- const record={version:'V414',time:1000,runtime:{maxGapMs:350,lastError:'secret'},recent:Array(20).fill({textures:42,text:'secret'})};
+ const record={version:'V414',time:1000,contextLosses:2,contextRestores:1,renderFaults:3,gpuFenceFailures:4,runtime:{maxGapMs:350,lastError:'secret'},recent:Array(20).fill({textures:42,text:'secret'})};
  vm.runInNewContext(source,{localStorage:{length:0,getItem:k=>k==='temple-render-health-v032'?JSON.stringify(record):null},
  document:{getElementById(id){if(!nodes.has(id))nodes.set(id,{});return nodes.get(id);}}});
  const {renderHealth:h}=JSON.parse(nodes.get('output').value);
+ assert.deepEqual([h.contextLosses,h.contextRestores,h.renderFaults,h.gpuFenceFailures],[2,1,3,4]);
  assert.equal(h.stalls.maxGapMs,350);assert.equal(h.version,'V414');assert.equal(h.recent.length,8);
  assert.doesNotMatch(JSON.stringify(h),/secret/);
 });
@@ -94,7 +95,7 @@ test('a native WebGL loss exposes recovery, and a failed optional atlas cannot t
   gpuFrames:{reset(){},restore(){restoreCalls++;}},
   renderDiagnostics:{contextLosses:0,contextRestores:0},
   showGpuRecovery:state=>{notice=state;},suspendGpuAuxiliary(){},localStorage:{setItem(){}},runtimeHealthKey:'fixture',
-  gameReleaseVersion:'V432',gpuRecoveryExtension:null,gpuRecoveryState:'idle',
+  gameReleaseVersion:'V433',gpuRecoveryState:'idle',
   renderer:{getContext(){contextReads++;return {};}},wallPainter:{space:{restoreSurfaceTextures(){}}},
   iphoneDiag:null,iphoneRecoveryFrame:false,performance:{now:()=>32},last:0,lastSuccessfulSubmissionAt:1,console,
  };
@@ -108,4 +109,18 @@ test('a native WebGL loss exposes recovery, and a failed optional atlas cannot t
  assert.equal(sandbox.arena.outerCity.signs.visible,false);
  assert.match(main,/new GPUFrameQueue\(renderer\.getContext\(\),true,2/);
  assert.match(main,/fpsFrames\+\+;clearGpuRecovery\(\)/);
+});
+
+test('a backed-up mobile or desktop queue never forces a GPU context reset',()=>{
+ const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+ const src=main.slice(main.indexOf('const gpuFrames=new GPUFrameQueue'),main.indexOf('iphoneDiag?.setProbe'));
+ assert.doesNotMatch(main,/WEBGL_lose_context|\.loseContext\(/);
+ for(const mobile of [true,false]){
+  let notice=null,stall=null;
+  const sandbox={renderer:{getContext:()=>({})},lowPeakGalleryEntry:()=>mobile,iphoneDiag:{mark:(...v)=>stall=v},
+   gpuRecoveryState:'idle',showGpuRecovery:s=>notice=s,
+   GPUFrameQueue:class{constructor(gl,enabled,n,clock,{onStall}){onStall({pending:2,oldestPendingMs:1250});}}};
+  vm.runInNewContext(src,sandbox);
+  assert.equal(notice,'stalled');assert.deepEqual(stall,[mobile?'mobile-gpu-stall':'desktop-gpu-stall',2,1250]);
+ }
 });
