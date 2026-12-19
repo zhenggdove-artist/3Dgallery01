@@ -1230,7 +1230,7 @@ ui.addEventListener('server-action',event=>{const {action,...data}=event.detail;
   ui.setGmPlayerActionState(true,'正在儲存…');
   void sendAction(action,data,{throwOnError:true}).then(result=>{
    if(!result)throw Error('伺服器未確認');
-   ui.setGmPlayerActionState(false,result.gift?(result.gift.targetName+' · 已贈送 '+(result.gift.itemName?result.gift.itemName+' ×'+result.gift.quantity:result.gift.amount.toLocaleString()+' 金幣')):action==='gm-player-level'?'等級已更新':action==='gm-monster-scroll'?'怪物繪製卷已贈送':action==='gm-wing-canvas'?'翅膀畫布已贈送':action==='gm-space-paint-clear'?'已移除 '+result.spacePaintCleared+' 段 3D 筆跡':result.spacePaintAccess?'已開通 3D 畫筆':'已回收 3D 畫筆');
+   ui.setGmPlayerActionState(false,result.distribution?result.notice:result.gift?(result.gift.targetName+' · 已贈送 '+(result.gift.itemName?result.gift.itemName+' ×'+result.gift.quantity:result.gift.amount.toLocaleString()+' 金幣')):action==='gm-player-level'?'等級已更新':action==='gm-monster-scroll'?'怪物繪製卷已贈送':action==='gm-wing-canvas'?'翅膀畫布已贈送':action==='gm-space-paint-clear'?'已移除 '+result.spacePaintCleared+' 段 3D 筆跡':result.spacePaintAccess?'已開通 3D 畫筆':'已回收 3D 畫筆');
    if(ui.panelName==='gm'){ui.renderGm();ui.refreshGmPlayerTargets();if(action.startsWith('gm-space-paint-')||action==='gm-player-level')ui.requestGmPresence();}
    if(action==='gm-gift-item'&&ui.panelName==='shop'&&ui.shopGift){ui.shopGift=null;ui.renderShop(world.profile);}
   }).catch(error=>{ui.setGmPlayerActionState(false,error.message||'操作失敗');ui.toast(error.message||'操作失敗');});

@@ -9,14 +9,19 @@ function setup(skills){
  const player={...gm,admin:false,key:'visitor',position:[77,0,0]};
  for(const a of [gm,player])ensureProfile(w,a.key,a.name,a.color,now,a.admin);
  const body={action:'gm-enemy-spawn',media:{type:'image/webp',id:crypto.randomUUID()},paper:{name:"Ink",level:3,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),skills}};
- const act=a=>applyAction(w,a,body,{now,actors:[gm,player],rng:()=>.5});
+ // Force a particular ability only in the combat fixture, after the server roll.
+ const act=a=>{
+  const result=applyAction(w,a,body,{now,actors:[gm,player],rng:()=>.5});
+  if(result.monsterId)w.monsters.at(-1).paperBrain.skills=body.paper.skills;
+  return result;
+ };
  const events=[];
  const tick=t=>tickWorld(w,{now:now+t,actors:[player],activeFighters:1,emitPaperAttack:e=>events.push(e)});
  return {w,act,gm,player,events,tick,body,now};
 }
 test('GM paper validation and compact snapshot',()=>{
  const {w,act,gm,player,tick,body,now}=setup(['invalid']);
- assert.ok(act(player).error);assert.ok(act(gm).error);
+ assert.ok(act(player).error);body.paper.sx=5;assert.ok(act(gm).error);delete body.paper.sx;
  body.paper.skills=['swipe'];assert.ok(act(gm).monsterId);
  const before=worldView(w,gm.key,now);
  tick(2000);const after=worldView(w,gm.key,now+2000),m=after.monsters.at(-1);
@@ -90,6 +95,7 @@ function guardScene(skill){
  assert.ok(spawn.monsterId,spawn.error);
  assert.equal(spawn.guardSummoned,true);
  const m=w.monsters.at(-1);
+ assert.equal(m.paperBrain.skills.length,1);m.paperBrain.skills=[skill];
  assert.equal(m.paperBrain.owner,player.key);
  assert.equal(w.profiles.visitor.monsterScrolls,0);
  assert.ok(!worldView(w,player.key,now).monsters.at(-1).paperBrain);
@@ -242,6 +248,8 @@ test('wild drawing has no owner or inventory entry and attacks creator and NPC',
   const result=applyAction(w,player,body,{now});
   const m=w.monsters.at(-1);
   assert.ok(result.monsterId);assert.ok(!m.paperBrain.owner);
+  assert.equal(new Set(m.paperBrain.skills).size,5);
+  m.paperBrain.skills=['swipe'];
   assert.ok(!worldView(w,player.key,now).profile.guards?.length);
   const actor=npc?{...player,key:'ambient',ambientNpc:true}:player;
   if(npc){ensureProfile(w,actor.key,'Test',actor.color,now,false);w.profiles[actor.key].ambientNpc=true;}
@@ -326,4 +334,69 @@ test('only the owner can name an old unnamed drawing once',()=>{
  assert.ok(name(player,'Wolf').guardId);
  assert.ok(name(player,'Another').error);
  assert.equal(worldView(w,player.key,now).profile.guards[0].name,'Wolf');
+});
+
+test('bulk GM gifts cover saved players and live guests once, ignoring NPCs, bad prices and full bags',()=>{
+ const {w,gm,player,now}=setup([]);
+ for(const key of ['guest:live','guest:gone','saved','npc','full'])ensureProfile(w,key,key,gm.color,now,false);
+ const p=w.profiles;p.npc.ambientNpc=true;p.full.inventory=Array(3000).fill('saber-1');
+ const send=(a,action,props={})=>applyAction(w,a,{action,allPlayers:true,...props},{now,activeProfileKeys:new Set(['guest:live'])});
+ const gift={itemId:'saber-3',qualityTier:3,quantity:2};
+ assert.ok(send(player,'gm-monster-scroll').error);
+ assert.ok(send(player,'gm-gift-item',gift).error);
+ assert.ok(send(gm,'gm-gift-item',{...gift,quantity:0}).error);
+ assert.ok(send(gm,'gm-gift-coins',{amount:100}).error);
+ const old=p.saved.inventory.length;
+ {const r=send(gm,'gm-gift-item',gift);assert.ok(!r.error,r.error);assert.deepEqual(r.distribution,{delivered:4,full:1});}
+ assert.equal(p.saved.inventory.length,old+2);
+ assert.deepEqual(p.saved.inventoryInstances.slice(-2).map(row=>row.shopTier),[3,3]);
+ assert.equal(p.full.inventory.length,3000);
+ for(const a of ['gm-monster-scroll','gm-wing-canvas'])assert.equal(send(gm,a).distribution.delivered,5);
+ for(const key of Object.keys(p)){
+  const expected=['npc','guest:gone'].includes(key)?0:1;
+  assert.equal(p[key].monsterScrolls,expected,key);assert.equal(p[key].wingDesignCredits,expected,key);
+ }
+ assert.equal(p['guest:live'].gmGuestWingCredits,1);
+});
+test('server draws distinct skills, scales level and ignores client-selected abilities',()=>{
+ for(const wild of [false,true]){
+  const roll=r=>{
+   const {w,player,body,now}=setup(['fake-weapon']);
+   w.profiles.visitor.monsterScrolls=1;
+   body.action='redeem-monster-scroll';body.paper.wild=wild;
+   const result=applyAction(w,player,body,{now,rng:()=>r});
+   assert.ok(result.monsterId,result.error);
+   const mob=w.monsters.at(-1),skills=mob.paperBrain.skills;
+   assert.equal(new Set(skills).size,wild?5:1);
+   assert.ok(skills.every(id=>SHOP_ITEMS.some(i=>i.id===id&&i.slot==='weapon')));
+   return mob;
+  };
+  const low=roll(0),high=roll(.99999);
+  assert.ok(high.maxHp>low.maxHp&&high.damage>low.damage&&high.paperBrain.pace>low.paperBrain.pace);
+  assert.notEqual(low.paperBrain.skills[0],high.paperBrain.skills[0]);
+ }
+});
+for(const layer of [1,2,3])test('wild drop +'+layer+' survives pickup and fires all allowed echoes together',()=>{
+ const {w,player,body,now}=setup([]);
+ w.profiles.visitor.monsterScrolls=1;body.paper.wild=true;body.action='redeem-monster-scroll';
+ assert.ok(applyAction(w,player,body,{now}).monsterId);
+ const m=w.monsters.at(-1);m.hp=1;
+ m.effects={burn:{owner:player.key,power:1,next:now,until:now+1000}};
+ const roll=[0,.10,.49,.85][layer];
+ tickWorld(w,{now,actors:[player],activeFighters:1,rng:()=>roll});
+ const drop=w.groundDrops.find(d=>d.materials);
+ assert.ok(drop);assert.equal(drop.materials.length,layer);
+ assert.ok(!w.monsters.includes(m));
+ const send=(action,data,t)=>applyAction(w,player,{action,...data},{now:now+t,actors:[player],rng:()=>.5});
+ assert.ok(!send('pickup-drop',{dropId:drop.id},100).error);
+ assert.ok(send('pickup-drop',{dropId:drop.id},150).error);
+ const p=w.profiles.visitor,idx=p.inventory.length-1,weapon=p.inventory[idx];
+ const rec=p.fusionByInstance[p.inventoryInstances[idx].uid];
+ assert.equal(rec.layer,layer);assert.equal(rec.sources.length,layer);
+ assert.deepEqual(rec.effects,drop.materials.slice(0,2));
+ if(p.equippedInstanceIds.weapon!==p.inventoryInstances[idx].uid)assert.ok(!send('equip',{itemId:weapon,inventoryIndex:idx},200).error);
+ assert.ok(send('attack',{phase:'charge'},500).charging);
+ const result=send('attack',{charge:1,origin:[77,1.16,0],direction:[1,0,0]},5000);
+ assert.ok(result.attackEvent?.ultimate,result.error||weapon);
+ assert.equal(result.attackEvent.fusionEchoes.length,Math.min(layer,2));
 });

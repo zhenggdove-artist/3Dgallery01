@@ -308,10 +308,7 @@ try {
  await paper.locator('[data-sheet]').tap();
  await paper.locator('[data-type]').selectOption({index:1});
  await paper.locator('[data-tab="2"]').tap();
- await paper.locator('summary').tap();
- await paper.locator('[data-items] input').first().check();
- await paper.locator('[data-next]').tap();
- await paper.locator('summary').tap();
+ assert.match(await paper.locator('[data-skills]').textContent(),/隨機 5 種/);
  await paper.locator('[data-save]').tap();
  await paper.waitFor({state:'detached',timeout:15000});
  assert.equal(uploads,1);
@@ -322,7 +319,7 @@ try {
  assert.equal(submission.data.paper.quad,true);
  assert.ok(submission.data.paper.sx>1&&submission.data.paper.sy===1);
  assert.equal(submission.data.paper.path,'weave');
- assert.equal(submission.data.paper.skills.length,3);
+ assert.equal(submission.data.paper.skills,undefined);
  assert.equal(submission.data.media.type,'image/webp');
  assert.equal(submission.data.paper.bounds.length,64);
  // Reuse the editor's actual WebP atlas with an isolated inventory.
@@ -364,6 +361,15 @@ try {
   return [blue,reset];
  });
  assert.deepEqual(colors,['rgb(56, 155, 255)','rgb(255, 229, 52)']);
+ const marks=await page.evaluate(async()=>{
+  const {showAnger}=await import('/src/island-enemies.js');
+  const {Group}=await import('three'),a=new Group(),b=new Group(),state={lastHitAt:1000,bodyHeight:4};
+  showAnger(a,state,1000);showAnger(a,state,1100);showAnger(b,state,1200);
+  const mark=a.userData.angerMark,visible=mark.visible;
+  showAnger(a,state,1901);
+  return [a.children.length,mark.material===b.userData.angerMark.material,visible,mark.visible,mark.position.y>4];
+ });
+ assert.deepEqual(marks,[1,true,true,false,true]);
  console.log('GUARD_BAG_AND_DAMAGE_OK');
  console.log('PAPER_EDITOR_TOUCH_OK');
  assert.deepEqual(errors,[],errors.join('; '));

@@ -1,8 +1,5 @@
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
-import {SHOP_ITEMS} from './shared/catalog.js';
-import {isDelisted} from './shared/shop-retirement.js';
-import {previewMarkup,hydrateItemPreviews,releaseInventoryPreviews} from './item-preview.js';
 import {uploadEncodedMedia} from './media-ui.js';
 
 const human=[[128,88,128,155],[128,72,128,30],[109,64,145,64],[91,88,45,143],[165,88,211,143],[109,162,87,237],[147,162,169,237],[0,0,0,0]];
@@ -64,9 +61,6 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  #paper-editor button,#paper-editor select{color:#111;background:#eee;padding:5px;border:2px outset #ddd;font:inherit}
  #paper-editor [aria-pressed=true],#paper-editor [data-save]{background:#122a84;color:white}
  #paper-editor [data-sheet]{display:block;width:min(100%,44dvh);margin:auto;aspect-ratio:1;touch-action:none;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
- #paper-editor [data-items]{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:4px}
- #paper-editor article{background:white;padding:5px;font-size:12px}
- #paper-editor article img,#paper-editor article span{display:block;width:54px;height:54px;object-fit:contain;margin:auto}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
  <div data-scroll><header><b>${redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
@@ -81,15 +75,14 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  <label>移速 <input data-pace type=range min=50 max=150 value=100><span>100%</span></label>
  <label>積極度 <input data-drive type=range min=0 max=100 value=50><span>50</span></label>
  </fieldset>
-  <b>Art Master</b><div data-art></div>
- <details><summary>武器技能</summary><nav><button data-prev>上一頁</button><output></output><button data-next>下一頁</button></nav><div data-items></div></details>
+ <p data-skills>野生怪物 · 隨機 5 種武器技能</p>
  <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer></div>`;
  document.body.append(dlg);
  const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),view=canvas.getContext('2d'),layers=[layer(),layer()],flat=layer();
  let mask=layer(),base=layer();
  const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
- const history=[],redo=[],chosen=new Set(['swipe','stomp']),items=$('[data-items]');
- let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,page=0,cached=null,busy=false,sx=1,sy=1;
+ const history=[],redo=[];
+ let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,cached=null,busy=false,sx=1,sy=1;
  const slot=redeem?'scroll':'gm',owner=ui.self?.key??ui.world?.profile?.key;
  const draft=drafts.get(slot);
  let submitted=false,dirty=false;
@@ -98,7 +91,6 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   Object.assign(pens,draft.pens);
   ({quad,bones,tab,sx,sy}=draft);
   $('[data-type]').selectedIndex=Number(quad);
-  chosen.clear();for(const key of draft.skills)chosen.add(key);
   for(const [id,value] of Object.entries(draft.controls)){
    const el=$('[data-'+id+']');if(el)el[el.type==='checkbox'?'checked':'value']=value;
   }
@@ -310,33 +302,19 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  };
  $('[data-type]').onchange=e=>{if(drag)return;quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);clear(history);clear(redo);buttons();cached=null;tools();};
  for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput=()=>el.nextElementSibling.textContent=el.value+(el.hasAttribute('data-pace')?'%':'');
- const check=(key,text)=>`<label><input type=checkbox data-skill="${key}" ${chosen.has(key)?'checked':''}>${text}</label>`;
- $('[data-art]').innerHTML=[['swipe','揮拳／咬擊'],['stomp','跳躍震地'],['beam','光束'],['freeze','冰凍'],['venom','毒液']].map(a=>check(...a)).join('');
  dlg.oninput=()=>{dirty=true;};
- dlg.onchange=e=>{const k=e.target.dataset.skill;if(k)chosen[e.target.checked?'add':'delete'](k);};
- const weapons=SHOP_ITEMS.filter(w=>w.slot==='weapon'&&!isDelisted(ui.world,w.id));
- function show(n){
-  releaseInventoryPreviews(items);items.replaceChildren();
-  if(!$('details').open)return;
-  const pages=Math.max(1,Math.ceil(weapons.length/8));page=(n+pages)%pages;
-  $('output').textContent=(page+1)+' / '+pages;
-  items.innerHTML=weapons.slice(page*8,page*8+8).map(w=>'<article>'+previewMarkup(w,{defer:true})+w.name+'<br>'+
-   (w.id==='black-cat'?check(w.id,'狙擊'):check('basic:'+w.id,'普通')+check(w.id,'蓄力'))+'</article>').join('');
-  void hydrateItemPreviews(items);
- }
- $('details').ontoggle=()=>show(page);$('[data-prev]').onclick=()=>show(page-1);$('[data-next]').onclick=()=>show(page+1);
  $('[data-close]').onclick=()=>dlg.close();
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
  dlg.onclose=()=>{
-  releaseInventoryPreviews(items);stopWantedFrame(dlg);clear(history);clear(redo);
+  stopWantedFrame(dlg);clear(history);clear(redo);
   if(!submitted&&dirty){
    const controls={};
    for(const id of ['name','lock','wild','no-line','path','pace','drive']){
     const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
    }
    drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
-    pens,quad,bones,tab,sx,sy,skills:[...chosen],controls});
+    pens,quad,bones,tab,sx,sy,controls});
   }
   for(const c of [view,flat,mask,base,...layers])c.canvas.width=c.canvas.height=0;
   dlg.remove();};
@@ -344,7 +322,6 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   if(busy||drag)return;
   const status=$('[data-status]'),name=$('[data-name]').value.trim();
   if(!name){status.textContent='請先為怪物取名';$('[data-name]').focus();return;}
-  if(!chosen.size){status.textContent='至少勾選一項技能';return;}
   busy=true;dlg.inert=true;status.textContent='生成中…';
   try{
    if(!cached){
@@ -357,7 +334,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    }
    const {media,pivots,bounds}=cached;
    const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:!redeem||$('[data-wild]').checked,quad,pivots,bounds,sx,sy,
-    path:$('[data-path]').value,pace:+$('[data-pace]').value/100,drive:+$('[data-drive]').value,skills:[...chosen]},media},{throwOnError:true});
+    path:$('[data-path]').value,pace:+$('[data-pace]').value/100,drive:+$('[data-drive]').value},media},{throwOnError:true});
    if(!result)throw Error('請重新連線');
    submitted=true;dlg.close();ui.closePanel();
    if(result.guardSummoned){
@@ -369,7 +346,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  };
  if(redeem){
   const wild=$('[data-wild]');
-  wild.onchange=()=>{$('[data-save]').textContent=wild.checked?'生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
+  wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?'野生怪物 · 隨機 5 種武器技能':'守護怪物 · 隨機 1 種武器技能';$('[data-save]').textContent=wild.checked?'生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
   wild.onchange();
  }
  for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput();

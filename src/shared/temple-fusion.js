@@ -59,10 +59,7 @@ export function fuseTemple(world,profile,body,rng=Math.random){
  const cost=0; // Equipment fusion never charges coins.
  const chance=fusionChance(profile,target.id,targetIndex);
  const sample=Math.max(0,Math.min(1,Number(rng())));
- const main=equippedItem(profile,target,old);
  const ingredientRecord=fusionRecordAt(profile,sourceIndex);
- const material=equippedItem(profile,source,ingredientRecord);
- const combinedEnchants=target.slot==='weapon'?mergeWeaponAffixes(old,source.id==='black-cat'?{}:ingredientRecord).filter(e=>target.id!=='black-cat'||e.id!=='surging'):null;
  // Exactly one physical ingredient is consumed on success or failure.
  removeInventoryInstance(profile,sourceIndex,targetInstance.uid);
  if(source.id===(profile.starterWeaponId||'white-cat')&&!profile.inventory.includes(source.id))profile.spentStarterWeapon=true;
@@ -80,6 +77,26 @@ export function fuseTemple(world,profile,body,rng=Math.random){
   if(receipts.length>64)delete profile.fusionReceipts[receipts[0]];
   return result;
  }
+ const record=successfulFusion(profile,target,old,source,ingredientRecord);
+ const {attempts,effects,affixIds}=record;
+ const grantsEcho=record.sources.at(-1).echo;
+ profile.fusionByInstance[targetInstance.uid]=record;
+ projectFusionForInstance(profile,target.id,targetInstance.uid);
+ const result={notice:'FUSION SUCCESS · '+target.name+' +'+layer+
+  (grantsEcho?' · ULTIMATE ECHO '+effects.length+'/2':' · STATS +30%'),
+  fusion:{success:true,target:target.id,layer,attempts,cost,chance,nextAttempt:layer+1,nextChance:fusionChance(profile,target.id,profile.inventoryInstances.findIndex(row=>row.uid===targetInstance.uid)),effects:[...effects],affixIds:[...affixIds]}};
+ profile.fusionReceipts[requestId]=structuredClone(result);
+ const receipts=Object.keys(profile.fusionReceipts);
+ if(receipts.length>64)delete profile.fusionReceipts[receipts[0]];
+ return result;
+}
+
+// The same successful upgrade is used for crafted and wild-dropped weapons.
+export function successfulFusion(profile,target,old,source,ingredientRecord){
+ const layer=(old.layer||0)+1;
+ const main=equippedItem(profile,target,old);
+ const material=equippedItem(profile,source,ingredientRecord);
+ const combinedEnchants=target.slot==='weapon'?mergeWeaponAffixes(old,source.id==='black-cat'?{}:ingredientRecord).filter(e=>target.id!=='black-cat'||e.id!=='surging'):null;
  const stats={...(old.templeStats||{})};
  // The actual headgear/outfit ability values live in nested bonuses, not
  // top-level weapon stats. Preserve earlier layers and inherit 30% of the
@@ -122,15 +139,7 @@ export function fuseTemple(world,profile,body,rng=Math.random){
   if(grantsEcho)effects.push(source.id);
  // A successful upgrade is the ONLY event advancing fusion progression.
  const attempts=layer;
- profile.fusionByInstance[targetInstance.uid]={...old,layer,attempts,bonus,templeStats:stats,effects,sniperStatOnlyV050:old.sniperStatOnlyV050||source.id==='black-cat',affixIds,affixId:affixIds[0]||null,
+ return {...old,layer,attempts,bonus,templeStats:stats,effects,sniperStatOnlyV050:old.sniperStatOnlyV050||source.id==='black-cat',affixIds,affixId:affixIds[0]||null,
   ...(combinedEnchants?{weaponAffixes:combinedEnchants}:{}),
   sources:[...(old.sources||[]),{id:source.id,name:source.name,statPercent:30,echo:grantsEcho}]};
- projectFusionForInstance(profile,target.id,targetInstance.uid);
- const result={notice:'FUSION SUCCESS · '+target.name+' +'+layer+
-  (grantsEcho?' · ULTIMATE ECHO '+effects.length+'/2':' · STATS +30%'),
-  fusion:{success:true,target:target.id,layer,attempts,cost,chance,nextAttempt:layer+1,nextChance:fusionChance(profile,target.id,profile.inventoryInstances.findIndex(row=>row.uid===targetInstance.uid)),effects:[...effects],affixIds:[...affixIds]}};
- profile.fusionReceipts[requestId]=structuredClone(result);
- const receipts=Object.keys(profile.fusionReceipts);
- if(receipts.length>64)delete profile.fusionReceipts[receipts[0]];
- return result;
 }

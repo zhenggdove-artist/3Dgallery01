@@ -179,7 +179,7 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap
    }
    showPaperAim(monster,target.a,now,now+350);
    cast?.(target.a,choice);b.started=0;b.cursor=(b.cursor+1)%b.skills.length;
-   monster.nextAttackAt=now+Math.max(1900+(50-drive)*8,weapon.cooldown||0);
+   monster.nextAttackAt=now+Math.max(1900+(50-drive)*8-12*Math.max(0,(monster.level||1)-1),weapon.cooldown||0);
    monster.attackCount=count+1;return;
   }
   if(target.d>SKILLS[choice].range)return;
