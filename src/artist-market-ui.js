@@ -1,6 +1,7 @@
 import {itemById} from './shared/catalog.js';
 import {canListArtistWing,validArtistPrice} from './shared/artist-market.js';
 import {uiLanguage} from './ui-language.js';
+import {levelXpRequired} from './shared/player-stats.js';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const t=(en,zh)=>uiLanguage()==='zh-Hant'?zh:en;
@@ -16,16 +17,30 @@ function modal(title){
 }
 // LIST ITEM uses BAG's normal grid and detail region, not a second dialog.
 const skillNames={swipe:'揮拳／咬擊',stomp:'震地',beam:'光束',freeze:'冰凍',venom:'毒液'};
+export function renderDrawnMonsterProgress(node,monster){
+ const level=Math.max(1,Math.floor(Number(monster.level)||1)),required=levelXpRequired(level);
+ const xp=Math.max(0,Math.min(required,Math.floor(Number(monster.xp)||0)));
+ let bar=node.querySelector('progress'),label=node.querySelector('small');
+ if(!bar||!label){
+  bar=document.createElement('progress');bar.style.cssText='display:block;width:100%;height:9px';bar.setAttribute('aria-label','怪物經驗值');
+  label=document.createElement('small');node.replaceChildren(label,bar);
+ }
+ const text='Lv '+level+' · XP '+fmt(xp)+' / '+fmt(required)+' · 距下級 '+fmt(required-xp);
+ if(label.textContent!==text)label.textContent=text;
+ if(bar.max!==required)bar.max=required;if(bar.value!==xp)bar.value=xp;
+}
 export function showGuardStats(ui,node,guard){
  if(!node||node.guardId===guard.id)return;
  node.guardId=guard.id;
- node.textContent='讀取素質…';
+ const progress=document.createElement('div'),details=document.createElement('div');
+ renderDrawnMonsterProgress(progress,guard);details.textContent='讀取素質…';node.replaceChildren(progress,details);
  ui.emit('guard-detail',{id:guard.id,token:guard.token,resolve:stats=>{
   if(!node.isConnected||node.guardId!==guard.id)return;
   const {hp,maxHp,damage,skills,drive,path,pace}=stats;
+  if(Number.isFinite(stats.level))renderDrawnMonsterProgress(progress,stats);
   const names=skills.map(s=>skillNames[s]||((itemById(s.replace(/^basic:/,''))?.name||s)+(s.startsWith('basic:')?'（普通）':'')));
-  node.textContent='HP '+Math.ceil(hp)+' / '+maxHp+' · ATK '+damage+' · 減傷 '+(stats.defense||0)+'% · 移速 '+Math.round(100*pace)+'% · 積極度 '+drive+' · '+({direct:'直追',flank:'側翼包抄',weave:'蛇行'}[path]||path)+' · 技能 '+names.join('、');
- },reject:err=>{if(node.isConnected&&node.guardId===guard.id)node.textContent=err.message;}});
+  details.textContent='HP '+Math.ceil(hp)+' / '+maxHp+' · ATK '+damage+' · 減傷 '+(stats.defense||0)+'% · 移速 '+Math.round(100*pace)+'% · 積極度 '+drive+' · '+({direct:'直追',flank:'側翼包抄',weave:'蛇行'}[path]||path)+' · 技能 '+names.join('、');
+ },reject:err=>{if(node.isConnected&&node.guardId===guard.id)details.textContent=err.message;}});
 }
 export function renderArtistListingDetail(ui,profile){
  const detail=ui.content.querySelector('#bag-detail');if(!detail)return;
