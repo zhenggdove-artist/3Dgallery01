@@ -13,7 +13,7 @@ import {terrainStyle,TERRAIN_DEFAULTS,TERRAIN_SLIDERS} from './shared/terrain-st
 import {equippedItem} from './shared/fusion-adapter.js';
 import {tuningFields,equipmentTuning,tunedEquipment,tuningDamageRatio,weaponManaQuote,weaponManaLabel,restorativeCooldown} from './shared/equipment-tuning.js';
 import {FloatingGmEditorPanel} from './gm-floating-panel.js';
-import {renderOriginalBag} from './bag-view.js';
+import {renderOriginalBag,monsterIcon} from './bag-view.js';
 import {isOfficialShopItem,isArtistListing,artistOwner} from './shared/artist-market.js';
 import {buyArtistItem,updateArtistGift} from './artist-market-ui.js';
 import {patchShopContent} from './bag-dom.js';
@@ -514,7 +514,7 @@ export class TempleUI extends EventTarget{
    if(!(monster?profile.monsterScrolls>0:profile.wingDesignCredits>0))return;
    document.querySelector('.canvas-grant-celebration')?.remove();
    const el=document.createElement('div');el.className='canvas-grant-celebration';el.setAttribute('role','status');
-   el.innerHTML=`<strong>THANK YOU!</strong><span>${monster?'怪物繪製卷':'WING CANVAS'} ×${Number(grant.quantity)||1}</span><small>${grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
+   el.innerHTML=`<strong>THANK YOU!</strong><span>${monster?monsterIcon:'WING CANVAS'} ×${Number(grant.quantity)||1}</span><small>${grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
    document.body.append(el);setTimeout(()=>el.remove(),3600);
   }
   renderQuickBar(profile){
@@ -1100,7 +1100,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       <button type="button" class="panel-button wing-support-pay" data-wing-checkout ${ready&&!busy?'':'disabled'}>${busy?'Opening checkout…':ready?stage?'Open test checkout':'Continue to ECPay ↗':status?'Checkout unavailable':'Checking availability…'}</button>
       <small class="wing-payment-hint" role="status">${busy?'Preparing your order.':ready?stage?'Test mode · no real charge.':'Payment takes place on ECPay.':status?'Online checkout is not available right now.':'Checking payment status.'}</small>
       ${status?.requestFailed&&!busy?'<button type="button" class="panel-button" data-wing-status-retry>Retry payment status</button>':''}
-      ${profile.monsterScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-monster-scroll>怪物繪製卷 ×${profile.monsterScrolls}</button>`:''}
+      ${profile.monsterScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-monster-scroll>${monsterIcon} ×${profile.monsterScrolls}</button>`:''}
       ${credits>0?`<button type="button" class="panel-button wing-gift-action" data-open-gift>Open your canvas (${credits})</button>`:''}
      </section>
     </div>
