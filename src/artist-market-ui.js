@@ -46,7 +46,7 @@ export function renderArtistListingDetail(ui,profile){
   form.dataset.price=guard.price||0;form.dataset.live=guard.equipped;
   const title=form.querySelector('strong');
   title.textContent+=' · Lv '+guard.level;
-  if(guard.equipped)button.textContent=t('RECALL AND LIST','收回並上架');
+  status.textContent=t('You keep your guardian after sale.','售出後仍保留自己的怪物。');
   const stats=document.createElement('div');form.before(stats);stats.before(title);
   showGuardStats(ui,stats,guard);
  }

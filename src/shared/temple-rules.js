@@ -508,7 +508,7 @@ function readPaper(world,body,rng){
 }
 function publicMonster(m){
  if(!m?.paperBrain)return m;
- const {paperBrain,paper,...visible}=m;visible.drawn=true;return visible;
+ const {paperBrain,paper,artistListing,...visible}=m;visible.drawn=true;return visible;
 }
 const paperProfiles=new WeakMap();
 // Only one authoritative copy: packed in the owner's inventory OR live in the pack.
@@ -517,7 +517,7 @@ function guardItems(world,profile){
  let items=profile.guardStorage?.map(({id,name,level,readyAt,artistListing,paper})=>({id,media:paper.media,...(name?{name}:{name:'未命名 '+id.slice(0,5),unnamed:true}),level,equipped:false,readyAt:readyAt||0,price:artistListing?.price||0}));
  for(let i=(pack?.length||0)-1;i>=0&&pack[i]?.gmTest;i--){
   const m=pack[i];
-  if(m.active&&m.paperBrain?.owner&&m.paperBrain.owner===profile.key)(items??=[]).push({id:m.id,media:m.paper.media,...(m.name?{name:m.name}:{name:'未命名 '+m.id.slice(0,5),unnamed:true}),level:m.level,equipped:true});
+  if(m.active&&m.paperBrain?.owner&&m.paperBrain.owner===profile.key)(items??=[]).push({id:m.id,media:m.paper.media,...(m.name?{name:m.name}:{name:'未命名 '+m.id.slice(0,5),unnamed:true}),level:m.level,equipped:true,price:m.artistListing?.price||0});
  }
  return items||null;
 }
@@ -531,14 +531,23 @@ export function guardDetails(world,key,id,token){
  const {skills,drive,path,pace}=m.paperBrain;
  return {hp:m.hp,maxHp:m.maxHp,damage:m.damage,defense:+((1-1/levelAttributeScale(m.level))*100).toFixed(1),skills,drive,path,pace};
 }
-function packGuard(world,profile,m,now,defeated){
+function guardRecord(m,now){
  const {id,paper,name,level,hp,maxHp,damage,paperBrain:b}=m;
  const {skills,cursor,drive,path,pace}=b;
- const lastCombat=Math.max(b.lastCombat||0,m.paperStrike||0,m.skills.length||b.started||b.until>now?now:0);
- (profile.guardStorage??=[]).push({id,name,paper,level,hp,maxHp,damage,lastHitAt:m.lastHitAt,
-  readyAt:defeated?now+900000:0,paperBrain:{skills,cursor,drive,path,pace,lastCombat}});
+ const lastCombat=Math.max(b.lastCombat||0,m.paperStrike||0,m.skills?.length||b.started||b.until>now?now:0);
+ return {id,name,paper,level,hp,maxHp,damage,lastHitAt:m.lastHitAt,
+  readyAt:m.readyAt||0,paperBrain:{skills,cursor,drive,path,pace,lastCombat}};
+}
+function packGuard(world,profile,m,now,defeated){
+ const guard=guardRecord(m,now);
+ if(defeated)guard.readyAt=now+900000;
+ if(m.artistListing){
+  guard.artistListing=m.artistListing;
+  if(defeated)world.guardOffers=world.guardOffers.map(o=>o.id===m.id?{...o,readyAt:guard.readyAt,token:crypto.randomUUID()}:o);
+ }
+ (profile.guardStorage??=[]).push(guard);
  m.active=false;world.monsters=world.monsters.filter(v=>v!==m);
- const caster='paper:'+id;
+ const caster='paper:'+m.id;
  if(world.persistentAttacks)world.persistentAttacks=world.persistentAttacks.filter(f=>f.owner!==caster);
  if(world.prismLocks)delete world.prismLocks[caster];
  if(world.tidalLocks)delete world.tidalLocks[caster];
@@ -556,7 +565,6 @@ function guardAction(world,actor,profile,body,now){
  if(action==='guard-equip'){
   const i=bag?.findIndex(g=>g.id===guardId)??-1;
   if(i<0)return {error:'找不到守護怪物'};
-  if(bag[i].artistListing)return {error:'請先將怪物下架'};
   if(bag[i].readyAt>now)return {error:'冷卻中，剩餘 '+Math.ceil((bag[i].readyAt-now)/1000)+' 秒'};
   const result=spawnGmTestMonster(world,actor.position,now);
   if(result.error)return result;
@@ -1207,7 +1215,7 @@ export function applyAction(world,actor,body,context={}){
     case 'pickup-artwork':result=pickupArtwork(world,actor,body,now);break;
     case 'throw-artwork':result=throwArtwork(world,profile,actor,body,context,now);break;
     case 'buy':result=buy(world,profile,body);break;
-    case 'artist-list':case 'artist-buy':case 'artist-claim':result=artistMarketAction(world,profile,body,now,packGuard);break;
+    case 'artist-list':case 'artist-buy':case 'artist-claim':result=artistMarketAction(world,profile,body,now,guardRecord);break;
     case 'inspect-item':{
      // Clicking BAG details is the only way to acknowledge NEW gear.
      // Ignore untrusted instance UIDs; the server checks owned item IDs.

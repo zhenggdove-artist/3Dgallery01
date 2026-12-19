@@ -1,28 +1,49 @@
 import * as T from 'three';
-import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
+import {useStablePaintPixels,snapshotLabelTexture,packColdLabelPixels,unpackColdLabelPixels} from './paint-texture-source.js';
 import {registerRenderOwner,releaseWearable,acquireRootTexture,releaseRootTextures} from './shared-render-resources.js';
 
-// Keep a single native-size RGBA source for WebKit uploads and context restoration.
-function atlasPixels(image){
+// The CPU copy only needs to be expanded during a WebGL upload or restoration.
+function retainAtlas(map,pixels,width,height){
+ let data=new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);
+ let packed=packColdLabelPixels(data);
+ map.isDataTexture=true;map.flipY=false;
+ globalThis.templeIphoneDiag?.mark('guard-atlas-bytes',data.byteLength,packed?.byteLength??data.byteLength);
+ if(!packed)return {width,height,data};
+ map.onUpdate=()=>{data=null;};
+ return {width,height,
+  get data(){if(!data&&packed)data=unpackColdLabelPixels(packed,width*height*4);return data;},
+  set data(value){data=value;packed=null;map.onUpdate=null;}
+ };
+}
+function atlasPixels(map,image){
  if(!useStablePaintPixels())return image;
  const canvas=document.createElement('canvas');
  canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
  try{
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   if(!ctx)return image;
+  ctx.setTransform(1,0,0,-1,0,canvas.height);
   ctx.drawImage(image,0,0);
   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
-  if(!ctx.isContextLost?.())for(let i=3;i<pixels.data.length;i+=4)if(pixels.data[i])return pixels;
+  if(!ctx.isContextLost?.())for(let i=3;i<pixels.data.length;i+=4)if(pixels.data[i]){
+   canvas.width=canvas.height=0;
+   return retainAtlas(map,pixels.data,pixels.width,pixels.height);
+  }
  }catch(error){console.warn('Using original atlas image',error.message);}
- finally{canvas.width=canvas.height=0;}
+ finally{if(canvas.width)canvas.width=canvas.height=0;}
  return image;
 }
 function loadAtlas(url){
  const map=new T.Texture(),image=new Image();
  image.crossOrigin='anonymous';
- const clear=()=>{image.onload=image.onerror=null;map.removeEventListener('dispose',clear);};
+ const clear=event=>{
+  image.onload=image.onerror=null;map.removeEventListener('dispose',clear);
+  if(event)image.removeAttribute?.('src');
+ };
  map.addEventListener('dispose',clear);
- image.onload=()=>{clear();map.image=atlasPixels(image);map.needsUpdate=true;};
+ image.onload=()=>{clear();map.image=atlasPixels(map,image);
+  if(map.image!==image)image.removeAttribute('src');
+  map.needsUpdate=true;};
  // A legacy thumbnail may be cached without CORS headers. Retry once on a fresh URL.
  image.onerror=()=>{
   image.onerror=()=>{clear();console.warn('Paper atlas unavailable',url);};
