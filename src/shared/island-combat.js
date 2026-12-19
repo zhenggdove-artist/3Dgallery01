@@ -105,6 +105,7 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap
  monster.skills=monster.skills.filter(s=>SKILLS[s.motion]&&now<s.end);
  if(leader){
   const from=monster.position,to=leader.position,d=flatDistance(from,to);
+  if(monster.paperBrain.assist)gap=1.5;
   if(d<gap-.1||(!targets.length&&d>gap+1)){
    const away=d<gap;
    const aim=away?[from[0]+(d?(from[0]-to[0])/d:1),from[1],from[2]+(d?(from[2]-to[2])/d:0)]:to;
@@ -153,7 +154,9 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap
     const k=side*Math.min(.7,(target.d-4)/5);
     aim=[pos[0]-(pos[2]-from[2])*k,pos[1],pos[2]+(pos[0]-from[0])*k];
    }
-   move(aim,(aggro?5:3.6)*(b.pace??1)*(1-slow)*dt);monster.moving=true;
+   const speed=b.assist?7:aggro?5:3.6;
+   const step=speed*(b.pace??1)*(1-slow)*dt;
+   move(aim,b.assist?Math.min(target.d-2.4,step):step);monster.moving=true;
   }
   const choice=b.skills[b.cursor];
   // Use the existing recovery and charge windows; never postpone damage.

@@ -41,6 +41,56 @@ export function migrateArtistMarket(world,now){
  }
  if(changed)world.revision=(world.revision||0)+1;
 }
+// Listings hold only a sale token and display metadata. The original stays
+// locked in the seller's storage until the existing transaction commits.
+export function guardMarketPage(world,key,page){
+ const rows=world.guardOffers||[],size=24;
+ const offset=Math.max(0,Math.min(Math.max(0,Math.ceil(rows.length/size)-1),Number.isSafeInteger(page)?page:0))*size;
+ return {page:offset/size,more:offset+size<rows.length,items:rows.slice(offset,offset+size)
+  .map(({owner,...row})=>({...row,own:owner===key}))};
+}
+function guardTrade(world,profile,body,now){
+ const id=body.guardId,offers=world.guardOffers||[];
+ const current=offers.find(o=>o.id===id);
+ if(body.action==='artist-list'){
+  const guard=profile.guardStorage?.find(g=>g.id===id);
+  if(!guard||current&&current.owner!==profile.key)return {error:'請先將自己的怪物收回背包'};
+  if(body.withdraw===true){
+   if(!current)return {error:'怪物已下架'};
+   delete guard.artistListing;
+   world.guardOffers=offers.filter(o=>o!==current);
+   return {artistListedGuardId:id,notice:'已下架'};
+  }
+  if(!validArtistPrice(body.price))return {error:'請輸入有效金幣價格'};
+  setListing(guard,profile,body.price,now);
+  const token=crypto.randomUUID();
+  world.guardOffers=[{id,token,owner:profile.key,name:guard.name||'Monster '+id.slice(0,5),
+   level:guard.level,media:guard.paper.media,readyAt:guard.readyAt||0,artistListing:{...guard.artistListing}},...offers.filter(o=>o!==current)];
+  return {artistListedGuardId:id,notice:'已上架 · '+guard.name};
+ }
+ if(body.action!=='artist-buy'||!current||current.token!==body.token||current.artistListing.price!==body.price)
+  return {error:'商品已售出或價格已變更'};
+ const seller=world.profiles[current.owner];
+ const i=seller?.guardStorage?.findIndex(g=>g.id===id&&g.artistListing?.price===body.price)??-1;
+ if(i<0||seller===profile||seller.key===profile.key)return {error:'無法購買此怪物'};
+ const pending=saleProceeds(profile,seller,body.price);
+ if(pending.error)return pending;
+ const guard=seller.guardStorage.splice(i,1)[0];
+ delete guard.artistListing;
+ (profile.guardStorage??=[]).push(guard);
+ world.guardOffers=offers.filter(o=>o!==current);
+ profile.wallet-=body.price;seller.artistMarketPending=pending;seller.updatedAt=now;
+ return {artistPurchasedGuardId:id,notice:'已購入 · '+current.name+' · 背包 → 補品'};
+}
+function saleProceeds(profile,seller,price){
+ // Even GM must spend their stored balance: unlimited shop privilege must not mint coins.
+ if(!Number.isSafeInteger(profile.wallet)||profile.wallet<price)return {error:'Not enough coins'};
+ const old=seller.artistMarketPending,coins=(old?.coins||0)+price;
+ if(!Number.isSafeInteger(coins)||!Number.isSafeInteger(seller.wallet+coins))return {error:'Seller must claim existing earnings first'};
+ const buyers=old?.buyers||{},known=Object.hasOwn(buyers,profile.key);
+ const pending={id:old?.id||crypto.randomUUID(),coins,count:(old?.count||0)+(known?0:1),buyers:{...buyers,[profile.key]:true}};
+ return pending;
+}
 export function artistMarketAction(world,profile,body,now){
  if(body.action==='artist-claim'){
   const gift=profile.artistMarketPending;
@@ -50,6 +100,7 @@ export function artistMarketAction(world,profile,body,now){
   profile.wallet=after;delete profile.artistMarketPending;
   return {artistClaim:{coins:gift.coins,buyers:gift.count,before,after},notice:'Artist earnings claimed · +'+gift.coins+' coins'};
  }
+ if(typeof body.guardId==='string')return guardTrade(world,profile,body,now);
  const wing=(world.customWings||[]).find(w=>w.id===body.wingId);
  if(body.action==='artist-list'){
   if(!canListArtistWing(profile,wing))return {error:'Only your own hand-drawn wings can be listed'};
@@ -63,12 +114,8 @@ export function artistMarketAction(world,profile,body,now){
  if(body.price!==price)return {error:'Price changed; reopen Artist Stuff'};
  if(profile.inventory.includes(wing.id))return {error:'You already own these wings'};
  if(profile.inventory.length>=inventoryCapacity(profile))return {error:'Inventory full'};
- // Even GM must spend their stored balance: unlimited shop privilege must not mint coins.
- if(!Number.isSafeInteger(profile.wallet)||profile.wallet<price)return {error:'Not enough coins'};
- const old=seller.artistMarketPending,coins=(old?.coins||0)+price;
- if(!Number.isSafeInteger(coins)||!Number.isSafeInteger(seller.wallet+coins))return {error:'Seller must claim existing earnings first'};
- const buyers=old?.buyers||{},known=Object.hasOwn(buyers,profile.key);
- const pending={id:old?.id||crypto.randomUUID(),coins,count:(old?.count||0)+(known?0:1),buyers:{...buyers,[profile.key]:true}};
+ const pending=saleProceeds(profile,seller,price);
+ if(pending.error)return pending;
  // Both profiles and the existing request receipt are persisted atomically.
  appendInventoryInstance(profile,wing.id,'artist-market',null,price);
  profile.wallet-=price;profile.itemOrigins??={};profile.itemOrigins[wing.id]='artist-market';

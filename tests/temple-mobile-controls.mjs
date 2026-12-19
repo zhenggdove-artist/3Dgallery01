@@ -279,6 +279,8 @@ try {
   }
   await page.mouse.up();
  };
+ await paper.locator('[data-name]').fill('Ink');
+ await paper.locator('[data-no-line]').check();
  await drawLine([[40,40],[210,40],[210,210],[40,210]]);
  await paper.locator('[data-undo]').tap();
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(128,128,1,1).data[3]),0);
@@ -287,6 +289,11 @@ try {
  await paper.locator('[data-tab="3"]').tap();
  await paper.locator('[data-color]').evaluate(el=>{el.value='#41bc5c';el.dispatchEvent(new Event('input'));});
  assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(38,128,1,1).data[3]),0);
+ await paper.locator('[data-tab="1"]').tap();
+ await paper.locator('[data-pick]').tap();
+ await sheet.tap();
+ assert.equal(await paper.locator('[data-color]').inputValue(),'#41bc5c');
  await paper.locator('[data-close]').tap();
  await paper.waitFor({state:'detached'});
  await openDrawing();
@@ -310,6 +317,8 @@ try {
  assert.equal(uploads,1);
  const submission=await page.evaluate(()=>window.paperDrawn);
  assert.equal(submission.action,'gm-enemy-spawn');
+ assert.equal(submission.data.paper.name,'Ink');
+ assert.equal(submission.data.paper.level,undefined);
  assert.equal(submission.data.paper.quad,true);
  assert.ok(submission.data.paper.sx>1&&submission.data.paper.sy===1);
  assert.equal(submission.data.paper.path,'weave');
