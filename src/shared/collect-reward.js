@@ -18,3 +18,13 @@ export function grantWelcomeWing(profile,now=Date.now()){
  profile.lastWingCanvasGrant={id:crypto.randomUUID(),time:now,quantity:1,source:'welcome'};
  return true;
 }
+
+// New entrants get one monster scroll alongside the existing welcome wing.
+export function grantWelcomeMonster(profile,firstEntry){
+ if(!profile||firstEntry!==true||profile.welcomeMonsterGrantedV1===true)return false;
+ const count=Number.isSafeInteger(profile.monsterScrolls)?Math.max(0,profile.monsterScrolls):0;
+ if(count===Number.MAX_SAFE_INTEGER)return false;
+ profile.monsterScrolls=count+1;
+ profile.welcomeMonsterGrantedV1=true;
+ return true;
+}
