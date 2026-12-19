@@ -309,7 +309,7 @@ export function publicProfile(profile,spacePaintSuspended=false){
 
 export function worldProfileView(world,actorKey,now){
  const profile=world.profiles[actorKey];
- return profile?{...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,starterSelectionId:profile.starterSelectionId||null,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,artistMarketGift:artistGiftView(profile),...(profile.admin?{artistMarketWallet:profile.wallet}:{}),inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
+ return profile?{guards:guardItems(world,profile),...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,starterSelectionId:profile.starterSelectionId||null,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,artistMarketGift:artistGiftView(profile),...(profile.admin?{artistMarketWallet:profile.wallet}:{}),inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
 }
 
 export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,shareFrozenScene=false){
@@ -471,9 +471,61 @@ function readPaper(world,body){
 }
 function publicMonster(m){
  if(!m?.paperBrain)return m;
- const {paperBrain,paper,...visible}=m;return visible;
+ const {paperBrain,paper,...visible}=m;visible.drawn=true;return visible;
 }
 const paperProfiles=new WeakMap();
+// Only one authoritative copy: packed in the owner's inventory OR live in the pack.
+function guardItems(world,profile){
+ const pack=world.monsters;
+ let items=profile.guardStorage?.map(({id,level})=>({id,level,equipped:false}));
+ for(let i=(pack?.length||0)-1;i>=0&&pack[i]?.gmTest;i--){
+  const m=pack[i];
+  if(m.active&&m.paperBrain?.owner&&m.paperBrain.owner===profile.key)(items??=[]).push({id:m.id,level:m.level,equipped:true});
+ }
+ return items||null;
+}
+function guardAction(world,actor,profile,body,now){
+ if(!profile||actor.role!=='fighter'||profile.hp<=0||profile.deadUntil>now)return {error:'請先進入遊戲'};
+ const {guardId,action}=body,bag=profile.guardStorage;
+ if(action==='guard-equip'){
+  const i=bag?.findIndex(g=>g.id===guardId)??-1;
+  if(i<0)return {error:'找不到守護怪物'};
+  if(insideArtSanctuary(actor.position))return {error:'請先離開 WRITE 安全區'};
+  const result=spawnGmTestMonster(world,actor.position,now);
+  if(result.error)return result;
+  const m=Object.assign(result.monster,bag.splice(i,1)[0]);
+  m.paperBrain.owner=actor.key;
+  m.bodyHeight=ENEMY_HEIGHT*m.paper.sy;m.bodyRadius=ENEMY_RADIUS*m.paper.sx;
+  moveMonster(world,m,[m.position[0]+1,0,m.position[2]],guardGap(m));
+ }else{
+  const i=world.monsters?.findIndex(m=>m.id===guardId&&m.active&&m.hp>0&&m.paperBrain?.owner===actor.key)??-1;
+  if(i<0)return {error:'找不到守護怪物'};
+  const m=world.monsters[i],b=m.paperBrain;
+  if(action==='guard-stow'){
+   const {id,paper,level,hp,maxHp,damage}=m;
+   const {skills,cursor,drive,path,pace}=b;
+   const lastCombat=Math.max(b.lastCombat||0,m.paperStrike||0,m.skills.length||b.started||b.until>now?now:0);
+   (profile.guardStorage??=[]).push({id,paper,level,hp,maxHp,damage,lastHitAt:m.lastHitAt,paperBrain:{skills,cursor,drive,path,pace,lastCombat}});
+   world.monsters.splice(i,1);m.active=false;
+   const caster='paper:'+id;
+   if(world.persistentAttacks)world.persistentAttacks=world.persistentAttacks.filter(f=>f.owner!==caster);
+   if(world.prismLocks)delete world.prismLocks[caster];
+   if(world.tidalLocks)delete world.tidalLocks[caster];
+  }else{
+   if(distance2d(actor.position,m.position)>12||insideArtSanctuary(actor.position)||profile.focusMode)return {error:'請靠近守護怪物'};
+   if(m.moving||m.patrolling||m.skills.length||b.started||b.until>now||m.panBlastFlight||m.whipPull||m.vortexSpin||
+      now-Math.max(b.lastCombat||0,m.lastHitAt||0,m.paperStrike||0)<3000)return {error:'怪物須靜止且脫離戰鬥 3 秒'};
+   if(now-(b.lastPet??-Infinity)<300)return {error:'請稍候'};
+   b.lastPet=now;b.restUntil=now+2400;
+   const amount=Math.min(m.maxHp-m.hp,Math.ceil(m.maxHp*.05));
+   m.hp+=amount;
+   recordTempleDamage(world,{amount,kind:'guard-heart',restorative:true,owner:actor.key,target:m.id,
+    position:[m.position[0],m.position[1]+m.bodyHeight*.8,m.position[2]]},now);
+  }
+ }
+ world.revision++;
+ return {guardId};
+}
 const guardGap=m=>Math.max(3.5,m.bodyRadius+1);
 // Reuse the bounded damage journal. Never pick a passer-by as a PvP target.
 function guardTargets(world,m,leader,fighters,now){
@@ -569,6 +621,8 @@ export function applyAction(world,actor,body,context={}){
    return {starterSelected:id};
   }
   if(starterProfile?.starterChoicePending)return {error:'Choose your starter weapon first'};
+  if(body.action==='guard-equip'||body.action==='guard-stow'||body.action==='guard-pet')
+   return guardAction(world,actor,starterProfile,body,context.now??Date.now());
   if(body.action==='gm-enemy-spawn'||body.action==='redeem-monster-scroll'){
    const redeem=body.action==='redeem-monster-scroll';
    const gm=world.profiles?.[actor.key];
@@ -578,19 +632,19 @@ export function applyAction(world,actor,body,context={}){
    if(actor.role!=='fighter'||gm.hp<=0||gm.deadUntil>(context.now??Date.now()))return {error:'Enter the Temple as a living fighter first'};
    const custom=body.paper?readPaper(world,body):null;
    if(body.paper&&!custom)return {error:'Invalid drawing or skills'};
-   if(custom&&insideArtSanctuary(actor.position))return {error:'Leave WRITE before spawning'};
+   if(custom&&!(redeem&&body.paper.guard===true)&&insideArtSanctuary(actor.position))return {error:'Leave WRITE before spawning'};
+   if(redeem&&body.paper.guard===true){
+    const id=crypto.randomUUID(),hp=350+20*(custom.level-1);
+    (gm.guardStorage??=[]).push({...custom,id,hp,maxHp:hp,damage:10+Math.floor((custom.level-1)/2)});
+    gm.monsterScrolls--;world.revision++;
+    return {monsterId:id,notice:'已放入背包 → 補品，點擊裝備'};
+   }
    const result=spawnGmTestMonster(world,actor.position,context.now??Date.now());if(result.error)return result;
    world.revision=(world.revision||0)+1;
    if(custom){
     const m=result.monster;Object.assign(m,custom);
     m.bodyHeight=ENEMY_HEIGHT*custom.paper.sy;m.bodyRadius=ENEMY_RADIUS*custom.paper.sx;
-    if(redeem){
-     gm.monsterScrolls--;
-     if(body.paper.guard===true){
-      m.paperBrain.owner=actor.key;
-      moveMonster(world,m,[m.position[0]+1,0,m.position[2]],guardGap(m));
-     }
-    }
+    if(redeem)gm.monsterScrolls--;
     m.hp=m.maxHp=350+20*(m.level-1);m.damage=10+Math.floor((m.level-1)/2);
    }
    return {monsterId:result.monster.id,notice:custom?'Paper enemy spawned':'Test Art Master spawned'};
@@ -2112,7 +2166,14 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
   if(activeFighters>0){changed=replenishHearts(world,now)||changed;changed=spawnMonsterPack(world,now,rng)||changed;}
   if(activeFighters>0&&now>=world.nextGroundDropAt&&world.groundDrops.length<ECONOMY.maxGroundDrops){const point=GROUND_DROP_POINTS[Math.floor(rng()*GROUND_DROP_POINTS.length)],rolled=groundDropRoll(rng,world.delistedShopItems,world.relistedShopItems);world.groundDrops.push({id:id(),...rolled,position:[...point],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.nextGroundDropAt=now+ECONOMY.groundSpawnMinMs+rng()*(ECONOMY.groundSpawnMaxMs-ECONOMY.groundSpawnMinMs);world.activity.itemsSpawned++;changed=true;}
   if(activeFighters>0&&!world.monster.active&&now>=world.monster.nextSpawnAt){const spawn=MONSTER_SPAWNS[Math.floor(rng()*MONSTER_SPAWNS.length)],variant=['warden','drowned','signal'][Math.floor(rng()*3)],maxHp={warden:420,drowned:520,signal:360}[variant];world.monster={active:true,id:id(),variant,position:[...spawn],hp:maxHp,maxHp,generation:(world.monster.generation||0)+1,spawnedAt:now,nextAttackAt:now+2_000,nextSpawnAt:now+ECONOMY.monsterIntervalMs};changed=true;}
-  if(world.monster.active){const monster=world.monster;monster.model=ISLAND_ENEMIES.includes(monster.model)?monster.model:ISLAND_ENEMIES[(monster.generation||0)%ISLAND_ENEMIES.length];if(insideArtSanctuary(monster.position)){monster.position=[...MONSTER_SPAWNS[(monster.generation||0)%MONSTER_SPAWNS.length]];monster.skills=[];}monster.attackStyles=true;monster.level??=1+(monster.generation||0)%12;monster.damage=12+monster.level*2;monster.bodyHeight=ENEMY_HEIGHT;monster.bodyRadius=ENEMY_RADIUS;monster.position[1]=0;const fighters=actors.filter(a=>a.role==='fighter'&&world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.focusMode!==true&&!insideArtSanctuary(a.position));monster.lastPosition=[...monster.position];advanceIslandEnemy(monster,fighters,now,{disabled:!!monster.panBlastFlight||!!monster.whipPull||!!monster.vortexSpin&&now<monster.vortexSpin.time+VORTEX_SPIN_MS||!!effectActive(monster,'stun',now)||!!effectActive(monster,'root',now)||!!effectActive(monster,'freeze',now),silenced:!!effectActive(monster,'paralysis',now),slow:effectActive(monster,'root',now)?1:effectActive(monster,'slow',now)?.power||0,move:(target,distance)=>{
+  // Only equipped guards enter the existing target list. Never register them as players.
+  let guards;
+  for(let i=(world.monsters?.length||0)-1;i>=0&&world.monsters[i]?.gmTest;i--){
+   const m=world.monsters[i];
+   if(m.active&&m.paperBrain?.owner&&!insideArtSanctuary(m.position))
+    (guards??=[]).push({key:m.id,position:m.position,mob:m});
+  }
+  if(world.monster.active){const monster=world.monster;monster.model=ISLAND_ENEMIES.includes(monster.model)?monster.model:ISLAND_ENEMIES[(monster.generation||0)%ISLAND_ENEMIES.length];if(insideArtSanctuary(monster.position)){monster.position=[...MONSTER_SPAWNS[(monster.generation||0)%MONSTER_SPAWNS.length]];monster.skills=[];}monster.attackStyles=true;monster.level??=1+(monster.generation||0)%12;monster.damage=12+monster.level*2;monster.bodyHeight=ENEMY_HEIGHT;monster.bodyRadius=ENEMY_RADIUS;monster.position[1]=0;const fighters=actors.filter(a=>a.role==='fighter'&&world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.focusMode!==true&&!insideArtSanctuary(a.position));monster.lastPosition=[...monster.position];advanceIslandEnemy(monster,guards?fighters.concat(guards):fighters,now,{disabled:!!monster.panBlastFlight||!!monster.whipPull||!!monster.vortexSpin&&now<monster.vortexSpin.time+VORTEX_SPIN_MS||!!effectActive(monster,'stun',now)||!!effectActive(monster,'root',now)||!!effectActive(monster,'freeze',now),silenced:!!effectActive(monster,'paralysis',now),slow:effectActive(monster,'root',now)?1:effectActive(monster,'slow',now)?.power||0,move:(target,distance)=>{
  const confused=effectActive(monster,'confuse',now);
  if(confused){
   const angle=(now/210+(monster.generation||0)*2.4)%(Math.PI*2);
@@ -2120,7 +2181,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
  }
  return moveMonster(world,monster,target,distance);
 },hit:(target,amount,skill)=>{
-       if(target.mob)return damageMonster(world,world.profiles[ownerKey],amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,rng,'monster',target.mob);
+       if(target.mob)return damageMonster(world,null,amount*(1-(effectActive(monster,'weak',now)?.power||0)),now,rng,'monster',target.mob);
        const result=damagePlayer(world,null,target,skill?.motion==='venom'?5:amount*(1-(effectActive(monster,'weak',now)?.power||0)),now,'monster',target.position,'normal',null,false,false,skill?.motion==='venom');applyMonsterImpactReaction(world,world.profiles[target.key],target,skill,now);return result;}});if(!monster.panBlastFlight&&!monster.whipPull&&!monster.vortexSpin&&effectActive(monster,'confuse',now)){
  const angle=(now/217+(monster.generation||0)*1.73)%(Math.PI*2);
  moveMonster(world,monster,[monster.position[0]+Math.cos(angle)*8,monster.position[1],monster.position[2]+Math.sin(angle)*8],.21);
@@ -2144,7 +2205,11 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
     }
     const ownerKey=mob.paperBrain?.owner;
     const leader=ownerKey&&fighters.find(a=>a.key===ownerKey);
+    if(guards&&!ownerKey)for(const guard of guards)if(guard.mob.active)fighters.push(guard);
     const targets=ownerKey?guardTargets(world,mob,leader,fighters,now):fighters;
+    if(ownerKey&&(targets.length||mob.skills.length||mob.paperBrain.until>now)){
+     mob.paperBrain.lastCombat=now;mob.paperBrain.restUntil=now+5500;mob.paperBrain.walkUntil=0;
+    }
     advanceIslandEnemy(mob,targets,now,{leader,gap:ownerKey?guardGap(mob):0,cast:mob.paperBrain?(target,weapon)=>paperCast(world,mob,target,weapon,now,actors,rng,emitPaperAttack):null,disabled:!!mob.panBlastFlight||!!mob.whipPull||!!mob.vortexSpin&&now<mob.vortexSpin.time+(mob.vortexSpin.durationMs??VORTEX_SPIN_MS)||!!effectActive(mob,'stun',now)||!!effectActive(mob,'root',now)||!!effectActive(mob,'freeze',now),silenced:!!effectActive(mob,'paralysis',now),slow:effectActive(mob,'root',now)?1:effectActive(mob,'slow',now)?.power||0,
      move:(target,distance)=>{
        const confused=effectActive(mob,'confuse',now);
@@ -2166,7 +2231,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
        }
        return moveMonster(world,mob,target,distance);
       },hit:(target,amount,skill)=>{
-       if(target.mob)return damageMonster(world,world.profiles[ownerKey],amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,rng,'monster',target.mob);
+       if(target.mob)return damageMonster(world,ownerKey?world.profiles[ownerKey]:null,amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,rng,'monster',target.mob);
        const result=damagePlayer(world,null,target,skill?.motion==='venom'?5:amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,'monster',mob.position,'normal',null,false,false,skill?.motion==='venom');applyMonsterImpactReaction(world,world.profiles[target.key],target,skill,now);return result;}});
     if(!mob.panBlastFlight&&!mob.whipPull&&!mob.vortexSpin&&effectActive(mob,'confuse',now)){
  const angle=(now/217+(mob.slot||0)*1.73)%(Math.PI*2);
@@ -3524,7 +3589,10 @@ function tickPersistentAttacks(world,actors,now,rng){
 
 function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.monster,hitPosition=null){
  if(profile?.guard)profile=world.profiles[profile.guard.owner];
- if(monster?.paperBrain?.owner&&monster.paperBrain.owner===profile?.key)return null;
+ if(monster?.paperBrain?.owner){
+  if(monster.paperBrain.owner===profile?.key||sameCombatTeam(world,monster.paperBrain.owner,profile?.key))return null;
+  if(profile?.ambientNpc)profile=null;
+ }
  if(!monster?.active||profile?.focusMode===true||profile?.ambientNpc===true)return null;amount*=1+(effectActive(monster,'expose',now)?.power||0);amount*=1+(effectActive(monster,'soaked',now)?.power||0);const hpLost=Math.min(monster.hp,amount);monster.hp=Math.max(0,monster.hp-hpLost);recordTempleDamage(world,{amount,kind,position:hitPosition||[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.6,monster.position[2]],owner:profile?.key,target:monster.id},now);monster.lastHitAt=now;if(profile?.key){monster.aggroTarget=profile.key;monster.aggroUntil=now+26000;}if(monster.hp>0)return {monsterId:monster.id,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]],damage:+amount.toFixed(1),hp:monster.hp,defeated:false};const coin=Math.floor(ECONOMY.monsterCoinMin+rng()*(ECONOMY.monsterCoinMax-ECONOMY.monsterCoinMin+1)),gear=monsterDropRoll(rng,world.delistedShopItems,world.relistedShopItems);world.groundDrops.push({id:id(),kind:'coin',amount:coin,position:[monster.position[0]-1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs},{id:id(),...gear,position:[monster.position[0]+1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});monster.active=false;monster.defeatedAt=now;if(monster.gmTest){world.monsters=world.monsters.filter(m=>m!==monster);}else monster.nextSpawnAt=now+ECONOMY.monsterIntervalMs;world.activity.itemsSpawned+=2;
  world.monsterDeathEvents??=[];
  world.monsterDeathEvents.push({id:id(),monsterId:monster.id,time:now,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]]});

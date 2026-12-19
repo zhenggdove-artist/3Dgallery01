@@ -85,7 +85,7 @@ export function inventoryPanelSignature(profile,panel='shop'){
  if(panel==='wing-shop')return (profile?.monsterScrolls||0)+':'+String(Math.max(0,Number(profile?.wingDesignCredits)||0));
  return JSON.stringify([
   profile?.inventory,profile?.equipment,profile?.equippedInstanceIds,panel==='bag'?null:profile?.wallet,profile?.fusion,profile?.inventoryCapacity,profile?.admin,
-  profile?.wingDesignCredits,profile?.monsterScrolls,profile?.quickSlots,profile?.level,
+  profile?.wingDesignCredits,profile?.monsterScrolls,panel==='bag'?profile?.guards:null,profile?.quickSlots,profile?.level,
   (profile?.inventoryInstances||[]).map(row=>[row.uid,row.itemId,row.shopTier])
  ]);
 }

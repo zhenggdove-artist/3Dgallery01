@@ -26,7 +26,7 @@ export function createPaperModel(paper,height,load=url=>new T.TextureLoader().lo
  const mesh=new T.Mesh(geo,material),mouth=new T.Group();
  pivot.scale.set(paper.sx??1,paper.sy??1,1);
  pivot.add(mesh,mouth);root.add(pivot);
- Object.assign(root.userData,{pivot,bones:{Head:mouth},materials:[[material,material.color.clone()]]});
+ Object.assign(root.userData,{paperMesh:mesh,pivot,bones:{Head:mouth},materials:[[material,material.color.clone()]]});
  const scale=height/256;
  root.paperPose=(state,now,camera)=>{
   if(camera)pivot.rotation.y=Math.atan2(camera.position.x-root.position.x,camera.position.z-root.position.z)-root.rotation.y;
@@ -40,6 +40,10 @@ export function createPaperModel(paper,height,load=url=>new T.TextureLoader().lo
    if(s.motion==='swipe')punch=Math.sin(t*Math.PI);
    if(s.motion==='swipe'||s.motion==='venom'||s.motion==='beam')bite=Math.sin(Math.min(1,(now-s.start)/480)*Math.PI);
   }
+  const warning=state.paperAim?.end>now||state.skills?.some(s=>s.phase==='warning'&&s.end>now);
+  if(warning)material.color.setRGB(1,.45+.25*Math.sin(now*.015),.26);
+  else if(root.userData.warning)material.color.setRGB(1,1,1);
+  root.userData.warning=warning;
   const lift=40*jump+3*Math.abs(walk);
   mouth.position.set((joints[4]-128)*scale,(256-joints[5]+lift)*scale,0);
   for(let i=0;i<count;i++){

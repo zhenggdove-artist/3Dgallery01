@@ -88,6 +88,7 @@ function guardScene(skill){
  Object.assign(body.paper,{guard:true,owner:'gm'});
  const spawn=applyAction(w,player,body,{now,actors:[gm,player]});
  assert.ok(spawn.monsterId,spawn.error);
+ assert.ok(applyAction(w,player,{action:'guard-equip',guardId:spawn.monsterId},{now}).guardId);
  const m=w.monsters.at(-1);
  assert.equal(m.paperBrain.owner,player.key);
  assert.equal(w.profiles.visitor.monsterScrolls,0);
@@ -127,4 +128,81 @@ for(const skill of ['swipe','prism-1','tide-1'])test('guard retaliates with '+sk
  const t=2000+(SHOP_ITEMS.find(w=>w.id===skill)?.chargeMs||480);
  tick(t);tick(t+100);tick(t+450);tick(t+940);
  assert.ok(w.profiles.gm.hp<hp);assert.equal(w.profiles.visitor.hp,own);
+});
+
+test('packed guard is private, preserves hp, cannot be duplicated or stolen',()=>{
+ const {w,player,gm,body,now}=setup(['stomp']);
+ const send=(actor,action,guardId)=>applyAction(w,actor,{action,guardId},{now});
+ w.profiles.visitor.monsterScrolls=1;
+ body.action='redeem-monster-scroll';body.paper.guard=true;
+ const {monsterId:id}=applyAction(w,player,body,{now});
+ const view=()=>worldView(w,player.key,now);
+ assert.deepEqual(view().profile.guards,[{id,level:3,equipped:false}]);
+ assert.ok(!JSON.stringify(worldView(w,gm.key,now)).includes(id));
+ assert.ok(!view().monsters.some(m=>m.id===id));
+ assert.ok(send(gm,'guard-equip',id).error);
+ assert.equal(send(player,'guard-equip',id).guardId,id);
+ assert.ok(send(player,'guard-equip',id).error);
+ const m=w.monsters.at(-1);m.hp=101;
+ assert.ok(send(gm,'guard-stow',id).error);
+ assert.ok(send(player,'guard-stow',id).guardId);
+ assert.ok(!view().paperRigs?.[id]);
+ assert.ok(send(player,'guard-stow',id).error);
+ const copy=JSON.parse(JSON.stringify(w));
+ assert.equal(applyAction(copy,player,{action:'guard-equip',guardId:id},{now}).guardId,id);
+ assert.equal(copy.monsters.at(-1).hp,101);
+ assert.equal(copy.monsters.at(-1).paper.media,body.media.id);
+});
+test('idle double tap heals only after three seconds and only by the creator',()=>{
+ const {w,player,m,gm,now}=guardScene('swipe');
+ const pet=(t,a=player)=>applyAction(w,a,{action:'guard-pet',guardId:m.id},{now:now+t});
+ m.hp=100;m.lastHitAt=now;
+ assert.ok(pet(2999).error);assert.ok(pet(3000,gm).error);
+ m.moving=true;assert.ok(pet(3000).error);m.moving=false;
+ m.paperBrain.lastCombat=now+1000;
+ assert.ok(pet(3999).error);assert.ok(pet(4000).guardId);assert.equal(m.hp,120);
+ assert.ok(pet(4050).error);
+ assert.ok(pet(4500).guardId);assert.equal(m.hp,140);
+ m.hp=m.maxHp-1;assert.ok(pet(5000).guardId);assert.equal(m.hp,m.maxHp);
+ assert.ok(pet(5500).guardId);assert.equal(w.damageEvents.at(-1).kind,'guard-heart');
+ assert.equal(w.damageEvents.at(-1).amount,0);
+});
+test('equipped guard patrols, then rests near the owner',()=>{
+ const {player,m,tick}=guardScene('swipe');
+ let moved=false,rested=false;
+ for(let t=200;t<9500;t+=200){
+  tick(t,[player]);if(m.patrolling)moved=true;
+  if(moved&&!m.moving)rested=true;
+  const d=Math.hypot(m.position[0]-player.position[0],m.position[2]-player.position[2]);
+  assert.ok(d>=3&&d<6,d);
+ }
+ assert.ok(moved&&rested);
+});
+test('hostile monster kills an equipped guard and removes its item permanently',()=>{
+ const {w,m,tick,player,now}=guardScene('swipe');
+ const enemy=w.monsters[0];
+ enemy.position=[m.position[0]+1,0,m.position[2]];
+ enemy.skills=[{id:'test',motion:'stomp',phase:'active',origin:[...enemy.position],aim:[...m.position],start:now,end:now+1500,damage:10}];
+ m.hp=1;tick(1250);
+ assert.ok(!w.monsters.some(a=>a.id===m.id));
+ assert.ok(!worldView(w,player.key,now+1250).profile.guards?.length);
+ for(const action of ['guard-pet','guard-stow','guard-equip'])
+  assert.ok(applyAction(w,player,{action,guardId:m.id},{now:now+6000}).error);
+});
+test('charged paper weapon reports a ground aim before release and hides the private brain',()=>{
+ const {w,gm,act,now,tick}=setup(['prism-1']);act(gm);tick(2000);
+ const m=worldView(w,gm.key,now+2000).monsters.at(-1);
+ assert.ok(m.drawn&&!m.paperBrain);
+ assert.equal(m.paperAim.motion,'paper-aim');assert.ok(m.paperAim.end>now+2000);
+});
+test('other player weapon contact can remove a guard from the owner inventory',()=>{
+ const {w,m,gm,player,now,tick}=guardScene('swipe');
+ const p=w.profiles.gm;
+ p.equipment.weapon='saber-2';p.inventory=['saber-2'];m.hp=1;
+ gm.position=[m.position[0]-1.7,0,m.position[2]];
+ const result=applyAction(w,gm,{action:'attack',origin:[gm.position[0],1.16,gm.position[2]],direction:[1,0,0],charge:0},{now:now+1000,actors:[gm,player],rng:()=>.5});
+ assert.ok(result.attackEvent,result.error);
+ for(let i=1050;i<1750&&m.active;i+=50)tick(i);
+ assert.equal(m.active,false);
+ assert.ok(!worldView(w,player.key,now+1800).profile.guards?.length);
 });

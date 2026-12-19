@@ -63,12 +63,17 @@ export function monsterSkillContains(skill,p,now,origin=skill.origin){
  }
  return segmentDistance(p,skill.origin,skill.aim)<=config.radius;
 }
+function showPaperAim(m,target,now,end){
+ const cue=m.paperAim??={id:'weapon',motion:'paper-aim',phase:'warning',radius:.85,start:now};
+ cue.origin=m.position;cue.aim=target.position;cue.end=end;
+}
 export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap,disabled=false,silenced=false,slow=0}){
  const dt=Math.min(.5,Math.max(0,(now-(monster.updatedAt??now-500))/1000));
  monster.updatedAt=now;monster.moving=false;monster.patrolling=false;monster.skills??=[];
  // Eliminate persisted dashes before collision and skill gating.
  monster.skills=monster.skills.filter(s=>SKILLS[s.motion]&&(s.phase==='warning'||now<s.end));
- if(disabled||silenced){monster.skills=[];return;}
+ if(monster.paperAim&&now>=monster.paperAim.end)delete monster.paperAim;
+ if(disabled||silenced){monster.skills=[];delete monster.paperAim;return;}
  // Expired warnings become active on the server even if the room tick is late.
  for(const s of monster.skills){
   if(!SKILLS[s.motion])continue; // discard pre-update persistent spell snapshots
@@ -105,10 +110,27 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap
    const aim=away?[from[0]+(d?(from[0]-to[0])/d:1),from[1],from[2]+(d?(from[2]-to[2])/d:0)]:to;
    const speed=(d>12?12:6)*monster.paperBrain.pace;
    monster.moving=!!move(aim,Math.min(Math.abs(d-gap),speed*(1-slow)*dt));
+   if(away&&!targets.length){monster.aggroTarget=null;monster.aggroUntil=0;monster.paperBrain.started=0;delete monster.paperAim;}
    if(away)return;
+  }else if(!targets.length&&!monster.skills.length){
+   const b=monster.paperBrain;
+   if(!b.restUntil)b.restUntil=now+3500;
+   if(now>=b.restUntil){
+    if(!b.walkUntil||now>=b.walkUntil){
+     if(b.walkUntil){b.walkUntil=0;b.restUntil=now+4500;}
+     else b.walkUntil=now+2100;
+    }
+    if(b.walkUntil&&dt>0){
+     const angle=Math.atan2(from[2]-to[2],from[0]-to[0])+Math.min(.55,dt*2*b.pace/gap)*(1-slow);
+     const goal=[to[0]+Math.cos(angle)*(gap+.5),from[1],to[2]+Math.sin(angle)*(gap+.5)];
+     monster.moving=monster.patrolling=!!move(goal,Math.min(flatDistance(goal,from),2*b.pace*dt*(1-slow)));
+    }
+   }
   }
  }
- if(!targets.length){monster.aggroTarget=null;monster.aggroUntil=0;return;}
+ if(!targets.length){
+  if(monster.paperBrain){monster.paperBrain.started=0;delete monster.paperAim;}
+  monster.aggroTarget=null;monster.aggroUntil=0;return;}
  const aggro=monster.aggroTarget&&now<(monster.aggroUntil||0)?targets.find(a=>a.key===monster.aggroTarget):null;
  // Stable nearest target without sorting or allocating one object per fighter.
  const brain=monster.paperBrain,drive=brain?.drive??50;
@@ -133,16 +155,26 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap
    }
    move(aim,(aggro?5:3.6)*(b.pace??1)*(1-slow)*dt);monster.moving=true;
   }
-  if(now<(monster.nextAttackAt||0))return;
   const choice=b.skills[b.cursor];
+  // Use the existing recovery and charge windows; never postpone damage.
+  if(now<(monster.nextAttackAt||0)){
+   if(!Object.hasOwn(SKILLS,choice)&&(b.started||monster.nextAttackAt-now<=950))
+    showPaperAim(monster,target.a,now,monster.nextAttackAt);
+   return;
+  }
   if(!Object.hasOwn(SKILLS,choice)){
    const basic=choice.startsWith('basic:');
    const weapon=itemById(basic?choice.slice(6):choice);if(!weapon)return;
    const range=choice==='black-cat'?40:Math.max(3.2,attackStats(weapon,basic?0:1).range||3);
-   if(target.d>range)return;
-   if(!basic&&!b.started&&choice!=='black-cat'){
-    b.started=now;monster.nextAttackAt=now+(weapon.chargeMs||1500);return;
+   if(target.d>range){
+    if(target.d<range+6)showPaperAim(monster,target.a,now,now+650);
+    return;
    }
+   if(!basic&&!b.started&&choice!=='black-cat'){
+    b.started=now;monster.nextAttackAt=now+(weapon.chargeMs||1500);
+    showPaperAim(monster,target.a,now,monster.nextAttackAt);return;
+   }
+   showPaperAim(monster,target.a,now,now+350);
    cast?.(target.a,choice);b.started=0;b.cursor=(b.cursor+1)%b.skills.length;
    monster.nextAttackAt=now+Math.max(1900+(50-drive)*8,weapon.cooldown||0);
    monster.attackCount=count+1;return;
