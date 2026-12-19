@@ -39,27 +39,30 @@ export function renderArtistListingDetail(ui,profile){
   return;
  }
  const existing=detail.querySelector('form');
- if(existing?.dataset.artistWing===wing.id&&(!guard||existing.dataset.price===String(guard.price||0)&&existing.dataset.live===String(guard.equipped)))return;
+ const price=guard?.price||wing.artistListing?.price||0;
+ if(existing?.dataset.artistWing===wing.id&&existing.dataset.price===String(price)&&(!guard||existing.dataset.live===String(guard.equipped)))return;
  detail.innerHTML='<form data-artist-wing="'+esc(wing.id)+'" class="artist-list-price"><strong>'+esc(wing.name)+'</strong><label>'+t('PRICE (COINS)','售價（金幣）')+' <input name="price" type="number" min="1" max="100000000" step="1" inputmode="numeric" required value="'+esc(guard?.price||wing.artistListing?.price||'')+'"></label><button type="submit">'+t('LIST FOR SALE','確認上架')+'</button><small role="status" data-market-error></small></form>';
  const form=detail.querySelector('form'),input=form.elements.price,button=form.querySelector('button'),status=form.querySelector('[data-market-error]');
+ form.dataset.price=price;
  if(guard){
-  form.dataset.price=guard.price||0;form.dataset.live=guard.equipped;
+  form.dataset.live=guard.equipped;
   const title=form.querySelector('strong');
   title.textContent+=' · Lv '+guard.level;
-  if(guard.equipped)button.textContent=t('RECALL AND LIST','收回並上架');
+  status.textContent=t('You keep your guardian after sale.','售出後仍保留自己的怪物。');
   const stats=document.createElement('div');form.before(stats);stats.before(title);
   showGuardStats(ui,stats,guard);
  }
- if(guard?.price){
-  const remove=document.createElement('button');remove.type='button';remove.textContent=t('Unlist','下架');
+ if(price){
+  button.textContent=t('UPDATE PRICE','更新售價');
+  const remove=document.createElement('button');remove.type='button';remove.dataset.artistWithdraw='';remove.textContent=t('UNLIST','下架');
   remove.onclick=async()=>{
    if(ui.artistListPending)return;
    ui.artistListPending=true;
-   try{await request(ui,'artist-list',{guardId:guard.id,withdraw:true});}
+   try{await request(ui,'artist-list',guard?{guardId:guard.id,withdraw:true}:{wingId:wing.id,withdraw:true});}
    catch(err){ui.toast(err.message);}
    finally{ui.artistListPending=false;if(ui.panelName==='bag')ui.renderPanel();}
   };
-  form.append(remove);
+  button.after(remove);
  }
  form.onsubmit=async e=>{
   e.preventDefault();e.stopPropagation();if(ui.artistListPending)return;
@@ -67,7 +70,7 @@ export function renderArtistListingDetail(ui,profile){
   ui.artistListPending=true;button.disabled=true;input.disabled=true;status.textContent='';
   try{const result=await request(ui,'artist-list',guard?{guardId:guard.id,price:value}:{wingId:wing.id,price:value});if(!result?.artistListedWingId&&!result?.artistListedGuardId)throw Error('Listing not confirmed');if(form.isConnected)status.textContent=t('LISTED','已上架');}
   catch(err){if(form.isConnected)status.textContent=err.message;else ui.toast(err.message);}
-  finally{ui.artistListPending=false;if(guard&&ui.panelName==='bag')ui.renderPanel();if(form.isConnected){button.disabled=false;input.disabled=false;}}
+  finally{ui.artistListPending=false;if(ui.panelName==='bag')ui.renderPanel();if(form.isConnected){button.disabled=false;input.disabled=false;}}
  };
 }
 export async function buyArtistItem(ui,button){

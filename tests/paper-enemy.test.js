@@ -189,14 +189,21 @@ test('equipped guard patrols, then rests near the owner',()=>{
  }
  assert.ok(moved&&rested);
 });
-test('hostile monster kills an equipped guard and starts a 15 minute cooldown',()=>{
- const {w,m,tick,player,now}=guardScene('swipe');
+test('hostile monster kills a listed guard, updates its sale and starts a 15 minute cooldown',()=>{
+ const {w,m,tick,player,now,gm}=guardScene('swipe');
+ assert.ok(applyAction(w,player,{action:'artist-list',guardId:m.id,price:40},{now}).artistListedGuardId);
+ const token=w.guardOffers[0].token;
+ Object.freeze(w.guardOffers[0]);Object.freeze(w.guardOffers);
  const enemy=w.monsters[0];
  enemy.position=[m.position[0]+1,0,m.position[2]];
  enemy.skills=[{id:'test',motion:'stomp',phase:'active',origin:[...enemy.position],aim:[...m.position],start:now,end:now+1500,damage:10}];
  m.hp=1;tick(1250);
  assert.ok(!w.monsters.some(a=>a.id===m.id));
  const readyAt=now+1250+900000;
+ assert.equal(w.guardOffers[0].readyAt,readyAt);
+ assert.notEqual(w.guardOffers[0].token,token);
+ assert.ok(applyAction(w,gm,{action:'artist-buy',guardId:m.id,price:40,token},{now:now+1251}).error);
+ assert.equal(worldView(w,player.key,now+1250).profile.guards[0].price,40);
  assert.equal(worldView(w,player.key,now+1250).profile.guards[0].readyAt,readyAt);
  const equip=t=>applyAction(w,player,{action:'guard-equip',guardId:m.id},{now:t});
  assert.ok(equip(readyAt-1).error);
@@ -287,16 +294,17 @@ test('guard sale is unique, preserves cooldown, pays once and invalidates stale 
  assert.ok(send(gm,'artist-list',{withdraw:true}).error);
  assert.ok(send(player,'artist-list',{withdraw:true}).artistListedGuardId);
  assert.ok(list().artistListedGuardId);
- assert.ok(send(player,'guard-equip',{},901250).error);
+ assert.ok(send(player,'guard-equip',{},901249).error);
  const buy=o=>send(gm,'artist-buy',{token:o.token,price:42});
  w.profiles.gm.wallet=1;assert.ok(buy(offer()).error);
  w.profiles.gm.wallet=100;assert.ok(buy(old).error);
- const valid=offer();assert.equal(buy(valid).artistPurchasedGuardId,m.id);
+ const valid=offer(),copy=buy(valid).artistPurchasedGuardId;assert.ok(copy&&copy!==m.id);
  assert.ok(buy(valid).error);assert.equal(offer(),undefined);
  assert.equal(w.profiles.gm.wallet,58);
- assert.equal(w.profiles.visitor.guardStorage.length,0);
- assert.ok(send(gm,'guard-equip').error);
- assert.equal(send(gm,'guard-equip',{},901250).guardId,m.id);
+ assert.equal(w.profiles.visitor.guardStorage.length,1);
+ assert.ok(send(gm,'guard-equip',{guardId:copy}).error);
+ assert.equal(send(player,'guard-equip',{},901250).guardId,m.id);
+ assert.equal(send(gm,'guard-equip',{guardId:copy},901250).guardId,copy);
  assert.equal(w.monsters.at(-1).paperBrain.owner,gm.key);
  const giftId=w.profiles.visitor.artistMarketPending.id;
  assert.equal(send(player,'artist-claim',{giftId}).artistClaim.coins,42);
@@ -314,17 +322,35 @@ test('list active drawing in one transaction and inspect the same art after sale
  assert.ok(send(player,'artist-list',{price:-1}).error);
  assert.equal(bag(player).equipped,true);
  assert.equal(send(player,'artist-list',{price:60}).artistListedGuardId,id);
- assert.equal(bag(player).equipped,false);
- assert.ok(!w.monsters.some(g=>g.id===id));
+ assert.equal(bag(player).equipped,true);
+ assert.equal(bag(player).price,60);
+ assert.ok(w.monsters.includes(m));
+ assert.ok(!worldView(w,gm.key,now).monsters.at(-1).artistListing);
  const {token}=w.guardOffers[0];
  assert.equal(w.guardOffers[0].media,media);
  assert.equal(guardDetails(w,gm.key,id,token).maxHp,m.maxHp);
- assert.ok(send(player,'guard-equip').error);
+ assert.equal(send(player,'guard-stow').guardId,id);
+ assert.equal(bag(player).price,60);
+ assert.equal(send(player,'guard-equip').guardId,id);
+ const live=w.monsters.at(-1);
  w.profiles.gm.wallet=70;
- assert.equal(send(gm,'artist-buy',{price:60,token}).artistPurchasedGuardId,id);
- assert.equal(bag(gm).name,'Ink');assert.equal(bag(gm).media,media);
- assert.ok(!bag(player));assert.equal(guardDetails(w,player.key,id,token),null);
- assert.deepEqual(guardDetails(w,gm.key,id).skills,['swipe']);
+ const copy=send(gm,'artist-buy',{price:60,token}).artistPurchasedGuardId;
+ assert.ok(copy&&copy!==id);
+ assert.equal(bag(player).price,0);assert.ok(bag(player).equipped);
+ assert.ok(w.monsters.includes(live));
+ const bought=w.profiles.gm.guardStorage[0];
+ assert.equal(bought.name,'Ink');assert.equal(bought.paper.media,media);
+ assert.notEqual(bought.paperBrain.skills,live.paperBrain.skills);
+ assert.equal(guardDetails(w,gm.key,id,token),null);
+ assert.deepEqual(guardDetails(w,gm.key,copy).skills,['swipe']);
+ assert.equal(send(gm,'guard-equip',{guardId:copy}).guardId,copy);
+ const other=w.monsters.at(-1);other.hp--;
+ assert.notEqual(other.hp,live.hp);
+ assert.equal(other.paperBrain.owner,gm.key);
+ assert.equal(live.paperBrain.owner,player.key);
+ assert.ok(send(player,'artist-list',{price:10}).artistListedGuardId);
+ assert.ok(send(player,'artist-list',{withdraw:true}).artistListedGuardId);
+ assert.equal(bag(player).equipped,true);
 });
 test('only the owner can name an old unnamed drawing once',()=>{
  const {w,m,gm,player,now}=guardScene('swipe');
@@ -450,4 +476,36 @@ test('atlas load retries only once and stow cancels late callbacks',async()=>{
   assert.equal(second.userData.paperMesh.material.map.image,images[1]);
   second.releasePaper();
  }finally{if(previous)globalThis.Image=previous;else delete globalThis.Image;}
+});
+
+test('rotated limbs touch ground at painted pixels, with asymmetric padding, mirrored atlas rows and scaling',async()=>{
+ const {contactEdges,createPaperModel}=await import('../src/paper-model.js');
+ const {Texture}=await import('three');
+ const atlas=new Uint8Array(1024*512*4),flipped=new Uint8Array(atlas.length);
+ const dots=[[20,170],[50,130],[100,181],[124,162],[190,158],[200,112]];
+ for(const [x,y] of dots){
+  atlas[4*((256+y)*1024+256+x)+3]=255;
+  flipped[4*((255-y)*1024+256+x)+3]=255;
+ }
+ const texture=new Texture();
+ texture.contactEdges=contactEdges(atlas,false);
+ assert.deepEqual(texture.contactEdges,contactEdges(flipped,true));
+ const {body}=setup([]);
+ const root=createPaperModel({...body.paper,media:body.media.id,sx:.6,sy:1.75},9,()=>texture);
+ const pivot=root.userData.pivot;
+ for(let t=0;t<2400;t+=17){
+  root.paperPose({moving:true},t);
+  const a=-.25*Math.sin(t*.009);
+  const bottom=Math.max(...dots.map(([x,y])=>128+Math.sin(a)*(x-128)+Math.cos(a)*(y-128)));
+  assert.ok(Math.abs(pivot.position.y+(256-bottom)*9/256*1.75)<1e-6);
+ }
+ root.releasePaper();
+});
+test('summoning while airborne does not keep the player jump height',()=>{
+ const {w,player,body,now}=setup([]);
+ w.profiles.visitor.monsterScrolls=1;
+ player.position=[0,8,0];
+ assert.ok(applyAction(w,player,{...body,action:'redeem-monster-scroll'},{now}).monsterId);
+ assert.equal(w.monsters.at(-1).position[1],0);
+ assert.equal(player.position[1],8);
 });

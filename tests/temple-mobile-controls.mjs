@@ -329,8 +329,9 @@ try {
   const content=document.createElement('div');content.id='test-guard-bag';
   content.style.cssText='position:fixed;inset:0;z-index:999999;background:white;overflow:auto';
   document.body.append(content);
-  const profile={inventory:[],inventoryInstances:[],equipment:{},guards:[{id:'ink',name:'Ink',media,level:7,equipped:true}]};
+  const profile={inventory:[],inventoryInstances:[],equipment:{},guards:[{id:'ink',name:'Ink',media,level:7,equipped:true,price:60}]};
   const ui={content,world:{profile},bagCategory:'monsters',emit(type,data){
+   if(type==='server-action')window.guardTestAction=data.action;
    if(type==='guard-detail')data.resolve({hp:50,maxHp:470,damage:13,skills:['stomp'],drive:50,path:'direct',pace:1});
   }};
   renderOriginalBag(ui,profile);
@@ -342,6 +343,8 @@ try {
  await cell.tap();
  assert.match(await inventory.locator('#bag-detail').innerText(),/Ink\s*· Lv 7/);
  assert.match(await inventory.locator('#bag-detail').innerText(),/HP 50 \/ 470 · ATK 13/);
+ await cell.evaluate(el=>{el.click();el.click();});
+ assert.equal(await page.evaluate(()=>window.guardTestAction),'guard-stow');
  await inventory.locator('[data-category="comfort"]').tap();
  assert.equal(await cell.count(),0);
  await inventory.locator('[data-category="equipment"]').tap();
@@ -351,6 +354,7 @@ try {
  await inventory.locator('[data-category="artist-list"]').tap();
  await inventory.locator('[data-artist-list-select="ink"]').tap();
  assert.equal(await inventory.locator('#bag-detail input[name=price]').count(),1);
+ assert.equal(await inventory.locator('[data-artist-withdraw]').count(),1);
  assert.match(await inventory.locator('#bag-detail').innerText(),/Ink\s*· Lv 7/);
  // Render the uploaded drawing, then stow and recall it through Apple's pixel path.
  const summons=await page.evaluate(async media=>{
@@ -379,6 +383,15 @@ try {
     try{
      renderer.setRenderTarget(target);renderer.render(scene,cam);
      renderer.readRenderTargetPixels(target,0,0,160,112,pixels);
+     if(apple){
+      const map=root.userData.paperMesh.material.map;
+      if(!map.onUpdate)throw Error('Expected a compact guard texture');
+      map.needsUpdate=true;
+      renderer.render(scene,cam);
+      const restored=new Uint8Array(pixels.length);
+      renderer.readRenderTargetPixels(target,0,0,160,112,restored);
+      if(!restored.every((v,i)=>v===pixels[i]))throw Error('Guard pixels changed after re-upload');
+     }
     }finally{renderer.setRenderTarget(old);target.dispose();}
     let body=0,bar=0,label=0;
     for(let i=0;i<pixels.length;i+=4){
@@ -388,7 +401,7 @@ try {
      if(row>97&&r>20&&g>20&&b>20)label++;
     }
     results.push([body>50,bar>0,label>0,root.userData.healthBar.children[2].name,
-     root.userData.paperMesh.material.map.image instanceof ImageData]);
+     !!root.userData.paperMesh.material.map.isDataTexture]);
     enemy.sync(null,[]);
    }finally{if(apple)delete navigator.userAgent;}
   }
