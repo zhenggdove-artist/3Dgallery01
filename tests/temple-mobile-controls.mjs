@@ -280,11 +280,27 @@ try {
  assert.deepEqual(giftChecks,[true,true,true,['use-monster-scroll','wing-personal-painter']]);
  // The editor is lazy-loaded. Exercise it independently of administrator
  // credentials; server permission and actual attacks are covered in node tests.
- const openDrawing=()=>page.evaluate(async()=>{
+ const openDrawing=(redeem=false)=>page.evaluate(async redeem=>{
   const {openPaperEditor}=await import('/src/paper-editor.js');
-  openPaperEditor({ui:{world:{},closePanel(){}},network:{base:location.origin,token:'fixture'},
+  openPaperEditor({redeem,ui:{self:{key:'paper-fixture'},world:{},closePanel(){}},network:{base:location.origin,token:'fixture'},
    sendAction:async(action,data)=>{window.paperDrawn={action,data};return {monsterId:'fixture'};}});
- });
+ },redeem);
+ const scrollEditor=page.locator('#paper-editor');
+ await openDrawing(true);
+ assert.equal(await scrollEditor.locator('[data-wild]').isChecked(),false);
+ assert.match(await scrollEditor.locator('[data-save]').textContent(),/儲存並召喚/);
+ await scrollEditor.locator('[data-name]').fill('Draft stays');
+ await scrollEditor.locator('[data-wild]').check();
+ assert.match(await scrollEditor.locator('[data-save]').textContent(),/生成野生怪物/);
+ await scrollEditor.locator('[data-close]').click();
+ await scrollEditor.waitFor({state:'detached'});
+ await openDrawing(true);
+ assert.equal(await scrollEditor.locator('[data-name]').getAttribute('placeholder'),'怪物名稱');
+ assert.equal(await scrollEditor.locator('[data-name]').evaluate(e=>e.value),'Draft stays');
+ assert.equal(await scrollEditor.locator('[data-wild]').isChecked(),false);
+ assert.match(await scrollEditor.locator('[data-save]').textContent(),/儲存並召喚/);
+ await scrollEditor.locator('[data-close]').click();
+ await scrollEditor.waitFor({state:'detached'});
  await openDrawing();
  let uploads=0,paperAtlas;
  await page.route('**/api/media',async route=>{

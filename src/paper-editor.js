@@ -107,6 +107,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   ({quad,bones,tab,sx,sy}=draft);
   $('[data-type]').selectedIndex=Number(quad);
   for(const [id,value] of Object.entries(draft.controls)){
+   if(id==='wild')continue; // Wild spawning is an explicit decision for each opening.
    const el=$('[data-'+id+']');if(el)el[el.type==='checkbox'?'checked':'value']=value;
   }
   dirty=true;
@@ -325,7 +326,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   stopWantedFrame(dlg);clear(history);clear(redo);
   if(!submitted&&dirty){
    const controls={};
-   for(const id of ['name','lock','wild','no-line','path','pace','drive']){
+   for(const id of ['name','lock','no-line','path','pace','drive']){
     const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
    }
    drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
@@ -362,6 +363,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  };
  if(redeem){
   const wild=$('[data-wild]');
+  wild.checked=false;
   wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?'野生怪物 · 隨機 5 種武器技能':'守護怪物 · 隨機 1 種武器技能';$('[data-save]').textContent=wild.checked?'生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
   wild.onchange();
  }

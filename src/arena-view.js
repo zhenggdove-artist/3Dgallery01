@@ -464,7 +464,7 @@ export class TempleArena{
       const staticInstall=!video;
       pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),staticInstall?STATIC_INSTALL_PRIORITY:!background,null,staticInstall?()=>current()?STATIC_INSTALL_PRIORITY:0:null,{staticInstall});
      }else{
-      const lanes=video?(this.customVideoLanes??=Array.from({length:touch?1:2},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:touch?2:4},()=>Promise.resolve()));
+      const lanes=video?(this.customVideoLanes??=Array.from({length:1},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:2},()=>Promise.resolve()));
       const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
       pending=lanes[lane].then(load).then(install);
       lanes[lane]=pending.then(()=>{},()=>{});
