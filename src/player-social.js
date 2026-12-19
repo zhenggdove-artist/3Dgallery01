@@ -13,7 +13,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  const invite=document.createElement('aside');invite.className='player-team-invite';invite.hidden=true;invite.setAttribute('role','dialog');invite.setAttribute('aria-label','Team invitation');
  invite.innerHTML='<header><span>TEAM INVITE</span><button type="button" data-reject aria-label="Reject invitation">×</button></header><p></p><footer><button type="button" data-accept>Accept</button><button type="button" data-reject>Decline</button></footer>';
  const monsterInfo=document.createElement('aside');monsterInfo.hidden=true;monsterInfo.setAttribute('aria-label','怪物資訊');
- monsterInfo.style.cssText='position:fixed;left:50%;bottom:max(90px,calc(env(safe-area-inset-bottom) + 72px));transform:translateX(-50%);width:min(255px,80vw);padding:6px 10px;color:#fff;background:#10121de8;border:1px solid #68708d;box-sizing:border-box;z-index:90;pointer-events:none';
+ monsterInfo.style.cssText='position:fixed;left:50%;bottom:max(90px,calc(env(safe-area-inset-bottom) + 72px));transform:translateX(-50%);width:min(255px,80vw);padding:6px 10px;color:#fff;background:rgba(16,18,29,.62);border:1px solid #68708d;box-sizing:border-box;z-index:90;pointer-events:none';
  const monsterTitle=document.createElement('strong'),monsterProgress=document.createElement('div');
  monsterInfo.append(monsterTitle,monsterProgress);
  let inspectedMonsterId=null,monsterInfoTimer=null;
