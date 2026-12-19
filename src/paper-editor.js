@@ -56,6 +56,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  #paper-editor input[data-color]{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0;cursor:pointer}
  #paper-editor [data-chip]:focus-within{outline:2px solid #122a84}
  #paper-editor button:disabled{color:#888}
+ #paper-editor input[data-name]{width:9em;color:#111;background:white;border:2px inset #ddd;font-size:16px;padding:5px}
+ #paper-editor [hidden]{display:none}
  #paper-editor input[data-size]{width:min(130px,30vw)}
  #paper-editor::backdrop{background:#15172d99}
  #paper-editor header,#paper-editor footer,#paper-editor nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
@@ -68,13 +70,13 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
  <div data-scroll><header><b>${redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
- <label>Lv <input data-level type=number min=1 max=999 value=1></label><button data-close style="margin-left:auto">關閉</button></header>
+ <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>隨機 Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
  <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button></nav>
- <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button></div>
+ <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><label data-outline><input type=checkbox data-no-line>無輪廓線</label></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
  <canvas data-sheet width=256 height=256></canvas><p data-help></p>
  <fieldset><legend>Art Master 行為</legend>
- ${redeem?'<label><input type="checkbox" data-guard>為自己而戰</label>':''}
+ ${redeem?'<label><input type="checkbox" data-wild>製造野生怪物（攻擊所有人，不進背包）</label>':''}
  <label>路線 <select data-path><option value="direct">直追</option><option value="flank">側翼包抄</option><option value="weave">蛇行</option></select></label>
  <label>移速 <input data-pace type=range min=50 max=150 value=100><span>100%</span></label>
  <label>積極度 <input data-drive type=range min=0 max=100 value=50><span>50</span></label>
@@ -141,6 +143,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  }
  function tools(){
   for(const b of dlg.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',+b.dataset.tab===tab);
+  $('[data-pick]').setAttribute('aria-pressed',sampling);
+  $('[data-outline]').hidden=tab!==0;
   $('[data-erase]').setAttribute('aria-pressed',erase);
   $('[data-pens]').hidden=!pens[tab];$('[data-frame]').hidden=tab!==4;
   if(pens[tab]){
@@ -192,7 +196,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   }
   to.push(h);buttons();
  }
- let picking=false;
+ let picking=false,sampling=false;
  const picker=$('[data-color]');
  picker.onclick=()=>{picking=false;};
  picker.oninput=picker.onchange=e=>{
@@ -225,7 +229,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     const [x,y]=point(i<n?samples[i]:e,r);
     if(x===drag.x&&y===drag.y&&drag.drawn)continue;
     changed=drag.drawn=true;cached=null;
-    segment(paintLayer(),drag.x,drag.y,x,y,pens[tab][0]);
+    segment(drag.noLine?view:paintLayer(),drag.x,drag.y,x,y,pens[tab][0]);
     if(tab===0){
      if(erase)segment(mask,drag.x,drag.y,x,y,'black');
      else drag.path.lineTo(x,y);
@@ -233,7 +237,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
     drag.x=x;drag.y=y;
    }
-   if(!changed)return;
+   if(!changed||drag.noLine)return;
    const pad=Math.ceil(pens[tab][1]/2)+2;
    left=Math.max(0,left-pad);top=Math.max(0,top-pad);
    render([left,top,Math.min(256,right+pad)-left,Math.min(256,bottom+pad)-top]);
@@ -255,6 +259,13 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   if(drag||busy)return;
   picking=false;
   const [x,y]=point(e);let i=0,j=0,best=20;
+  if(sampling){
+   const pixel=flat.getImageData(x,y,1,1).data;
+   if(!pixel[3])return;
+   picker.value='#'+hex(pixel[0])+hex(pixel[1])+hex(pixel[2]);
+   picker.onchange({type:'change',target:picker});
+   sampling=false;tools();return;
+  }
   if(tab===4){
    for(const [a,b] of handles){
     const d=Math.hypot(x-128-a*sx*56,y-128-b*sy*56);
@@ -270,7 +281,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    save({tab,data:structuredClone(bones)});
   }else save({tab,stroke:true});
   drag={id:e.pointerId,x,y,i,j,sx,sy};
-  if(tab===0&&!erase){drag.path=new Path2D();drag.path.moveTo(x,y);}
+  if(tab===0&&!erase){drag.noLine=$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
   canvas.setPointerCapture(e.pointerId);stroke(e);
  };
  canvas.onpointermove=stroke;
@@ -280,7 +291,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    stroke(e);
    if(drag.path){
     drag.path.closePath();mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(drag.path);
-    layers[0].stroke(drag.path);
+    if(!drag.noLine)layers[0].stroke(drag.path);
    }
   }
   drag=null;render();
@@ -288,18 +299,20 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  dlg.onclick=e=>{
   if(busy||drag)return;
   const b=e.target.dataset;
+  if('pick'in b){sampling=!sampling;erase=false;tools();return;}
   if(b.tab){tab=+b.tab;erase=false;}
   else if('erase'in b)erase=!erase;
   else if('undo'in b)swap(history,redo);
   else if('redo'in b)swap(redo,history);
   else return;
-  picking=false;
+  sampling=picking=false;
   tools();
  };
  $('[data-type]').onchange=e=>{if(drag)return;quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);clear(history);clear(redo);buttons();cached=null;tools();};
  for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput=()=>el.nextElementSibling.textContent=el.value+(el.hasAttribute('data-pace')?'%':'');
  const check=(key,text)=>`<label><input type=checkbox data-skill="${key}" ${chosen.has(key)?'checked':''}>${text}</label>`;
  $('[data-art]').innerHTML=[['swipe','揮拳／咬擊'],['stomp','跳躍震地'],['beam','光束'],['freeze','冰凍'],['venom','毒液']].map(a=>check(...a)).join('');
+ dlg.oninput=()=>{dirty=true;};
  dlg.onchange=e=>{const k=e.target.dataset.skill;if(k)chosen[e.target.checked?'add':'delete'](k);};
  const weapons=SHOP_ITEMS.filter(w=>w.slot==='weapon'&&!isDelisted(ui.world,w.id));
  function show(n){
@@ -319,7 +332,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   releaseInventoryPreviews(items);stopWantedFrame(dlg);clear(history);clear(redo);
   if(!submitted&&dirty){
    const controls={};
-   for(const id of ['level','lock','guard','path','pace','drive']){
+   for(const id of ['name','lock','wild','no-line','path','pace','drive']){
     const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
    }
    drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
@@ -329,8 +342,9 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   dlg.remove();};
  $('[data-save]').onclick=async()=>{
   if(busy||drag)return;
-  const status=$('[data-status]'),level=$('[data-level]').valueAsNumber;
-  if(!Number.isInteger(level)||level<1||level>999||!chosen.size){status.textContent='設定等級 1–999 並至少勾選一項技能';return;}
+  const status=$('[data-status]'),name=$('[data-name]').value.trim();
+  if(!name){status.textContent='請先為怪物取名';$('[data-name]').focus();return;}
+  if(!chosen.size){status.textContent='至少勾選一項技能';return;}
   busy=true;dlg.inert=true;status.textContent='生成中…';
   try{
    if(!cached){
@@ -342,17 +356,21 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     cached={media,pivots,bounds};
    }
    const {media,pivots,bounds}=cached;
-   const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{...(redeem&&$('[data-guard]').checked?{guard:true}:{}),quad,pivots,bounds,sx,sy,
-    path:$('[data-path]').value,pace:+$('[data-pace]').value/100,drive:+$('[data-drive]').value,skills:[...chosen],level},media},{throwOnError:true});
+   const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:!redeem||$('[data-wild]').checked,quad,pivots,bounds,sx,sy,
+    path:$('[data-path]').value,pace:+$('[data-pace]').value/100,drive:+$('[data-drive]').value,skills:[...chosen]},media},{throwOnError:true});
    if(!result)throw Error('請重新連線');
    submitted=true;dlg.close();ui.closePanel();
+   if(result.guardSummoned){
+    ui.toast(name+' · Lv '+result.level+' 已召喚。可在背包 → 補品找到，雙擊收回或召喚。');
+    document.getElementById('toast')?.classList.add('guard-created');
+   }
   }catch(error){status.textContent=error.message;}
   finally{busy=false;dlg.inert=false;}
  };
  if(redeem){
-  const guard=$('[data-guard]');
-  guard.onchange=()=>{$('[data-save]').textContent=guard.checked?'放入背包 → 補品 · 消耗 1 卷':'在目前位置生成 · 消耗 1 卷';};
-  guard.onchange();
+  const wild=$('[data-wild]');
+  wild.onchange=()=>{$('[data-save]').textContent=wild.checked?'生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
+  wild.onchange();
  }
  for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput();
  dlg.showModal();tools();

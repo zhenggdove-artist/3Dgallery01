@@ -1206,6 +1206,14 @@ ui.addEventListener('wing-payment-checkout',async event=>{
 });
 ui.addEventListener('control-layout-save',async event=>{const {device,controls,complete}=event.detail;try{const result=await sendAction('gm-control-layout',{device,controls},{throwOnError:true});if(!result?.controlLayout)throw Error('伺服器未確認設定');complete(null,result.controlLayout);}catch(error){complete(error.message||'儲存失敗');}});
 ui.addEventListener('operation-prompt-save',async event=>{const {device,layout,complete}=event.detail;try{const result=await sendAction('gm-operation-prompt-layout',{device,layout},{throwOnError:true});if(!result?.artworkPromptPositions)throw Error('伺服器未確認設定');complete();}catch(error){complete(error.message||'儲存失敗');}});
+ui.addEventListener('guard-market-page',async({detail})=>{
+ const ticket=ui.guardFetch=Symbol();
+ try{
+  const data=await network.request('/api/guard-market?page='+detail.page,{timeoutMs:8000});
+  if(ticket!==ui.guardFetch||ui.panelName!=='shop'||ui.shopTab!=='artist')return;
+  ui.guardMarket=data;ui.renderPanel();
+ }catch(err){if(ticket===ui.guardFetch&&ui.panelName==='shop'&&ui.shopTab==='artist')ui.toast(err.message);}
+});
 ui.addEventListener('artist-market-action',async event=>{const {action,data,resolve,reject}=event.detail;const request={...data,requestId:crypto.randomUUID()},token=network.token,base=network.base;try{let result;try{result=await sendAction(action,request,{throwOnError:true});}catch(error){if(network.token!==token||network.base!==base||network.closedByUser||!/Cannot reach the Temple server|伺服器回覆逾時/i.test(String(error?.message||'')))throw error;result=await sendAction(action,request,{throwOnError:true});}if(!result)throw Error('Transaction not confirmed');resolve(result);}catch(error){reject(error);}});
 ui.addEventListener('server-action',event=>{const {action,...data}=event.detail;
  if(action==='fuse'){

@@ -1,5 +1,5 @@
 import {persistRuins,readRuins} from './ruins.js';
-import {ARTIST_MARKET_ACTIONS} from '../src/shared/artist-market.js';
+import {ARTIST_MARKET_ACTIONS,guardMarketPage} from '../src/shared/artist-market.js';
 import {grantWelcomeWing} from '../src/shared/collect-reward.js';
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
 import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persistCollectSales} from './collect.js';
@@ -184,6 +184,8 @@ export class TempleRoom extends DurableObject{
       if(path.startsWith('/api/wanted/media/')&&request.method==='GET')return withCors(request,wantedMedia(this.sql,path.slice(18)),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='GET')return withCors(request,await getCollectThumbnail(this,path.slice(19)),this.env);
       const token=this.token(request,url),session=this.session(token);if(!session)return withCors(request,json({error:'Session expired'},401),this.env);
+      if(path==='/api/guard-market'&&request.method==='GET')
+       return withCors(request,json(guardMarketPage(this.readWorld(),session.profile_key,Number(url.searchParams.get('page')))),this.env);
       if(path==='/api/ruins'&&request.method==='GET')return withCors(request,readRuins(this.sql,url,this.readWorld().ruinCount||0),this.env);
       if(path==='/api/player-social'&&['GET','POST'].includes(request.method))return withCors(request,await playerSocialApi(this,request,session,url),this.env);
       if(path==='/api/collect'&&['GET','POST'].includes(request.method))return withCors(request,collectApi(this,request,session,url),this.env);
