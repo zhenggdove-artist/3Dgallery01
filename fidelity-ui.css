@@ -1465,3 +1465,38 @@ body #panel button[data-coin-error],body #toast.visible.coin-error{opacity:1!imp
 body #panel .equip-position.equipped-guards .bag-cell{width:36px;height:36px;margin:auto}
 #panel .equipped-guards span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #panel [data-guard-missing]::after{content:"圖檔讀取失敗";font-size:10px;line-height:1.15;color:#812022}
+
+/* Keep the starter confirmation fixed below the weapon choices. */
+#starter-weapon-dialog .starter-option{grid-template-columns:64px minmax(0,1fr);gap:8px;padding:6px}
+#starter-weapon-dialog .starter-option img{width:64px;height:64px}
+#starter-weapon-dialog .starter-option strong{font-size:13px}
+#starter-weapon-dialog .starter-full-description{font-size:12px}
+#starter-weapon-dialog .starter-option .starter-brief{display:none}
+@media(max-width:600px),(max-height:500px) and (pointer:coarse){
+ #starter-weapon-dialog{--wanted-edge:6px;width:min(520px,calc(100vw - 16px));max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)))}
+ #starter-weapon-dialog .starter-window-body{padding:6px}
+ #starter-weapon-dialog .starter-window-body>p{margin:0 0 5px;font-size:11px;line-height:1.25}
+ #starter-weapon-options{gap:4px}
+ #starter-weapon-dialog .starter-option{min-height:44px;grid-template-columns:40px minmax(0,1fr);gap:6px;padding:3px 5px;line-height:1.2}
+ #starter-weapon-dialog .starter-option img{width:40px;height:40px}
+ #starter-weapon-dialog .starter-option strong{font-size:12px;margin:0 0 2px;overflow-wrap:anywhere}
+ #starter-weapon-dialog .starter-option .starter-full-description{display:none}
+ #starter-weapon-dialog .starter-option .starter-brief{display:block;font-size:11px}
+ #starter-weapon-dialog .starter-option small{font-size:10px;margin:2px 0 0}
+ #starter-weapon-dialog .starter-actions{padding:4px 6px;gap:4px}
+ #starter-weapon-dialog #starter-weapon-confirm{min-height:44px;padding:4px 10px}
+}
+@media(max-height:420px) and (min-width:520px) and (orientation:landscape){
+ #starter-weapon-dialog{--wanted-edge:6px;width:min(660px,calc(100vw - 16px))}
+ #starter-weapon-options{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #starter-weapon-dialog .starter-keep{grid-column:1/-1}
+}
+#starter-weapon-dialog .starter-keep{display:block;text-align:center}
+
+/* The note is deliberately non-modal: any pointer click dismisses it without
+   absorbing the first real game action. Only its arrow targets get CSS marks. */
+#entry-drawing-guide{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:10500;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:14px 17px;background:#141629f2;color:#fff;border:1px solid #c8c4e1;box-shadow:0 3px 20px #0008;pointer-events:none;outline:0;font:600 clamp(14px,3vw,17px)/1.65 system-ui,sans-serif}
+#entry-drawing-guide p{margin:0}
+#map-cluster :is(#monster-gift-button,#wing-gift-button).entry-drawing-gift-arrow::after{content:'▼';position:absolute;top:-23px;left:50%;transform:translateX(-50%);pointer-events:none;color:#fff;font:bold 20px/1 system-ui,sans-serif;text-shadow:0 0 2px #000,0 2px 4px #000;z-index:4}
+#map-cluster #monster-gift-button.entry-drawing-gift-arrow::after{color:#63ff9f}
+#map-cluster #wing-gift-button.entry-drawing-gift-arrow::after{color:#ff819c}

@@ -30,8 +30,11 @@ export function bindStarterWeaponWindow({world,choose,lock}){
    const details=document.createElement('span'),name=document.createElement('strong'),description=document.createElement('span'),mana=document.createElement('small');
    name.textContent=choice.label+' · '+item.rarity.toUpperCase();
    description.textContent=explainWeapon(effective);
+   description.className='starter-full-description';
+   const brief=document.createElement('span');brief.className='starter-brief';brief.textContent=choice.description;
+
    mana.textContent=choice.id==='black-cat'?'No ultimate · scope aim required':weaponManaLabel(weaponManaQuote(state,effective));
-   details.append(name,description,mana);card.append(img,details);options.append(card);
+   details.append(name,description,brief,mana);card.append(img,details);options.append(card);
   }
   // Returning characters may retain their saved equipment rather than being
   // forced to replace it; new characters must select one of the three.
@@ -54,6 +57,56 @@ export function bindStarterWeaponWindow({world,choose,lock}){
    sync();
   }catch(e){if(dialog.open)error.textContent=e.message||'Please retry';}
   finally{busy=false;confirm.disabled=!selected;}
+ });
+ return {sync};
+}
+
+// This welcome note never intercepts a click intended for an existing control.
+// Clicking a gift as the first gesture both dismisses the note and checks off that gift.
+export function bindEntryDrawingGuide({profile,active,send}){
+ const note=document.createElement('aside');
+ note.id='entry-drawing-guide';note.hidden=true;note.tabIndex=-1;
+ note.setAttribute('role','dialog');note.setAttribute('aria-label','首次登入教學');
+ note.setAttribute('aria-describedby','entry-drawing-guide-copy');
+ note.innerHTML='<p id="entry-drawing-guide-copy" data-i18n-ignore>點選綠色禮物盒繪製一隻怪物加入這場鬧劇吧！<br>點選紅色禮物盒替自己繪製一雙夢想ㄉ翅膀吧！</p>';
+ document.body.append(note);
+ const gifts={wing:document.getElementById('wing-gift-button'),monster:document.getElementById('monster-gift-button')};
+ const fields={dismiss:'dismissed',wing:'wingClicked',monster:'monsterClicked'};
+ let owner=null,local=new Set();
+ const done=(kind,state)=>state?.[fields[kind]]===true||local.has(kind);
+ function sync(){
+  const p=profile(),state=p?.entryDrawingGuide,key=p?.key||null;
+  if(key!==owner){owner=key;local=new Set();}
+  const enabled=!!state&&active();
+  const visible=enabled&&!done('dismiss',state);
+  if(note.hidden===visible){
+   note.hidden=!visible;
+   if(visible)note.focus({preventScroll:true});
+  }
+  for(const [kind,button] of Object.entries(gifts))
+   button?.classList.toggle('entry-drawing-gift-arrow',enabled&&!visible&&!button.hidden&&!done(kind,state));
+ }
+ function ack(kind){
+  const state=profile()?.entryDrawingGuide;
+  if(!active()||!state||done(kind,state))return;
+  local.add(kind);sync();
+  const key=owner;
+  // Don't steal focus or show the note again on a transient network error.
+  // Returning to this profile in a new session will use the server's saved state.
+  Promise.resolve(send(kind)).then(result=>{
+   if(key===owner&&result?.drawingGuideAcknowledged!==kind&&!profile()?.entryDrawingGuide?.[fields[kind]])
+    return send(kind);
+  }).catch(()=>{});
+ }
+ document.addEventListener('click',event=>{
+  if(!note.hidden)ack('dismiss');
+  for(const [kind,button] of Object.entries(gifts)){
+   if(button&&!button.hidden&&button.contains(event.target))ack(kind);
+  }
+ },true);
+ note.addEventListener('keydown',event=>{
+  if(!['Enter',' ','Escape'].includes(event.key))return;
+  event.preventDefault();event.stopPropagation();ack('dismiss');
  });
  return {sync};
 }
