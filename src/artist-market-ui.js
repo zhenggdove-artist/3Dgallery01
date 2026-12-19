@@ -24,7 +24,7 @@ export function showGuardStats(ui,node,guard){
   if(!node.isConnected||node.guardId!==guard.id)return;
   const {hp,maxHp,damage,skills,drive,path,pace}=stats;
   const names=skills.map(s=>skillNames[s]||((itemById(s.replace(/^basic:/,''))?.name||s)+(s.startsWith('basic:')?'（普通）':'')));
-  node.textContent='HP '+Math.ceil(hp)+' / '+maxHp+' · ATK '+damage+' · 移速 '+Math.round(100*pace)+'% · 積極度 '+drive+' · '+({direct:'直追',flank:'側翼包抄',weave:'蛇行'}[path]||path)+' · 技能 '+names.join('、');
+  node.textContent='HP '+Math.ceil(hp)+' / '+maxHp+' · ATK '+damage+' · 減傷 '+(stats.defense||0)+'% · 移速 '+Math.round(100*pace)+'% · 積極度 '+drive+' · '+({direct:'直追',flank:'側翼包抄',weave:'蛇行'}[path]||path)+' · 技能 '+names.join('、');
  },reject:err=>{if(node.isConnected&&node.guardId===guard.id)node.textContent=err.message;}});
 }
 export function renderArtistListingDetail(ui,profile){
