@@ -75,7 +75,7 @@ test('paper reuses one texture and releases once after last mesh',async()=>{
 });
 test('only a GM grants scrolls, failures keep the scroll, successful spawn consumes it once',()=>{
  const {w,gm,player,body,now}=setup(['swipe']);
- const send=(actor,action,data)=>applyAction(w,actor,{...data,action},{actors:[gm,player],now});
+ const send=(actor,action,data)=>applyAction(w,actor,{...data,action},{actors:[gm,player],now,rng:()=>.5});
  const redeem=()=>send(player,'redeem-monster-scroll',body);
  assert.ok(redeem().error);
  assert.ok(send(player,'gm-monster-scroll',{targetKey:player.key}).error);
