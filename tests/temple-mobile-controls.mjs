@@ -323,7 +323,16 @@ try {
  assert.equal(submission.data.media.type,'image/webp');
  assert.equal(submission.data.paper.bounds.length,64);
  // Reuse the editor's actual WebP atlas with an isolated inventory.
- await page.route('**/api/media/'+submission.data.media.id,route=>route.fulfill({body:paperAtlas,contentType:'image/webp',headers:{'Access-Control-Allow-Origin':'*'}}));
+ const blank=Buffer.from(await page.evaluate(()=>{
+  const c=document.createElement('canvas');c.width=1024;c.height=512;
+  return c.toDataURL('image/png').split(',')[1];
+ }),'base64');
+ let recovered=0;
+ await page.route('**/api/media/'+submission.data.media.id+'*',route=>{
+  const retry=route.request().url().endsWith('?recall=1');
+  if(retry)recovered++;
+  return route.fulfill({body:retry?paperAtlas:blank,contentType:retry?'image/webp':'image/png',headers:{'Access-Control-Allow-Origin':'*'}});
+ });
  await page.evaluate(async media=>{
   const {renderOriginalBag}=await import('/src/bag-view.js');
   const content=document.createElement('div');content.id='test-guard-bag';
@@ -337,7 +346,11 @@ try {
   renderOriginalBag(ui,profile);
  },submission.data.media.id);
  const inventory=page.locator('#test-guard-bag');
- await page.waitForFunction(()=>document.querySelector('#test-guard-bag canvas[data-guard-size]')?.width===80,null,{timeout:15000});
+ await page.waitForFunction(()=>{
+  const canvas=document.querySelector('#test-guard-bag canvas[data-guard-size]');
+  return canvas?.width===80&&canvas.getContext('2d').getImageData(40,40,1,1).data[3]>0;
+ },null,{timeout:15000});
+ assert.ok(recovered>0);
  const cell=inventory.locator('[data-guard-item]');
  assert.equal(await cell.textContent(),'');
  await cell.tap();

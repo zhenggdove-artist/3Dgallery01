@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {useStablePaintPixels,snapshotLabelTexture,packColdLabelPixels,unpackColdLabelPixels} from './paint-texture-source.js';
+import {readGuardImage,useStablePaintPixels,snapshotLabelTexture,packColdLabelPixels,unpackColdLabelPixels} from './paint-texture-source.js';
 import {registerRenderOwner,releaseWearable,acquireRootTexture,releaseRootTextures} from './shared-render-resources.js';
 
 // The CPU copy only needs to be expanded during a WebGL upload or restoration.
@@ -34,7 +34,7 @@ export function contactEdges(bytes,flipped){
  return edges;
 }
 function atlasPixels(map,image){
- if(image.naturalWidth!==1024||image.naturalHeight!==512)return image;
+ if(typeof document==='undefined')return image;
  const apple=useStablePaintPixels();
  const canvas=document.createElement('canvas');
  canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
@@ -47,29 +47,32 @@ function atlasPixels(map,image){
   if(!ctx.isContextLost?.()){
    canvas.width=canvas.height=0;
    map.contactEdges=contactEdges(pixels.data,apple);
-   if(apple&&map.contactEdges.some(e=>e.length))return retainAtlas(map,pixels.data,pixels.width,pixels.height);
+   if(!map.contactEdges.some(e=>e.length))return null;
+   if(apple)return retainAtlas(map,pixels.data,pixels.width,pixels.height);
   }
  }catch(error){console.warn('Using original atlas image',error.message);}
  finally{if(canvas.width)canvas.width=canvas.height=0;}
  return image;
 }
 function loadAtlas(url){
- const map=new T.Texture(),image=new Image();
- image.crossOrigin='anonymous';
- const clear=event=>{
-  image.onload=image.onerror=null;map.removeEventListener('dispose',clear);
-  if(event)image.removeAttribute?.('src');
+ const map=new T.Texture();
+ const cancel=()=>{
+  image.onload=image.onerror=null;
+  image.removeAttribute?.('src');
+  map.removeEventListener('dispose',cancel);
  };
- map.addEventListener('dispose',clear);
- image.onload=()=>{clear();map.image=atlasPixels(map,image);
-  if(map.image!==image)image.removeAttribute('src');
-  map.needsUpdate=true;};
- // A legacy thumbnail may be cached without CORS headers. Retry once on a fresh URL.
- image.onerror=()=>{
-  image.onerror=()=>{clear();console.warn('Paper atlas unavailable',url);};
-  image.src=url+'?recall=1';
- };
- image.src=url;
+ const image=readGuardImage(url,img=>{
+  const source=atlasPixels(map,img);
+  if(!source)return false;
+  map.image=source;
+  if(source!==img)img.removeAttribute('src');
+  map.needsUpdate=true;
+  return true;
+ },ok=>{
+  map.removeEventListener('dispose',cancel);
+  if(!ok){map.userData.missing=true;console.warn('Guard image unavailable');}
+ });
+ map.addEventListener('dispose',cancel);
  return map;
 }
 // All moving parts occupy a single indexed mesh. UVs and indices are immutable.
@@ -144,6 +147,7 @@ export function createPaperModel(paper,height,load=loadAtlas){
  // Draw once per name change. The existing health bar handles camera alignment.
  let label;
  root.paperName=(bar,name)=>{
+  if(texture.userData.missing)name+=' · 圖檔讀取失敗';
   if(!bar||!name||label?.name===name)return;
   if(!label){
    label=new T.Mesh(bar.children[0].geometry,new T.MeshBasicMaterial({transparent:true,depthWrite:false,toneMapped:false}));

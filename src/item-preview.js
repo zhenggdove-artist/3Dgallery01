@@ -1,3 +1,4 @@
+import {readGuardImage} from './paint-texture-source.js';
 import {acquireAuxiliaryRenderer,releaseAuxiliaryRenderer} from './auxiliary-renderer.js';
 import {disposeOwnedVisual,renderOwnerKind} from './shared-render-resources.js';
 import * as THREE from 'three';
@@ -146,20 +147,23 @@ function loadGuardTiles(){
   const canvas=guardQueue.values().next().value;
   guardQueue.delete(canvas);
   if(!previewRootVisible(canvas))continue;
-  const img=canvas.guardImage=new Image();
   decodingGuards++;
-  img.crossOrigin='anonymous';img.decoding='async';
-  img.onload=img.onerror=()=>{
+  canvas.guardImage=readGuardImage(canvas.dataset.previewSrc,img=>{
+   if(!previewRootVisible(canvas))return true;
+   const n=Number(canvas.dataset.guardSize);
+   canvas.width=canvas.height=n;
+   const ctx=canvas.getContext('2d',{willReadFrequently:true});
+   if(!ctx)return false;
+   for(let i=0;i<8;i++)ctx.drawImage(img,i%4*256,(i>>2)*256,256,256,0,0,n,n);
+   const data=ctx.getImageData(0,0,n,n).data;
+   for(let i=3;i<data.length;i+=4)if(data[i])return true;
+   return false;
+  },ok=>{
    decodingGuards--;canvas.guardImage=null;
-   if(img.naturalWidth&&previewRootVisible(canvas)){
-    const n=Number(canvas.dataset.guardSize);
-    canvas.width=canvas.height=n;
-    const ctx=canvas.getContext('2d');
-    if(ctx)for(let i=0;i<8;i++)ctx.drawImage(img,i%4*256,(i>>2)*256,256,256,0,0,n,n);
-   }
+   if(!ok)canvas.width=canvas.height=0;
+   if(canvas.isConnected)canvas.parentElement.toggleAttribute('data-guard-missing',!ok);
    loadGuardTiles();
-  };
-  img.src=canvas.dataset.previewSrc;
+  });
  }
 }
 function releasePreviewImage(img){
