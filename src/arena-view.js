@@ -571,7 +571,7 @@ export class TempleArena{
     previous.removedPlatformIds!==world.removedPlatformIds)this.displayPlatforms.sync();
   if(!previous||previous.discPaint!==world.discPaint)this.displayPlatforms.paint.sync(world.discPaint);
   this.adventure.sync(world);
-  if(!previous||previous.monster!==world.monster||previous.monsters!==world.monsters)this.syncMonster();
+  if(!previous||previous.monster!==world.monster||previous.monsters!==world.monsters||previous.paperRigs!==world.paperRigs)this.syncMonster();
   else this.islandEnemies.cityDamage=world.cityDamage||EMPTY_CITY_DAMAGE;
   }
   beginPickupPreview(action,id){

@@ -400,3 +400,54 @@ for(const layer of [1,2,3])test('wild drop +'+layer+' survives pickup and fires 
  assert.ok(result.attackEvent?.ultimate,result.error||weapon);
  assert.equal(result.attackEvent.fusionEchoes.length,Math.min(layer,2));
 });
+
+test('WRITE allows guard patrol, recall, crossing the boundary and returning without attacking',()=>{
+ const {w,player,body,now}=setup([]);
+ player.position=[0,0,0];w.profiles.visitor.monsterScrolls=1;
+ const send=(action,guardId)=>applyAction(w,player,{...body,action,guardId},{now,actors:[player],rng:()=>.5});
+ const id=send('redeem-monster-scroll').monsterId;assert.ok(id);
+ const first=worldView(w,player.key,now),start=first.monsters.at(-1).position.slice();
+ const tick=t=>tickWorld(w,{now:now+t,actors:[player],activeFighters:1,rng:()=>.5});
+ tick(500);
+ const mob=w.monsters.at(-1);
+ assert.ok(mob.moving&&mob.patrolling);assert.notDeepEqual(mob.position,start);
+ assert.equal(send('guard-stow',id).guardId,id);
+ const bag=worldView(w,player.key,now+500);
+ assert.equal(send('guard-equip',id).guardId,id);
+ const after=worldView(w,player.key,now+501);
+ const restored=applyWorldPatch(bag,createWorldPatch(bag,after));
+ assert.deepEqual(restored.paperRigs[id],first.paperRigs[id]);
+ assert.equal(restored.monsters.at(-1).name,'Ink');
+ const m=w.monsters.at(-1);
+ for(const v of [w.monster,...w.monsters])if(v!==m)v.position=[-90,0,0];
+ player.position=[70,0,0];
+ for(let t=1000;t<=11000;t+=500)tick(t);
+ assert.ok(m.position[0]>60);
+ player.position=[0,0,0];
+ for(let t=11500;t<=21500;t+=500)tick(t);
+ const gap=Math.hypot(m.position[0],m.position[2]);
+ assert.ok(gap>2&&gap<7);assert.equal(m.skills.length,0);assert.ok(!m.paperAim);
+});
+test('wild scroll drawn in WRITE spawns outside the protected area',()=>{
+ const {w,player,body,now}=setup([]);
+ player.position=[4,0,3];w.profiles.visitor.monsterScrolls=1;
+ body.paper.wild=true;body.action='redeem-monster-scroll';
+ const result=applyAction(w,player,body,{now});
+ assert.ok(result.monsterId);assert.match(result.notice,/外圍/);
+ const m=w.monsters.at(-1);
+ assert.ok(Math.hypot(m.position[0],m.position[2])>=60);assert.ok(!m.paperBrain.owner);
+});
+test('atlas load retries only once and stow cancels late callbacks',async()=>{
+ const {createPaperModel}=await import('../src/paper-model.js');
+ const {body}=setup([]),images=[];
+ const previous=globalThis.Image;
+ globalThis.Image=class {constructor(){images.push(this);}};
+ try{
+  const summon=()=>createPaperModel({...body.paper,media:body.media.id},9);
+  const first=summon();images[0].onerror();assert.match(images[0].src,/recall=1/);
+  first.releasePaper();assert.equal(images[0].onload,null);assert.equal(images[0].onerror,null);
+  const second=summon();images[1].onerror();images[1].onload();
+  assert.equal(second.userData.paperMesh.material.map.image,images[1]);
+  second.releasePaper();
+ }finally{if(previous)globalThis.Image=previous;else delete globalThis.Image;}
+});

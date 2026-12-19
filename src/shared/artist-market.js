@@ -87,7 +87,7 @@ function guardTrade(world,profile,body,now,packGuard){
  (profile.guardStorage??=[]).push(guard);
  world.guardOffers=offers.filter(o=>o!==current);
  profile.wallet-=body.price;seller.artistMarketPending=pending;seller.updatedAt=now;
- return {artistPurchasedGuardId:id,notice:'已購入 · '+current.name+' · 背包 → 補品'};
+ return {artistPurchasedGuardId:id,notice:'已購入 · '+current.name+' · 背包 → 怪物'};
 }
 function saleProceeds(profile,seller,price){
  // Even GM must spend their stored balance: unlimited shop privilege must not mint coins.
