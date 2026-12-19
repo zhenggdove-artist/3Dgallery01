@@ -149,3 +149,33 @@ export function unpackColdLabelPixels(packed,byteLength){
  for(let i=0;i<packed.length;i+=2){const end=offset+packed[i];words.fill(packed[i+1],offset,end);offset=end;}
  if(offset!==words.length)throw Error('Invalid cold label pixels');return result;
 }
+
+// Both BAG and the world use the same immutable media. A successful load event
+// does not ensure that WebKit actually supplied pixels to the destination.
+export function readGuardImage(url,draw,done){
+ const image=new Image();
+ image.crossOrigin='anonymous';image.decoding='async';
+ let retried=false;
+ function clear(){image.onload=image.onerror=null;}
+ function fail(){
+  if(!retried){
+   retried=true;
+   globalThis.templeIphoneDiag?.mark('guard-image-retry');
+   image.src=url+'?recall=1';return;
+  }
+  clear();globalThis.templeIphoneDiag?.mark('guard-image-failed');
+  done(false);
+ }
+ image.onerror=fail;
+ image.onload=()=>{
+  if(image.naturalWidth!==1024||image.naturalHeight!==512)return fail();
+  let painted=false;
+  try{painted=draw(image);}catch(error){console.warn('Guard image decode',error.message);}
+  if(!painted)return fail();
+  clear();
+  if(retried)globalThis.templeIphoneDiag?.mark('guard-image-restored');
+  done(true);
+ };
+ image.src=url;
+ return image;
+}

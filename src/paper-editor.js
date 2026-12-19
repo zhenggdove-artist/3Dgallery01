@@ -16,10 +16,10 @@ export function bake(ctx,bones,quad){
  const source=ctx.getImageData(0,0,256,256).data;
  const atlas=layer(1024,512),image=atlas.createImageData(1024,512);
  const limits=bones.map(()=>[255,255,0,0]),dist=new Float64Array(8);
- let used=false;
+ let sample=-1,alpha=0;
  for(let i=0;i<65536;i++){
   if(!source[i*4+3])continue;
-  used=true;
+
   const x=i%256,y=i>>8;
   let best=Infinity;
   for(let j=0;j<(quad?8:7);j++){
@@ -31,15 +31,30 @@ export function bake(ctx,bones,quad){
   for(let j=0;j<(quad?8:7);j++)if(dist[j]<=threshold){
    const out=4*((y+(j>>2)*256)*1024+x+(j%4)*256);
    for(let k=0;k<4;k++)image.data[out+k]=source[i*4+k];
+   if(source[i*4+3]>alpha){alpha=source[i*4+3];sample=out/4;}
    const r=limits[j];r[0]=Math.min(r[0],x);r[1]=Math.min(r[1],y);r[2]=Math.max(r[2],x);r[3]=Math.max(r[3],y);
   }
  }
- if(!used)throw Error('請先畫出底面');
+ if(alpha<7){atlas.canvas.width=atlas.canvas.height=0;throw Error('請先畫出底面');}
  atlas.putImageData(image,0,0);
- return {canvas:atlas.canvas,bounds:limits.flatMap(r=>r[0]>r[2]?[0,0,0,0]:r).map(hex).join(''),
+ return {canvas:atlas.canvas,sample,bounds:limits.flatMap(r=>r[0]>r[2]?[0,0,0,0]:r).map(hex).join(''),
   pivots:bones.flatMap(b=>b.slice(0,2)).map(hex).join('')};
 }
 
+// Validate the encoded file before uploading or spending a scroll. Reuse the
+// retired atlas as a single-pixel probe; never read back another full image.
+async function verifyDrawing(blob,canvas,sample){
+ const image=new Image(),url=URL.createObjectURL(blob);
+ try{
+  image.src=url;await image.decode();
+  canvas.width=canvas.height=1;
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage(image,sample%1024,sample>>10,1,1,0,0,1,1);
+  if(!ctx.getImageData(0,0,1,1).data[3])throw Error('圖像輸出空白，請重新儲存');
+ }finally{
+  canvas.width=canvas.height=0;image.removeAttribute('src');URL.revokeObjectURL(url);
+ }
+}
 // One temporary drawing per mode, scoped to the current player and page.
 const drafts=new Map();
 export function openPaperEditor({network,sendAction,ui,redeem=false}){
@@ -325,10 +340,11 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   busy=true;dlg.inert=true;status.textContent='生成中…';
   try{
    if(!cached){
-    const {canvas:atlas,pivots,bounds}=bake(flat,bones,quad);
+    const {canvas:atlas,pivots,bounds,sample}=bake(flat,bones,quad);
     const blob=await new Promise(resolve=>atlas.toBlob(resolve,'image/webp',.9));
     atlas.width=atlas.height=0;
     if(!blob)throw Error('無法輸出圖像');
+    await verifyDrawing(blob,atlas,sample);
     const media=await uploadEncodedMedia(network,blob);
     cached={media,pivots,bounds};
    }

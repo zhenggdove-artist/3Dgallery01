@@ -467,7 +467,7 @@ test('atlas load retries only once and stow cancels late callbacks',async()=>{
  const {createPaperModel}=await import('../src/paper-model.js');
  const {body}=setup([]),images=[];
  const previous=globalThis.Image;
- globalThis.Image=class {constructor(){images.push(this);}};
+ globalThis.Image=class {constructor(){this.naturalWidth=1024;this.naturalHeight=512;images.push(this);}};
  try{
   const summon=()=>createPaperModel({...body.paper,media:body.media.id},9);
   const first=summon();images[0].onerror();assert.match(images[0].src,/recall=1/);
