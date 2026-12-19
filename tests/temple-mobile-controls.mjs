@@ -254,11 +254,12 @@ try {
  await page.screenshot({path:output+'/mobile-a-near-writing-tree.png'});
  // The editor is lazy-loaded. Exercise it independently of administrator
  // credentials; server permission and actual attacks are covered in node tests.
- await page.evaluate(async()=>{
+ const openDrawing=()=>page.evaluate(async()=>{
   const {openPaperEditor}=await import('/src/paper-editor.js');
   openPaperEditor({ui:{world:{},closePanel(){}},network:{base:location.origin,token:'fixture'},
    sendAction:async(action,data)=>{window.paperDrawn={action,data};return {monsterId:'fixture'};}});
  });
+ await openDrawing();
  let uploads=0;
  await page.route('**/api/media',async route=>{
   const bytes=route.request().postDataBuffer();uploads++;
@@ -286,6 +287,11 @@ try {
  await paper.locator('[data-tab="3"]').tap();
  await paper.locator('[data-color]').evaluate(el=>{el.value='#41bc5c';el.dispatchEvent(new Event('input'));});
  assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
+ await paper.locator('[data-close]').tap();
+ await paper.waitFor({state:'detached'});
+ await openDrawing();
+ assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
+ assert.equal(uploads,0);
  await paper.locator('[data-tab="4"]').tap();
  await paper.locator('[data-lock]').uncheck();
  await drawLine([[184,128],[210,128]]);

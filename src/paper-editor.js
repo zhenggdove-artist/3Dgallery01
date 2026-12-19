@@ -43,6 +43,8 @@ export function bake(ctx,bones,quad){
   pivots:bones.flatMap(b=>b.slice(0,2)).map(hex).join('')};
 }
 
+// One temporary drawing per mode, scoped to the current player and page.
+const drafts=new Map();
 export function openPaperEditor({network,sendAction,ui,redeem=false}){
  if(document.getElementById('paper-editor'))return;
  const dlg=document.createElement('dialog');dlg.id='paper-editor';dlg.className='wanted-window';
@@ -82,21 +84,43 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer></div>`;
  document.body.append(dlg);
  const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),view=canvas.getContext('2d'),layers=[layer(),layer()],flat=layer();
- const mask=layer(),base=layer();
+ let mask=layer(),base=layer();
  const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
  const history=[],redo=[],chosen=new Set(['swipe','stomp']),items=$('[data-items]');
  let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,page=0,cached=null,busy=false,sx=1,sy=1;
- const point=e=>{
-  const r=canvas.getBoundingClientRect(),clip=v=>Math.min(255,Math.max(0,Math.round(v)));
+ const slot=redeem?'scroll':'gm',owner=ui.self?.key??ui.world?.profile?.key;
+ const draft=drafts.get(slot);
+ let submitted=false,dirty=false;
+ if(draft&&owner===draft.owner){
+  [mask,base,...layers].forEach((ctx,i)=>ctx.putImageData(draft.images[i],0,0));
+  Object.assign(pens,draft.pens);
+  ({quad,bones,tab,sx,sy}=draft);
+  $('[data-type]').selectedIndex=Number(quad);
+  chosen.clear();for(const key of draft.skills)chosen.add(key);
+  for(const [id,value] of Object.entries(draft.controls)){
+   const el=$('[data-'+id+']');if(el)el[el.type==='checkbox'?'checked':'value']=value;
+  }
+  dirty=true;
+ }
+ drafts.delete(slot);
+ const point=(e,r=canvas.getBoundingClientRect())=>{
+  const clip=v=>Math.min(255,Math.max(0,Math.round(v)));
   return [clip((e.clientX-r.left)*256/r.width),clip((e.clientY-r.top)*256/r.height)];
  };
  const handles=[[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]];
- function render(){
+ function render(region){
+  if(region){
+   flat.save();flat.beginPath();flat.rect(...region);flat.clip();
+  }
   flat.clearRect(0,0,256,256);flat.drawImage(mask.canvas,0,0);
   flat.globalCompositeOperation='source-in';flat.fillStyle=pens[3][0];flat.fillRect(0,0,256,256);
   flat.globalCompositeOperation='source-over';flat.drawImage(layers[0].canvas,0,0);
   flat.globalCompositeOperation='source-atop';flat.drawImage(base.canvas,0,0);flat.drawImage(layers[1].canvas,0,0);
   flat.globalCompositeOperation='source-over';flat.drawImage(layers[0].canvas,0,0);
+  if(region){
+   flat.restore();
+   view.clearRect(...region);view.drawImage(flat.canvas,...region,...region);return;
+  }
   view.clearRect(0,0,256,256);
   if(tab===4){
    const w=56*sx,h=56*sy;
@@ -128,15 +152,30 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    tab===1?'紋理只顯示在輪廓內。':'一筆描出外框，放開自動封閉填色。可分別畫出四肢、下顎與尾巴。';
   render();
  }
- const snapshot=c=>c.getImageData(0,0,256,256);
+ // Copy on-device, never synchronously read pixels while drawing.
+ function snapshot(c,reuse){
+  const copy=reuse||layer();
+  copy.globalCompositeOperation='copy';copy.drawImage(c.canvas,0,0);
+  copy.globalCompositeOperation='source-over';return copy;
+ }
+ function release(h){
+  for(const ctx of [h?.data,h?.mask])if(ctx?.canvas)ctx.canvas.width=ctx.canvas.height=0;
+ }
+ function clear(stack){for(const h of stack)release(h);stack.length=0;}
  const paintLayer=()=>tab===3?base:layers[tab];
  function buttons(){
   $('[data-undo]').disabled=!history.length;
   $('[data-redo]').disabled=!redo.length;
  }
  function save(h){
-  redo.length=0;
-  history.push(h);if(history.length>12)history.shift();
+  dirty=true;clear(redo);
+  const old=history.length===12?history.shift():null;
+  if(h.stroke){
+   h.data=snapshot(paintLayer(),old?.data?.canvas?old.data:null);
+   if(tab===0)h.mask=snapshot(mask,old?.mask);
+   if(old?.mask&&!h.mask)release({mask:old.mask});
+  }else release(old);
+  history.push(h);
   buttons();
  }
  // Swap the affected layer only. Both stacks share the same twelve slots.
@@ -147,9 +186,9 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   else if(tab===2)[bones,h.data]=[h.data,bones];
   else if(tab===4)[sx,sy,h.sx,h.sy]=[h.sx,h.sy,sx,sy];
   else{
-   const c=paintLayer(),old=snapshot(c);
-   c.putImageData(h.data,0,0);h.data=old;
-   if(h.mask){const prev=snapshot(mask);mask.putImageData(h.mask,0,0);h.mask=prev;}
+   if(tab===3)[base,h.data]=[h.data,base];
+   else [layers[tab],h.data]=[h.data,layers[tab]];
+   if(h.mask)[mask,h.mask]=[h.mask,mask];
   }
   to.push(h);buttons();
  }
@@ -178,6 +217,28 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  }
  function stroke(e){
   if(!drag||drag.id!==e.pointerId)return;
+  if(pens[tab]){
+   const samples=e.getCoalescedEvents?.(),r=canvas.getBoundingClientRect();
+   let left=drag.x,right=left,top=drag.y,bottom=top,changed=false;
+   const n=samples?.length||0;
+   for(let i=0;i<=n;i++){
+    const [x,y]=point(i<n?samples[i]:e,r);
+    if(x===drag.x&&y===drag.y&&drag.drawn)continue;
+    changed=drag.drawn=true;cached=null;
+    segment(paintLayer(),drag.x,drag.y,x,y,pens[tab][0]);
+    if(tab===0){
+     if(erase)segment(mask,drag.x,drag.y,x,y,'black');
+     else drag.path.lineTo(x,y);
+    }
+    left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+    drag.x=x;drag.y=y;
+   }
+   if(!changed)return;
+   const pad=Math.ceil(pens[tab][1]/2)+2;
+   left=Math.max(0,left-pad);top=Math.max(0,top-pad);
+   render([left,top,Math.min(256,right+pad)-left,Math.min(256,bottom+pad)-top]);
+   return;
+  }
   const [x,y]=point(e);
   if(tab===4){
    let a=drag.i?1+(x-drag.x)*drag.i/(56*drag.sx):1;
@@ -188,15 +249,6 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    }
    sx=Math.min(2,Math.max(.4,drag.sx*a));sy=Math.min(2,Math.max(.4,drag.sy*b));
   }else if(tab===2){cached=null;bones[drag.i][drag.j]=x;bones[drag.i][drag.j+1]=y;}
-  else{
-   cached=null;
-   segment(paintLayer(),drag.x,drag.y,x,y,pens[tab][0]);
-   if(tab===0){
-    if(erase)segment(mask,drag.x,drag.y,x,y,'black');
-    else drag.path.lineTo(x,y);
-   }
-   drag.x=x;drag.y=y;
-  }
   render();
  }
  canvas.onpointerdown=e=>{
@@ -216,7 +268,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    }});
    if(best===20)return;
    save({tab,data:structuredClone(bones)});
-  }else save({tab,data:snapshot(paintLayer()),mask:tab===0?snapshot(mask):null});
+  }else save({tab,stroke:true});
   drag={id:e.pointerId,x,y,i,j,sx,sy};
   if(tab===0&&!erase){drag.path=new Path2D();drag.path.moveTo(x,y);}
   canvas.setPointerCapture(e.pointerId);stroke(e);
@@ -228,10 +280,10 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    stroke(e);
    if(drag.path){
     drag.path.closePath();mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(drag.path);
-    layers[0].stroke(drag.path);render();
+    layers[0].stroke(drag.path);
    }
   }
-  drag=null;
+  drag=null;render();
  };
  dlg.onclick=e=>{
   if(busy||drag)return;
@@ -244,7 +296,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   picking=false;
   tools();
  };
- $('[data-type]').onchange=e=>{if(drag)return;quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);history.length=redo.length=0;buttons();cached=null;tools();};
+ $('[data-type]').onchange=e=>{if(drag)return;quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);clear(history);clear(redo);buttons();cached=null;tools();};
  for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput=()=>el.nextElementSibling.textContent=el.value+(el.hasAttribute('data-pace')?'%':'');
  const check=(key,text)=>`<label><input type=checkbox data-skill="${key}" ${chosen.has(key)?'checked':''}>${text}</label>`;
  $('[data-art]').innerHTML=[['swipe','揮拳／咬擊'],['stomp','跳躍震地'],['beam','光束'],['freeze','冰凍'],['venom','毒液']].map(a=>check(...a)).join('');
@@ -263,7 +315,16 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  $('[data-close]').onclick=()=>dlg.close();
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
- dlg.onclose=()=>{releaseInventoryPreviews(items);stopWantedFrame(dlg);history.length=redo.length=0;
+ dlg.onclose=()=>{
+  releaseInventoryPreviews(items);stopWantedFrame(dlg);clear(history);clear(redo);
+  if(!submitted&&dirty){
+   const controls={};
+   for(const id of ['level','lock','guard','path','pace','drive']){
+    const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
+   }
+   drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
+    pens,quad,bones,tab,sx,sy,skills:[...chosen],controls});
+  }
   for(const c of [view,flat,mask,base,...layers])c.canvas.width=c.canvas.height=0;
   dlg.remove();};
  $('[data-save]').onclick=async()=>{
@@ -284,10 +345,16 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{...(redeem&&$('[data-guard]').checked?{guard:true}:{}),quad,pivots,bounds,sx,sy,
     path:$('[data-path]').value,pace:+$('[data-pace]').value/100,drive:+$('[data-drive]').value,skills:[...chosen],level},media},{throwOnError:true});
    if(!result)throw Error('請重新連線');
-   dlg.close();ui.closePanel();
+   submitted=true;dlg.close();ui.closePanel();
   }catch(error){status.textContent=error.message;}
   finally{busy=false;dlg.inert=false;}
  };
+ if(redeem){
+  const guard=$('[data-guard]');
+  guard.onchange=()=>{$('[data-save]').textContent=guard.checked?'放入背包 → 補品 · 消耗 1 卷':'在目前位置生成 · 消耗 1 卷';};
+  guard.onchange();
+ }
+ for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput();
  dlg.showModal();tools();
  mountWantedFrame(dlg,{...ui.world?.wantedSettings?.zalgo,color:'#142fb8'});
 }
