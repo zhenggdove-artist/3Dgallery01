@@ -509,3 +509,18 @@ test('summoning while airborne does not keep the player jump height',()=>{
  assert.equal(w.monsters.at(-1).position[1],0);
  assert.equal(player.position[1],8);
 });
+
+test('failed 2D name allocation does not repeat every frame or leave an empty label',async()=>{
+ const {createPaperModel}=await import('../src/paper-model.js');
+ const {Texture,Group,Mesh}=await import('three');
+ const {body}=setup([]),root=createPaperModel({...body.paper,media:body.media.id},9,()=>new Texture());
+ const bar=new Group();bar.add(new Mesh());
+ let attempts=0;
+ const prior=globalThis.document;
+ globalThis.document={createElement(){attempts++;return {getContext:()=>null};}};
+ try{
+  for(let i=0;i<3600;i++)root.paperName(bar,'Ink');
+  assert.equal(attempts,1);assert.equal(bar.children.length,1);
+  root.releasePaper();
+ }finally{if(prior)globalThis.document=prior;else delete globalThis.document;}
+});

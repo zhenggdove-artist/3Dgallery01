@@ -269,7 +269,12 @@ export class TempleUI extends EventTarget{
     jump.onclick=e=>{if(e.detail===0)this.emit('jump');e.stopPropagation();};
     addEventListener('keydown',event=>{if(!this.photoMode&&this.self&&!this.panelName&&event.code==='KeyQ'&&!event.repeat&&!/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName)){event.preventDefault();this.emit('attack-start');}});
     addEventListener('keyup',event=>{if(event.code==='KeyQ')this.emit('attack-release');});
-    addEventListener('gm-mobile-preview-change',()=>{this.syncGmInteraction();this.shopGift=null;if(this.panelName&&!this.controlLayout?.editor)this.closePanel();});$('photo-button').onclick=()=>this.emit('photo-request');$('graphics-button').onclick=()=>this.openPanel('graphics');$('gallery-guide').onclick=()=>this.openPanel('gallery-guide');$('wing-gift-button').onclick=()=>this.openPanel('wing-personal-painter');$('panel-close').onclick=()=>this.closePanel();document.getElementById('dock').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.panel)this.openPanel(button.dataset.panel);else if(button.id==='wing-gift-button')this.openPanel('wing-personal-painter');else if(button.dataset.action)this.emit(button.dataset.action);});
+    addEventListener('gm-mobile-preview-change',()=>{this.syncGmInteraction();this.shopGift=null;if(this.panelName&&!this.controlLayout?.editor)this.closePanel();});$('photo-button').onclick=()=>this.emit('photo-request');$('graphics-button').onclick=()=>this.openPanel('graphics');$('gallery-guide').onclick=()=>this.openPanel('gallery-guide');$('wing-gift-button').onclick=()=>this.openPanel('wing-personal-painter');
+    $('monster-gift-button').onclick=()=>{
+     if(this.photoMode||this.operationPrompts?.editor||this.controlLayout?.editor||this.self?.gmSpectatorPreview)return;
+     if(this.world?.profile?.monsterScrolls>0)this.emit('use-monster-scroll');
+    };
+    $('panel-close').onclick=()=>this.closePanel();document.getElementById('dock').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.panel)this.openPanel(button.dataset.panel);else if(button.id==='wing-gift-button')this.openPanel('wing-personal-painter');else if(button.dataset.action)this.emit(button.dataset.action);});
     $('build-confirm').onclick=()=>this.emit('build-confirm');$('build-rotate').onclick=()=>this.emit('build-rotate');$('build-cancel').onclick=()=>this.emit('build-cancel');
     this.content.addEventListener('click',event=>this.panelClick(event));this.content.addEventListener('submit',event=>this.panelSubmit(event));
     // Native color inputs dispatch 'input' continuously while the picker
@@ -511,7 +516,9 @@ export class TempleUI extends EventTarget{
 }const fighters=this.players.filter(p=>p.role==='fighter').length,spectators=this.players.length-fighters;setHudText('online',`${fighters} · ${spectators}/100`);this.renderRoster();this.renderQuickBar(profile);
     const gift=$('wing-gift-button');
     if(gift){const hidden=!(Number(profile?.wingDesignCredits)||0);if(gift.hidden!==hidden)gift.hidden=hidden;}
-     this.showCanvasGrant(profile);updateArtistGift(this,profile);
+    const monsterGift=$('monster-gift-button'),hideMonster=!(profile?.monsterScrolls>0);
+    if(monsterGift&&monsterGift.hidden!==hideMonster)monsterGift.hidden=hideMonster;
+    this.showCanvasGrant(profile);updateArtistGift(this,profile);
     const monster=this.world?.monster,visible=false;const monsterHud=$('monster-hud');if(monsterHud.hidden===visible)monsterHud.hidden=!visible;if(visible){$('monster-name').textContent=`${String(monster.variant).toUpperCase()} · GENERATION ${monster.generation}`;$('monster-hp').max=monster.maxHp;$('monster-hp').value=monster.hp;}}
   showCanvasGrant(profile){
    const grant=profile?.lastWingCanvasGrant;if(!grant?.id||!profile?.key||!this.self||document.getElementById('hud').hidden)return;

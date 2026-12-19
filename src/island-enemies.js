@@ -21,8 +21,15 @@ export function showAnger(root,state,now){
  }
  if(!mark){
   if(!angerMaterial){
+   if(root.userData.failedAngerHit===state.lastHitAt)return;
    const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
-   const c=canvas.getContext('2d');c.translate(32,32);c.lineJoin='round';
+   const c=canvas.getContext('2d');
+   if(!c||c.isContextLost?.()){
+    canvas.width=canvas.height=0;root.userData.failedAngerHit=state.lastHitAt;
+    globalThis.templeIphoneDiag?.rare('anger-canvas-unavailable');
+    return;
+   }
+   c.translate(32,32);c.lineJoin='round';
    for(let i=0;i<4;i++){
     c.beginPath();c.moveTo(4,-27);c.quadraticCurveTo(5,-5,27,-4);
     c.lineTo(27,-11);c.quadraticCurveTo(11,-11,11,-27);c.closePath();

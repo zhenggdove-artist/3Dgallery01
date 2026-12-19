@@ -145,16 +145,22 @@ export function createPaperModel(paper,height,load=loadAtlas){
   positions.needsUpdate=true;
  };
  // Draw once per name change. The existing health bar handles camera alignment.
- let label;
+ let label,attemptedName;
  root.paperName=(bar,name)=>{
   if(texture.userData.missing)name+=' · 圖檔讀取失敗';
-  if(!bar||!name||label?.name===name)return;
+  if(!bar||!name||attemptedName===name)return;
+  attemptedName=name;
+  const c=document.createElement('canvas');c.width=256;c.height=40;
+  const ctx=c.getContext('2d');
+  if(!ctx||ctx.isContextLost?.()){
+   c.width=c.height=0;
+   globalThis.templeIphoneDiag?.rare('guard-name-canvas-unavailable');
+   return;
+  }
   if(!label){
    label=new T.Mesh(bar.children[0].geometry,new T.MeshBasicMaterial({transparent:true,depthWrite:false,toneMapped:false}));
    label.position.y=.38;label.scale.set(3.84,.6,1);bar.add(label);
   }
-  const c=document.createElement('canvas');c.width=256;c.height=40;
-  const ctx=c.getContext('2d');if(!ctx)return;
   label.name=name;
   ctx.clearRect(0,0,c.width,c.height);ctx.font='bold 28px system-ui';
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.lineWidth=5;
