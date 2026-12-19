@@ -62,7 +62,7 @@ export function bindStarterWeaponWindow({world,choose,lock}){
 }
 
 // This welcome note never intercepts a click intended for an existing control.
-// Clicking a gift as the first gesture both dismisses the note and checks off that gift.
+// Clicking either gift closes both pointers and records the chosen gift.
 export function bindEntryDrawingGuide({profile,active,send}){
  const note=document.createElement('aside');
  note.id='entry-drawing-guide';note.hidden=true;note.tabIndex=-1;
@@ -83,8 +83,9 @@ export function bindEntryDrawingGuide({profile,active,send}){
    note.hidden=!visible;
    if(visible)note.focus({preventScroll:true});
   }
-  for(const [kind,button] of Object.entries(gifts))
-   button?.classList.toggle('entry-drawing-gift-arrow',enabled&&!visible&&!button.hidden&&!done(kind,state));
+  const showArrows=enabled&&!visible&&!done('wing',state)&&!done('monster',state);
+  for(const button of Object.values(gifts))
+   button?.classList.toggle('entry-drawing-gift-arrow',showArrows&&!button.hidden);
  }
  function ack(kind){
   const state=profile()?.entryDrawingGuide;

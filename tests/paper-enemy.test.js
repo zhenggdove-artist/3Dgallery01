@@ -75,7 +75,7 @@ test('paper reuses one texture and releases once after last mesh',async()=>{
 });
 test('only a GM grants scrolls, failures keep the scroll, successful spawn consumes it once',()=>{
  const {w,gm,player,body,now}=setup(['swipe']);
- const send=(actor,action,data)=>applyAction(w,actor,{...data,action},{actors:[gm,player],now});
+ const send=(actor,action,data)=>applyAction(w,actor,{...data,action},{actors:[gm,player],now,rng:()=>.5});
  const redeem=()=>send(player,'redeem-monster-scroll',body);
  assert.ok(redeem().error);
  assert.ok(send(player,'gm-monster-scroll',{targetKey:player.key}).error);
@@ -85,7 +85,7 @@ test('only a GM grants scrolls, failures keep the scroll, successful spawn consu
  Object.assign(body.paper,{sx:.8,sy:1.6,pace:1.2,path:'weave',drive:72});
  assert.ok(redeem().monsterId);
  assert.ok(redeem().error);assert.equal(w.profiles[player.key].monsterScrolls,0);
- const m=w.monsters.at(-1);assert.equal(m.paper.sx,.8);assert.equal(m.paperBrain.drive,72);
+ const m=w.monsters.at(-1);assert.equal(m.paper.sx,.8);assert.equal(m.paperBrain.drive,50);
 });
 
 function guardScene(skill){
@@ -705,4 +705,23 @@ test('GM return checks original atlas creator and moves the same legacy drawing 
  assert.deepEqual(packed.paperBrain.skills,original.paperBrain.skills);
  assert.equal(worldView(w,player.key,now+10).profile.guards[0].equipped,false);
  assert.ok(applyAction(w,gm,input,context).error);assert.equal(w.profiles[player.key].guardStorage.length,1);
+});
+
+test('drawn monsters roll pace and aggression once and ignore legacy client settings',()=>{
+ const {w,gm,player,body,now}=setup([]);
+ w.profiles[player.key].monsterScrolls=3;
+ const draw=(rng,pace,drive)=>applyAction(w,player,{...body,action:'redeem-monster-scroll',paper:{...body.paper,path:'weave',pace,drive}},{now,rng});
+ const first=draw(()=>.1,1.5,100),second=draw(()=>.9,.5,0),
+       same=draw(()=>.1,-1,900);
+ for(const result of [first,second,same])assert.ok(result.monsterId,result.error);
+ const lookup=id=>w.monsters.find(m=>m.id===id);
+ const a=lookup(first.monsterId),b=lookup(second.monsterId),c=lookup(same.monsterId);
+ assert.equal(a.paperBrain.drive,10);assert.equal(b.paperBrain.drive,90);
+ assert.ok(a.paperBrain.pace<b.paperBrain.pace);assert.equal(a.paperBrain.path,'weave');
+ assert.equal(a.paperBrain.pace,c.paperBrain.pace);assert.equal(a.paperBrain.drive,c.paperBrain.drive);
+ const stats=[a.paperBrain.pace,a.paperBrain.drive,a.paperBrain.path];
+ assert.ok(applyAction(w,player,{action:'guard-stow',guardId:a.id},{now:now+1}).guardId);
+ assert.ok(applyAction(w,player,{action:'guard-equip',guardId:a.id},{now:now+2}).guardId);
+ const restored=lookup(a.id);assert.deepEqual([restored.paperBrain.pace,restored.paperBrain.drive,restored.paperBrain.path],stats);
+ assert.equal(w.profiles[player.key].monsterScrolls,0);
 });

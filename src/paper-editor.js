@@ -87,8 +87,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  <fieldset><legend>Art Master 行為</legend>
  ${redeem?'<label><input type="checkbox" data-wild>製造野生怪物（在地圖巡邏並重生，不進背包）</label>':''}
  <label>路線 <select data-path><option value="direct">直追</option><option value="flank">側翼包抄</option><option value="weave">蛇行</option></select></label>
- <label>移速 <input data-pace type=range min=50 max=150 value=100><span>100%</span></label>
- <label>積極度 <input data-drive type=range min=0 max=100 value=50><span>50</span></label>
+ <small>等級、移動速度與積極度由系統隨機決定。</small>
  </fieldset>
  <p data-skills>野生怪物 · 隨機 5 種武器技能 · 不會升級</p>
  <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer></div>`;
@@ -317,7 +316,6 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   tools();
  };
  $('[data-type]').onchange=e=>{if(drag)return;quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);clear(history);clear(redo);buttons();cached=null;tools();};
- for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput=()=>el.nextElementSibling.textContent=el.value+(el.hasAttribute('data-pace')?'%':'');
  dlg.oninput=()=>{dirty=true;};
  $('[data-close]').onclick=()=>dlg.close();
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
@@ -326,7 +324,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   stopWantedFrame(dlg);clear(history);clear(redo);
   if(!submitted&&dirty){
    const controls={};
-   for(const id of ['name','lock','no-line','path','pace','drive']){
+   for(const id of ['name','lock','no-line','path']){
     const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
    }
    drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
@@ -351,7 +349,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    }
    const {media,pivots,bounds}=cached;
    const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:!redeem||$('[data-wild]').checked,quad,pivots,bounds,sx,sy,
-    path:$('[data-path]').value,pace:+$('[data-pace]').value/100,drive:+$('[data-drive]').value},media},{throwOnError:true});
+    path:$('[data-path]').value},media},{throwOnError:true});
    if(!result)throw Error('請重新連線');
    submitted=true;dlg.close();ui.closePanel();
    if(result.guardSummoned){
@@ -367,7 +365,6 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?'野生怪物 · 隨機 5 種武器技能 · 不會升級':'守護怪物 · 隨機 1 種武器技能';$('[data-save]').textContent=wild.checked?'登記並生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
   wild.onchange();
  }
- for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput();
  dlg.showModal();tools();
  mountWantedFrame(dlg,{...ui.world?.wantedSettings?.zalgo,color:'#142fb8'});
 }

@@ -504,14 +504,17 @@ function readPaper(world,body,rng){
     !/^image\/(webp|png)$/.test(body.media?.type)||!/^[-0-9a-f]{36}$/.test(body.media?.id)||
     typeof d.pivots!=='string'||!(/^[0-9a-f]{32}$/).test(d.pivots)||
     typeof d.bounds!=='string'||!(/^[0-9a-f]{64}$/).test(d.bounds))return null;
- const {sx=1,sy=1,pace=1,drive=50,path='direct'}=d;
+ const {sx=1,sy=1,path='direct'}=d;
  if(![sx,sy].every(v=>Number.isFinite(v)&&v>=.4&&v<=2)||
-   !Number.isFinite(pace)||pace<.5||pace>1.5||!Number.isInteger(drive)||drive<0||drive>100||
    !['direct','flank','weave'].includes(path))return null;
  const level=1+Math.min(19,Math.floor(rng()*20));
  const count=body.action==='redeem-monster-scroll'&&d.wild!==true?1:5;
  const skills=rollPaperWeapons(world,count,rng);
  if(skills.length<count)return null;
+ // Roll both traits once; the saved brain is reused by storage and wild respawns.
+ // Older clients may still send pace/drive; those fields never affect the result.
+ const pace=(50+Math.min(100,Math.floor(rng()*101)))/100;
+ const drive=Math.min(100,Math.floor(rng()*101));
  return {paper:{media:body.media.id,quad:d.quad,pivots:d.pivots,bounds:d.bounds,sx,sy},
   paperBrain:{skills,cursor:0,pace:+(pace*levelAttributeScale(level)).toFixed(4),drive,path},name,level};
 }
