@@ -910,7 +910,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
         <button type="button" data-gm-action="refresh" data-gm-presence-refresh>${this.gmPresenceLoading?'讀取中…':'重新整理紀錄'}</button>
       </div>
 
-      <details class="gm-player-controls" data-gm-wild-controls>
+      <details class="gm-wild-controls" data-gm-wild-controls>
        <summary>手繪野生怪物 · 重生管理</summary>
        <p>每隻怪物可獨立設定重生秒數。取消勾選並儲存後，下次不再生成。</p>
        <div class="gm-presence-list" data-gm-wild-list></div>
