@@ -85,12 +85,12 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
  <canvas data-sheet width=256 height=256></canvas><p data-help></p>
  <fieldset><legend>Art Master 行為</legend>
- ${redeem?'<label><input type="checkbox" data-wild>製造野生怪物（攻擊所有人，不進背包）</label>':''}
+ ${redeem?'<label><input type="checkbox" data-wild>製造野生怪物（在地圖巡邏並重生，不進背包）</label>':''}
  <label>路線 <select data-path><option value="direct">直追</option><option value="flank">側翼包抄</option><option value="weave">蛇行</option></select></label>
  <label>移速 <input data-pace type=range min=50 max=150 value=100><span>100%</span></label>
  <label>積極度 <input data-drive type=range min=0 max=100 value=50><span>50</span></label>
  </fieldset>
- <p data-skills>野生怪物 · 隨機 5 種武器技能</p>
+ <p data-skills>野生怪物 · 隨機 5 種武器技能 · 不會升級</p>
  <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer></div>`;
  document.body.append(dlg);
  const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),view=canvas.getContext('2d'),layers=[layer(),layer()],flat=layer();
@@ -364,7 +364,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  if(redeem){
   const wild=$('[data-wild]');
   wild.checked=false;
-  wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?'野生怪物 · 隨機 5 種武器技能':'守護怪物 · 隨機 1 種武器技能';$('[data-save]').textContent=wild.checked?'生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
+  wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?'野生怪物 · 隨機 5 種武器技能 · 不會升級':'守護怪物 · 隨機 1 種武器技能';$('[data-save]').textContent=wild.checked?'登記並生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
   wild.onchange();
  }
  for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput();

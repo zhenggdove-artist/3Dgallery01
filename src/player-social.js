@@ -12,7 +12,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  panel.innerHTML='<header><strong>SOCIAL</strong><button type="button" data-min aria-label="Minimize">−</button><button type="button" data-close aria-label="Close">×</button></header><div class="player-social-body"><div class="player-social-content"></div><small class="player-social-status" role="status"></small></div><button type="button" class="player-social-resize" aria-label="Resize">↘</button>';
  const invite=document.createElement('aside');invite.className='player-team-invite';invite.hidden=true;invite.setAttribute('role','dialog');invite.setAttribute('aria-label','Team invitation');
  invite.innerHTML='<header><span>TEAM INVITE</span><button type="button" data-reject aria-label="Reject invitation">×</button></header><p></p><footer><button type="button" data-accept>Accept</button><button type="button" data-reject>Decline</button></footer>';
- const monsterInfo=document.createElement('aside');monsterInfo.hidden=true;monsterInfo.setAttribute('aria-label','怪物經驗值');
+ const monsterInfo=document.createElement('aside');monsterInfo.hidden=true;monsterInfo.setAttribute('aria-label','怪物資訊');
  monsterInfo.style.cssText='position:fixed;left:50%;bottom:max(90px,calc(env(safe-area-inset-bottom) + 72px));transform:translateX(-50%);width:min(255px,80vw);padding:6px 10px;color:#fff;background:#10121de8;border:1px solid #68708d;box-sizing:border-box;z-index:90;pointer-events:none';
  const monsterTitle=document.createElement('strong'),monsterProgress=document.createElement('div');
  monsterInfo.append(monsterTitle,monsterProgress);
@@ -20,7 +20,8 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  function hideMonsterInfo(){monsterInfo.hidden=true;inspectedMonsterId=null;if(monsterInfoTimer!==null){clearTimeout(monsterInfoTimer);monsterInfoTimer=null;}}
  function renderMonsterInfo(m){
   const name=m.name||'未命名怪物';if(monsterTitle.textContent!==name)monsterTitle.textContent=name;
-  renderDrawnMonsterProgress(monsterProgress,m);
+  monsterProgress.hidden=m.wild===true;
+  if(!monsterProgress.hidden)renderDrawnMonsterProgress(monsterProgress,m);
  }
  function showMonsterInfo(m){
   inspectedMonsterId=m.id;monsterInfo.hidden=false;renderMonsterInfo(m);
