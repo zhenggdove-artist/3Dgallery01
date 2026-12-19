@@ -1,28 +1,69 @@
 import * as T from 'three';
-import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
+import {useStablePaintPixels,snapshotLabelTexture,packColdLabelPixels,unpackColdLabelPixels} from './paint-texture-source.js';
 import {registerRenderOwner,releaseWearable,acquireRootTexture,releaseRootTextures} from './shared-render-resources.js';
 
-// Keep a single native-size RGBA source for WebKit uploads and context restoration.
-function atlasPixels(image){
- if(!useStablePaintPixels())return image;
+// The CPU copy only needs to be expanded during a WebGL upload or restoration.
+function retainAtlas(map,pixels,width,height){
+ let data=new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);
+ let packed=packColdLabelPixels(data);
+ map.isDataTexture=true;map.flipY=false;
+ globalThis.templeIphoneDiag?.mark('guard-atlas-bytes',data.byteLength,packed?.byteLength??data.byteLength);
+ if(!packed)return {width,height,data};
+ map.onUpdate=()=>{data=null;};
+ return {width,height,
+  get data(){if(!data&&packed)data=unpackColdLabelPixels(packed,width*height*4);return data;},
+  set data(value){data=value;packed=null;map.onUpdate=null;}
+ };
+}
+// Only the lower convex edge of each moving part can touch the floor.
+// Extract once per shared atlas. All limb rotations stay below 90 degrees.
+export function contactEdges(bytes,flipped){
+ const edges=[];
+ for(let tile=0;tile<8;tile++){
+  const edge=[],ox=(tile%4)*256,oy=(tile>>2)*256;
+  for(let x=0;x<256;x++){
+   let y=255,at=4*((flipped?511-oy-y:oy+y)*1024+ox+x)+3;
+   while(y>=0&&bytes[at]<7){y--;at+=flipped?4096:-4096;}
+   if(y<0)continue;
+   let n=edge.length;
+   while(n>=4&&(edge[n-2]-edge[n-4])*(y-edge[n-1])>=(edge[n-1]-edge[n-3])*(x-edge[n-2]))n-=2;
+   edge.length=n;edge.push(x,y);
+  }
+  edges.push(new Uint8Array(edge));
+ }
+ return edges;
+}
+function atlasPixels(map,image){
+ if(image.naturalWidth!==1024||image.naturalHeight!==512)return image;
+ const apple=useStablePaintPixels();
  const canvas=document.createElement('canvas');
  canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
  try{
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   if(!ctx)return image;
+  if(apple)ctx.setTransform(1,0,0,-1,0,canvas.height);
   ctx.drawImage(image,0,0);
   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
-  if(!ctx.isContextLost?.())for(let i=3;i<pixels.data.length;i+=4)if(pixels.data[i])return pixels;
+  if(!ctx.isContextLost?.()){
+   canvas.width=canvas.height=0;
+   map.contactEdges=contactEdges(pixels.data,apple);
+   if(apple&&map.contactEdges.some(e=>e.length))return retainAtlas(map,pixels.data,pixels.width,pixels.height);
+  }
  }catch(error){console.warn('Using original atlas image',error.message);}
- finally{canvas.width=canvas.height=0;}
+ finally{if(canvas.width)canvas.width=canvas.height=0;}
  return image;
 }
 function loadAtlas(url){
  const map=new T.Texture(),image=new Image();
  image.crossOrigin='anonymous';
- const clear=()=>{image.onload=image.onerror=null;map.removeEventListener('dispose',clear);};
+ const clear=event=>{
+  image.onload=image.onerror=null;map.removeEventListener('dispose',clear);
+  if(event)image.removeAttribute?.('src');
+ };
  map.addEventListener('dispose',clear);
- image.onload=()=>{clear();map.image=atlasPixels(image);map.needsUpdate=true;};
+ image.onload=()=>{clear();map.image=atlasPixels(map,image);
+  if(map.image!==image)image.removeAttribute('src');
+  map.needsUpdate=true;};
  // A legacy thumbnail may be cached without CORS headers. Retry once on a fresh URL.
  image.onerror=()=>{
   image.onerror=()=>{clear();console.warn('Paper atlas unavailable',url);};
@@ -58,6 +99,9 @@ export function createPaperModel(paper,height,load=loadAtlas){
  pivot.add(mesh,mouth);root.add(pivot);
  Object.assign(root.userData,{paperMesh:mesh,pivot,bones:{Head:mouth},materials:[[material,material.color.clone()]]});
  const scale=height/256;
+ let base=0;
+ if(bounds)for(let j=3;j<count*4;j+=4)base=Math.max(base,bounds[j]);
+ if(!base)base=256;
  root.paperPose=(state,now,camera)=>{
   if(camera)pivot.rotation.y=Math.atan2(camera.position.x-root.position.x,camera.position.z-root.position.z)-root.rotation.y;
   const walk=state.moving?Math.sin(now*.009):0;
@@ -74,19 +118,27 @@ export function createPaperModel(paper,height,load=loadAtlas){
   if(warning)material.color.setRGB(1,.45+.25*Math.sin(now*.015),.26);
   else if(root.userData.warning)material.color.setRGB(1,1,1);
   root.userData.warning=warning;
-  const lift=40*jump+3*Math.abs(walk);
+  const lift=40*jump;
+  let bottom=-Infinity;
   mouth.position.set((joints[4]-128)*scale,(256-joints[5]+lift)*scale,0);
   for(let i=0;i<count;i++){
    const swing=i===3||i===6?1:-1;
    const a=i===2?.45*bite:i===7?.25*Math.sin(now*.006):
     i>=3?swing*(.25*walk+(i<5?.95*punch:.32*jump)):0;
    const c=Math.cos(a),s=Math.sin(a);
+   const edge=texture.contactEdges?.[i];
+   if(edge?.length){
+    const px=joints[2*i],py=joints[2*i+1],offset=py+(i===2?5*bite:0);
+    for(let j=0;j<edge.length;j+=2)
+     bottom=Math.max(bottom,offset+s*(edge[j]-px)+c*(edge[j+1]-py));
+   }
    for(let k=i*4;k<i*4+4;k++){
     const x=corners[k*2],y=corners[k*2+1];
     positions.setXYZ(k,(joints[i*2]-128+c*x-s*y)*scale,
      (256-joints[i*2+1]+lift-s*x-c*y-(i===2?5*bite:0))*scale,i*.004);
    }
   }
+  pivot.position.y=((bottom===-Infinity?base:bottom)-256)*scale*pivot.scale.y;
   positions.needsUpdate=true;
  };
  // Draw once per name change. The existing health bar handles camera alignment.

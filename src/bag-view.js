@@ -62,7 +62,7 @@ function guardSlot(guards){
 }
 function inspectGuard(ui,item,tab){
  const detail=ui.content.querySelector('#bag-detail');
- const status=item.price?'上架中 · '+item.price+' COINS':item.equipped?'雙擊收回':item.readyAt>Date.now()?'冷卻至 '+new Date(item.readyAt).toLocaleTimeString():'雙擊召喚';
+ const status=(item.price?'上架中 · '+item.price+' COINS · ':'')+(item.equipped?'雙擊收回':item.readyAt>Date.now()?'冷卻至 '+new Date(item.readyAt).toLocaleTimeString():'雙擊召喚');
  detail.innerHTML=`<strong>${esc(item.name)}</strong> · Lv ${item.level} · ${esc(status)}<div data-guard-stats></div><button type="button" data-guard-list>${item.price?'管理上架':'上架販售'}</button>`;
  showGuardStats(ui,detail.querySelector('[data-guard-stats]'),item);
  detail.querySelector('[data-guard-list]').onclick=()=>{
@@ -214,7 +214,7 @@ export function renderOriginalBag(ui,profile){
    const guardId=guard.dataset.guardItem,now=performance.now(),on=guard.getAttribute('aria-pressed')==='true';
    const item=ui.world.profile.guards?.find(g=>g.id===guardId);
    if(!item)return;
-   if(item.price||!(ui.guardTap?.id===guardId&&ui.guardTap.on===on&&now-ui.guardTap.time<500)){
+   if(!(ui.guardTap?.id===guardId&&ui.guardTap.on===on&&now-ui.guardTap.time<500)){
     ui.guardTap={id:guardId,time:now,on};inspectGuard(ui,item,tab);return;
    }
    ui.guardTap=null;
