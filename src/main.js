@@ -1206,6 +1206,11 @@ ui.addEventListener('wing-payment-checkout',async event=>{
 });
 ui.addEventListener('control-layout-save',async event=>{const {device,controls,complete}=event.detail;try{const result=await sendAction('gm-control-layout',{device,controls},{throwOnError:true});if(!result?.controlLayout)throw Error('伺服器未確認設定');complete(null,result.controlLayout);}catch(error){complete(error.message||'儲存失敗');}});
 ui.addEventListener('operation-prompt-save',async event=>{const {device,layout,complete}=event.detail;try{const result=await sendAction('gm-operation-prompt-layout',{device,layout},{throwOnError:true});if(!result?.artworkPromptPositions)throw Error('伺服器未確認設定');complete();}catch(error){complete(error.message||'儲存失敗');}});
+ui.addEventListener('guard-detail',({detail:{id,token,resolve,reject}})=>{
+ const query=new URLSearchParams({id});
+ if(token)query.set('offer',token);
+ network.request('/api/guard-detail?'+query,{timeoutMs:8000}).then(resolve,reject);
+});
 ui.addEventListener('guard-market-page',async({detail})=>{
  const ticket=ui.guardFetch=Symbol();
  try{

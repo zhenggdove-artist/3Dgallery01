@@ -13,9 +13,9 @@ import {terrainStyle,TERRAIN_DEFAULTS,TERRAIN_SLIDERS} from './shared/terrain-st
 import {equippedItem} from './shared/fusion-adapter.js';
 import {tuningFields,equipmentTuning,tunedEquipment,tuningDamageRatio,weaponManaQuote,weaponManaLabel,restorativeCooldown} from './shared/equipment-tuning.js';
 import {FloatingGmEditorPanel} from './gm-floating-panel.js';
-import {renderOriginalBag,monsterIcon,guardSymbol} from './bag-view.js';
+import {renderOriginalBag,monsterIcon} from './bag-view.js';
 import {isOfficialShopItem,isArtistListing,artistOwner} from './shared/artist-market.js';
-import {buyArtistItem,updateArtistGift} from './artist-market-ui.js';
+import {buyArtistItem,updateArtistGift,showGuardStats} from './artist-market-ui.js';
 import {patchShopContent} from './bag-dom.js';
 import {weaponRangeClass} from './reletter/odd-weapons.js';
 import {ART_ACCEPT} from './artwork-upload.js';
@@ -29,7 +29,7 @@ import {pvpShotDamage} from './shared/combat-balance.js';
 import {weaponQuality} from './shared/weapon-abilities.js';
 import {weaponPresentation} from './shared/weapon-presentation.js';
 import {explainEquipment} from './shared/weapon-info.js';
-import {previewMarkup,hydrateItemPreviews,releaseInventoryPreviews} from './item-preview.js';
+import {guardThumbnail,previewMarkup,hydrateItemPreviews,releaseInventoryPreviews} from './item-preview.js';
 import {drawingForm,attachDrawing,mediaMarkup} from './media-ui.js';
 import {SWALLOWTAIL_WINGS} from './reletter/wing-catalog.js';
 import {wingIcon} from './reletter/garden-art.js';
@@ -1021,7 +1021,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      if(artist&&selected.token){
       const price=selected.artistListing.price,affordable=Number(profile.admin?profile.artistMarketWallet:profile.wallet)>=price;
       const wait=selected.readyAt>Date.now()?' · 冷卻至 '+new Date(selected.readyAt).toLocaleTimeString():'';
-      return `<article class="guard-offer"><strong>${escape(selected.name)} · Lv ${selected.level}</strong><canvas data-guard-preview width="256" height="256"></canvas><small>${escape(selected.artistListing.seller)}${escape(wait)}</small><div class="shop-purchase"><button type="button" data-artist-buy="${escape(selected.id)}" data-guard-token="${escape(selected.token)}" data-artist-price="${price}" ${selected.own||!affordable||this.artistMarketPending?'disabled':''}>${selected.own?'YOUR WORK':!affordable?'NOT ENOUGH COINS':'BUY'} · ${price} COINS</button></div></article>`;
+      return `<article class="guard-offer"><strong>${escape(selected.name)} · Lv ${selected.level}</strong>${guardThumbnail(selected.media,256)}<div data-guard-stats></div><small>${escape(selected.artistListing.seller)}${escape(wait)}</small><div class="shop-purchase"><button type="button" data-artist-buy="${escape(selected.id)}" data-guard-token="${escape(selected.token)}" data-artist-price="${price}" ${selected.own||!affordable||this.artistMarketPending?'disabled':''}>${selected.own?'YOUR WORK':!affordable?'NOT ENOUGH COINS':'BUY'} · ${price} COINS</button></div></article>`;
      }
      const ownedIndices=ownedIndicesFor(selected),ownedCount=ownedIndices.length;
      const equippedUid=profile.equippedInstanceIds?.[selected.slot];
@@ -1071,23 +1071,11 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       const item=g.variants.find(v=>String(v.shopTier??v.id)===this.shopVariantChoice[g.key])||g.variants.find(v=>v.shopTier===3)||g.base;
       const label=shopOutfitCollection(item)||g.base.name;
       const color=RARITIES.find(v=>v.id===item.rarity)?.color||'#eadcf4';
-      return `<button type="button" class="bag-cell shop-cell ${g===chosen?'selected':''}" data-shop-select="${escape(g.key)}" data-rarity="${escape(item.rarity)}" style="--rarity:${color}" aria-pressed="${g===chosen}" title="${escape(label)}">${artist&&item.token?guardSymbol:previewMarkup(item,{defer:true})}<span class="shop-cell-name">${escape(label)}</span></button>`;
+      return `<button type="button" class="bag-cell shop-cell ${g===chosen?'selected':''}" data-shop-select="${escape(g.key)}" data-rarity="${escape(item.rarity)}" style="--rarity:${color}" aria-pressed="${g===chosen}" title="${escape(label)}">${artist&&item.token?guardThumbnail(item.media):previewMarkup(item,{defer:true})+('<span class="shop-cell-name">'+escape(label)+'</span>')}</button>`;
      }).join('')||'<p>There are no items in this category.</p>'}</div>
      <div class="shop-detail">${chosen?'<button type="button" class="shop-close-detail" data-close-shop-detail>BACK TO ITEMS</button>':''}${cards.join('')||'<p>Select an item to inspect its stats, quality and price.</p>'}</div></div>`;
     patchShopContent(this.content,shopMarkup);
-    if(artist&&chosen?.base.token){
-     const canvas=this.content.querySelector('[data-guard-preview]'),id=chosen.base.media;
-     if(canvas&&canvas.guardMedia!==id){
-      canvas.guardMedia=id;
-      const img=new Image();
-      img.onload=()=>{
-       if(!canvas.isConnected||canvas.guardMedia!==id)return;
-       const ctx=canvas.getContext('2d');ctx.clearRect(0,0,256,256);
-       for(let i=0;i<8;i++)ctx.drawImage(img,i%4*256,(i>>2)*256,256,256,0,0,256,256);
-      };
-      img.src=(globalThis.TEMPLE_CONFIG?.backendUrl||'')+'/api/media/'+encodeURIComponent(id);
-     }
-    }
+    if(artist&&chosen?.base.token)showGuardStats(this,this.content.querySelector('[data-guard-stats]'),chosen.base);
     const grid=this.content.querySelector('.shop-grid');if(grid.scrollTop!==scroll)grid.scrollTop=scroll;
     if(this.shopPurchasePending)this.setShopPurchasePending(true);
     void hydrateItemPreviews(this.content);

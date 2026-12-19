@@ -15,7 +15,7 @@ import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm}
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
 import {resetPlayerArtworks} from '../src/shared/art-bomb.js';
 import {DurableObject} from 'cloudflare:workers';
-import {applyAction,createInitialWorld,ensureProfile,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
+import {guardDetails,applyAction,createInitialWorld,ensureProfile,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
 import {playerStats} from '../src/shared/player-stats.js';
@@ -184,6 +184,10 @@ export class TempleRoom extends DurableObject{
       if(path.startsWith('/api/wanted/media/')&&request.method==='GET')return withCors(request,wantedMedia(this.sql,path.slice(18)),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='GET')return withCors(request,await getCollectThumbnail(this,path.slice(19)),this.env);
       const token=this.token(request,url),session=this.session(token);if(!session)return withCors(request,json({error:'Session expired'},401),this.env);
+      if(path==='/api/guard-detail'&&request.method==='GET'){
+       const detail=guardDetails(this.readWorld(),session.profile_key,url.searchParams.get('id'),url.searchParams.get('offer'));
+       return withCors(request,detail?json(detail):json({error:'找不到怪物'},404),this.env);
+      }
       if(path==='/api/guard-market'&&request.method==='GET')
        return withCors(request,json(guardMarketPage(this.readWorld(),session.profile_key,Number(url.searchParams.get('page')))),this.env);
       if(path==='/api/ruins'&&request.method==='GET')return withCors(request,readRuins(this.sql,url,this.readWorld().ruinCount||0),this.env);
