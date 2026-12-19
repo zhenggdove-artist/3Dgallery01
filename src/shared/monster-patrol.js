@@ -4,7 +4,7 @@ import {ARENA_RADIUS,insideArtSanctuary} from './arena.js';
 // short random headings, and pause to look around. No permanent orbit/running.
 // Persistent targets/pause timestamps keep every client on the same schedule.
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
-export function patrolMonster(mob,now,rng=Math.random,move=()=>{}){
+export function patrolMonster(mob,now,rng=Math.random,move=()=>{},validTarget=()=>true){
  if(!mob?.active||mob.skills?.length){if(mob)mob.patrolling=false;return false;}
  const dt=Math.max(0,Math.min(.5,(now-(mob.patrolUpdatedAt??now-500))/1000));
  mob.patrolUpdatedAt=now;mob.patrolling=true;
@@ -25,7 +25,7 @@ export function patrolMonster(mob,now,rng=Math.random,move=()=>{}){
    const length=4+clamp(rng(),0,1)*12;
    const r=Math.hypot(p[0]+Math.cos(theta)*length,p[2]+Math.sin(theta)*length);
    const target=[p[0]+Math.cos(theta)*length,0,p[2]+Math.sin(theta)*length];
-   if(r<ARENA_RADIUS-4&&r>57&&!insideArtSanctuary(target)){chosen=target;break;}
+   if(r<ARENA_RADIUS-4&&r>57&&!insideArtSanctuary(target)&&validTarget(target)){chosen=target;break;}
   }
   if(!chosen)return stop();
   mob.patrolTarget=chosen;mob.patrolPauseUntil=0;
