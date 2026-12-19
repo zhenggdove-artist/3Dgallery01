@@ -17,7 +17,7 @@ export function artistGiftView(profile){
  return gift?.coins>0?{id:gift.id,coins:gift.coins,buyers:gift.count}:null;
 }
 function setListing(wing,profile,price,now){
- wing.artistListing={price,seller:String(profile.wanted?.name||profile.name||'Artist').slice(0,100),updatedAt:Math.max(now,Number(wing.artistListing?.updatedAt||wing.updatedAt||wing.createdAt||0)+1)};
+ wing.artistListing={price,seller:String(profile.wanted?.name||profile.name||'Artist').slice(0,100),updatedAt:Math.max(now,Math.max(wing.artistListing?.updatedAt||0,wing.artistWithdrawnAt||0,wing.updatedAt||0,wing.createdAt||0)+1)};
 }
 export function migrateArtistMarket(world,now){
  if(world.artistMarketV1)return;
@@ -112,6 +112,12 @@ export function artistMarketAction(world,profile,body,now,guardRecord){
  const wing=(world.customWings||[]).find(w=>w.id===body.wingId);
  if(body.action==='artist-list'){
   if(!canListArtistWing(profile,wing))return {error:'Only your own hand-drawn wings can be listed'};
+  if(body.withdraw===true){
+   if(!isArtistListing(wing))return {error:'已下架'};
+   wing.artistWithdrawnAt=Math.max(now,(wing.artistListing.updatedAt||0)+1);
+   delete wing.artistListing;
+   return {artistListedWingId:wing.id,notice:'已下架'};
+  }
   if(!validArtistPrice(body.price))return {error:'Enter a whole-coin price from 1 to 100,000,000'};
   setListing(wing,profile,body.price,now);
   return {artistListedWingId:wing.id,notice:'Listed · '+wing.name+' · '+body.price+' coins'};

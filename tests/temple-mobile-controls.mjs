@@ -354,6 +354,7 @@ try {
  await inventory.locator('[data-category="artist-list"]').tap();
  await inventory.locator('[data-artist-list-select="ink"]').tap();
  assert.equal(await inventory.locator('#bag-detail input[name=price]').count(),1);
+ assert.equal(await inventory.locator('[data-artist-withdraw]').count(),1);
  assert.match(await inventory.locator('#bag-detail').innerText(),/Ink\s*· Lv 7/);
  // Render the uploaded drawing, then stow and recall it through Apple's pixel path.
  const summons=await page.evaluate(async media=>{

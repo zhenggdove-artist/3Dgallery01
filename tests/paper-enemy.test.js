@@ -477,3 +477,35 @@ test('atlas load retries only once and stow cancels late callbacks',async()=>{
   second.releasePaper();
  }finally{if(previous)globalThis.Image=previous;else delete globalThis.Image;}
 });
+
+test('rotated limbs touch ground at painted pixels, with asymmetric padding, mirrored atlas rows and scaling',async()=>{
+ const {contactEdges,createPaperModel}=await import('../src/paper-model.js');
+ const {Texture}=await import('three');
+ const atlas=new Uint8Array(1024*512*4),flipped=new Uint8Array(atlas.length);
+ const dots=[[20,170],[50,130],[100,181],[124,162],[190,158],[200,112]];
+ for(const [x,y] of dots){
+  atlas[4*((256+y)*1024+256+x)+3]=255;
+  flipped[4*((255-y)*1024+256+x)+3]=255;
+ }
+ const texture=new Texture();
+ texture.contactEdges=contactEdges(atlas,false);
+ assert.deepEqual(texture.contactEdges,contactEdges(flipped,true));
+ const {body}=setup([]);
+ const root=createPaperModel({...body.paper,media:body.media.id,sx:.6,sy:1.75},9,()=>texture);
+ const pivot=root.userData.pivot;
+ for(let t=0;t<2400;t+=17){
+  root.paperPose({moving:true},t);
+  const a=-.25*Math.sin(t*.009);
+  const bottom=Math.max(...dots.map(([x,y])=>128+Math.sin(a)*(x-128)+Math.cos(a)*(y-128)));
+  assert.ok(Math.abs(pivot.position.y+(256-bottom)*9/256*1.75)<1e-6);
+ }
+ root.releasePaper();
+});
+test('summoning while airborne does not keep the player jump height',()=>{
+ const {w,player,body,now}=setup([]);
+ w.profiles.visitor.monsterScrolls=1;
+ player.position=[0,8,0];
+ assert.ok(applyAction(w,player,{...body,action:'redeem-monster-scroll'},{now}).monsterId);
+ assert.equal(w.monsters.at(-1).position[1],0);
+ assert.equal(player.position[1],8);
+});

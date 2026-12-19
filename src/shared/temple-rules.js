@@ -1,7 +1,7 @@
 import {recordRuin} from './ruin-record.js';
 import {validControlLayout,CONTROL_DEVICES} from './control-layout.js';
 import {normalizeEntrySettings} from './entry-settings.js';
-import {BOOKSTORE_SEED,bookstoreSpec,validateGmHouse,gmHouseBlocked,houseBuildY,walkableHouse,seededHouse,stuffPlan,stuffHeight,validHouseSeed} from './arena.js';
+import {BOOKSTORE_SEED,bookstoreSpec,validateGmHouse,gmHouseBlocked,houseFloor,houseBuildY,walkableHouse,seededHouse,stuffPlan,stuffHeight,validHouseSeed} from './arena.js';
 import {isDelisted,reclaimDelisted,retireShopItem,relistShopItem,removeShopAsset} from './shop-retirement.js';
 import {validateDiscPaint} from './disc-paint.js';
 import {applySpacePaint,SPACE_PAINT_ACTIONS,canSpacePaint} from './space-paint.js';
@@ -20,7 +20,7 @@ import {publishArtBomb,resizeArtBomb,updateArtBombAppearance,resetPlayerArtworks
 import {addArtwork,artworkDefinitions,artworkPickupReach,validateAppearance,isArtwork22,labelStyleOnly,LABEL_STYLE_BATCH_FIELDS,ARTWORK_MAX_SCALE,ARTWORK_LAYOUT_BOUNDS} from './artwork-library.js';
 import {ECONOMY,ITEMS,SHOP_ITEMS,STARTER_LOADOUT,isStarterWeaponChoice,EQUIPPABLE_SLOTS,attackStats,itemById,shopWeaponVariant,inventoryCapacity,isRetiredHeadgear,shopPrice,shopPriceKey,shopPurchaseVariant,shopResalePrice,registerCustomWings,groundDropRoll,monsterDropRoll,isRestorativeDrop} from './catalog.js';
 import {ARENA_RADIUS,GROUND_DROP_POINTS,MONSTER_SPAWNS,PLATFORMS,PLAYER_SPAWNS,SAFE_ZONE,distance2d,insideArena,insideSafeZone} from './arena.js';
-import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityBlocked,cityWallPoint,roofPaintSurface,roofPaintPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
+import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityGroundHeight,cityBlocked,cityWallPoint,roofPaintSurface,roofPaintPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
 import layoutDefaults from '../../temple-artwork-layout.json' with {type:'json'};
 import {applyStatus,tickStatus,effectActive,applyElementalHit} from './combat-status.js';
 import {levelAttributeScale,playerStats,refreshStats,refreshMana,manaCapacity,ultimateManaCost,levelXpRequired} from './player-stats.js';
@@ -552,12 +552,19 @@ function packGuard(world,profile,m,now,defeated){
  if(world.prismLocks)delete world.prismLocks[caster];
  if(world.tidalLocks)delete world.tidalLocks[caster];
 }
+// A drawing can be summoned during a jump or walk off an elevated surface.
+function groundDrawing(world,m){
+ const [x,y,z]=m.position;
+ if(y&&!m.panBlastFlight&&!m.whipPull&&!m.vortexSpin)
+  m.position[1]=Math.max(spellGroundHeight(world,x,z,y),cityGroundHeight(x,z,y,world.cityDamage),houseFloor(world.structures,x,z,y));
+}
 function placeGuard(world,m,actor){
  m.paperBrain.owner=actor.key;
  m.bodyHeight=ENEMY_HEIGHT*m.paper.sy;m.bodyRadius=ENEMY_RADIUS*m.paper.sx;
  m.position=[...actor.position];
  if(insideArtSanctuary(m.position))m.paperBrain.restUntil=m.spawnedAt;
  moveMonster(world,m,[m.position[0]+1,0,m.position[2]],guardGap(m));
+ groundDrawing(world,m);
 }
 function guardAction(world,actor,profile,body,now){
  if(!profile||actor.role!=='fighter'||profile.hp<=0||profile.deadUntil>now)return {error:'請先進入遊戲'};
@@ -724,7 +731,7 @@ export function applyAction(world,actor,body,context={}){
    if(custom){
     const m=result.monster;Object.assign(m,custom);
     m.bodyHeight=ENEMY_HEIGHT*custom.paper.sy;m.bodyRadius=ENEMY_RADIUS*custom.paper.sx;
-    if(guard)placeGuard(world,m,actor);
+    if(guard)placeGuard(world,m,actor);else groundDrawing(world,m);
     if(redeem)gm.monsterScrolls--;
     m.hp=m.maxHp=350+20*(m.level-1);m.damage=10+(m.level-1)/2;
    }
@@ -2361,6 +2368,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
 }else if(!mob.panBlastFlight&&!mob.whipPull&&!mob.vortexSpin&&!effectActive(mob,'root',now)&&!effectActive(mob,'freeze',now)&&
  !ownerKey&&!mob.aggroTarget&&!(mob.paperBrain&&mob.moving)&&!fighters.some(a=>distance2d(a.position,mob.position)<18))
  patrolMonster(mob,now,rng,(target,distance)=>moveMonster(world,mob,target,distance));
+    if(mob.paper&&mob.position[1])groundDrawing(world,mob);
     advancePanBlastMonster(mob,now);advanceWhipPullMonster(world,mob,now);advanceVortexMonster(world,mob,now);changed=true;
    }
   }
