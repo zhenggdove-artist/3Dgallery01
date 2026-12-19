@@ -5,13 +5,28 @@ import {weaponPresentation} from './shared/weapon-presentation.js';
 import {equipmentStatRows,levelXpRequired} from './shared/player-stats.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {viewWidth,viewHeight,viewScale} from './gm-mobile-preview.js';
+import {renderDrawnMonsterProgress} from './artist-market-ui.js';
 
 export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMarkup=()=>'',hydrateItemPreviews=()=>{},canPick}){
  const panel=document.createElement('aside');panel.className='player-social-window';panel.hidden=true;
  panel.innerHTML='<header><strong>SOCIAL</strong><button type="button" data-min aria-label="Minimize">−</button><button type="button" data-close aria-label="Close">×</button></header><div class="player-social-body"><div class="player-social-content"></div><small class="player-social-status" role="status"></small></div><button type="button" class="player-social-resize" aria-label="Resize">↘</button>';
  const invite=document.createElement('aside');invite.className='player-team-invite';invite.hidden=true;invite.setAttribute('role','dialog');invite.setAttribute('aria-label','Team invitation');
  invite.innerHTML='<header><span>TEAM INVITE</span><button type="button" data-reject aria-label="Reject invitation">×</button></header><p></p><footer><button type="button" data-accept>Accept</button><button type="button" data-reject>Decline</button></footer>';
- document.body.append(panel,invite);
+ const monsterInfo=document.createElement('aside');monsterInfo.hidden=true;monsterInfo.setAttribute('aria-label','怪物經驗值');
+ monsterInfo.style.cssText='position:fixed;left:50%;bottom:max(90px,calc(env(safe-area-inset-bottom) + 72px));transform:translateX(-50%);width:min(255px,80vw);padding:6px 10px;color:#fff;background:#10121de8;border:1px solid #68708d;box-sizing:border-box;z-index:90;pointer-events:none';
+ const monsterTitle=document.createElement('strong'),monsterProgress=document.createElement('div');
+ monsterInfo.append(monsterTitle,monsterProgress);
+ let inspectedMonsterId=null,monsterInfoTimer=null;
+ function hideMonsterInfo(){monsterInfo.hidden=true;inspectedMonsterId=null;if(monsterInfoTimer!==null){clearTimeout(monsterInfoTimer);monsterInfoTimer=null;}}
+ function renderMonsterInfo(m){
+  const name=m.name||'未命名怪物';if(monsterTitle.textContent!==name)monsterTitle.textContent=name;
+  renderDrawnMonsterProgress(monsterProgress,m);
+ }
+ function showMonsterInfo(m){
+  inspectedMonsterId=m.id;monsterInfo.hidden=false;renderMonsterInfo(m);
+  if(monsterInfoTimer!==null)clearTimeout(monsterInfoTimer);monsterInfoTimer=setTimeout(hideMonsterInfo,4500);
+ }
+ document.body.append(panel,invite,monsterInfo);
  const envelope=document.createElement('button');envelope.id='player-mail-new';envelope.type='button';envelope.hidden=true;envelope.setAttribute('aria-label','New messages');envelope.title='New messages';envelope.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="m3 6 9 7 9-7"/></svg><span>NEW</span>';document.getElementById('map-cluster').append(envelope);
  const header=panel.querySelector('header'),body=panel.querySelector('.player-social-body'),content=panel.querySelector('.player-social-content'),status=panel.querySelector('.player-social-status'),resize=panel.querySelector('.player-social-resize'),min=panel.querySelector('[data-min]');
  const equip=document.createElement('section');equip.className='social-readonly-equip';equip.hidden=true;body.insertBefore(equip,status);
@@ -149,29 +164,30 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
   let best=null,distance=Infinity;
   for(const [key,root] of roots){if(key===ui.self?.key||root.userData.ambientNpc||!root.visible)continue;root.updateWorldMatrix(true,true);box.setFromObject(root);if(!ray.ray.intersectBox(box,hitPoint))continue;
    const hits=ray.intersectObject(root,true).filter(h=>{let o=h.object;while(o&&o!==root){if(!o.visible)return false;o=o.parent;}return true;});if(hits[0]?.distance<distance){best=key;distance=hits[0].distance;}}
-  let guardId=null;
-  if(ui.world?.profile?.guards){
-   for(const {root,state} of arena.islandEnemies?.extraLive||[]){
-    if(!state.gmTest||!root.visible||!ui.world.profile.guards.some(g=>g.equipped&&g.id===state.id))continue;
-    const mesh=root.userData.paperMesh;if(!mesh?.isMesh)continue;
-    mesh.updateWorldMatrix(true,false);
-    const hit=ray.intersectObject(mesh,false)[0];
-    if(hit&&hit.distance<distance){guardId=state.id;distance=hit.distance;}
-   }
+  let drawnMonster=null;
+  for(const {root,state} of arena.islandEnemies?.extraLive||[]){
+   if(!state.drawn||!state.active||!root.visible)continue;
+   const mesh=root.userData.paperMesh;if(!mesh?.isMesh)continue;
+   mesh.updateWorldMatrix(true,false);
+   const hit=ray.intersectObject(mesh,false)[0];
+   if(hit&&hit.distance<distance){drawnMonster=state;distance=hit.distance;}
   }
-  if(!best&&!guardId){petTap=null;return;}
+  if(!best&&!drawnMonster){petTap=null;hideMonsterInfo();return;}
   // Do not select a character through a foreground artwork.
   const foreground=[];for(const root of arena.artworks.values()){if(!root.visible)continue;const p=root.userData.depthParts;if(p)for(const mesh of [p.front,p.back,p.side])if(mesh?.visible)foreground.push(mesh);}
   if((ray.intersectObjects(foreground,false)[0]?.distance??Infinity)<distance)return;
   e.templePlayerPicked=true;
-  if(guardId){
+  if(drawnMonster){
+   const guardId=drawnMonster.id;
+   showMonsterInfo(drawnMonster);
+   if(!ui.world?.profile?.guards?.some(g=>g.equipped&&g.id===guardId)){petTap=null;return;}
    const now=performance.now();
    if(petTap?.id===guardId&&now-petTap.time<450){
     petTap=null;ui.emit('server-action',{action:'guard-pet',guardId});
    }else petTap={id:guardId,time:now};
    return;
   }
-  petTap=null;showProfile(best);
+  petTap=null;hideMonsterInfo();showProfile(best);
  },{capture:true});
  ui.addEventListener('player-social-open',()=>{ui.hud.classList.remove('functions-open');document.getElementById('function-toggle').setAttribute('aria-expanded','false');showList();});
  network.addEventListener('player-social-changed',()=>void refresh());
@@ -179,5 +195,8 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  network.addEventListener('player-mail-changed',()=>void syncMail());
  network.addEventListener('players',e=>{if(!data||panel.hidden||collapsed||mailActive())return;const active=new Set((e.detail||[]).map(p=>p.key));const target=(e.detail||[]).find(p=>p.key===selected);const signature=JSON.stringify([selected,target?.profile?.equipment,target?.profile?.level]);if(selected&&observedEquip&&signature!==observedEquip)void refresh();observedEquip=selected?signature:'';let changed=false;for(const p of [...(data.friends||[]),...(data.team?.members||[]),...(data.character?[data.character]:[])]){const next=active.has(p.key);if(p.online!==next){p.online=next;changed=true;}}if(changed)render();});
  network.addEventListener('connection',e=>{if(!e.detail.connected){++mailEpoch;++mailSerial;mailLoading=false;mailBusy=false;resetMail();setUnread(false);if(tab==='message'&&!selected)render();++seq;refreshPending=false;data=null;updateTeam();clearEquip();hideInvite();if(outgoingTimer!==null){clearTimeout(outgoingTimer);outgoingTimer=null;}}});
- return {portrait(){if(panel.hidden||collapsed||equip.hidden)return null;const canvas=equip.querySelector('canvas');return canvas?{canvas,key:canvas.dataset.characterKey}:null;},sync(world){if(panel.hidden)return;const next=world.wantedSettings?.zalgo;if(next!==style&&JSON.stringify(next)!==JSON.stringify(style)){style=next;mountWantedFrame(panel,style);}}};
+ return {portrait(){if(panel.hidden||collapsed||equip.hidden)return null;const canvas=equip.querySelector('canvas');return canvas?{canvas,key:canvas.dataset.characterKey}:null;},sync(world){if(inspectedMonsterId){
+  const m=world.monsters?.find(v=>v.active&&v.drawn&&v.id===inspectedMonsterId);
+  if(m&&!ui.photoMode)renderMonsterInfo(m);else hideMonsterInfo();
+ }if(panel.hidden)return;const next=world.wantedSettings?.zalgo;if(next!==style&&JSON.stringify(next)!==JSON.stringify(style)){style=next;mountWantedFrame(panel,style);}}};
 }
