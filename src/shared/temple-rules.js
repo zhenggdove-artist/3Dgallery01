@@ -589,7 +589,9 @@ function guardAction(world,actor,profile,body,now){
   if(action==='guard-stow'){
    packGuard(world,profile,m,now,false);
   }else{
-   if(distance2d(actor.position,m.position)>12||insideArtSanctuary(actor.position)||profile.focusMode)return {error:'請靠近守護怪物'};
+   // Healing an idle owned guard is restorative, not a combat action.
+   if(profile.focusMode)return {error:'請先關閉專心模式'};
+   if(distance2d(actor.position,m.position)>12)return {error:'請靠近守護怪物'};
    if(m.moving||m.patrolling||m.skills.length||b.started||b.until>now||m.panBlastFlight||m.whipPull||m.vortexSpin||
       now-Math.max(b.lastCombat||0,m.lastHitAt||0,m.paperStrike||0)<3000)return {error:'怪物須靜止且脫離戰鬥 3 秒'};
    if(now-(b.lastPet??-Infinity)<300)return {error:'請稍候'};

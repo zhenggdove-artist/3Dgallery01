@@ -180,6 +180,23 @@ test('idle double tap heals only after three seconds and only by the creator',()
  assert.ok(pet(5500).guardId);assert.equal(w.damageEvents.at(-1).kind,'guard-heart');
  assert.equal(w.damageEvents.at(-1).amount,0);
 });
+test('owners can heal idle guards in the sanctuary without bypassing distance or combat',()=>{
+ const {w,player,m,gm,now}=guardScene('swipe');
+ player.position=[0,0,0];m.position=[4,0,0];m.hp=100;
+ m.moving=false;m.patrolling=false;m.lastHitAt=now;m.paperBrain.lastCombat=now;
+ const pet=(t,actor=player)=>applyAction(w,actor,{action:'guard-pet',guardId:m.id},{now:now+t});
+ assert.match(pet(2999).error,/脫離戰鬥/);
+ assert.ok(pet(3000,gm).error);
+ const restored=pet(3000);assert.equal(restored.guardId,m.id,restored.error);
+ assert.equal(m.hp,120);
+ assert.equal(pet(3050).error,'請稍候');
+ w.profiles.visitor.focusMode=true;
+ assert.equal(pet(3500).error,'請先關閉專心模式');
+ w.profiles.visitor.focusMode=false;
+ player.position=[0,0,13];m.position=[0,0,0];
+ assert.equal(pet(3500).error,'請靠近守護怪物');
+ assert.equal(m.hp,120);
+});
 test('equipped guard patrols, then rests near the owner',()=>{
  const {player,m,tick}=guardScene('swipe');
  let moved=false,rested=false;
