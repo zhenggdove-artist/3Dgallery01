@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createInitialWorld,ensureProfile,applyAction,tickWorld,worldView} from '../src/shared/temple-rules.js';
 import {createWorldPatch,applyWorldPatch} from '../src/shared/world-patch.js';
+import {encodeCombatWorld,forkCombatWorld} from '../cloudflare/combat-world-cache.js';
+import {combatRows,restoreCombatOverlay} from '../cloudflare/combat-persistence.js';
 import {SHOP_ITEMS} from '../src/shared/catalog.js';
 function setup(skills){
  const now=19000000,w=createInitialWorld(now);
@@ -189,7 +191,7 @@ test('equipped guard patrols, then rests near the owner',()=>{
  }
  assert.ok(moved&&rested);
 });
-test('hostile monster kills a listed guard, updates its sale and starts a 15 minute cooldown',()=>{
+test('hostile monster kills a listed guard, updates its sale and starts a three-minute cooldown',()=>{
  const {w,m,tick,player,now,gm}=guardScene('swipe');
  assert.ok(applyAction(w,player,{action:'artist-list',guardId:m.id,price:40},{now}).artistListedGuardId);
  const token=w.guardOffers[0].token;
@@ -199,7 +201,15 @@ test('hostile monster kills a listed guard, updates its sale and starts a 15 min
  enemy.skills=[{id:'test',motion:'stomp',phase:'active',origin:[...enemy.position],aim:[...m.position],start:now,end:now+1500,damage:10}];
  m.hp=1;tick(1250);
  assert.ok(!w.monsters.some(a=>a.id===m.id));
- const readyAt=now+1250+900000;
+ const readyAt=now+1250+180_000;
+ const encoded=encodeCombatWorld(w),packed=forkCombatWorld(encoded);
+ const base=createInitialWorld(now);
+ const cold=restoreCombatOverlay(base,[...combatRows(w,encoded,true)].map(([key,payload])=>({key,payload})));
+ for(const saved of [packed,cold]){
+  assert.equal(saved.profiles[player.key].guardStorage.filter(g=>g.id===m.id).length,1);
+  assert.equal(worldView(saved,player.key,now+1250).profile.guards.find(g=>g.id===m.id)?.readyAt,readyAt);
+  assert.deepEqual(saved.profiles[player.key].guardStorage.find(g=>g.id===m.id)?.paper,m.paper);
+ }
  assert.equal(w.guardOffers[0].readyAt,readyAt);
  assert.notEqual(w.guardOffers[0].token,token);
  assert.ok(applyAction(w,gm,{action:'artist-buy',guardId:m.id,price:40,token},{now:now+1251}).error);
@@ -228,7 +238,7 @@ test('other player weapon contact returns a defeated guard to inventory',()=>{
  assert.ok(result.attackEvent,result.error);
  for(let i=1050;i<1750&&m.active;i+=50)tick(i);
  assert.equal(m.active,false);
- assert.ok(worldView(w,player.key,now+1800).profile.guards[0].readyAt>now+900000);
+ assert.ok(worldView(w,player.key,now+1800).profile.guards[0].readyAt>now+180_000);
 });
 
 test('blank names keep the scroll and the server rolls both level endpoints',()=>{
@@ -294,7 +304,7 @@ test('guard sale is unique, preserves cooldown, pays once and invalidates stale 
  assert.ok(send(gm,'artist-list',{withdraw:true}).error);
  assert.ok(send(player,'artist-list',{withdraw:true}).artistListedGuardId);
  assert.ok(list().artistListedGuardId);
- assert.ok(send(player,'guard-equip',{},901249).error);
+ assert.ok(send(player,'guard-equip',{},181249).error);
  const buy=o=>send(gm,'artist-buy',{token:o.token,price:42});
  w.profiles.gm.wallet=1;assert.ok(buy(offer()).error);
  w.profiles.gm.wallet=100;assert.ok(buy(old).error);
@@ -303,8 +313,8 @@ test('guard sale is unique, preserves cooldown, pays once and invalidates stale 
  assert.equal(w.profiles.gm.wallet,58);
  assert.equal(w.profiles.visitor.guardStorage.length,1);
  assert.ok(send(gm,'guard-equip',{guardId:copy}).error);
- assert.equal(send(player,'guard-equip',{},901250).guardId,m.id);
- assert.equal(send(gm,'guard-equip',{guardId:copy},901250).guardId,copy);
+ assert.equal(send(player,'guard-equip',{},181250).guardId,m.id);
+ assert.equal(send(gm,'guard-equip',{guardId:copy},181250).guardId,copy);
  assert.equal(w.monsters.at(-1).paperBrain.owner,gm.key);
  const giftId=w.profiles.visitor.artistMarketPending.id;
  assert.equal(send(player,'artist-claim',{giftId}).artistClaim.coins,42);

@@ -515,9 +515,9 @@ const paperProfiles=new WeakMap();
 function guardItems(world,profile){
  const pack=world.monsters;
  let items=profile.guardStorage?.map(({id,name,level,readyAt,artistListing,paper})=>({id,media:paper.media,...(name?{name}:{name:'未命名 '+id.slice(0,5),unnamed:true}),level,equipped:false,readyAt:readyAt||0,price:artistListing?.price||0}));
- for(let i=(pack?.length||0)-1;i>=0&&pack[i]?.gmTest;i--){
+ for(let i=(pack?.length||0)-1;i>=0;i--){
   const m=pack[i];
-  if(m.active&&m.paperBrain?.owner&&m.paperBrain.owner===profile.key)(items??=[]).push({id:m.id,media:m.paper.media,...(m.name?{name:m.name}:{name:'未命名 '+m.id.slice(0,5),unnamed:true}),level:m.level,equipped:true,price:m.artistListing?.price||0});
+  if(m?.active&&m.paperBrain?.owner===profile.key)(items??=[]).push({id:m.id,media:m.paper.media,...(m.name?{name:m.name}:{name:'未命名 '+m.id.slice(0,5),unnamed:true}),level:m.level,equipped:true,price:m.artistListing?.price||0});
  }
  return items||null;
 }
@@ -538,14 +538,18 @@ function guardRecord(m,now){
  return {id,name,paper,level,hp,maxHp,damage,lastHitAt:m.lastHitAt,
   readyAt:m.readyAt||0,paperBrain:{skills,cursor,drive,path,pace,lastCombat}};
 }
+const GUARD_RECALL_COOLDOWN_MS=180_000;
 function packGuard(world,profile,m,now,defeated){
  const guard=guardRecord(m,now);
- if(defeated)guard.readyAt=now+900000;
+ if(defeated)guard.readyAt=now+GUARD_RECALL_COOLDOWN_MS;
  if(m.artistListing){
   guard.artistListing=m.artistListing;
-  if(defeated)world.guardOffers=world.guardOffers.map(o=>o.id===m.id?{...o,readyAt:guard.readyAt,token:crypto.randomUUID()}:o);
+  if(defeated&&world.guardOffers)world.guardOffers=world.guardOffers.map(o=>o.id===m.id&&o.owner===profile.key?{...o,readyAt:guard.readyAt,token:crypto.randomUUID()}:o);
  }
- (profile.guardStorage??=[]).push(guard);
+ // Persist the same owned drawing before removing its live instance.
+ const bag=profile.guardStorage??=[];
+ const stored=bag.findIndex(g=>g.id===guard.id);
+ if(stored<0)bag.push(guard);else bag[stored]=guard;
  m.active=false;world.monsters=world.monsters.filter(v=>v!==m);
  const caster='paper:'+m.id;
  if(world.persistentAttacks)world.persistentAttacks=world.persistentAttacks.filter(f=>f.owner!==caster);
