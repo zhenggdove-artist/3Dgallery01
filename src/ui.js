@@ -13,9 +13,9 @@ import {terrainStyle,TERRAIN_DEFAULTS,TERRAIN_SLIDERS} from './shared/terrain-st
 import {equippedItem} from './shared/fusion-adapter.js';
 import {tuningFields,equipmentTuning,tunedEquipment,tuningDamageRatio,weaponManaQuote,weaponManaLabel,restorativeCooldown} from './shared/equipment-tuning.js';
 import {FloatingGmEditorPanel} from './gm-floating-panel.js';
-import {renderOriginalBag} from './bag-view.js';
+import {renderOriginalBag,monsterIcon} from './bag-view.js';
 import {isOfficialShopItem,isArtistListing,artistOwner} from './shared/artist-market.js';
-import {buyArtistItem,updateArtistGift} from './artist-market-ui.js';
+import {buyArtistItem,updateArtistGift,showGuardStats} from './artist-market-ui.js';
 import {patchShopContent} from './bag-dom.js';
 import {weaponRangeClass} from './reletter/odd-weapons.js';
 import {ART_ACCEPT} from './artwork-upload.js';
@@ -29,7 +29,7 @@ import {pvpShotDamage} from './shared/combat-balance.js';
 import {weaponQuality} from './shared/weapon-abilities.js';
 import {weaponPresentation} from './shared/weapon-presentation.js';
 import {explainEquipment} from './shared/weapon-info.js';
-import {previewMarkup,hydrateItemPreviews,releaseInventoryPreviews} from './item-preview.js';
+import {guardThumbnail,previewMarkup,hydrateItemPreviews,releaseInventoryPreviews} from './item-preview.js';
 import {drawingForm,attachDrawing,mediaMarkup} from './media-ui.js';
 import {SWALLOWTAIL_WINGS} from './reletter/wing-catalog.js';
 import {wingIcon} from './reletter/garden-art.js';
@@ -85,7 +85,7 @@ export function inventoryPanelSignature(profile,panel='shop'){
  if(panel==='wing-shop')return (profile?.monsterScrolls||0)+':'+String(Math.max(0,Number(profile?.wingDesignCredits)||0));
  return JSON.stringify([
   profile?.inventory,profile?.equipment,profile?.equippedInstanceIds,panel==='bag'?null:profile?.wallet,profile?.fusion,profile?.inventoryCapacity,profile?.admin,
-  profile?.wingDesignCredits,profile?.monsterScrolls,profile?.quickSlots,profile?.level,
+  profile?.wingDesignCredits,profile?.monsterScrolls,panel==='bag'?profile?.guards:null,profile?.quickSlots,profile?.level,
   (profile?.inventoryInstances||[]).map(row=>[row.uid,row.itemId,row.shopTier])
  ]);
 }
@@ -269,7 +269,12 @@ export class TempleUI extends EventTarget{
     jump.onclick=e=>{if(e.detail===0)this.emit('jump');e.stopPropagation();};
     addEventListener('keydown',event=>{if(!this.photoMode&&this.self&&!this.panelName&&event.code==='KeyQ'&&!event.repeat&&!/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName)){event.preventDefault();this.emit('attack-start');}});
     addEventListener('keyup',event=>{if(event.code==='KeyQ')this.emit('attack-release');});
-    addEventListener('gm-mobile-preview-change',()=>{this.syncGmInteraction();this.shopGift=null;if(this.panelName&&!this.controlLayout?.editor)this.closePanel();});$('photo-button').onclick=()=>this.emit('photo-request');$('graphics-button').onclick=()=>this.openPanel('graphics');$('gallery-guide').onclick=()=>this.openPanel('gallery-guide');$('wing-gift-button').onclick=()=>this.openPanel('wing-personal-painter');$('panel-close').onclick=()=>this.closePanel();document.getElementById('dock').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.panel)this.openPanel(button.dataset.panel);else if(button.id==='wing-gift-button')this.openPanel('wing-personal-painter');else if(button.dataset.action)this.emit(button.dataset.action);});
+    addEventListener('gm-mobile-preview-change',()=>{this.syncGmInteraction();this.shopGift=null;if(this.panelName&&!this.controlLayout?.editor)this.closePanel();});$('photo-button').onclick=()=>this.emit('photo-request');$('graphics-button').onclick=()=>this.openPanel('graphics');$('gallery-guide').onclick=()=>this.openPanel('gallery-guide');$('wing-gift-button').onclick=()=>this.openPanel('wing-personal-painter');
+    $('monster-gift-button').onclick=()=>{
+     if(this.photoMode||this.operationPrompts?.editor||this.controlLayout?.editor||this.self?.gmSpectatorPreview)return;
+     if(this.world?.profile?.monsterScrolls>0)this.emit('use-monster-scroll');
+    };
+    $('panel-close').onclick=()=>this.closePanel();document.getElementById('dock').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.panel)this.openPanel(button.dataset.panel);else if(button.id==='wing-gift-button')this.openPanel('wing-personal-painter');else if(button.dataset.action)this.emit(button.dataset.action);});
     $('build-confirm').onclick=()=>this.emit('build-confirm');$('build-rotate').onclick=()=>this.emit('build-rotate');$('build-cancel').onclick=()=>this.emit('build-cancel');
     this.content.addEventListener('click',event=>this.panelClick(event));this.content.addEventListener('submit',event=>this.panelSubmit(event));
     // Native color inputs dispatch 'input' continuously while the picker
@@ -332,6 +337,15 @@ export class TempleUI extends EventTarget{
   if(invincible)this.emit('gm-invincible',{enabled:invincible.checked});
  });
      this.content.addEventListener('click',event=>{const action=event.target.closest('[data-gm-action]')?.dataset.gmAction;if(!action||!this.isGM())return;if(action==='artworks')this.openPanel('gm-artworks');else if(action==='asset-retry')this.emit('gm-artwork-retry');else if(action==='compile-artwork-renders')this.emit('gm-compile-artwork-renders');else if(action==='copy-runtime')this.emit('gm-copy-runtime');else if(action==='refresh')this.requestGmPresence();else if(action==='editor')this.openPanel('editor');else if(action==='wanted')this.openPanel('wanted-gm');else if(action==='entry-settings')this.openPanel('entry-settings');else if(action==='help')this.openPanel('help');else if(action==='wing-painter')this.openPanel('wing-painter');else if(action==='wing-player-preview')this.openPanel('wing-player-preview');else if(action==='wing-manage')this.openPanel('wing-manage');
+      else if(['player-all-item','player-all-canvas','player-all-monster'].includes(action)){
+       if(this.gmPlayerActionPending)return;
+       const gift=action==='player-all-item'?this.shopGift:null;
+       if(action==='player-all-item'&&(!gift||this.panelName!=='shop'))return;
+       const label=gift?gift.name+' ×'+gift.quantity:action==='player-all-canvas'?'翅膀畫布 ×1':'怪物繪製卷 ×1';
+       if(!confirm('普發「'+label+'」給所有存檔玩家與在線訪客？'+(gift?'背包空間不足者會跳過。':'')))return;
+       this.emit('server-action',{action:gift?'gm-gift-item':action==='player-all-canvas'?'gm-wing-canvas':'gm-monster-scroll',allPlayers:true,
+        ...(gift?{itemId:gift.itemId,qualityTier:gift.qualityTier||undefined,quantity:gift.quantity}:{})});
+      }
       else if(action==='player-mail-from'){const target=this.gmPlayerTargets().find(p=>p.key===this.gmTargetKey);if(!target)return this.toast('請選擇寄件玩家');this.gmMailSender=target.key;this.refreshGmPlayerTargets();}
       else if(action==='player-mail-artists'){if(this.gmMailPending)return;const sender=this.self.key,target='all-artists',body=this.content.querySelector('[data-gm-mail-body]')?.value.trim();if(!body||body.length>500)return this.toast('請輸入訊息（1–500 字元）');if(!confirm('以 GM 身分寄送給所有目前有上傳作品的藝術家（包含離線玩家）？'))return;const previous=this.gmMailRequest,requestId=previous?.sender===sender&&previous?.target===target&&previous?.body===body?previous.requestId:crypto.randomUUID();this.gmMailRequest={sender,target,body,requestId,broadcast:true};this.emit('gm-player-mail',this.gmMailRequest);}
       else if(action==='player-mail-send'){if(this.gmMailPending)return;const sender=this.gmMailSender||this.self.key,target=this.gmTargetKey,body=this.content.querySelector('[data-gm-mail-body]')?.value.trim();if(!target||target===sender||!body||body.length>500)return this.toast('請選擇不同的寄件人與收件人並輸入訊息');const previous=this.gmMailRequest,requestId=previous?.sender===sender&&previous?.target===target&&previous?.body===body?previous.requestId:crypto.randomUUID();this.gmMailRequest={sender,target,body,requestId};this.emit('gm-player-mail',this.gmMailRequest);}
@@ -502,7 +516,9 @@ export class TempleUI extends EventTarget{
 }const fighters=this.players.filter(p=>p.role==='fighter').length,spectators=this.players.length-fighters;setHudText('online',`${fighters} · ${spectators}/100`);this.renderRoster();this.renderQuickBar(profile);
     const gift=$('wing-gift-button');
     if(gift){const hidden=!(Number(profile?.wingDesignCredits)||0);if(gift.hidden!==hidden)gift.hidden=hidden;}
-     this.showCanvasGrant(profile);updateArtistGift(this,profile);
+    const monsterGift=$('monster-gift-button'),hideMonster=!(profile?.monsterScrolls>0);
+    if(monsterGift&&monsterGift.hidden!==hideMonster)monsterGift.hidden=hideMonster;
+    this.showCanvasGrant(profile);updateArtistGift(this,profile);
     const monster=this.world?.monster,visible=false;const monsterHud=$('monster-hud');if(monsterHud.hidden===visible)monsterHud.hidden=!visible;if(visible){$('monster-name').textContent=`${String(monster.variant).toUpperCase()} · GENERATION ${monster.generation}`;$('monster-hp').max=monster.maxHp;$('monster-hp').value=monster.hp;}}
   showCanvasGrant(profile){
    const grant=profile?.lastWingCanvasGrant;if(!grant?.id||!profile?.key||!this.self||document.getElementById('hud').hidden)return;
@@ -514,7 +530,7 @@ export class TempleUI extends EventTarget{
    if(!(monster?profile.monsterScrolls>0:profile.wingDesignCredits>0))return;
    document.querySelector('.canvas-grant-celebration')?.remove();
    const el=document.createElement('div');el.className='canvas-grant-celebration';el.setAttribute('role','status');
-   el.innerHTML=`<strong>THANK YOU!</strong><span>${monster?'怪物繪製卷':'WING CANVAS'} ×${Number(grant.quantity)||1}</span><small>${grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
+   el.innerHTML=`<strong>THANK YOU!</strong><span>${monster?monsterIcon:'WING CANVAS'} ×${Number(grant.quantity)||1}</span><small>${grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
    document.body.append(el);setTimeout(()=>el.remove(),3600);
   }
   renderQuickBar(profile){
@@ -659,7 +675,7 @@ export class TempleUI extends EventTarget{
   purchaseNotice(itemName,quantity){
     this.showPurchaseStatus('success','PURCHASE SUCCESSFUL · '+String(itemName||'ITEM')+' ×'+String(quantity||1));
   }
-  toast(message){if(/^(?:not enough mana|insufficient mana|魔力不足|法力不足)[.!。！]?$/i.test(String(message).trim())){const notice=$('mana-notice');notice.textContent=message;notice.classList.add('visible');clearTimeout(this.manaNoticeTimer);this.manaNoticeTimer=setTimeout(()=>notice.classList.remove('visible'),2200);return;}clearTimeout(this.toastTimer);const toast=$('toast');toast.classList.remove('coin-error');
+  toast(message){if(/^(?:not enough mana|insufficient mana|魔力不足|法力不足)[.!。！]?$/i.test(String(message).trim())){const notice=$('mana-notice');notice.textContent=message;notice.classList.add('visible');clearTimeout(this.manaNoticeTimer);this.manaNoticeTimer=setTimeout(()=>notice.classList.remove('visible'),2200);return;}clearTimeout(this.toastTimer);const toast=$('toast');toast.classList.remove('coin-error','guard-created');
    if(/not enough coins|insufficient coins|金幣不足/i.test(String(message))){
     void toast.offsetWidth;toast.classList.add('coin-error');
    }
@@ -735,7 +751,7 @@ export class TempleUI extends EventTarget{
     if(name==='wing-personal-painter'&&!(this.world?.profile?.wingDesignCredits>0))return;if(name==='social'&&!fromJourney&&this.self.role!=='spectator'){this.emit('write-start');return;}this.hud.classList.remove('functions-open');$('function-toggle').setAttribute('aria-expanded','false');if(name==='shop'&&this.panelName!=='shop'){this.shopTab='head';this.shopSelectedKey=null;}this.wantedFromBuild=name==='wanted'&&fromBuild;const previousPanel=this.panelName;if(previousPanel!==name&&this.disposeWingPainter){this.disposeWingPainter();this.disposeWingPainter=null;}if(previousPanel==='bag'&&name!=='bag'){this.bagReorderGroups=null;if(this.bagCategory==='artist-list')this.bagCategory=this.artistListReturnCategory||'all';this.artistListSelected=null;}if(previousPanel!==name&&['bag','shop','shop-prices'].includes(previousPanel))releaseInventoryPreviews(this.content);this.panelName=name;if(['wanted','wanted-gm'].includes(name)&&previousPanel!==name)this.emit('wanted-memory-stage',{stage:'before-mount',name});if(['bag','shop','shop-prices'].includes(name))this.emit('inventory-memory-stage',{stage:'before-mount',name,previousPanel});if(name==='gm')this.emit('gm-memory-stage',{stage:'before-mount'});this.panel.classList.toggle('wanted-window',['wanted','wanted-gm','collect'].includes(name));this.panel.classList.toggle('collect-window',name==='collect');document.body.classList.add('panel-open');document.body.classList.toggle('panel-wing-painter',['wing-painter','wing-personal-painter','wing-player-preview'].includes(name));document.body.classList.toggle('panel-wing-shop',['wing-shop','wing-manage'].includes(name));this.panel.hidden=false;this.panel.classList.toggle('build-floating',['build','sky-color','terrain-style','gallery-guide','plant-list'].includes(name));this.panel.classList.toggle('sky-color-floating',name==='sky-color');this.panel.classList.toggle('terrain-style-floating',name==='terrain-style');this.panel.classList.toggle('gallery-guide-floating',name==='gallery-guide');this.panel.classList.toggle('plant-list-floating',name==='plant-list');if(['build','sky-color','terrain-style','gallery-guide','plant-list'].includes(name)){this.buildFloat.open();this.buildFloat.setCollapsed(false);}else{this.buildFloat.mobile=false;this.panel.classList.remove('gm-mobile-floating');}this.renderPanel();if(['wanted','wanted-gm'].includes(name))this.emit('wanted-memory-stage',{stage:'mounted',name});if(name==='gm')this.emit('gm-memory-stage',{stage:'mounted'});this.layoutArtworkPrompt();this.emit('panel',{open:true,name});
     if(name==='wing-shop'){$('panel-close').focus({preventScroll:true});this.emit('wing-payment-status-request');}
     if(name==='gm'||name==='gm-artworks'){this.content.scrollTop=0;this.requestGmPresence();this.content.scrollTop=0;}}
-  closePanel(){this.shopGift=null;if(this.controlLayout?.editor){this.controlLayout.editor.cancel();return;}if(this.operationPrompts?.editor){this.operationPrompts.editor.cancel();return;}if(this.panel.hidden)return;if(this.disposeWingPainter){this.disposeWingPainter();this.disposeWingPainter=null;}this.panel.hidden=true;this.buildFloat.mobile=false;this.panel.classList.remove('build-floating','gm-mobile-floating','sky-color-floating','terrain-style-floating','gallery-guide-floating','plant-list-floating','wanted-window','wanted-dimmed','collect-window');document.body.classList.remove('panel-open','panel-wing-painter','panel-wing-shop');this.wingGalleryObserver?.disconnect();const closed=this.panelName;this.panelName='';if(closed==='bag'){this.bagReorderGroups=null;if(this.bagCategory==='artist-list')this.bagCategory=this.artistListReturnCategory||'all';this.artistListSelected=null;}if(['bag','shop','shop-prices'].includes(closed)){releaseInventoryPreviews(this.content);this.emit('inventory-memory-stage',{stage:'closed',name:closed});}if(['wanted','wanted-gm'].includes(closed)){this.content.replaceChildren();this.emit('wanted-memory-stage',{stage:'closed',name:closed});}if(closed==='gm'){this.content.replaceChildren();this.emit('gm-memory-stage',{stage:'closed'});}this.layoutArtworkPrompt();this.emit('panel',{open:false});}
+  closePanel(){this.guardMarket=null;this.guardFetch=null;this.shopGift=null;if(this.controlLayout?.editor){this.controlLayout.editor.cancel();return;}if(this.operationPrompts?.editor){this.operationPrompts.editor.cancel();return;}if(this.panel.hidden)return;if(this.disposeWingPainter){this.disposeWingPainter();this.disposeWingPainter=null;}this.panel.hidden=true;this.buildFloat.mobile=false;this.panel.classList.remove('build-floating','gm-mobile-floating','sky-color-floating','terrain-style-floating','gallery-guide-floating','plant-list-floating','wanted-window','wanted-dimmed','collect-window');document.body.classList.remove('panel-open','panel-wing-painter','panel-wing-shop');this.wingGalleryObserver?.disconnect();const closed=this.panelName;this.panelName='';if(closed==='bag'){this.bagReorderGroups=null;if(this.bagCategory==='artist-list')this.bagCategory=this.artistListReturnCategory||'all';this.artistListSelected=null;}if(['bag','shop','shop-prices'].includes(closed)){releaseInventoryPreviews(this.content);this.emit('inventory-memory-stage',{stage:'closed',name:closed});}if(['wanted','wanted-gm'].includes(closed)){this.content.replaceChildren();this.emit('wanted-memory-stage',{stage:'closed',name:closed});}if(closed==='gm'){this.content.replaceChildren();this.emit('gm-memory-stage',{stage:'closed'});}this.layoutArtworkPrompt();this.emit('panel',{open:false});}
   renderPanel(){if(['bag','shop','shop-prices','wing-shop'].includes(this.panelName))this.panelSignature=inventoryPanelSignature(this.world?.profile,this.panelName);if(this.panelName==='graphics'){this.renderGraphicsSettings();return;}const profile=this.world?.profile||(this.panelName==='wing-shop'?(this.self?.profile||{}):null);if(!profile)return;const titles={'entry-settings':'GM · 登入／Loading／操作說明','terrain-style':'草地環境','sky-color':'星空底色','gallery-guide':'GGTEMPLE · 操作說明','wanted':'Wanted List','wanted-gm':'Wanted List · GM','collect':'Collect',bag:'BAG',shop:'TEMPLE SHOP','shop-prices':'GM · 售價／裝備數值','wing-shop':'SUPPORT',build:'BUILD',social:'WRITE',plant:'MESSAGE PLANT','plant-list':'留言之樹',editor:'GM 編輯器','gm-artworks':'GM · Artworks',gm:'GM 控制中心','wing-painter':'翅膀繪圖工作室','wing-personal-painter':'翅膀繪圖工作室','wing-player-preview':'翅膀繪圖工作室 · GM TEST','wing-manage':'GM · 翅膀上架管理',save:'SAVE / MEMORY CODE'};$('panel-title').textContent=titles[this.panelName]||'TEMPLE';
     if(this.panelName==='sky-color'){this.renderSkyColor();return;}
     if(this.panelName==='terrain-style'){this.renderTerrainStyle();return;}
@@ -813,6 +829,7 @@ export class TempleUI extends EventTarget{
    for(const b of select.querySelectorAll('button'))b.disabled=!!pending;
    for(const button of this.content.querySelectorAll('.gm-player-controls [data-gm-action^="player-"]')){
     const action=button.dataset.gmAction;
+    if(action.startsWith('player-all-')){button.disabled=!!pending;continue;}
     if(action==='player-mail-artists'){button.disabled=!!pending||!!this.gmMailPending;continue;}
     button.disabled=!!pending||(action==='player-mail-send'&&(this.gmMailPending||selected?.key===(this.gmMailSender||this.self.key)))||(action==='player-prev'?this.gmTargetPage===0:action==='player-next'?this.gmTargetPage>=pages-1:!selected||((action==='player-canvas'||action==='player-monster'||action.startsWith('player-gift-'))&&!selected.online&&selected.persistent===false));
    }
@@ -827,7 +844,7 @@ export class TempleUI extends EventTarget{
    if(!this.shopGift||!this.isGM())return;
    if(this.content.querySelector('[data-gm-player]')&&this.content.querySelector('[data-gm-gift-back]')){this.refreshGmPlayerTargets();return;}
    const gift=this.shopGift,search=this.content.querySelector('[data-gm-player-search]')?.value||'',filter=this.content.querySelector('[data-gm-player-filter]')?.value||'all';
-   this.content.innerHTML=`<section class="gm-player-controls"><button type="button" data-gm-gift-back>返回商品</button><h3>贈送 ${escape(gift.name)} ×${gift.quantity}</h3><small>指定品質與數量已從商店帶入，選擇收件玩家後送出。</small>${this.gmRosterMarkup(search,filter)}<button type="button" data-gm-action="player-gift-item">確認贈送</button><small data-gm-player-status role="status">${escape(this.gmPlayerActionMessage||'')}</small></section>`;
+   this.content.innerHTML=`<section class="gm-player-controls"><button type="button" data-gm-gift-back>返回商品</button><h3>贈送 ${escape(gift.name)} ×${gift.quantity}</h3><small>指定品質與數量已從商店帶入，選擇收件玩家後送出。</small>${this.gmRosterMarkup(search,filter)}<button type="button" data-gm-action="player-gift-item">確認贈送</button><button type="button" data-gm-action="player-all-item">贈送所有人</button><small data-gm-player-status role="status">${escape(this.gmPlayerActionMessage||'')}</small></section>`;
    this.refreshGmPlayerTargets();
   }
   setGmPlayerActionState(pending,message=''){
@@ -863,8 +880,8 @@ export class TempleUI extends EventTarget{
        <label for="gm-target-player">指定玩家</label>
        ${this.gmRosterMarkup(saved['player-search']||'',saved['player-filter']||'all')}
        <div class="gm-player-row"><input data-gm-level aria-label="指定玩家等級" type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(target?(selectedLevel??target.level):1)}"><button type="button" data-gm-action="player-level" ${disabled}>調整玩家等級</button></div>
-       <button class="gm-canvas-gift" type="button" data-gm-action="player-canvas" ${disabled}>贈送翅膀畫布 ×1</button>
-       <button class="gm-canvas-gift" type="button" data-gm-action="player-monster" ${disabled}>贈送怪物繪製卷 ×1</button>
+       <button class="gm-canvas-gift" type="button" data-gm-action="player-canvas" ${disabled}>贈送翅膀畫布 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-canvas">普發翅膀畫布 ×1</button>
+       <button class="gm-canvas-gift" type="button" data-gm-action="player-monster" ${disabled}>贈送怪物繪製卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-monster">普發怪物繪製卷 ×1</button>
        <small>商店商品請直接在 SHOP 選擇品質與數量後按「贈送」。</small>
        <label>贈送金幣</label><div class="gm-player-row"><input data-gm-gift-coins type="number" inputmode="numeric" min="1" step="1" value="${escape(saved['gift-coins']??'')}" placeholder="金幣數量" aria-label="金幣數量"><button type="button" data-gm-action="player-gift-coins" ${disabled}>贈送金幣</button></div>
 ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使用（全服）</small>':`       <div class="gm-player-row"><button type="button" data-gm-action="player-3d-grant" ${disabled}>開通 3D PAINT</button><button type="button" data-gm-action="player-3d-revoke" ${disabled}>回收 3D PAINT</button></div>
@@ -995,6 +1012,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     // One card per family: the shop has five qualities, not five separate
     // native weapon IDs each with a second set of grades.
     const groups=artist?(this.world?.customWings||[]).filter(isArtistListing).sort((a,b)=>(b.artistListing.updatedAt||0)-(a.artistListing.updatedAt||0)).map(item=>({key:item.id,base:item,variants:[item]})):editing?shopWeaponGroups([...new Map([...SHOP_ITEMS,...ITEMS.filter(i=>['weapon','head','outfit','shield','wings','consumable'].includes(i.slot)),...(this.world?.customWings||[])].filter(i=>!i.retired&&!isRemovedShopAsset(this.world,i.id)).map(i=>[i.id,i])).values()]):shopWeaponGroups(SHOP_ITEMS.filter(i=>isOfficialShopItem(i)&&!Object.hasOwn(this.world?.delistedShopItems||{},i.id)));
+    if(artist&&this.guardMarket)for(const item of this.guardMarket.items)groups.push({key:item.id,base:item,variants:[item]});
     const ownedIndicesFor=variant=>(profile.inventory||[]).flatMap((id,index)=>{
      if(id!==variant.id)return [];
      if(!variant.shopTier)return [index];
@@ -1017,6 +1035,11 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      const {key,variants}=group;
      const selected=variants.find(v=>String(v.shopTier??v.id)===this.shopVariantChoice[key])||
        variants.find(v=>v.shopTier===3)||variants[0];
+     if(artist&&selected.token){
+      const price=selected.artistListing.price,affordable=Number(profile.admin?profile.artistMarketWallet:profile.wallet)>=price;
+      const wait=selected.readyAt>Date.now()?' · 冷卻至 '+new Date(selected.readyAt).toLocaleTimeString():'';
+      return `<article class="guard-offer"><strong>${escape(selected.name)} · Lv ${selected.level}</strong>${guardThumbnail(selected.media,256)}<div data-guard-stats></div><small>${escape(selected.artistListing.seller)}${escape(wait)}</small><div class="shop-purchase"><button type="button" data-artist-buy="${escape(selected.id)}" data-guard-token="${escape(selected.token)}" data-artist-price="${price}" ${selected.own||!affordable||this.artistMarketPending?'disabled':''}>${selected.own?'YOUR WORK':!affordable?'NOT ENOUGH COINS':'BUY'} · ${price} COINS</button></div></article>`;
+     }
      const ownedIndices=ownedIndicesFor(selected),ownedCount=ownedIndices.length;
      const equippedUid=profile.equippedInstanceIds?.[selected.slot];
      const equippedInstance=profile.inventoryInstances?.find(row=>row.uid===equippedUid);
@@ -1060,14 +1083,16 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     });
     const shopMarkup=`<div class="armory-balance"><span>Equipment · ${(profile.inventory?.length||0).toLocaleString('en-US')}/${inventoryCapacity(profile).toLocaleString('en-US')} BAG</span><b>${artist?(profile.admin?profile.artistMarketWallet:profile.wallet):profile.admin?'∞':profile.wallet} coins</b></div>
      <div data-inventory-error role="alert" ${this.inventoryActionError?'':'hidden'} style="color:#9c2740;font-size:12px;overflow-wrap:anywhere">${escape(this.inventoryActionError||'')}</div><nav class="shop-tabs">${[['head','outfit','wings'],['weapons','shield','comfort'],...(!editing?[['artist']]:[]),...(weaponActive?[weaponTabs]:[])].map(row=>`<div class="shop-tab-row">${row.map(id=>`<button data-shop-tab="${id}" ${id==='artist'?'class="artist-market-glow"':''} aria-pressed="${tab===id||(id==='weapons'&&weaponActive)}">${tabs[id]}</button>`).join('')}</div>`).join('')}</nav>
+     ${artist&&this.guardMarket&&(this.guardMarket.more||this.guardMarket.page)?`<div><button data-guard-page="${this.guardMarket.page-1}" ${this.guardMarket.page?'':'disabled'}>上一頁</button> 怪物 ${this.guardMarket.page+1} <button data-guard-page="${this.guardMarket.page+1}" ${this.guardMarket.more?'':'disabled'}>下一頁</button></div>`:''}
      <div class="shop-layout ${chosen?'has-selection':''}"><div class="shop-grid" role="group" aria-label="Shop items">${visible.map(g=>{
       const item=g.variants.find(v=>String(v.shopTier??v.id)===this.shopVariantChoice[g.key])||g.variants.find(v=>v.shopTier===3)||g.base;
       const label=shopOutfitCollection(item)||g.base.name;
       const color=RARITIES.find(v=>v.id===item.rarity)?.color||'#eadcf4';
-      return `<button type="button" class="bag-cell shop-cell ${g===chosen?'selected':''}" data-shop-select="${escape(g.key)}" data-rarity="${escape(item.rarity)}" style="--rarity:${color}" aria-pressed="${g===chosen}" title="${escape(label)}">${previewMarkup(item,{defer:true})}<span class="shop-cell-name">${escape(label)}</span></button>`;
+      return `<button type="button" class="bag-cell shop-cell ${g===chosen?'selected':''}" data-shop-select="${escape(g.key)}" data-rarity="${escape(item.rarity)}" style="--rarity:${color}" aria-pressed="${g===chosen}" title="${escape(label)}">${artist&&item.token?guardThumbnail(item.media):previewMarkup(item,{defer:true})+('<span class="shop-cell-name">'+escape(label)+'</span>')}</button>`;
      }).join('')||'<p>There are no items in this category.</p>'}</div>
      <div class="shop-detail">${chosen?'<button type="button" class="shop-close-detail" data-close-shop-detail>BACK TO ITEMS</button>':''}${cards.join('')||'<p>Select an item to inspect its stats, quality and price.</p>'}</div></div>`;
     patchShopContent(this.content,shopMarkup);
+    if(artist&&chosen?.base.token)showGuardStats(this,this.content.querySelector('[data-guard-stats]'),chosen.base);
     const grid=this.content.querySelector('.shop-grid');if(grid.scrollTop!==scroll)grid.scrollTop=scroll;
     if(this.shopPurchasePending)this.setShopPurchasePending(true);
     void hydrateItemPreviews(this.content);
@@ -1100,7 +1125,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       <button type="button" class="panel-button wing-support-pay" data-wing-checkout ${ready&&!busy?'':'disabled'}>${busy?'Opening checkout…':ready?stage?'Open test checkout':'Continue to ECPay ↗':status?'Checkout unavailable':'Checking availability…'}</button>
       <small class="wing-payment-hint" role="status">${busy?'Preparing your order.':ready?stage?'Test mode · no real charge.':'Payment takes place on ECPay.':status?'Online checkout is not available right now.':'Checking payment status.'}</small>
       ${status?.requestFailed&&!busy?'<button type="button" class="panel-button" data-wing-status-retry>Retry payment status</button>':''}
-      ${profile.monsterScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-monster-scroll>怪物繪製卷 ×${profile.monsterScrolls}</button>`:''}
+      ${profile.monsterScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-monster-scroll>${monsterIcon} ×${profile.monsterScrolls}</button>`:''}
       ${credits>0?`<button type="button" class="panel-button wing-gift-action" data-open-gift>Open your canvas (${credits})</button>`:''}
      </section>
     </div>
@@ -1279,6 +1304,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
   renderPlant(){const plant=this.selectedPlant;if(!plant)return this.closePanel();const parent=plant.parentId&&(this.world?.plants||[]).find(entry=>entry.id===plant.parentId);this.content.innerHTML=`<article class="plant-message"><small>${new Date(plant.createdAt).toLocaleString()}</small><h3>${escape(plant.author)}</h3><p>${escape(plant.text)}</p>${mediaMarkup(plant.media,window.TEMPLE_CONFIG.backendUrl)}${parent?`<small>Reply to ${escape(parent.author)}：${escape(parent.text).slice(0,80)}</small>`:''}</article><h3>REPLY BRANCH</h3><form data-form="plant-reply"><textarea class="panel-input" name="text" maxlength="500" rows="4" placeholder="Grow a reply branch from this plant"></textarea><button class="panel-button">PLANT REPLY</button></form>`;}
   renderEditor(){const saved=JSON.parse(localStorage.getItem('temple-editor-settings')||'{}');this.content.innerHTML=`<p><b>Shift + Y</b> 開啟編輯設定，<b>Shift + O</b> 編輯圓盤位置與尺寸；編輯時按住滑鼠中鍵拖曳可旋轉視角。</p><form data-form="editor"><label>解析度倍率上限<input class="panel-input" name="pixelRatio" type="number" min="0.6" max="2" step="0.05" value="${saved.pixelRatio||1.35}"></label><label>霧氣濃度<input class="panel-input" name="fog" type="number" min="0" max="0.04" step="0.0001" value="${saved.fog??.0008}"></label><label>作品漂浮幅度<input class="panel-input" name="artFloat" type="number" min="0" max="0.6" step="0.01" value="${saved.artFloat??.17}"></label><button class="panel-button">儲存編輯結果</button></form><button type="button" class="panel-button" data-open-terrain-style>草地／草長／地板顏色</button><button class="panel-button" data-export-layout>下載 temple-layout.json</button><p>${PLATFORMS.length} 件預設作品，配置由伺服器保存。</p>`;}
   async panelClick(event){const button=event.target.closest('button');if(!button||button.disabled)return;
+    if(button.hasAttribute('data-guard-page')){this.shopSelectedKey=null;this.emit('guard-market-page',{page:Number(button.dataset.guardPage)});return;}
     if(button.dataset.artistBuy){void buyArtistItem(this,button);return;}
     if(button.dataset.gmRecipient){if(!this.isGM()||this.gmPlayerActionPending)return;this.gmTargetKey=button.dataset.gmRecipient;const target=this.gmPlayerTargets().find(p=>p.key===this.gmTargetKey),field=this.content.querySelector('[data-gm-level]');if(field)field.value=target?.level||1;this.refreshGmPlayerTargets();return;}
     if(button.hasAttribute('data-gm-gift-back')){if(this.gmPlayerActionPending)return;this.shopGift=null;this.renderShop(this.world.profile);return;}
@@ -1371,7 +1397,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      this.emit('server-action',{action:'gm-wing-remove',wingId});return;
     }
     if(button.hasAttribute('data-draw-wing')){if(this.beginWingDraw())this.emit('server-action',{action:this.isGM()?'gm-wing-draw':'wing-draw'});return;}
-    if(button.dataset.bagTab){this.bagTab=button.dataset.bagTab;this.renderPanel();return;}if(button.dataset.shopTab){this.shopTab=button.dataset.shopTab==='weapons'?(this.shopWeaponTab||'near'):button.dataset.shopTab;if(['near','mid','far','mystery'].includes(this.shopTab))this.shopWeaponTab=this.shopTab;this.shopSelectedKey=null;this.renderPanel();return;}try{if(button.dataset.buy){
+    if(button.dataset.bagTab){this.bagTab=button.dataset.bagTab;this.renderPanel();return;}if(button.dataset.shopTab){this.guardMarket=null;this.guardFetch=null;if(button.dataset.shopTab==='artist')this.emit('guard-market-page',{page:0});this.shopTab=button.dataset.shopTab==='weapons'?(this.shopWeaponTab||'near'):button.dataset.shopTab;if(['near','mid','far','mystery'].includes(this.shopTab))this.shopWeaponTab=this.shopTab;this.shopSelectedKey=null;this.renderPanel();return;}try{if(button.dataset.buy){
      const quantity=Number(button.closest('.item')?.querySelector('[data-shop-quantity]')?.value??1);
      if(!Number.isSafeInteger(quantity)||quantity<1||quantity>99)return this.toast('QUANTITY 1–99');
      button.blur();

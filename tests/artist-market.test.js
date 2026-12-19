@@ -98,3 +98,19 @@ test('GM marketplace purchases cannot mint coins and insufficient balances do no
  assert.equal(act(world,'gm',{action:'artist-buy',wingId:art.id,price:500},true).artistPurchasedWingId,art.id);
  assert.equal(gm.wallet,500);assert.equal(artistGiftView(seller).coins,500);
 });
+
+test('only the creator can unlist a wing and stale packets cannot relist it',()=>{
+ const {world,art,seller}=setup();
+ const action={action:'artist-list',wingId:art.id,price:150};
+ act(world,'artist',action);
+ const listed=structuredClone(art);
+ const withdraw={action:'artist-list',wingId:art.id,withdraw:true};
+ assert.ok(act(world,'buyer',withdraw).error);
+ assert.equal(act(world,'artist',withdraw).artistListedWingId,art.id);
+ assert.ok(!isArtistListing(art)&&seller.inventory.includes(art.id));
+ assert.ok(act(world,'buyer',{action:'artist-buy',wingId:art.id,price:150}).error);
+ const removed=structuredClone(art);
+ for(const [a,b] of [[listed,removed],[removed,listed]])assert.ok(!isArtistListing(mergeWingCatalog([a],[b])[0]));
+ act(world,'artist',action);
+ assert.ok(isArtistListing(mergeWingCatalog([removed],[art])[0]));
+});

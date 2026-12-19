@@ -10,6 +10,40 @@ import {cityBlocked} from './shared/city-layout.js';
 import {trackImmutableAttributeUploads,staticAttributeArchiveInfo} from './static-texture-archive.js';
 import {useStablePaintPixels} from './paint-texture-source.js';
 
+// One shared red anger mark, attached only after the first hit on a rig.
+let angerMaterial;
+export function showAnger(root,state,now){
+ let mark=root.userData.angerMark;
+ const age=now-state.lastHitAt;
+ if(!state.lastHitAt||age>=900||age< -1000){
+  if(mark?.visible)mark.visible=false;
+  return;
+ }
+ if(!mark){
+  if(!angerMaterial){
+   if(root.userData.failedAngerHit===state.lastHitAt)return;
+   const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+   const c=canvas.getContext('2d');
+   if(!c||c.isContextLost?.()){
+    canvas.width=canvas.height=0;root.userData.failedAngerHit=state.lastHitAt;
+    globalThis.templeIphoneDiag?.rare('anger-canvas-unavailable');
+    return;
+   }
+   c.translate(32,32);c.lineJoin='round';
+   for(let i=0;i<4;i++){
+    c.beginPath();c.moveTo(4,-27);c.quadraticCurveTo(5,-5,27,-4);
+    c.lineTo(27,-11);c.quadraticCurveTo(11,-11,11,-27);c.closePath();
+    c.strokeStyle='#600617';c.lineWidth=3;c.stroke();c.fillStyle='#ff2020';c.fill();
+    c.rotate(Math.PI/2);
+   }
+   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
+   angerMaterial=new THREE.SpriteMaterial({map,depthWrite:false,toneMapped:false});
+  }
+  mark=root.userData.angerMark=new THREE.Sprite(angerMaterial);
+  mark.scale.setScalar(.95);root.add(mark);
+ }
+ mark.visible=true;mark.position.set(.46,(state.bodyHeight||ENEMY_HEIGHT)+(root.paperPose?1.9:1.3),0);
+}
 const makeInvisible=root=>{root.visible=false;return root;};
 // GLTF actor clones share geometry, but retain the original CPU arrays.
 // Only immutable non-position, non-index attributes enter this archive.
@@ -127,9 +161,14 @@ export class IslandEnemies{
   for(const mob of extras){
    if(!mob?.gmTest||!mob.active)continue;
    live.add(mob.id);let entry=this.testModels.get(mob.id);
+   const paper=paperRigs?.[mob.id];
+   if(entry&&paper&&entry.media!==paper.media){
+    if(entry.root)this.disposeTestModel(entry.root);
+    this.testModels.delete(mob.id);entry=null;
+   }
    if(!entry){
-    entry={state:mob,root:null};this.testModels.set(mob.id,entry);
-    const paper=paperRigs?.[mob.id];
+    if(mob.drawn&&!paper)continue;
+    entry={state:mob,root:null,media:paper?.media};this.testModels.set(mob.id,entry);
     Promise.resolve().then(()=>paper?
      import('./paper-model.js').then(({createPaperModel})=>createPaperModel(paper,ENEMY_HEIGHT)):
      this.loadTestModel(mob.model,ENEMY_HEIGHT)).then(root=>{
@@ -246,13 +285,16 @@ export class IslandEnemies{
  update(dt,now,viewport,camera,vitalFor=null){
   if(this.current&&this.state?.active)this.placeModel(this.current,this.state,dt,now);
   this.updateModel(this.current,this.state,dt,now);
+  if(this.current&&this.state?.active)showAnger(this.current,this.state,now);
   const sources=this.frameSources??=[];sources.length=1;sources[0]=this.state?.active?this.state:null;
   for(const {root,state} of this.extraLive){
    this.placeModel(root,state,dt,now);
    this.updateModel(root,state,dt,now,camera);
    const vital=vitalFor?.(state.id,state)||state;
    setHealthBar(root,vital.hp,vital.maxHp,(state.bodyHeight||ENEMY_HEIGHT)+.65);
+   if(root.paperName)root.paperName(root.userData.healthBar,state.name||('未命名 '+state.id.slice(0,5)));
    if(camera)faceHealthBar(root,camera);
+   showAnger(root,state,now);
    sources.push(state);
   }
   const live=this.frameSpells??=new Set();live.clear();

@@ -22,6 +22,19 @@ export function artworkRenderClass(root,view,limit=60){
  return result;
 }
 
+// Entry runs once. Keep the world manifest immutable and rank by the placed
+// position, not upload time. Full-quality decoding still uses the same lanes.
+export function orderArtworkEntry(records,layouts,eye){
+ if(!records?.length||![eye?.x,eye?.y,eye?.z].every(Number.isFinite))return records;
+ const rank=record=>{
+  const p=layouts?.[record.id]?.position??record.position;
+  if(!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite))return Infinity;
+  return (p[0]-eye.x)**2+(p[1]-eye.y)**2+(p[2]-eye.z)**2;
+ };
+ return records.map((record,index)=>({record,index,rank:rank(record)}))
+  .sort((a,b)=>(a.rank-b.rank)||a.index-b.index).map(({record})=>record);
+}
+
 // A single center-ray test per artwork jump. No triangle raycast or frame polling.
 export function artworkOccluders(artworks,target,eye,center){
  const direction=new THREE.Vector3().subVectors(center,eye),distance=direction.length(),hits=[];

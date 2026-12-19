@@ -20,7 +20,7 @@ export class MonsterAttackEffects {
  }
  make(motion){
   const root=new THREE.Group();root.name='Monster skill '+motion;
-  const marker=new THREE.Mesh(motion==='beam'?warningRect:warningCircle,softMat('#ff242c'));
+  const marker=new THREE.Mesh(motion==='beam'||motion==='paper-aim'?warningRect:warningCircle,softMat('#ff242c'));
   marker.rotation.x=-Math.PI/2;marker.position.y=.12;root.add(marker);
   const fringe=new THREE.Mesh(warningCircle,softMat('#ff242c'));
   fringe.rotation.x=-Math.PI/2;fringe.position.y=.125;root.add(fringe);
@@ -124,19 +124,28 @@ export class MonsterAttackEffects {
    }
   }finally{renderer.setRenderTarget(before);target.dispose();}
  }
- updateEntry(e,s,now,mouth=null,position=null){
+ updateEntry(e,s,now,mouth=null,position=null,drawn=false){
   const {marker,fringe,wave,native}=e,aim=s.aim||s.origin,origin=s.origin;
   const dx=aim[0]-origin[0],dz=aim[2]-origin[2],length=Math.max(.01,Math.hypot(dx,dz));
   const warning=s.phase==='warning',active=s.phase==='active';
-  marker.visible=warning;fringe.visible=warning&&s.motion!=='beam';
-  marker.material.opacity=.36+.28*Math.sin(now*.024);
+  const line=s.motion==='beam'||s.motion==='paper-aim';
+  const telegraph=drawn&&(warning||s.motion==='stomp'&&active&&now<s.start+(s.end-s.start)*.76);
+  marker.visible=warning||telegraph;fringe.visible=warning&&!line&&!drawn;
+  marker.material.opacity=telegraph?.66+.14*Math.sin(now*.014):.36+.28*Math.sin(now*.024);
+  if(e.highlight!==telegraph){
+   e.highlight=telegraph;
+   marker.material.blending=telegraph?THREE.NormalBlending:THREE.AdditiveBlending;
+   marker.material.color.set(telegraph?'#ff1737':'#ff242c');
+   marker.renderOrder=telegraph?6:0;wave.renderOrder=telegraph?7:0;
+  }
   const r=s.radius||5;
-  if(s.motion==='beam'){
+  if(line){
    const reach=s.motion==='beam'?BEAM_RANGE:length;
    marker.scale.set(r*2,reach,1);
    marker.position.set(origin[0]+dx/length*reach/2,.16,origin[2]+dz/length*reach/2);
    // Plane's local +Y maps to world -Z; orient along the marked world path.
    marker.rotation.set(-Math.PI/2,0,Math.atan2(dx,dz)+Math.PI);
+   if(telegraph)marker.rotation.z=Math.atan2(-dx,-dz);
   }else{
    marker.position.set(s.motion==='swipe'?origin[0]:aim[0],.16,s.motion==='swipe'?origin[2]:aim[2]);
    marker.scale.setScalar(r);marker.rotation.set(-Math.PI/2,0,0);
@@ -149,6 +158,13 @@ export class MonsterAttackEffects {
    const c=s.motion==='stomp'?aim:origin;
    wave.position.set(c[0],.20,c[2]);
    wave.scale.setScalar(Math.max(.01,r*t));wave.material.opacity=.90*(1-t);
+  }
+  if(telegraph){
+   // The existing wave doubles as a bright boundary or a moving aim reticle.
+   marker.position.y=(origin[1]||0)+.24;
+   wave.visible=true;wave.material.opacity=.98;
+   wave.position.set(line?aim[0]:marker.position.x,marker.position.y+.04,line?aim[2]:marker.position.z);
+   wave.scale.setScalar(line?Math.max(1,r*.6):r);
   }
   if(e.rubble){
    e.rubble.visible=stompLanded;e.fractures.visible=stompLanded;
@@ -198,7 +214,9 @@ export class MonsterAttackEffects {
   const needed=new Set();
   for(const state of states){
    if(!state?.active)continue;
-   for(const s of state.skills||[]){
+   const count=state.skills?.length||0;
+   for(let i=0;i<count+(state.paperAim?1:0);i++){
+    const s=i<count?state.skills[i]:state.paperAim;
     if(!s.motion||now>=s.end)continue;
     const key=state.id+':'+s.id;needed.add(key);
     // A failed effect constructor can throw before updateEntry starts.
@@ -207,7 +225,7 @@ export class MonsterAttackEffects {
     let e=this.live.get(key);
     try{
      if(!e){e=this.take(s.motion);this.scene.add(e.root);this.live.set(key,e);}
-     this.updateEntry(e,s,now,s.motion==='beam'?mouthForState(state,s):null,state.position);
+     this.updateEntry(e,s,now,s.motion==='beam'?mouthForState(state,s):null,state.position,state.drawn);
     }catch(error){
      this.live.delete(key);needed.delete(key);
      if(e)try{this.put(e);}catch(cleanupError){e.root.removeFromParent();}

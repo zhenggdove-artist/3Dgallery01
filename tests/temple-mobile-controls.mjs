@@ -252,21 +252,66 @@ try {
  assert.equal(await page.evaluate(()=>window.mobileTestShots),2,
   'A near a writing plant should still send one normal attack');
  await page.screenshot({path:output+'/mobile-a-near-writing-tree.png'});
+ // Drive the actual HUD in one turn without awarding or consuming real scrolls.
+ const giftChecks=await page.evaluate(()=>{
+  const ui=templeTest.ui,world=ui.world,emit=ui.emit,open=ui.openPanel;
+  const green=document.getElementById('monster-gift-button'),red=document.getElementById('wing-gift-button');
+  const gold=document.getElementById('artist-gift-button'),mail=document.getElementById('player-mail-new');
+  const mailHidden=mail.hidden,actions=[];
+  const update=(monsterScrolls,wingDesignCredits)=>{
+   ui.world={...world,profile:{...world.profile,monsterScrolls,wingDesignCredits,artistMarketGift:{coins:1}}};
+   ui.refreshHUD();
+  };
+  try{
+   ui.emit=name=>{if(name==='use-monster-scroll')actions.push(name);};
+   ui.openPanel=name=>actions.push(name);
+   mail.hidden=false;update(1,1);
+   const a=green.getBoundingClientRect(),b=red.getBoundingClientRect();
+   const adjacent=a.width>0&&b.width>0&&a.right<b.left&&Math.abs(a.top-b.top)<1;
+   green.click();red.click();
+   mail.hidden=true;update(2,0);
+   const single=!green.hidden&&red.hidden&&gold.getBoundingClientRect().top>=green.getBoundingClientRect().bottom;
+   update(0,1);green.click();
+   return [adjacent,single,green.hidden&&!red.hidden,actions];
+  }finally{
+   ui.world=world;mail.hidden=mailHidden;ui.emit=emit;ui.openPanel=open;ui.refreshHUD();
+  }
+ });
+ assert.deepEqual(giftChecks,[true,true,true,['use-monster-scroll','wing-personal-painter']]);
  // The editor is lazy-loaded. Exercise it independently of administrator
  // credentials; server permission and actual attacks are covered in node tests.
- await page.evaluate(async()=>{
+ const openDrawing=(redeem=false)=>page.evaluate(async redeem=>{
   const {openPaperEditor}=await import('/src/paper-editor.js');
-  openPaperEditor({ui:{world:{},closePanel(){}},network:{base:location.origin,token:'fixture'},
+  openPaperEditor({redeem,ui:{self:{key:'paper-fixture'},world:{},closePanel(){}},network:{base:location.origin,token:'fixture'},
    sendAction:async(action,data)=>{window.paperDrawn={action,data};return {monsterId:'fixture'};}});
- });
- let uploads=0;
+ },redeem);
+ const scrollEditor=page.locator('#paper-editor');
+ await openDrawing(true);
+ assert.equal(await scrollEditor.locator('[data-wild]').isChecked(),false);
+ assert.match(await scrollEditor.locator('[data-save]').textContent(),/儲存並召喚/);
+ await scrollEditor.locator('[data-name]').fill('Draft stays');
+ await scrollEditor.locator('[data-wild]').check();
+ assert.match(await scrollEditor.locator('[data-save]').textContent(),/生成野生怪物/);
+ await scrollEditor.locator('[data-close]').click();
+ await scrollEditor.waitFor({state:'detached'});
+ await openDrawing(true);
+ assert.equal(await scrollEditor.locator('[data-name]').getAttribute('placeholder'),'怪物名稱');
+ assert.equal(await scrollEditor.locator('[data-name]').evaluate(e=>e.value),'Draft stays');
+ assert.equal(await scrollEditor.locator('[data-wild]').isChecked(),false);
+ assert.match(await scrollEditor.locator('[data-save]').textContent(),/儲存並召喚/);
+ await scrollEditor.locator('[data-close]').click();
+ await scrollEditor.waitFor({state:'detached'});
+ await openDrawing();
+ let uploads=0,paperAtlas;
  await page.route('**/api/media',async route=>{
-  const bytes=route.request().postDataBuffer();uploads++;
+  const bytes=route.request().postDataBuffer();paperAtlas=bytes;uploads++;
   assert.ok(bytes.length>0&&bytes.length<=1500000);
   await route.fulfill({json:{type:route.request().headers()['content-type'],id:'00000000-0000-4000-8000-000000000010'}});
  });
  const paper=page.locator('#paper-editor');
- const sheet=paper.locator('canvas');
+ const sheet=paper.locator('[data-sheet]');
+ assert.equal(await paper.locator('[data-chip]').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 0, 0)');
+ assert.equal(await paper.locator('.wanted-perimeter').count(),1);
  const drawLine=async points=>{
   await sheet.scrollIntoViewIfNeeded();
   const r=await sheet.boundingBox();
@@ -276,34 +321,173 @@ try {
   }
   await page.mouse.up();
  };
+ await paper.locator('[data-name]').fill('Ink');
+ await paper.locator('[data-no-line]').check();
  await drawLine([[40,40],[210,40],[210,210],[40,210]]);
+ await paper.locator('[data-undo]').tap();
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(128,128,1,1).data[3]),0);
+ await paper.locator('[data-redo]').tap();
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(128,128,1,1).data[3]),255);
  await paper.locator('[data-tab="3"]').tap();
  await paper.locator('[data-color]').evaluate(el=>{el.value='#41bc5c';el.dispatchEvent(new Event('input'));});
  assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(38,128,1,1).data[3]),0);
+ await paper.locator('[data-tab="1"]').tap();
+ await paper.locator('[data-pick]').tap();
+ await sheet.tap();
+ assert.equal(await paper.locator('[data-color]').inputValue(),'#41bc5c');
+ await paper.locator('[data-close]').tap();
+ await paper.waitFor({state:'detached'});
+ await openDrawing();
+ assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
+ assert.equal(uploads,0);
  await paper.locator('[data-tab="4"]').tap();
  await paper.locator('[data-lock]').uncheck();
  await drawLine([[184,128],[210,128]]);
  await paper.locator('[data-path]').selectOption('weave');
  await paper.locator('[data-tab="1"]').tap();
  await paper.locator('[data-color]').evaluate(el=>el.value='#fb496c');
- await paper.locator('canvas').tap();
+ await paper.locator('[data-sheet]').tap();
  await paper.locator('[data-type]').selectOption({index:1});
  await paper.locator('[data-tab="2"]').tap();
- await paper.locator('summary').tap();
- await paper.locator('[data-items] input').first().check();
- await paper.locator('[data-next]').tap();
- await paper.locator('summary').tap();
+ assert.match(await paper.locator('[data-skills]').textContent(),/隨機 5 種/);
  await paper.locator('[data-save]').tap();
  await paper.waitFor({state:'detached',timeout:15000});
  assert.equal(uploads,1);
  const submission=await page.evaluate(()=>window.paperDrawn);
  assert.equal(submission.action,'gm-enemy-spawn');
+ assert.equal(submission.data.paper.name,'Ink');
+ assert.equal(submission.data.paper.level,undefined);
  assert.equal(submission.data.paper.quad,true);
  assert.ok(submission.data.paper.sx>1&&submission.data.paper.sy===1);
  assert.equal(submission.data.paper.path,'weave');
- assert.equal(submission.data.paper.skills.length,3);
+ assert.equal(submission.data.paper.skills,undefined);
  assert.equal(submission.data.media.type,'image/webp');
  assert.equal(submission.data.paper.bounds.length,64);
+ // Reuse the editor's actual WebP atlas with an isolated inventory.
+ const blank=Buffer.from(await page.evaluate(()=>{
+  const c=document.createElement('canvas');c.width=1024;c.height=512;
+  return c.toDataURL('image/png').split(',')[1];
+ }),'base64');
+ let recovered=0;
+ await page.route('**/api/media/'+submission.data.media.id+'*',route=>{
+  const retry=route.request().url().endsWith('?recall=1');
+  if(retry)recovered++;
+  return route.fulfill({body:retry?paperAtlas:blank,contentType:retry?'image/webp':'image/png',headers:{'Access-Control-Allow-Origin':'*'}});
+ });
+ await page.evaluate(async media=>{
+  const {renderOriginalBag}=await import('/src/bag-view.js');
+  const content=document.createElement('div');content.id='test-guard-bag';
+  content.style.cssText='position:fixed;inset:0;z-index:999999;background:white;overflow:auto';
+  document.body.append(content);
+  const profile={inventory:[],inventoryInstances:[],equipment:{},guards:[{id:'ink',name:'Ink',media,level:7,equipped:true,price:60}]};
+  const ui={content,world:{profile},bagCategory:'monsters',emit(type,data){
+   if(type==='server-action')window.guardTestAction=data.action;
+   if(type==='guard-detail')data.resolve({hp:50,maxHp:470,damage:13,skills:['stomp'],drive:50,path:'direct',pace:1});
+  }};
+  renderOriginalBag(ui,profile);
+ },submission.data.media.id);
+ const inventory=page.locator('#test-guard-bag');
+ await page.waitForFunction(()=>{
+  const canvas=document.querySelector('#test-guard-bag canvas[data-guard-size]');
+  return canvas?.width===80&&canvas.getContext('2d').getImageData(40,40,1,1).data[3]>0;
+ },null,{timeout:15000});
+ assert.ok(recovered>0);
+ const cell=inventory.locator('[data-guard-item]');
+ assert.equal(await cell.textContent(),'');
+ await cell.tap();
+ assert.match(await inventory.locator('#bag-detail').innerText(),/Ink\s*· Lv 7/);
+ assert.match(await inventory.locator('#bag-detail').innerText(),/HP 50 \/ 470 · ATK 13/);
+ await cell.evaluate(el=>{el.click();el.click();});
+ assert.equal(await page.evaluate(()=>window.guardTestAction),'guard-stow');
+ await inventory.locator('[data-category="comfort"]').tap();
+ assert.equal(await cell.count(),0);
+ await inventory.locator('[data-category="equipment"]').tap();
+ assert.equal(await inventory.locator('.equipped-guards [data-guard-item="ink"]').count(),1);
+ assert.equal(await inventory.locator('.equipped-guards span').textContent(),'Ink');
+ assert.equal(await inventory.locator('.comfort-bag-gear [data-guard-item]').count(),0);
+ await inventory.locator('[data-category="artist-list"]').tap();
+ await inventory.locator('[data-artist-list-select="ink"]').tap();
+ assert.equal(await inventory.locator('#bag-detail input[name=price]').count(),1);
+ assert.equal(await inventory.locator('[data-artist-withdraw]').count(),1);
+ assert.match(await inventory.locator('#bag-detail').innerText(),/Ink\s*· Lv 7/);
+ // Render the uploaded drawing, then stow and recall it through Apple's pixel path.
+ const summons=await page.evaluate(async media=>{
+  const T=await import('three'),{IslandEnemies}=await import('/src/island-enemies.js');
+  const scene=new T.Scene(),enemy=new IslandEnemies(scene);
+  const state={id:'ink',gmTest:true,drawn:true,name:'Ink',active:true,position:[0,0,0],hp:50,maxHp:80,skills:[]};
+  const rig={ink:{...window.paperDrawn.data.paper,media}};
+  const renderer=templeTest.renderer,cam=new T.OrthographicCamera(-10,10,12,-2,.1,50);
+  cam.position.z=18;
+  const results=[];
+  for(const apple of [false,true]){
+   if(apple)Object.defineProperty(navigator,'userAgent',{value:'iPhone',configurable:true});
+   try{
+    enemy.sync(null,[state],null);
+    enemy.sync(null,[state],rig);
+    const end=performance.now()+10000;
+    while(!enemy.testModels.get('ink')?.root?.userData.paperMesh.material.map.image){
+     if(performance.now()>end)throw Error('Drawing texture missing');
+     await new Promise(requestAnimationFrame);
+    }
+    const root=enemy.testModels.get('ink').root;
+    enemy.update(.05,Date.now(),256,cam);
+    const target=new T.WebGLRenderTarget(160,112),old=renderer.getRenderTarget();
+    const pixels=new Uint8Array(160*112*4);
+    scene.background=new T.Color(0);
+    try{
+     renderer.setRenderTarget(target);renderer.render(scene,cam);
+     renderer.readRenderTargetPixels(target,0,0,160,112,pixels);
+     if(apple){
+      const map=root.userData.paperMesh.material.map;
+      if(!map.onUpdate)throw Error('Expected a compact guard texture');
+      map.needsUpdate=true;
+      renderer.render(scene,cam);
+      const restored=new Uint8Array(pixels.length);
+      renderer.readRenderTargetPixels(target,0,0,160,112,restored);
+      if(!restored.every((v,i)=>v===pixels[i]))throw Error('Guard pixels changed after re-upload');
+     }
+    }finally{renderer.setRenderTarget(old);target.dispose();}
+    let body=0,bar=0,label=0;
+    for(let i=0;i<pixels.length;i+=4){
+     const row=Math.floor(i/640),r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+     if(row<90&&g>r&&g>b)body++;
+     if(row>=95&&row<=97&&r>g&&b>g)bar++;
+     if(row>97&&r>20&&g>20&&b>20)label++;
+    }
+    results.push([body>50,bar>0,label>0,root.userData.healthBar.children[2].name,
+     !!root.userData.paperMesh.material.map.isDataTexture]);
+    enemy.sync(null,[]);
+   }finally{if(apple)delete navigator.userAgent;}
+  }
+  return results;
+ },submission.data.media.id);
+ assert.deepEqual(summons,[[true,true,true,'Ink',false],[true,true,true,'Ink',true]]);
+ const colors=await page.evaluate(async()=>{
+  const {releaseInventoryPreviews}=await import('/src/item-preview.js');
+  const root=document.querySelector('#test-guard-bag');
+  releaseInventoryPreviews(root);root.remove();
+  const {createDamageNumbers}=await import('/src/reletter/damage-numbers.js');
+  const display=createDamageNumbers(await import('three'));
+  const emit=(id,guardHit)=>display.receive([{id,guardHit,kind:'normal',amount:5,time:Date.now(),position:[0,0,0]}]);
+  emit(1,true);
+  const first=display.layer.querySelector('.damage-number'),blue=getComputedStyle(first).color;
+  for(let i=2;i<=49;i++)emit(i,false);
+  const reset=getComputedStyle(first).color;
+  display.layer.remove();
+  return [blue,reset];
+ });
+ assert.deepEqual(colors,['rgb(56, 155, 255)','rgb(255, 229, 52)']);
+ const marks=await page.evaluate(async()=>{
+  const {showAnger}=await import('/src/island-enemies.js');
+  const {Group}=await import('three'),a=new Group(),b=new Group(),state={lastHitAt:1000,bodyHeight:4};
+  showAnger(a,state,1000);showAnger(a,state,1100);showAnger(b,state,1200);
+  const mark=a.userData.angerMark,visible=mark.visible;
+  showAnger(a,state,1901);
+  return [a.children.length,mark.material===b.userData.angerMark.material,visible,mark.visible,mark.position.y>4];
+ });
+ assert.deepEqual(marks,[1,true,true,false,true]);
+ console.log('GUARD_BAG_AND_DAMAGE_OK');
  console.log('PAPER_EDITOR_TOUCH_OK');
  assert.deepEqual(errors,[],errors.join('; '));
  console.log(JSON.stringify({mobileA:true,scope:true,dedicatedScopeFire:true,writingTreeAStaysCombat:true,eButtonHidden:true}));

@@ -19,7 +19,7 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V417-diag-r576');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V428-diag-r592');
  }
 });
 test('bounded current and prior record and privacy-safe numeric payload',()=>{
@@ -80,4 +80,32 @@ test('local reader exports numeric health with independent version and bounded h
  const {renderHealth:h}=JSON.parse(nodes.get('output').value);
  assert.equal(h.stalls.maxGapMs,350);assert.equal(h.version,'V414');assert.equal(h.recent.length,8);
  assert.doesNotMatch(JSON.stringify(h),/secret/);
+});
+
+test('a native WebGL loss exposes recovery, and a failed optional atlas cannot trap the world when WebGL returns',()=>{
+ const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+ const start=main.indexOf("canvas.addEventListener('webglcontextlost'");
+ const end=main.indexOf('function frame(now)',start);
+ assert.ok(start>=0&&end>start);
+ const handlers={};let notice=null,prevented=false,restoreCalls=0,contextReads=0;
+ const sandbox={
+  canvas:{addEventListener:(name,callback)=>{handlers[name]=callback;}},contextLost:false,geometryCapture:null,
+  arena:{largeArtworkUploads:{invalidate(){}},outerCity:{signs:{visible:true,userData:{}},restoreSignPixels(){throw Error('fixture: atlas allocation failed');}}},
+  gpuFrames:{reset(){},restore(){restoreCalls++;}},
+  renderDiagnostics:{contextLosses:0,contextRestores:0},
+  showGpuRecovery:state=>{notice=state;},suspendGpuAuxiliary(){},localStorage:{setItem(){}},runtimeHealthKey:'fixture',
+  gameReleaseVersion:'V428',gpuRecoveryExtension:null,gpuRecoveryState:'idle',
+  renderer:{getContext(){contextReads++;return {};}},wallPainter:{space:{restoreSurfaceTextures(){}}},
+  iphoneDiag:null,iphoneRecoveryFrame:false,performance:{now:()=>32},last:0,lastSuccessfulSubmissionAt:1,console,
+ };
+ vm.runInNewContext(main.slice(start,end),sandbox);
+ handlers.webglcontextlost({preventDefault(){prevented=true;}});
+ assert.equal(prevented,true);assert.equal(notice,'lost');assert.equal(sandbox.contextLost,true);
+ assert.equal(sandbox.renderDiagnostics.contextLosses,1);
+ handlers.webglcontextrestored();
+ assert.equal(sandbox.contextLost,false);assert.equal(restoreCalls,1);assert.equal(contextReads,1);
+ assert.equal(sandbox.renderDiagnostics.contextRestores,1);
+ assert.equal(sandbox.arena.outerCity.signs.visible,false);
+ assert.match(main,/new GPUFrameQueue\(renderer\.getContext\(\),true,2/);
+ assert.match(main,/fpsFrames\+\+;clearGpuRecovery\(\)/);
 });

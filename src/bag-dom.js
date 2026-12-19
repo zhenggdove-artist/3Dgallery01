@@ -10,7 +10,10 @@ export function patchBagNode(current,next){
   current.replaceWith(next);return next;
  }
  if(current.nodeType!==1){if(current.nodeValue!==next.nodeValue)current.nodeValue=next.nodeValue;return current;}
- if(current.nodeName==='CANVAS')return current;
+ if(current.nodeName==='CANVAS'){
+  if(current.hasAttribute('data-guard-size')&&next.hasAttribute('data-guard-size')&&next.getAttribute('data-preview-src')!==current.getAttribute('data-preview-src')){current.replaceWith(next);return next;}
+  return current;
+ }
  for(const attr of [...current.attributes])
   if(attr.name!=='data-preview-recovery'&&!(attr.name==='src'&&current.nodeName==='IMG'&&next.hasAttribute('data-preview-src'))&&!next.hasAttribute(attr.name))current.removeAttribute(attr.name);
  for(const attr of [...next.attributes])

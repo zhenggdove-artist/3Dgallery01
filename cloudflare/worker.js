@@ -1,5 +1,5 @@
 import {persistRuins,readRuins} from './ruins.js';
-import {ARTIST_MARKET_ACTIONS} from '../src/shared/artist-market.js';
+import {ARTIST_MARKET_ACTIONS,guardMarketPage} from '../src/shared/artist-market.js';
 import {grantWelcomeWing} from '../src/shared/collect-reward.js';
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
 import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persistCollectSales} from './collect.js';
@@ -15,7 +15,7 @@ import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm}
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
 import {resetPlayerArtworks} from '../src/shared/art-bomb.js';
 import {DurableObject} from 'cloudflare:workers';
-import {applyAction,createInitialWorld,ensureProfile,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
+import {guardDetails,applyAction,createInitialWorld,ensureProfile,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
 import {playerStats} from '../src/shared/player-stats.js';
@@ -184,6 +184,12 @@ export class TempleRoom extends DurableObject{
       if(path.startsWith('/api/wanted/media/')&&request.method==='GET')return withCors(request,wantedMedia(this.sql,path.slice(18)),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='GET')return withCors(request,await getCollectThumbnail(this,path.slice(19)),this.env);
       const token=this.token(request,url),session=this.session(token);if(!session)return withCors(request,json({error:'Session expired'},401),this.env);
+      if(path==='/api/guard-detail'&&request.method==='GET'){
+       const detail=guardDetails(this.readWorld(),session.profile_key,url.searchParams.get('id'),url.searchParams.get('offer'));
+       return withCors(request,detail?json(detail):json({error:'找不到怪物'},404),this.env);
+      }
+      if(path==='/api/guard-market'&&request.method==='GET')
+       return withCors(request,json(guardMarketPage(this.readWorld(),session.profile_key,Number(url.searchParams.get('page')))),this.env);
       if(path==='/api/ruins'&&request.method==='GET')return withCors(request,readRuins(this.sql,url,this.readWorld().ruinCount||0),this.env);
       if(path==='/api/player-social'&&['GET','POST'].includes(request.method))return withCors(request,await playerSocialApi(this,request,session,url),this.env);
       if(path==='/api/collect'&&['GET','POST'].includes(request.method))return withCors(request,collectApi(this,request,session,url),this.env);
@@ -482,7 +488,9 @@ export class TempleRoom extends DurableObject{
     const previousRespawnAt=world.profiles[session.profile_key]?.lastRespawnAt||0;
     const previousDamageSequence=world.damageSequence||0;
     const surfaceAction=['paint-space-surface','gm-edit-3d','gm-erase-3d','gm-space-paint-clear'].includes(body.action),previousSurfaces=surfaceAction?world.spacePaintSurface:null;
-    const result=applyAction(world,actor,body,{now:body.action==='attack'?receivedAt:Date.now(),actors,seatIndex:session.seat,...(['gm-gift-item','gm-gift-coins'].includes(body.action)&&actor.admin?{activeProfileKeys:new Set(this.sql.exec('SELECT profile_key FROM sessions WHERE expires>?',Date.now()).toArray().map(row=>row.profile_key))}:{}),...(body.action==='gm-edit-3d'?{verifySurfaceCheckpoint:(strokeId,id)=>verifySpacePaintCheckpoint(this.sql,strokeId,id),surfaceCheckpointOwners:(strokeId,id)=>readSpacePaintCheckpointOwners(this.sql,strokeId,id)}:{})});if(result.error)return json({error:result.error},400);
+    const result=applyAction(world,actor,body,{now:body.action==='attack'?receivedAt:Date.now(),actors,seatIndex:session.seat,...(actor.admin&&body.allPlayers===true&&['gm-gift-item','gm-wing-canvas','gm-monster-scroll'].includes(body.action)?
+     {activeProfileKeys:new Set(this.sql.exec('SELECT profile_key FROM sessions WHERE expires>? UNION ALL SELECT profile_key FROM save_codes',Date.now()).toArray().map(row=>row.profile_key))}:
+     ['gm-gift-item','gm-gift-coins'].includes(body.action)&&actor.admin?{activeProfileKeys:new Set(this.sql.exec('SELECT profile_key FROM sessions WHERE expires>?',Date.now()).toArray().map(row=>row.profile_key))}:{}),...(body.action==='gm-edit-3d'?{verifySurfaceCheckpoint:(strokeId,id)=>verifySpacePaintCheckpoint(this.sql,strokeId,id),surfaceCheckpointOwners:(strokeId,id)=>readSpacePaintCheckpointOwners(this.sql,strokeId,id)}:{})});if(result.error)return json({error:result.error},400);
     if(world.environment?.spacePaintSuspended===true&&result.profile)result.profile.spacePaintEnabled=false;
     const surfaceWrites=surfaceAction?prepareSpacePaintCheckpoints(this.sql,world,body.action,body):[];
     // Account only for actual server elapsed time during action processing;
@@ -542,7 +550,7 @@ export class TempleRoom extends DurableObject{
     this.broadcastStructureEvents([...(result.structureHits||(result.structureHit?[result.structureHit]:[])),...contactVisuals.filter(v=>v.kind==='structure-hit').map(v=>v.event)],[...(result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[])),...contactVisuals.filter(v=>v.kind==='structure-destroyed').map(v=>v.event)],world);
     if(result.attackEvent)this.broadcast('attack',result.attackEvent);if(result.channelStopped)this.broadcast('channel-stop',result.channelStopped);if(result.throwEvent)this.broadcast('artwork-throw',result.throwEvent);
     this.scheduleCombatTick();
-    if(body.action==='attack'&&compact&&!didRespawn)this.scheduleCombatWorld();else if(['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface','gm-space-paint-access','gm-space-paint-clear','gm-gift-item','gm-gift-coins',...ARTIST_MARKET_ACTIONS].includes(body.action))this.broadcastWorld(world,true);else this.broadcastWorld(world);if(didRespawn||result.delistedItemId||body.action==='gm-space-paint-access'||body.action==='focus-mode')this.broadcastRoster();await this.armAlarm();return new Response(responseText,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+    if(body.action==='attack'&&compact&&!didRespawn)this.scheduleCombatWorld();else if(['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface','gm-space-paint-access','gm-space-paint-clear','gm-gift-item','gm-gift-coins','gm-monster-scroll','gm-wing-canvas',...ARTIST_MARKET_ACTIONS].includes(body.action))this.broadcastWorld(world,true);else this.broadcastWorld(world);if(didRespawn||result.delistedItemId||body.action==='gm-space-paint-access'||body.action==='focus-mode')this.broadcastRoster();await this.armAlarm();return new Response(responseText,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
   }
 
   async saveCode(session){

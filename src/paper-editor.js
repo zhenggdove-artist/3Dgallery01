@@ -1,6 +1,5 @@
-import {SHOP_ITEMS} from './shared/catalog.js';
-import {isDelisted} from './shared/shop-retirement.js';
-import {previewMarkup,hydrateItemPreviews,releaseInventoryPreviews} from './item-preview.js';
+import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
+import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
 
 const human=[[128,88,128,155],[128,72,128,30],[109,64,145,64],[91,88,45,143],[165,88,211,143],[109,162,87,237],[147,162,169,237],[0,0,0,0]];
@@ -17,10 +16,10 @@ export function bake(ctx,bones,quad){
  const source=ctx.getImageData(0,0,256,256).data;
  const atlas=layer(1024,512),image=atlas.createImageData(1024,512);
  const limits=bones.map(()=>[255,255,0,0]),dist=new Float64Array(8);
- let used=false;
+ let sample=-1,alpha=0;
  for(let i=0;i<65536;i++){
   if(!source[i*4+3])continue;
-  used=true;
+
   const x=i%256,y=i>>8;
   let best=Infinity;
   for(let j=0;j<(quad?8:7);j++){
@@ -32,61 +31,106 @@ export function bake(ctx,bones,quad){
   for(let j=0;j<(quad?8:7);j++)if(dist[j]<=threshold){
    const out=4*((y+(j>>2)*256)*1024+x+(j%4)*256);
    for(let k=0;k<4;k++)image.data[out+k]=source[i*4+k];
+   if(source[i*4+3]>alpha){alpha=source[i*4+3];sample=out/4;}
    const r=limits[j];r[0]=Math.min(r[0],x);r[1]=Math.min(r[1],y);r[2]=Math.max(r[2],x);r[3]=Math.max(r[3],y);
   }
  }
- if(!used)throw Error('請先畫出底面');
+ if(alpha<7){atlas.canvas.width=atlas.canvas.height=0;throw Error('請先畫出底面');}
  atlas.putImageData(image,0,0);
- return {canvas:atlas.canvas,bounds:limits.flatMap(r=>r[0]>r[2]?[0,0,0,0]:r).map(hex).join(''),
+ return {canvas:atlas.canvas,sample,bounds:limits.flatMap(r=>r[0]>r[2]?[0,0,0,0]:r).map(hex).join(''),
   pivots:bones.flatMap(b=>b.slice(0,2)).map(hex).join('')};
 }
 
+// Validate the encoded file before uploading or spending a scroll. Reuse the
+// retired atlas as a single-pixel probe; never read back another full image.
+async function verifyDrawing(blob,canvas,sample){
+ const image=new Image(),url=URL.createObjectURL(blob);
+ try{
+  image.src=url;await image.decode();
+  canvas.width=canvas.height=1;
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage(image,sample%1024,sample>>10,1,1,0,0,1,1);
+  if(!ctx.getImageData(0,0,1,1).data[3])throw Error('圖像輸出空白，請重新儲存');
+ }finally{
+  canvas.width=canvas.height=0;image.removeAttribute('src');URL.revokeObjectURL(url);
+ }
+}
+// One temporary drawing per mode, scoped to the current player and page.
+const drafts=new Map();
 export function openPaperEditor({network,sendAction,ui,redeem=false}){
  if(document.getElementById('paper-editor'))return;
- const dlg=document.createElement('dialog');dlg.id='paper-editor';
+ const dlg=document.createElement('dialog');dlg.id='paper-editor';dlg.className='wanted-window';
  dlg.innerHTML=`<style>
- #paper-editor{width:min(660px,94vw);max-height:90dvh;padding:10px;background:#ccc;color:#111;font:14px system-ui;overflow:auto;overscroll-behavior:contain}
+ #paper-editor{width:min(660px,94vw);max-height:90dvh;padding:18px;background:#ccc;color:#111;font:14px system-ui;overflow:hidden}
+ #paper-editor [data-scroll]{max-height:calc(90dvh - 44px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+ #paper-editor .wanted-perimeter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+ #paper-editor [data-chip]{display:inline-block;position:relative;vertical-align:middle;width:36px;height:36px;background:#f00;border:2px inset white;border-radius:0}
+ #paper-editor input[data-color]{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0;cursor:pointer}
+ #paper-editor [data-chip]:focus-within{outline:2px solid #122a84}
+ #paper-editor button:disabled{color:#888}
+ #paper-editor input[data-name]{width:9em;color:#111;background:white;border:2px inset #ddd;font-size:16px;padding:5px}
+ #paper-editor [hidden]{display:none}
+ #paper-editor input[data-size]{width:min(130px,30vw)}
  #paper-editor::backdrop{background:#15172d99}
  #paper-editor header,#paper-editor footer,#paper-editor nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
  #paper-editor button,#paper-editor select{color:#111;background:#eee;padding:5px;border:2px outset #ddd;font:inherit}
  #paper-editor [aria-pressed=true],#paper-editor [data-save]{background:#122a84;color:white}
- #paper-editor canvas{display:block;width:min(100%,44dvh);margin:auto;aspect-ratio:1;touch-action:none;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
- #paper-editor [data-items]{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:4px}
- #paper-editor article{background:white;padding:5px;font-size:12px}
- #paper-editor article img,#paper-editor article span{display:block;width:54px;height:54px;object-fit:contain;margin:auto}
+ #paper-editor [data-sheet]{display:block;width:min(100%,44dvh);margin:auto;aspect-ratio:1;touch-action:none;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
- <header><b>${redeem?'怪物繪製卷':'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
- <label>Lv <input data-level type=number min=1 max=999 value=1></label><button data-close style="margin-left:auto">關閉</button></header>
- <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo>復原</button></nav>
- <div data-pens><label>顏色 <input data-color type=color value="#25203b"></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button></div>
+ <div data-scroll><header><b>${redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
+ <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>隨機 Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
+ <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button></nav>
+ <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><label data-outline><input type=checkbox data-no-line>無輪廓線</label></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
- <canvas width=256 height=256></canvas><p data-help></p>
+ <canvas data-sheet width=256 height=256></canvas><p data-help></p>
  <fieldset><legend>Art Master 行為</legend>
+ ${redeem?'<label><input type="checkbox" data-wild>製造野生怪物（攻擊所有人，不進背包）</label>':''}
  <label>路線 <select data-path><option value="direct">直追</option><option value="flank">側翼包抄</option><option value="weave">蛇行</option></select></label>
  <label>移速 <input data-pace type=range min=50 max=150 value=100><span>100%</span></label>
  <label>積極度 <input data-drive type=range min=0 max=100 value=50><span>50</span></label>
  </fieldset>
-  <b>Art Master</b><div data-art></div>
- <details><summary>武器技能</summary><nav><button data-prev>上一頁</button><output></output><button data-next>下一頁</button></nav><div data-items></div></details>
- <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer>`;
+ <p data-skills>野生怪物 · 隨機 5 種武器技能</p>
+ <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer></div>`;
  document.body.append(dlg);
  const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),view=canvas.getContext('2d'),layers=[layer(),layer()],flat=layer();
- const mask=layer(),base=layer();
- const pens={0:['#25203b',5],3:['#ffdb52',22],1:['#a33856',7]};
- const history=[],chosen=new Set(['swipe','stomp']),items=$('[data-items]');
- let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,page=0,cached=null,busy=false,sx=1,sy=1;
- const point=e=>{
-  const r=canvas.getBoundingClientRect(),clip=v=>Math.min(255,Math.max(0,Math.round(v)));
+ let mask=layer(),base=layer();
+ const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
+ const history=[],redo=[];
+ let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,cached=null,busy=false,sx=1,sy=1;
+ const slot=redeem?'scroll':'gm',owner=ui.self?.key??ui.world?.profile?.key;
+ const draft=drafts.get(slot);
+ let submitted=false,dirty=false;
+ if(draft&&owner===draft.owner){
+  [mask,base,...layers].forEach((ctx,i)=>ctx.putImageData(draft.images[i],0,0));
+  Object.assign(pens,draft.pens);
+  ({quad,bones,tab,sx,sy}=draft);
+  $('[data-type]').selectedIndex=Number(quad);
+  for(const [id,value] of Object.entries(draft.controls)){
+   if(id==='wild')continue; // Wild spawning is an explicit decision for each opening.
+   const el=$('[data-'+id+']');if(el)el[el.type==='checkbox'?'checked':'value']=value;
+  }
+  dirty=true;
+ }
+ drafts.delete(slot);
+ const point=(e,r=canvas.getBoundingClientRect())=>{
+  const clip=v=>Math.min(255,Math.max(0,Math.round(v)));
   return [clip((e.clientX-r.left)*256/r.width),clip((e.clientY-r.top)*256/r.height)];
  };
  const handles=[[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]];
- function render(){
+ function render(region){
+  if(region){
+   flat.save();flat.beginPath();flat.rect(...region);flat.clip();
+  }
   flat.clearRect(0,0,256,256);flat.drawImage(mask.canvas,0,0);
   flat.globalCompositeOperation='source-in';flat.fillStyle=pens[3][0];flat.fillRect(0,0,256,256);
   flat.globalCompositeOperation='source-over';flat.drawImage(layers[0].canvas,0,0);
   flat.globalCompositeOperation='source-atop';flat.drawImage(base.canvas,0,0);flat.drawImage(layers[1].canvas,0,0);
   flat.globalCompositeOperation='source-over';flat.drawImage(layers[0].canvas,0,0);
+  if(region){
+   flat.restore();
+   view.clearRect(...region);view.drawImage(flat.canvas,...region,...region);return;
+  }
   view.clearRect(0,0,256,256);
   if(tab===4){
    const w=56*sx,h=56*sy;
@@ -107,10 +151,12 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  }
  function tools(){
   for(const b of dlg.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',+b.dataset.tab===tab);
+  $('[data-pick]').setAttribute('aria-pressed',sampling);
+  $('[data-outline]').hidden=tab!==0;
   $('[data-erase]').setAttribute('aria-pressed',erase);
   $('[data-pens]').hidden=!pens[tab];$('[data-frame]').hidden=tab!==4;
   if(pens[tab]){
-   $('[data-color]').value=pens[tab][0];$('[data-size]').value=pens[tab][1];$('[data-width]').textContent=pens[tab][1]+' px';
+   $('[data-chip]').style.backgroundColor=$('[data-color]').value=pens[tab][0];$('[data-size]').value=pens[tab][1];$('[data-width]').textContent=pens[tab][1]+' px';
   }
   $('[data-help]').innerHTML=tab===2?'拖曳圓點定位關節，方點對準末端。鄰近筆畫會跟著骨頭動。<br>'+labels.slice(0,quad?8:7).map((s,i)=>'<b style="background:'+colors[i]+'">'+s+'</b>').join(' '):
    tab===4?'拖曳角點或邊框調整大小。取消鎖定可分開調整寬高。':
@@ -118,13 +164,59 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    tab===1?'紋理只顯示在輪廓內。':'一筆描出外框，放開自動封閉填色。可分別畫出四肢、下顎與尾巴。';
   render();
  }
- const save=h=>{history.push(h);if(history.length>12)history.shift();};
- const snapshot=c=>c.getImageData(0,0,256,256);
+ // Copy on-device, never synchronously read pixels while drawing.
+ function snapshot(c,reuse){
+  const copy=reuse||layer();
+  copy.globalCompositeOperation='copy';copy.drawImage(c.canvas,0,0);
+  copy.globalCompositeOperation='source-over';return copy;
+ }
+ function release(h){
+  for(const ctx of [h?.data,h?.mask])if(ctx?.canvas)ctx.canvas.width=ctx.canvas.height=0;
+ }
+ function clear(stack){for(const h of stack)release(h);stack.length=0;}
  const paintLayer=()=>tab===3?base:layers[tab];
- $('[data-color]').oninput=e=>{
-  if(!pens[tab]||busy)return;
-  pens[tab][0]=e.target.value;
-  if(tab===3){cached=null;render();}
+ function buttons(){
+  $('[data-undo]').disabled=!history.length;
+  $('[data-redo]').disabled=!redo.length;
+ }
+ function save(h){
+  dirty=true;clear(redo);
+  const old=history.length===12?history.shift():null;
+  if(h.stroke){
+   h.data=snapshot(paintLayer(),old?.data?.canvas?old.data:null);
+   if(tab===0)h.mask=snapshot(mask,old?.mask);
+   if(old?.mask&&!h.mask)release({mask:old.mask});
+  }else release(old);
+  history.push(h);
+  buttons();
+ }
+ // Swap the affected layer only. Both stacks share the same twelve slots.
+ function swap(from,to){
+  const h=from.pop();if(!h)return;
+  tab=h.tab;cached=null;
+  if(h.color)[pens[tab][0],h.color]=[h.color,pens[tab][0]];
+  else if(tab===2)[bones,h.data]=[h.data,bones];
+  else if(tab===4)[sx,sy,h.sx,h.sy]=[h.sx,h.sy,sx,sy];
+  else{
+   if(tab===3)[base,h.data]=[h.data,base];
+   else [layers[tab],h.data]=[h.data,layers[tab]];
+   if(h.mask)[mask,h.mask]=[h.mask,mask];
+  }
+  to.push(h);buttons();
+ }
+ let picking=false,sampling=false;
+ const picker=$('[data-color]');
+ picker.onclick=()=>{picking=false;};
+ picker.oninput=picker.onchange=e=>{
+  if(!pens[tab]||busy||drag)return;
+  const color=e.target.value;
+  if(color!==pens[tab][0]){
+   if(tab===3&&!picking)save({tab,color:pens[tab][0]});
+   picking=true;
+   $('[data-chip]').style.backgroundColor=pens[tab][0]=color;
+   if(tab===3){cached=null;render();}
+  }
+  if(e.type==='change')picking=false;
  };
  $('[data-size]').oninput=e=>{
   if(pens[tab])pens[tab][1]=+e.target.value;
@@ -137,6 +229,28 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  }
  function stroke(e){
   if(!drag||drag.id!==e.pointerId)return;
+  if(pens[tab]){
+   const samples=e.getCoalescedEvents?.(),r=canvas.getBoundingClientRect();
+   let left=drag.x,right=left,top=drag.y,bottom=top,changed=false;
+   const n=samples?.length||0;
+   for(let i=0;i<=n;i++){
+    const [x,y]=point(i<n?samples[i]:e,r);
+    if(x===drag.x&&y===drag.y&&drag.drawn)continue;
+    changed=drag.drawn=true;cached=null;
+    segment(drag.noLine?view:paintLayer(),drag.x,drag.y,x,y,pens[tab][0]);
+    if(tab===0){
+     if(erase)segment(mask,drag.x,drag.y,x,y,'black');
+     else drag.path.lineTo(x,y);
+    }
+    left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+    drag.x=x;drag.y=y;
+   }
+   if(!changed||drag.noLine)return;
+   const pad=Math.ceil(pens[tab][1]/2)+2;
+   left=Math.max(0,left-pad);top=Math.max(0,top-pad);
+   render([left,top,Math.min(256,right+pad)-left,Math.min(256,bottom+pad)-top]);
+   return;
+  }
   const [x,y]=point(e);
   if(tab===4){
    let a=drag.i?1+(x-drag.x)*drag.i/(56*drag.sx):1;
@@ -147,20 +261,19 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    }
    sx=Math.min(2,Math.max(.4,drag.sx*a));sy=Math.min(2,Math.max(.4,drag.sy*b));
   }else if(tab===2){cached=null;bones[drag.i][drag.j]=x;bones[drag.i][drag.j+1]=y;}
-  else{
-   cached=null;
-   segment(paintLayer(),drag.x,drag.y,x,y,pens[tab][0]);
-   if(tab===0){
-    if(erase)segment(mask,drag.x,drag.y,x,y,'black');
-    else drag.path.lineTo(x,y);
-   }
-   drag.x=x;drag.y=y;
-  }
   render();
  }
  canvas.onpointerdown=e=>{
   if(drag||busy)return;
+  picking=false;
   const [x,y]=point(e);let i=0,j=0,best=20;
+  if(sampling){
+   const pixel=flat.getImageData(x,y,1,1).data;
+   if(!pixel[3])return;
+   picker.value='#'+hex(pixel[0])+hex(pixel[1])+hex(pixel[2]);
+   picker.onchange({type:'change',target:picker});
+   sampling=false;tools();return;
+  }
   if(tab===4){
    for(const [a,b] of handles){
     const d=Math.hypot(x-128-a*sx*56,y-128-b*sy*56);
@@ -174,9 +287,9 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    }});
    if(best===20)return;
    save({tab,data:structuredClone(bones)});
-  }else save({tab,data:snapshot(paintLayer()),mask:tab===0?snapshot(mask):null});
+  }else save({tab,stroke:true});
   drag={id:e.pointerId,x,y,i,j,sx,sy};
-  if(tab===0&&!erase){drag.path=new Path2D();drag.path.moveTo(x,y);}
+  if(tab===0&&!erase){drag.noLine=$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
   canvas.setPointerCapture(e.pointerId);stroke(e);
  };
  canvas.onpointermove=stroke;
@@ -186,67 +299,75 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    stroke(e);
    if(drag.path){
     drag.path.closePath();mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(drag.path);
-    layers[0].stroke(drag.path);render();
+    if(!drag.noLine)layers[0].stroke(drag.path);
    }
   }
-  drag=null;
+  drag=null;render();
  };
  dlg.onclick=e=>{
   if(busy||drag)return;
   const b=e.target.dataset;
+  if('pick'in b){sampling=!sampling;erase=false;tools();return;}
   if(b.tab){tab=+b.tab;erase=false;}
   else if('erase'in b)erase=!erase;
-  else if('undo'in b&&history.length){
-   const h=history.pop();tab=h.tab;cached=null;
-   if(tab===2)bones=h.data;
-   else if(tab===4){sx=h.sx;sy=h.sy;}
-   else{paintLayer().putImageData(h.data,0,0);if(h.mask)mask.putImageData(h.mask,0,0);}
-  }else return;
+  else if('undo'in b)swap(history,redo);
+  else if('redo'in b)swap(redo,history);
+  else return;
+  sampling=picking=false;
   tools();
  };
- $('[data-type]').onchange=e=>{if(drag)return;quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);history.length=0;cached=null;tools();};
+ $('[data-type]').onchange=e=>{if(drag)return;quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);clear(history);clear(redo);buttons();cached=null;tools();};
  for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput=()=>el.nextElementSibling.textContent=el.value+(el.hasAttribute('data-pace')?'%':'');
- const check=(key,text)=>`<label><input type=checkbox data-skill="${key}" ${chosen.has(key)?'checked':''}>${text}</label>`;
- $('[data-art]').innerHTML=[['swipe','揮拳／咬擊'],['stomp','跳躍震地'],['beam','光束'],['freeze','冰凍'],['venom','毒液']].map(a=>check(...a)).join('');
- dlg.onchange=e=>{const k=e.target.dataset.skill;if(k)chosen[e.target.checked?'add':'delete'](k);};
- const weapons=SHOP_ITEMS.filter(w=>w.slot==='weapon'&&!isDelisted(ui.world,w.id));
- function show(n){
-  releaseInventoryPreviews(items);items.replaceChildren();
-  if(!$('details').open)return;
-  const pages=Math.max(1,Math.ceil(weapons.length/8));page=(n+pages)%pages;
-  $('output').textContent=(page+1)+' / '+pages;
-  items.innerHTML=weapons.slice(page*8,page*8+8).map(w=>'<article>'+previewMarkup(w,{defer:true})+w.name+'<br>'+
-   (w.id==='black-cat'?check(w.id,'狙擊'):check('basic:'+w.id,'普通')+check(w.id,'蓄力'))+'</article>').join('');
-  void hydrateItemPreviews(items);
- }
- $('details').ontoggle=()=>show(page);$('[data-prev]').onclick=()=>show(page-1);$('[data-next]').onclick=()=>show(page+1);
+ dlg.oninput=()=>{dirty=true;};
  $('[data-close]').onclick=()=>dlg.close();
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
- dlg.onclose=()=>{releaseInventoryPreviews(items);history.length=0;
+ dlg.onclose=()=>{
+  stopWantedFrame(dlg);clear(history);clear(redo);
+  if(!submitted&&dirty){
+   const controls={};
+   for(const id of ['name','lock','no-line','path','pace','drive']){
+    const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
+   }
+   drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
+    pens,quad,bones,tab,sx,sy,controls});
+  }
   for(const c of [view,flat,mask,base,...layers])c.canvas.width=c.canvas.height=0;
   dlg.remove();};
  $('[data-save]').onclick=async()=>{
   if(busy||drag)return;
-  const status=$('[data-status]'),level=$('[data-level]').valueAsNumber;
-  if(!Number.isInteger(level)||level<1||level>999||!chosen.size){status.textContent='設定等級 1–999 並至少勾選一項技能';return;}
+  const status=$('[data-status]'),name=$('[data-name]').value.trim();
+  if(!name){status.textContent='請先為怪物取名';$('[data-name]').focus();return;}
   busy=true;dlg.inert=true;status.textContent='生成中…';
   try{
    if(!cached){
-    const {canvas:atlas,pivots,bounds}=bake(flat,bones,quad);
+    const {canvas:atlas,pivots,bounds,sample}=bake(flat,bones,quad);
     const blob=await new Promise(resolve=>atlas.toBlob(resolve,'image/webp',.9));
     atlas.width=atlas.height=0;
     if(!blob)throw Error('無法輸出圖像');
+    await verifyDrawing(blob,atlas,sample);
     const media=await uploadEncodedMedia(network,blob);
     cached={media,pivots,bounds};
    }
    const {media,pivots,bounds}=cached;
-   const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{quad,pivots,bounds,sx,sy,
-    path:$('[data-path]').value,pace:+$('[data-pace]').value/100,drive:+$('[data-drive]').value,skills:[...chosen],level},media},{throwOnError:true});
+   const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:!redeem||$('[data-wild]').checked,quad,pivots,bounds,sx,sy,
+    path:$('[data-path]').value,pace:+$('[data-pace]').value/100,drive:+$('[data-drive]').value},media},{throwOnError:true});
    if(!result)throw Error('請重新連線');
-   dlg.close();ui.closePanel();
+   submitted=true;dlg.close();ui.closePanel();
+   if(result.guardSummoned){
+    ui.toast(name+' · Lv '+result.level+' 已召喚。可在背包 → 怪物找到，雙擊收回或召喚。');
+    document.getElementById('toast')?.classList.add('guard-created');
+   }
   }catch(error){status.textContent=error.message;}
   finally{busy=false;dlg.inert=false;}
  };
+ if(redeem){
+  const wild=$('[data-wild]');
+  wild.checked=false;
+  wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?'野生怪物 · 隨機 5 種武器技能':'守護怪物 · 隨機 1 種武器技能';$('[data-save]').textContent=wild.checked?'生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
+  wild.onchange();
+ }
+ for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput();
  dlg.showModal();tools();
+ mountWantedFrame(dlg,{...ui.world?.wantedSettings?.zalgo,color:'#142fb8'});
 }

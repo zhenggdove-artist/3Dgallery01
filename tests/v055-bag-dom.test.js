@@ -37,3 +37,11 @@ test('BAG action acknowledgement is deduplicated without modifying paper doll re
  assert.ok(ui.includes('refreshBagAfterAction()'));assert.ok(ui.includes('this.panelSignature!==inventoryPanelSignature(this.world?.profile,this.panelName)'));
  assert.ok(main.includes("if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel()"));
 });
+test('guard thumbnail retains decoded pixels until its source changes',()=>{
+ const tile=(id,width)=>new Element('CANVAS',{'data-guard-size':'80','data-preview-src':id,width});
+ const old=tile('ink','80'),parent=new Element('DIV',{},[old]);
+ patchBagNode(old,tile('ink','0'));
+ assert.equal(parent.children[0],old);assert.equal(old.attrs.width,'80');
+ const next=tile('wolf','0');patchBagNode(old,next);
+ assert.equal(parent.children[0],next);
+});

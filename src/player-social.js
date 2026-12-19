@@ -137,6 +137,7 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  function move(e){if(!drag||e.pointerId!==drag.id)return;const dx=(e.clientX-drag.x)/viewScale(),dy=(e.clientY-drag.y)/viewScale(),l=drag.layout;layout=drag.kind==='move'?{...l,x:l.x+dx,y:l.y+dy}:{...l,w:l.w+dx,h:l.h+dy};fit();}
  for(const [handle,kind] of [[header,'move'],[resize,'resize']]){handle.onpointerdown=e=>begin(e,kind);handle.onpointermove=move;handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=()=>{drag=null;};}
  const onResize=()=>{if(!panel.hidden)fit();};window.addEventListener('resize',onResize);window.visualViewport?.addEventListener('resize',onResize);
+ let petTap=null;
  // Only click/tap, no additional work in the render loop. Bounds reject most
  // characters before exact mesh raycast. Preserve all gameplay input events.
  canvas.addEventListener('pointerdown',e=>{press=canPick()&&e.button===0&&e.isPrimary!==false?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;},{capture:true});
@@ -148,11 +149,29 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
   let best=null,distance=Infinity;
   for(const [key,root] of roots){if(key===ui.self?.key||root.userData.ambientNpc||!root.visible)continue;root.updateWorldMatrix(true,true);box.setFromObject(root);if(!ray.ray.intersectBox(box,hitPoint))continue;
    const hits=ray.intersectObject(root,true).filter(h=>{let o=h.object;while(o&&o!==root){if(!o.visible)return false;o=o.parent;}return true;});if(hits[0]?.distance<distance){best=key;distance=hits[0].distance;}}
-  if(!best)return;
+  let guardId=null;
+  if(ui.world?.profile?.guards){
+   for(const {root,state} of arena.islandEnemies?.extraLive||[]){
+    if(!state.gmTest||!root.visible||!ui.world.profile.guards.some(g=>g.equipped&&g.id===state.id))continue;
+    const mesh=root.userData.paperMesh;if(!mesh?.isMesh)continue;
+    mesh.updateWorldMatrix(true,false);
+    const hit=ray.intersectObject(mesh,false)[0];
+    if(hit&&hit.distance<distance){guardId=state.id;distance=hit.distance;}
+   }
+  }
+  if(!best&&!guardId){petTap=null;return;}
   // Do not select a character through a foreground artwork.
   const foreground=[];for(const root of arena.artworks.values()){if(!root.visible)continue;const p=root.userData.depthParts;if(p)for(const mesh of [p.front,p.back,p.side])if(mesh?.visible)foreground.push(mesh);}
   if((ray.intersectObjects(foreground,false)[0]?.distance??Infinity)<distance)return;
-  e.templePlayerPicked=true;showProfile(best);
+  e.templePlayerPicked=true;
+  if(guardId){
+   const now=performance.now();
+   if(petTap?.id===guardId&&now-petTap.time<450){
+    petTap=null;ui.emit('server-action',{action:'guard-pet',guardId});
+   }else petTap={id:guardId,time:now};
+   return;
+  }
+  petTap=null;showProfile(best);
  },{capture:true});
  ui.addEventListener('player-social-open',()=>{ui.hud.classList.remove('functions-open');document.getElementById('function-toggle').setAttribute('aria-expanded','false');showList();});
  network.addEventListener('player-social-changed',()=>void refresh());

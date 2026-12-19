@@ -2,21 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createInitialWorld,ensureProfile,applyAction,tickWorld,worldView} from '../src/shared/temple-rules.js';
 import {createWorldPatch,applyWorldPatch} from '../src/shared/world-patch.js';
+import {encodeCombatWorld,forkCombatWorld} from '../cloudflare/combat-world-cache.js';
+import {combatRows,restoreCombatOverlay} from '../cloudflare/combat-persistence.js';
 import {SHOP_ITEMS} from '../src/shared/catalog.js';
 function setup(skills){
  const now=19000000,w=createInitialWorld(now);
  const gm={key:'gm',name:'GM',role:'fighter',admin:true,position:[75,0,0],color:'#ffffff'};
  const player={...gm,admin:false,key:'visitor',position:[77,0,0]};
  for(const a of [gm,player])ensureProfile(w,a.key,a.name,a.color,now,a.admin);
- const body={action:'gm-enemy-spawn',media:{type:'image/webp',id:crypto.randomUUID()},paper:{level:3,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),skills}};
- const act=a=>applyAction(w,a,body,{now,actors:[gm,player],rng:()=>.5});
+ const body={action:'gm-enemy-spawn',media:{type:'image/webp',id:crypto.randomUUID()},paper:{name:"Ink",level:3,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),skills}};
+ // Force a particular ability only in the combat fixture, after the server roll.
+ const act=a=>{
+  const result=applyAction(w,a,body,{now,actors:[gm,player],rng:()=>.5});
+  if(result.monsterId)w.monsters.at(-1).paperBrain.skills=body.paper.skills;
+  return result;
+ };
  const events=[];
  const tick=t=>tickWorld(w,{now:now+t,actors:[player],activeFighters:1,emitPaperAttack:e=>events.push(e)});
  return {w,act,gm,player,events,tick,body,now};
 }
 test('GM paper validation and compact snapshot',()=>{
  const {w,act,gm,player,tick,body,now}=setup(['invalid']);
- assert.ok(act(player).error);assert.ok(act(gm).error);
+ assert.ok(act(player).error);body.paper.sx=5;assert.ok(act(gm).error);delete body.paper.sx;
  body.paper.skills=['swipe'];assert.ok(act(gm).monsterId);
  const before=worldView(w,gm.key,now);
  tick(2000);const after=worldView(w,gm.key,now+2000),m=after.monsters.at(-1);
@@ -27,7 +34,7 @@ test('GM paper validation and compact snapshot',()=>{
  w.monsters.pop();w.revision++;
  const removal=createWorldPatch(after,worldView(w,gm.key,now+2100));
  assert.equal(applyWorldPatch(after,removal).paperRigs,null);
- assert.equal(m.level,3);assert.ok(!m.paper);assert.ok(!m.paperBrain);
+ assert.equal(m.level,11);assert.ok(!m.paper);assert.ok(!m.paperBrain);
  assert.equal(m.skills[0]?.motion,'swipe');
 });
 test('store weapons cast via authoritative combat without registering a player',()=>{
@@ -79,4 +86,468 @@ test('only a GM grants scrolls, failures keep the scroll, successful spawn consu
  assert.ok(redeem().monsterId);
  assert.ok(redeem().error);assert.equal(w.profiles[player.key].monsterScrolls,0);
  const m=w.monsters.at(-1);assert.equal(m.paper.sx,.8);assert.equal(m.paperBrain.drive,72);
+});
+
+function guardScene(skill){
+ const {w,gm,player,body,now}=setup([skill]);
+ w.profiles.visitor.monsterScrolls=1;
+ body.action='redeem-monster-scroll';
+ body.paper.owner='gm';
+ const spawn=applyAction(w,player,body,{now,rng:()=>.1,actors:[gm,player]});
+ assert.ok(spawn.monsterId,spawn.error);
+ assert.equal(spawn.guardSummoned,true);
+ const m=w.monsters.at(-1);
+ assert.equal(m.paperBrain.skills.length,1);m.paperBrain.skills=[skill];
+ assert.equal(m.paperBrain.owner,player.key);
+ assert.equal(w.profiles.visitor.monsterScrolls,0);
+ assert.ok(!worldView(w,player.key,now).monsters.at(-1).paperBrain);
+ const tick=(dt,actors=[player,gm])=>tickWorld(w,{now:now+dt,actors,activeFighters:actors.length,rng:()=>.5});
+ tick(100);
+ for(const v of [w.monster,...w.monsters])if(v!==m){v.position=[-80,0,0];v.nextAttackAt=now+99999;}
+ return {w,gm,player,m,tick,now};
+}
+test('a scroll guard separates, follows, stops and never adopts a stranger',()=>{
+ const {m,player,gm,tick}=guardScene('swipe');
+ const distance=()=>Math.hypot(m.position[0]-player.position[0],m.position[2]-player.position[2]);
+ player.position=[...m.position];
+ tick(600);tick(1100);assert.ok(distance()>3);
+ player.position=[65,0,0];const before=distance();
+ for(let t=1600;t<=6100;t+=500)tick(t);
+ assert.ok(distance()<before&&distance()>3&&distance()<5,distance());
+ tick(6600);const stopped=[...m.position];
+ tick(7100,[gm]);assert.deepEqual(m.position,stopped);
+ assert.equal(m.skills.length,0);
+});
+test('guard attacks a nearby hostile monster without hitting its creator',()=>{
+ const {m,w,tick,player}=guardScene('stomp');
+ const mob=w.monsters[0];
+ mob.position=[m.position[0]+1,0,m.position[2]];
+ const hp=mob.hp,own=w.profiles[player.key].hp;
+ tick(2000);tick(3000);tick(4200);
+ assert.ok(mob.hp<hp);
+ assert.ok(w.damageEvents.some(e=>e.target===mob.id&&e.guardHit));
+ assert.equal(w.profiles[player.key].hp,own);
+});
+for(const skill of ['swipe','prism-1','tide-1'])test('guard retaliates with '+skill+' and excludes its owner',()=>{
+ const {m,w,gm,player,tick,now}=guardScene(skill);
+ w.profiles.gm.gmInvincible=false;
+ gm.position=[m.position[0]+1,0,m.position[2]];
+ const hp=w.profiles.gm.hp,own=w.profiles.visitor.hp;
+ w.damageEvents=[{time:now+1500,owner:gm.key,target:player.key,amount:2}];
+ tick(2000);
+ const t=2000+(SHOP_ITEMS.find(w=>w.id===skill)?.chargeMs||480);
+ tick(t);tick(t+100);tick(t+450);tick(t+940);
+ assert.ok(w.profiles.gm.hp<hp);
+ assert.ok(w.damageEvents.some(e=>e.target===gm.key&&e.guardHit));
+ assert.equal(w.profiles.visitor.hp,own);
+});
+
+test('packed guard is private, preserves hp, cannot be duplicated or stolen',()=>{
+ const {w,player,gm,body,now}=setup(['stomp']);
+ const send=(actor,action,guardId)=>applyAction(w,actor,{action,guardId},{now});
+ w.profiles.visitor.monsterScrolls=1;
+ body.action='redeem-monster-scroll';
+ const {monsterId:id}=applyAction(w,player,body,{now,rng:()=>.1});
+ assert.equal(send(player,'guard-stow',id).guardId,id);
+ const view=()=>worldView(w,player.key,now);
+ assert.deepEqual(view().profile.guards,[{id,name:'Ink',media:body.media.id,level:3,equipped:false,price:0,readyAt:0}]);
+ assert.ok(!JSON.stringify(worldView(w,gm.key,now)).includes(id));
+ assert.ok(!view().monsters.some(m=>m.id===id));
+ assert.ok(send(gm,'guard-equip',id).error);
+ assert.equal(send(player,'guard-equip',id).guardId,id);
+ assert.ok(send(player,'guard-equip',id).error);
+ const m=w.monsters.at(-1);m.hp=101;
+ assert.ok(send(gm,'guard-stow',id).error);
+ assert.ok(send(player,'guard-stow',id).guardId);
+ assert.ok(!view().paperRigs?.[id]);
+ assert.ok(send(player,'guard-stow',id).error);
+ const copy=JSON.parse(JSON.stringify(w));
+ assert.equal(applyAction(copy,player,{action:'guard-equip',guardId:id},{now}).guardId,id);
+ assert.equal(copy.monsters.at(-1).hp,101);
+ assert.equal(copy.monsters.at(-1).paper.media,body.media.id);
+});
+test('idle double tap heals only after three seconds and only by the creator',()=>{
+ const {w,player,m,gm,now}=guardScene('swipe');
+ const pet=(t,a=player)=>applyAction(w,a,{action:'guard-pet',guardId:m.id},{now:now+t});
+ m.hp=100;m.lastHitAt=now;
+ assert.ok(pet(2999).error);assert.ok(pet(3000,gm).error);
+ m.moving=true;assert.ok(pet(3000).error);m.moving=false;
+ m.paperBrain.lastCombat=now+1000;
+ assert.ok(pet(3999).error);assert.ok(pet(4000).guardId);assert.equal(m.hp,120);
+ assert.ok(pet(4050).error);
+ assert.ok(pet(4500).guardId);assert.equal(m.hp,140);
+ m.hp=m.maxHp-1;assert.ok(pet(5000).guardId);assert.equal(m.hp,m.maxHp);
+ assert.ok(pet(5500).guardId);assert.equal(w.damageEvents.at(-1).kind,'guard-heart');
+ assert.equal(w.damageEvents.at(-1).amount,0);
+});
+test('owners can heal idle guards in the sanctuary without bypassing distance or combat',()=>{
+ const {w,player,m,gm,now}=guardScene('swipe');
+ player.position=[0,0,0];m.position=[4,0,0];m.hp=100;
+ m.moving=false;m.patrolling=false;m.lastHitAt=now;m.paperBrain.lastCombat=now;
+ const pet=(t,actor=player)=>applyAction(w,actor,{action:'guard-pet',guardId:m.id},{now:now+t});
+ assert.match(pet(2999).error,/脫離戰鬥/);
+ assert.ok(pet(3000,gm).error);
+ const restored=pet(3000);assert.equal(restored.guardId,m.id,restored.error);
+ assert.equal(m.hp,120);
+ assert.equal(pet(3050).error,'請稍候');
+ w.profiles.visitor.focusMode=true;
+ assert.equal(pet(3500).error,'請先關閉專心模式');
+ w.profiles.visitor.focusMode=false;
+ player.position=[0,0,13];m.position=[0,0,0];
+ assert.equal(pet(3500).error,'請靠近守護怪物');
+ assert.equal(m.hp,120);
+});
+test('equipped guard patrols, then rests near the owner',()=>{
+ const {player,m,tick}=guardScene('swipe');
+ let moved=false,rested=false;
+ for(let t=200;t<9500;t+=200){
+  tick(t,[player]);if(m.patrolling)moved=true;
+  if(moved&&!m.moving)rested=true;
+  const d=Math.hypot(m.position[0]-player.position[0],m.position[2]-player.position[2]);
+  assert.ok(d>=3&&d<6,d);
+ }
+ assert.ok(moved&&rested);
+});
+test('hostile monster kills a listed guard, updates its sale and starts a three-minute cooldown',()=>{
+ const {w,m,tick,player,now,gm}=guardScene('swipe');
+ assert.ok(applyAction(w,player,{action:'artist-list',guardId:m.id,price:40},{now}).artistListedGuardId);
+ const token=w.guardOffers[0].token;
+ Object.freeze(w.guardOffers[0]);Object.freeze(w.guardOffers);
+ const enemy=w.monsters[0];
+ enemy.position=[m.position[0]+1,0,m.position[2]];
+ enemy.skills=[{id:'test',motion:'stomp',phase:'active',origin:[...enemy.position],aim:[...m.position],start:now,end:now+1500,damage:10}];
+ m.hp=1;tick(1250);
+ assert.ok(!w.monsters.some(a=>a.id===m.id));
+ const readyAt=now+1250+180_000;
+ const encoded=encodeCombatWorld(w),packed=forkCombatWorld(encoded);
+ const base=createInitialWorld(now);
+ const cold=restoreCombatOverlay(base,[...combatRows(w,encoded,true)].map(([key,payload])=>({key,payload})));
+ for(const saved of [packed,cold]){
+  assert.equal(saved.profiles[player.key].guardStorage.filter(g=>g.id===m.id).length,1);
+  assert.equal(worldView(saved,player.key,now+1250).profile.guards.find(g=>g.id===m.id)?.readyAt,readyAt);
+  assert.deepEqual(saved.profiles[player.key].guardStorage.find(g=>g.id===m.id)?.paper,m.paper);
+ }
+ assert.equal(w.guardOffers[0].readyAt,readyAt);
+ assert.notEqual(w.guardOffers[0].token,token);
+ assert.ok(applyAction(w,gm,{action:'artist-buy',guardId:m.id,price:40,token},{now:now+1251}).error);
+ assert.equal(worldView(w,player.key,now+1250).profile.guards[0].price,40);
+ assert.equal(worldView(w,player.key,now+1250).profile.guards[0].readyAt,readyAt);
+ const equip=t=>applyAction(w,player,{action:'guard-equip',guardId:m.id},{now:t});
+ assert.ok(equip(readyAt-1).error);
+ for(const action of ['guard-pet','guard-stow','guard-equip'])
+  assert.ok(applyAction(w,player,{action,guardId:m.id},{now:now+6000}).error);
+ assert.equal(equip(readyAt).guardId,m.id);
+ assert.equal(w.monsters.at(-1).hp,m.maxHp);
+ assert.ok(equip(readyAt).error);
+});
+test('charged paper weapon reports a ground aim before release and hides the private brain',()=>{
+ const {w,gm,act,now,tick}=setup(['prism-1']);act(gm);tick(2000);
+ const m=worldView(w,gm.key,now+2000).monsters.at(-1);
+ assert.ok(m.drawn&&!m.paperBrain);
+ assert.equal(m.paperAim.motion,'paper-aim');assert.ok(m.paperAim.end>now+2000);
+});
+test('other player weapon contact returns a defeated guard to inventory',()=>{
+ const {w,m,gm,player,now,tick}=guardScene('swipe');
+ const p=w.profiles.gm;
+ p.equipment.weapon='saber-2';p.inventory=['saber-2'];m.hp=1;
+ gm.position=[m.position[0]-1.7,0,m.position[2]];
+ const result=applyAction(w,gm,{action:'attack',origin:[gm.position[0],1.16,gm.position[2]],direction:[1,0,0],charge:0},{now:now+1000,actors:[gm,player],rng:()=>.5});
+ assert.ok(result.attackEvent,result.error);
+ for(let i=1050;i<1750&&m.active;i+=50)tick(i);
+ assert.equal(m.active,false);
+ assert.ok(worldView(w,player.key,now+1800).profile.guards[0].readyAt>now+180_000);
+});
+
+test('blank names keep the scroll and the server rolls both level endpoints',()=>{
+ for(const [rng,level] of [[0,1],[.99999,20]]){
+  const {w,player,body,now}=setup(['swipe']);
+  player.position=[0,0,0];
+  w.profiles.visitor.monsterScrolls=1;
+  body.action='redeem-monster-scroll';body.paper.level=999;
+  const submit=name=>{body.paper.name=name;return applyAction(w,player,body,{now,rng:()=>rng});};
+  assert.ok(submit('  ').error);assert.ok(submit('a'.repeat(33)).error);
+  assert.equal(w.profiles.visitor.monsterScrolls,1);
+  assert.equal(submit('  夜  ').level,level);
+  const m=w.monsters.at(-1);
+  assert.equal(m.maxHp,350+20*(level-1));
+  assert.equal(m.name,'夜');
+  assert.equal(worldView(w,player.key,now).profile.guards[0].equipped,true);
+ }
+});
+test('wild drawing has no owner or inventory entry and attacks creator and NPC',()=>{
+ for(const npc of [false,true]){
+  const {w,player,body,now,tick}=setup(['swipe']);
+  w.profiles.visitor.monsterScrolls=1;
+  body.action='redeem-monster-scroll';body.paper.wild=true;
+  const result=applyAction(w,player,body,{now});
+  const m=w.monsters.at(-1);
+  assert.ok(result.monsterId);assert.ok(!m.paperBrain.owner);
+  assert.equal(new Set(m.paperBrain.skills).size,5);
+  m.paperBrain.skills=['swipe'];
+  assert.ok(!worldView(w,player.key,now).profile.guards?.length);
+  const actor=npc?{...player,key:'ambient',ambientNpc:true}:player;
+  if(npc){ensureProfile(w,actor.key,'Test',actor.color,now,false);w.profiles[actor.key].ambientNpc=true;}
+  actor.position=[78,0,0];
+  const hp=w.profiles[actor.key].hp;
+  for(let t=2000;t<=3500;t+=100)tickWorld(w,{now:now+t,actors:[actor],activeFighters:1});
+  assert.ok(w.profiles[actor.key].hp<hp);
+  assert.ok(!w.damageEvents.some(e=>e.guardHit));
+  assert.equal(m.active,true);
+ }
+});
+test('assist pursues the owner’s distant hit instead of the closest mob',()=>{
+ const {w,m,player,now,tick}=guardScene('stomp');
+ const [near,far]=w.monsters;
+ near.position=[78,0,0];far.position=[77,0,21];
+ const hp=far.hp;
+ w.damageEvents=[{time:now+200,owner:player.key,target:far.id,amount:1,kind:'normal'}];
+ tick(250);assert.equal(m.aggroTarget,far.id);
+ for(let t=350;t<7500;t+=100)tick(t);
+ assert.ok(far.hp<hp);
+});
+test('guard sale is unique, preserves cooldown, pays once and invalidates stale offers',async()=>{
+ const {guardMarketPage}=await import('../src/shared/artist-market.js');
+ const {w,m,gm,player,now,tick}=guardScene('swipe');
+ const send=(a,action,body={},dt=2000)=>applyAction(w,a,{action,guardId:m.id,...body},{now:now+dt,actors:[gm,player]});
+ assert.ok(send(player,'artist-list',{price:0}).error);
+ const enemy=w.monsters[0];
+ enemy.position=[m.position[0]+1,0,m.position[2]];
+ enemy.skills=[{id:'test',motion:'stomp',phase:'active',origin:[...enemy.position],aim:[...m.position],start:now,end:now+1500,damage:10}];
+ m.hp=1;tick(1250);
+ const list=()=>send(player,'artist-list',{price:42}),offer=()=>guardMarketPage(w,gm.key,0).items[0];
+ assert.ok(list().artistListedGuardId);
+ const old=offer();
+ assert.ok(!old.own&&!old.owner&&!old.paperBrain);
+ assert.ok(send(gm,'artist-list',{withdraw:true}).error);
+ assert.ok(send(player,'artist-list',{withdraw:true}).artistListedGuardId);
+ assert.ok(list().artistListedGuardId);
+ assert.ok(send(player,'guard-equip',{},181249).error);
+ const buy=o=>send(gm,'artist-buy',{token:o.token,price:42});
+ w.profiles.gm.wallet=1;assert.ok(buy(offer()).error);
+ w.profiles.gm.wallet=100;assert.ok(buy(old).error);
+ const valid=offer(),copy=buy(valid).artistPurchasedGuardId;assert.ok(copy&&copy!==m.id);
+ assert.ok(buy(valid).error);assert.equal(offer(),undefined);
+ assert.equal(w.profiles.gm.wallet,58);
+ assert.equal(w.profiles.visitor.guardStorage.length,1);
+ assert.ok(send(gm,'guard-equip',{guardId:copy}).error);
+ assert.equal(send(player,'guard-equip',{},181250).guardId,m.id);
+ assert.equal(send(gm,'guard-equip',{guardId:copy},181250).guardId,copy);
+ assert.equal(w.monsters.at(-1).paperBrain.owner,gm.key);
+ const giftId=w.profiles.visitor.artistMarketPending.id;
+ assert.equal(send(player,'artist-claim',{giftId}).artistClaim.coins,42);
+ assert.ok(send(player,'artist-claim',{giftId}).error);
+});
+test('list active drawing in one transaction and inspect the same art after sale',async()=>{
+ const {guardDetails}=await import('../src/shared/temple-rules.js');
+ const {w,m,gm,player,now}=guardScene('swipe');
+ const id=m.id,media=m.paper.media;
+ const send=(a,action,body={})=>applyAction(w,a,{action,guardId:id,...body},{now:now+500,actors:[player,gm]});
+ const bag=a=>worldView(w,a.key,now).profile.guards?.find(v=>v.id===id);
+ assert.equal(bag(player).media,media);
+ assert.equal(guardDetails(w,gm.key,id),null);
+ assert.ok(send(gm,'artist-list',{price:60}).error);
+ assert.ok(send(player,'artist-list',{price:-1}).error);
+ assert.equal(bag(player).equipped,true);
+ assert.equal(send(player,'artist-list',{price:60}).artistListedGuardId,id);
+ assert.equal(bag(player).equipped,true);
+ assert.equal(bag(player).price,60);
+ assert.ok(w.monsters.includes(m));
+ assert.ok(!worldView(w,gm.key,now).monsters.at(-1).artistListing);
+ const {token}=w.guardOffers[0];
+ assert.equal(w.guardOffers[0].media,media);
+ assert.equal(guardDetails(w,gm.key,id,token).maxHp,m.maxHp);
+ assert.equal(send(player,'guard-stow').guardId,id);
+ assert.equal(bag(player).price,60);
+ assert.equal(send(player,'guard-equip').guardId,id);
+ const live=w.monsters.at(-1);
+ w.profiles.gm.wallet=70;
+ const copy=send(gm,'artist-buy',{price:60,token}).artistPurchasedGuardId;
+ assert.ok(copy&&copy!==id);
+ assert.equal(bag(player).price,0);assert.ok(bag(player).equipped);
+ assert.ok(w.monsters.includes(live));
+ const bought=w.profiles.gm.guardStorage[0];
+ assert.equal(bought.name,'Ink');assert.equal(bought.paper.media,media);
+ assert.notEqual(bought.paperBrain.skills,live.paperBrain.skills);
+ assert.equal(guardDetails(w,gm.key,id,token),null);
+ assert.deepEqual(guardDetails(w,gm.key,copy).skills,['swipe']);
+ assert.equal(send(gm,'guard-equip',{guardId:copy}).guardId,copy);
+ const other=w.monsters.at(-1);other.hp--;
+ assert.notEqual(other.hp,live.hp);
+ assert.equal(other.paperBrain.owner,gm.key);
+ assert.equal(live.paperBrain.owner,player.key);
+ assert.ok(send(player,'artist-list',{price:10}).artistListedGuardId);
+ assert.ok(send(player,'artist-list',{withdraw:true}).artistListedGuardId);
+ assert.equal(bag(player).equipped,true);
+});
+test('only the owner can name an old unnamed drawing once',()=>{
+ const {w,m,gm,player,now}=guardScene('swipe');
+ delete m.name;
+ const name=(a,name)=>applyAction(w,a,{action:'guard-name',guardId:m.id,name},{now});
+ assert.ok(name(gm,'Steal').error);assert.ok(name(player,' ').error);
+ assert.ok(name(player,'Wolf').guardId);
+ assert.ok(name(player,'Another').error);
+ assert.equal(worldView(w,player.key,now).profile.guards[0].name,'Wolf');
+});
+
+test('bulk GM gifts cover saved players and live guests once, ignoring NPCs, bad prices and full bags',()=>{
+ const {w,gm,player,now}=setup([]);
+ for(const key of ['guest:live','guest:gone','saved','npc','full'])ensureProfile(w,key,key,gm.color,now,false);
+ const p=w.profiles;p.npc.ambientNpc=true;p.full.inventory=Array(3000).fill('saber-1');
+ const send=(a,action,props={})=>applyAction(w,a,{action,allPlayers:true,...props},{now,activeProfileKeys:new Set(['guest:live'])});
+ const gift={itemId:'saber-3',qualityTier:3,quantity:2};
+ assert.ok(send(player,'gm-monster-scroll').error);
+ assert.ok(send(player,'gm-gift-item',gift).error);
+ assert.ok(send(gm,'gm-gift-item',{...gift,quantity:0}).error);
+ assert.ok(send(gm,'gm-gift-coins',{amount:100}).error);
+ const old=p.saved.inventory.length;
+ {const r=send(gm,'gm-gift-item',gift);assert.ok(!r.error,r.error);assert.deepEqual(r.distribution,{delivered:4,full:1});}
+ assert.equal(p.saved.inventory.length,old+2);
+ assert.deepEqual(p.saved.inventoryInstances.slice(-2).map(row=>row.shopTier),[3,3]);
+ assert.equal(p.full.inventory.length,3000);
+ for(const a of ['gm-monster-scroll','gm-wing-canvas'])assert.equal(send(gm,a).distribution.delivered,5);
+ for(const key of Object.keys(p)){
+  const expected=['npc','guest:gone'].includes(key)?0:1;
+  assert.equal(p[key].monsterScrolls,expected,key);assert.equal(p[key].wingDesignCredits,expected,key);
+ }
+ assert.equal(p['guest:live'].gmGuestWingCredits,1);
+});
+test('server draws distinct skills, scales level and ignores client-selected abilities',()=>{
+ for(const wild of [false,true]){
+  const roll=r=>{
+   const {w,player,body,now}=setup(['fake-weapon']);
+   w.profiles.visitor.monsterScrolls=1;
+   body.action='redeem-monster-scroll';body.paper.wild=wild;
+   const result=applyAction(w,player,body,{now,rng:()=>r});
+   assert.ok(result.monsterId,result.error);
+   const mob=w.monsters.at(-1),skills=mob.paperBrain.skills;
+   assert.equal(new Set(skills).size,wild?5:1);
+   assert.ok(skills.every(id=>SHOP_ITEMS.some(i=>i.id===id&&i.slot==='weapon')));
+   return mob;
+  };
+  const low=roll(0),high=roll(.99999);
+  assert.ok(high.maxHp>low.maxHp&&high.damage>low.damage&&high.paperBrain.pace>low.paperBrain.pace);
+  assert.notEqual(low.paperBrain.skills[0],high.paperBrain.skills[0]);
+ }
+});
+for(const layer of [1,2,3])test('wild drop +'+layer+' survives pickup and fires all allowed echoes together',()=>{
+ const {w,player,body,now}=setup([]);
+ w.profiles.visitor.monsterScrolls=1;body.paper.wild=true;body.action='redeem-monster-scroll';
+ assert.ok(applyAction(w,player,body,{now}).monsterId);
+ const m=w.monsters.at(-1);m.hp=1;
+ m.effects={burn:{owner:player.key,power:1,next:now,until:now+1000}};
+ const roll=[0,.10,.49,.85][layer];
+ tickWorld(w,{now,actors:[player],activeFighters:1,rng:()=>roll});
+ const drop=w.groundDrops.find(d=>d.materials);
+ assert.ok(drop);assert.equal(drop.materials.length,layer);
+ assert.ok(!w.monsters.includes(m));
+ const send=(action,data,t)=>applyAction(w,player,{action,...data},{now:now+t,actors:[player],rng:()=>.5});
+ assert.ok(!send('pickup-drop',{dropId:drop.id},100).error);
+ assert.ok(send('pickup-drop',{dropId:drop.id},150).error);
+ const p=w.profiles.visitor,idx=p.inventory.length-1,weapon=p.inventory[idx];
+ const rec=p.fusionByInstance[p.inventoryInstances[idx].uid];
+ assert.equal(rec.layer,layer);assert.equal(rec.sources.length,layer);
+ assert.deepEqual(rec.effects,drop.materials.slice(0,2));
+ if(p.equippedInstanceIds.weapon!==p.inventoryInstances[idx].uid)assert.ok(!send('equip',{itemId:weapon,inventoryIndex:idx},200).error);
+ assert.ok(send('attack',{phase:'charge'},500).charging);
+ const result=send('attack',{charge:1,origin:[77,1.16,0],direction:[1,0,0]},5000);
+ assert.ok(result.attackEvent?.ultimate,result.error||weapon);
+ assert.equal(result.attackEvent.fusionEchoes.length,Math.min(layer,2));
+});
+
+test('WRITE allows guard patrol, recall, crossing the boundary and returning without attacking',()=>{
+ const {w,player,body,now}=setup([]);
+ player.position=[0,0,0];w.profiles.visitor.monsterScrolls=1;
+ const send=(action,guardId)=>applyAction(w,player,{...body,action,guardId},{now,actors:[player],rng:()=>.5});
+ const id=send('redeem-monster-scroll').monsterId;assert.ok(id);
+ const first=worldView(w,player.key,now),start=first.monsters.at(-1).position.slice();
+ const tick=t=>tickWorld(w,{now:now+t,actors:[player],activeFighters:1,rng:()=>.5});
+ tick(500);
+ const mob=w.monsters.at(-1);
+ assert.ok(mob.moving&&mob.patrolling);assert.notDeepEqual(mob.position,start);
+ assert.equal(send('guard-stow',id).guardId,id);
+ const bag=worldView(w,player.key,now+500);
+ assert.equal(send('guard-equip',id).guardId,id);
+ const after=worldView(w,player.key,now+501);
+ const restored=applyWorldPatch(bag,createWorldPatch(bag,after));
+ assert.deepEqual(restored.paperRigs[id],first.paperRigs[id]);
+ assert.equal(restored.monsters.at(-1).name,'Ink');
+ const m=w.monsters.at(-1);
+ for(const v of [w.monster,...w.monsters])if(v!==m)v.position=[-90,0,0];
+ player.position=[70,0,0];
+ for(let t=1000;t<=11000;t+=500)tick(t);
+ assert.ok(m.position[0]>60);
+ player.position=[0,0,0];
+ for(let t=11500;t<=21500;t+=500)tick(t);
+ const gap=Math.hypot(m.position[0],m.position[2]);
+ assert.ok(gap>2&&gap<7);assert.equal(m.skills.length,0);assert.ok(!m.paperAim);
+});
+test('wild scroll drawn in WRITE spawns outside the protected area',()=>{
+ const {w,player,body,now}=setup([]);
+ player.position=[4,0,3];w.profiles.visitor.monsterScrolls=1;
+ body.paper.wild=true;body.action='redeem-monster-scroll';
+ const result=applyAction(w,player,body,{now});
+ assert.ok(result.monsterId);assert.match(result.notice,/外圍/);
+ const m=w.monsters.at(-1);
+ assert.ok(Math.hypot(m.position[0],m.position[2])>=60);assert.ok(!m.paperBrain.owner);
+});
+test('atlas load retries only once and stow cancels late callbacks',async()=>{
+ const {createPaperModel}=await import('../src/paper-model.js');
+ const {body}=setup([]),images=[];
+ const previous=globalThis.Image;
+ globalThis.Image=class {constructor(){this.naturalWidth=1024;this.naturalHeight=512;images.push(this);}};
+ try{
+  const summon=()=>createPaperModel({...body.paper,media:body.media.id},9);
+  const first=summon();images[0].onerror();assert.match(images[0].src,/recall=1/);
+  first.releasePaper();assert.equal(images[0].onload,null);assert.equal(images[0].onerror,null);
+  const second=summon();images[1].onerror();images[1].onload();
+  assert.equal(second.userData.paperMesh.material.map.image,images[1]);
+  second.releasePaper();
+ }finally{if(previous)globalThis.Image=previous;else delete globalThis.Image;}
+});
+
+test('rotated limbs touch ground at painted pixels, with asymmetric padding, mirrored atlas rows and scaling',async()=>{
+ const {contactEdges,createPaperModel}=await import('../src/paper-model.js');
+ const {Texture}=await import('three');
+ const atlas=new Uint8Array(1024*512*4),flipped=new Uint8Array(atlas.length);
+ const dots=[[20,170],[50,130],[100,181],[124,162],[190,158],[200,112]];
+ for(const [x,y] of dots){
+  atlas[4*((256+y)*1024+256+x)+3]=255;
+  flipped[4*((255-y)*1024+256+x)+3]=255;
+ }
+ const texture=new Texture();
+ texture.contactEdges=contactEdges(atlas,false);
+ assert.deepEqual(texture.contactEdges,contactEdges(flipped,true));
+ const {body}=setup([]);
+ const root=createPaperModel({...body.paper,media:body.media.id,sx:.6,sy:1.75},9,()=>texture);
+ const pivot=root.userData.pivot;
+ for(let t=0;t<2400;t+=17){
+  root.paperPose({moving:true},t);
+  const a=-.25*Math.sin(t*.009);
+  const bottom=Math.max(...dots.map(([x,y])=>128+Math.sin(a)*(x-128)+Math.cos(a)*(y-128)));
+  assert.ok(Math.abs(pivot.position.y+(256-bottom)*9/256*1.75)<1e-6);
+ }
+ root.releasePaper();
+});
+test('summoning while airborne does not keep the player jump height',()=>{
+ const {w,player,body,now}=setup([]);
+ w.profiles.visitor.monsterScrolls=1;
+ player.position=[0,8,0];
+ assert.ok(applyAction(w,player,{...body,action:'redeem-monster-scroll'},{now}).monsterId);
+ assert.equal(w.monsters.at(-1).position[1],0);
+ assert.equal(player.position[1],8);
+});
+
+test('failed 2D name allocation does not repeat every frame or leave an empty label',async()=>{
+ const {createPaperModel}=await import('../src/paper-model.js');
+ const {Texture,Group,Mesh}=await import('three');
+ const {body}=setup([]),root=createPaperModel({...body.paper,media:body.media.id},9,()=>new Texture());
+ const bar=new Group();bar.add(new Mesh());
+ let attempts=0;
+ const prior=globalThis.document;
+ globalThis.document={createElement(){attempts++;return {getContext:()=>null};}};
+ try{
+  for(let i=0;i<3600;i++)root.paperName(bar,'Ink');
+  assert.equal(attempts,1);assert.equal(bar.children.length,1);
+  root.releasePaper();
+ }finally{if(prior)globalThis.document=prior;else delete globalThis.document;}
 });
