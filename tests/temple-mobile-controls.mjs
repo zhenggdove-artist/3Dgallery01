@@ -260,9 +260,9 @@ try {
    sendAction:async(action,data)=>{window.paperDrawn={action,data};return {monsterId:'fixture'};}});
  });
  await openDrawing();
- let uploads=0;
+ let uploads=0,paperAtlas;
  await page.route('**/api/media',async route=>{
-  const bytes=route.request().postDataBuffer();uploads++;
+  const bytes=route.request().postDataBuffer();paperAtlas=bytes;uploads++;
   assert.ok(bytes.length>0&&bytes.length<=1500000);
   await route.fulfill({json:{type:route.request().headers()['content-type'],id:'00000000-0000-4000-8000-000000000010'}});
  });
@@ -325,6 +325,46 @@ try {
  assert.equal(submission.data.paper.skills.length,3);
  assert.equal(submission.data.media.type,'image/webp');
  assert.equal(submission.data.paper.bounds.length,64);
+ // Reuse the editor's actual WebP atlas with an isolated inventory.
+ await page.route('**/api/media/'+submission.data.media.id,route=>route.fulfill({body:paperAtlas,contentType:'image/webp',headers:{'Access-Control-Allow-Origin':'*'}}));
+ await page.evaluate(async media=>{
+  const {renderOriginalBag}=await import('/src/bag-view.js');
+  const content=document.createElement('div');content.id='test-guard-bag';
+  content.style.cssText='position:fixed;inset:0;z-index:999999;background:white;overflow:auto';
+  document.body.append(content);
+  const profile={inventory:[],inventoryInstances:[],equipment:{},guards:[{id:'ink',name:'Ink',media,level:7,equipped:true}]};
+  const ui={content,world:{profile},bagCategory:'comfort',emit(type,data){
+   if(type==='guard-detail')data.resolve({hp:50,maxHp:470,damage:13,skills:['stomp'],drive:50,path:'direct',pace:1});
+  }};
+  renderOriginalBag(ui,profile);
+ },submission.data.media.id);
+ const inventory=page.locator('#test-guard-bag');
+ await page.waitForFunction(()=>document.querySelector('#test-guard-bag canvas[data-guard-size]')?.width===80,null,{timeout:15000});
+ const cell=inventory.locator('[data-guard-item]');
+ assert.equal(await cell.textContent(),'');
+ await cell.tap();
+ assert.match(await inventory.locator('#bag-detail').innerText(),/Ink.*Lv 7/);
+ assert.match(await inventory.locator('#bag-detail').innerText(),/HP 50 \/ 470 · ATK 13/);
+ await inventory.locator('[data-category="artist-list"]').tap();
+ await inventory.locator('[data-artist-list-select="ink"]').tap();
+ assert.equal(await inventory.locator('#bag-detail input[name=price]').count(),1);
+ assert.match(await inventory.locator('#bag-detail').innerText(),/Ink.*Lv 7/);
+ const colors=await page.evaluate(async()=>{
+  const {releaseInventoryPreviews}=await import('/src/item-preview.js');
+  const root=document.querySelector('#test-guard-bag');
+  releaseInventoryPreviews(root);root.remove();
+  const {createDamageNumbers}=await import('/src/reletter/damage-numbers.js');
+  const display=createDamageNumbers(await import('three'));
+  const emit=(id,guardHit)=>display.receive([{id,guardHit,kind:'normal',amount:5,time:Date.now(),position:[0,0,0]}]);
+  emit(1,true);
+  const first=display.layer.querySelector('.damage-number'),blue=getComputedStyle(first).color;
+  for(let i=2;i<=49;i++)emit(i,false);
+  const reset=getComputedStyle(first).color;
+  display.layer.remove();
+  return [blue,reset];
+ });
+ assert.deepEqual(colors,['rgb(56, 155, 255)','rgb(255, 229, 52)']);
+ console.log('GUARD_BAG_AND_DAMAGE_OK');
  console.log('PAPER_EDITOR_TOUCH_OK');
  assert.deepEqual(errors,[],errors.join('; '));
  console.log(JSON.stringify({mobileA:true,scope:true,dedicatedScopeFire:true,writingTreeAStaysCombat:true,eButtonHidden:true}));

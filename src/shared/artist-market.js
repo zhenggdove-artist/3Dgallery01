@@ -49,24 +49,31 @@ export function guardMarketPage(world,key,page){
  return {page:offset/size,more:offset+size<rows.length,items:rows.slice(offset,offset+size)
   .map(({owner,...row})=>({...row,own:owner===key}))};
 }
-function guardTrade(world,profile,body,now){
+function guardTrade(world,profile,body,now,packGuard){
  const id=body.guardId,offers=world.guardOffers||[];
  const current=offers.find(o=>o.id===id);
  if(body.action==='artist-list'){
-  const guard=profile.guardStorage?.find(g=>g.id===id);
-  if(!guard||current&&current.owner!==profile.key)return {error:'請先將自己的怪物收回背包'};
+  let guard=profile.guardStorage?.find(g=>g.id===id);
+  if(current&&current.owner!==profile.key)return {error:'只能操作自己的怪物'};
   if(body.withdraw===true){
-   if(!current)return {error:'怪物已下架'};
+   if(!current||!guard)return {error:'怪物已下架'};
    delete guard.artistListing;
    world.guardOffers=offers.filter(o=>o!==current);
    return {artistListedGuardId:id,notice:'已下架'};
   }
   if(!validArtistPrice(body.price))return {error:'請輸入有效金幣價格'};
+  // Validate first. Recall and list in the same world transaction.
+  if(!guard){
+   const live=world.monsters?.find(m=>m.id===id&&m.active&&m.hp>0&&m.paperBrain?.owner===profile.key);
+   if(!live||!packGuard)return {error:'找不到自己的怪物'};
+   packGuard(world,profile,live,now,false);
+   guard=profile.guardStorage.at(-1);
+  }
   setListing(guard,profile,body.price,now);
   const token=crypto.randomUUID();
-  world.guardOffers=[{id,token,owner:profile.key,name:guard.name||'Monster '+id.slice(0,5),
+  world.guardOffers=[{id,token,owner:profile.key,name:guard.name||'未命名 '+id.slice(0,5),
    level:guard.level,media:guard.paper.media,readyAt:guard.readyAt||0,artistListing:{...guard.artistListing}},...offers.filter(o=>o!==current)];
-  return {artistListedGuardId:id,notice:'已上架 · '+guard.name};
+  return {artistListedGuardId:id,notice:'已上架 · '+world.guardOffers[0].name};
  }
  if(body.action!=='artist-buy'||!current||current.token!==body.token||current.artistListing.price!==body.price)
   return {error:'商品已售出或價格已變更'};
@@ -91,7 +98,7 @@ function saleProceeds(profile,seller,price){
  const pending={id:old?.id||crypto.randomUUID(),coins,count:(old?.count||0)+(known?0:1),buyers:{...buyers,[profile.key]:true}};
  return pending;
 }
-export function artistMarketAction(world,profile,body,now){
+export function artistMarketAction(world,profile,body,now,packGuard){
  if(body.action==='artist-claim'){
   const gift=profile.artistMarketPending;
   if(!gift||gift.id!==body.giftId||!Number.isSafeInteger(gift.coins)||gift.coins<=0)return {error:'No matching unclaimed artist earnings'};
@@ -100,7 +107,7 @@ export function artistMarketAction(world,profile,body,now){
   profile.wallet=after;delete profile.artistMarketPending;
   return {artistClaim:{coins:gift.coins,buyers:gift.count,before,after},notice:'Artist earnings claimed · +'+gift.coins+' coins'};
  }
- if(typeof body.guardId==='string')return guardTrade(world,profile,body,now);
+ if(typeof body.guardId==='string')return guardTrade(world,profile,body,now,packGuard);
  const wing=(world.customWings||[]).find(w=>w.id===body.wingId);
  if(body.action==='artist-list'){
   if(!canListArtistWing(profile,wing))return {error:'Only your own hand-drawn wings can be listed'};

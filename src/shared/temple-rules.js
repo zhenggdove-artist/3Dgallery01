@@ -453,10 +453,14 @@ export function prepareStarterChoice(profile){
 }
 // The bitmap is an owned media asset. Only the compact joint pivots and media
 // id travel with the monster. Choices and cooldowns stay on the server.
+function paperName(value){
+ const name=typeof value==='string'?value.trim():'';
+ return name.length<=32&&!/[\x00-\x1f\x7f]/.test(name)?name:'';
+}
 function readPaper(world,body,rng){
  const d=body.paper;
- const name=typeof d?.name==='string'?d.name.trim():'';
- if(!name||name.length>32||/[\x00-\x1f\x7f]/.test(name)||typeof d.quad!=='boolean'||
+ const name=paperName(d?.name);
+ if(!name||typeof d.quad!=='boolean'||
     !/^image\/(webp|png)$/.test(body.media?.type)||!/^[-0-9a-f]{36}$/.test(body.media?.id)||
     typeof d.pivots!=='string'||!(/^[0-9a-f]{32}$/).test(d.pivots)||
     typeof d.bounds!=='string'||!(/^[0-9a-f]{64}$/).test(d.bounds)||
@@ -478,12 +482,22 @@ const paperProfiles=new WeakMap();
 // Only one authoritative copy: packed in the owner's inventory OR live in the pack.
 function guardItems(world,profile){
  const pack=world.monsters;
- let items=profile.guardStorage?.map(({id,name,level,readyAt,artistListing})=>({id,name:name||'Monster '+id.slice(0,5),level,equipped:false,readyAt:readyAt||0,price:artistListing?.price||0}));
+ let items=profile.guardStorage?.map(({id,name,level,readyAt,artistListing,paper})=>({id,media:paper.media,...(name?{name}:{name:'未命名 '+id.slice(0,5),unnamed:true}),level,equipped:false,readyAt:readyAt||0,price:artistListing?.price||0}));
  for(let i=(pack?.length||0)-1;i>=0&&pack[i]?.gmTest;i--){
   const m=pack[i];
-  if(m.active&&m.paperBrain?.owner&&m.paperBrain.owner===profile.key)(items??=[]).push({id:m.id,name:m.name||'Monster '+m.id.slice(0,5),level:m.level,equipped:true});
+  if(m.active&&m.paperBrain?.owner&&m.paperBrain.owner===profile.key)(items??=[]).push({id:m.id,media:m.paper.media,...(m.name?{name:m.name}:{name:'未命名 '+m.id.slice(0,5),unnamed:true}),level:m.level,equipped:true});
  }
  return items||null;
+}
+// Only disclose a single owned or publicly listed guard on inspection.
+export function guardDetails(world,key,id,token){
+ const offer=token&&world.guardOffers?.find(o=>o.id===id&&o.token===token);
+ const owner=offer?offer.owner:key;
+ const m=world.profiles[owner]?.guardStorage?.find(g=>g.id===id)||
+  world.monsters?.find(g=>g.active&&g.id===id&&g.paperBrain?.owner===owner);
+ if(!m)return null;
+ const {skills,drive,path,pace}=m.paperBrain;
+ return {hp:m.hp,maxHp:m.maxHp,damage:m.damage,skills,drive,path,pace};
 }
 function packGuard(world,profile,m,now,defeated){
  const {id,paper,name,level,hp,maxHp,damage,paperBrain:b}=m;
@@ -644,6 +658,14 @@ export function applyAction(world,actor,body,context={}){
    return {starterSelected:id};
   }
   if(starterProfile?.starterChoicePending)return {error:'Choose your starter weapon first'};
+  if(body.action==='guard-name'){
+   const name=paperName(body.name);
+   const guard=starterProfile&&(starterProfile.guardStorage?.find(g=>g.id===body.guardId)||
+    world.monsters?.find(m=>m.active&&m.id===body.guardId&&m.paperBrain?.owner===actor.key));
+   if(!guard||guard.name||guard.artistListing||!name)return {error:'僅能替自己的未命名怪物補名，請先下架並輸入 1–32 字'};
+   guard.name=name;world.revision++;
+   return {guardId:guard.id,notice:'已命名 · '+name};
+  }
   if(body.action==='guard-equip'||body.action==='guard-stow'||body.action==='guard-pet')
    return guardAction(world,actor,starterProfile,body,context.now??Date.now());
   if(body.action==='gm-enemy-spawn'||body.action==='redeem-monster-scroll'){
@@ -1141,7 +1163,7 @@ export function applyAction(world,actor,body,context={}){
     case 'pickup-artwork':result=pickupArtwork(world,actor,body,now);break;
     case 'throw-artwork':result=throwArtwork(world,profile,actor,body,context,now);break;
     case 'buy':result=buy(world,profile,body);break;
-    case 'artist-list':case 'artist-buy':case 'artist-claim':result=artistMarketAction(world,profile,body,now);break;
+    case 'artist-list':case 'artist-buy':case 'artist-claim':result=artistMarketAction(world,profile,body,now,packGuard);break;
     case 'inspect-item':{
      // Clicking BAG details is the only way to acknowledge NEW gear.
      // Ignore untrusted instance UIDs; the server checks owned item IDs.
@@ -1802,7 +1824,7 @@ export function artworkWorkProtected(profile,now=Date.now()){return (profile?.ar
 export function artworkWorkDamageRatio(world,profile,now=Date.now()){return profile?.focusMode===true?0:1;}
 export function setCombatTeams(world,teams){combatTeams.set(world,teams);}
 export function sameCombatTeam(world,a,b){if(!a||!b||a===b)return false;const teams=combatTeams.get(world),team=teams?.get(a);return !!team&&team===teams.get(b);}
-export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dropPosition,kind='normal',hitPosition=null,forceKill=false,shotgunPellet=false,fixedDamage=false){
+export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dropPosition,kind='normal',hitPosition=null,forceKill=false,shotgunPellet=false,fixedDamage=false,guardHit=!!sourceProfile?.guard){
    if(insideSafeZone(targetActor.position)||sourceProfile?.focusMode===true||sameCombatTeam(world,sourceProfile?.key,targetActor.key))return {target:targetActor.key,damage:0,defeated:false,immune:true};
   // Explicit last-line guard: the goldfish school cannot damage its caster,
   // even if an actor is represented by both an id and a player key.
@@ -1820,13 +1842,13 @@ export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dr
   if(forceKill)damage=Math.max(damage,target.hp); // A verified sniper headshot ignores armour and shields.
   if(shotgunPellet){const scale=typeof shotgunPellet==='object'?shotgunPellet.scale:typeof shotgunPellet==='number'?shotgunPellet:1;damage=+(Math.min(20,damage)*scale).toFixed(1);} // Per pellet after armour; shields still absorb.
    if(workRatio!==1)damage=+(damage*workRatio).toFixed(3);
-   if(target.shield&&!forceKill&&!fixedDamage){const absorbed=Math.min(Math.max(0,target.shield.hp),damage);if(absorbed>0){target.shield.hp=Math.max(0,target.shield.hp-absorbed);target.shield.lastHit=now;target.shield.lastAbsorbed=+absorbed.toFixed(2);target.shield.hitId=id();recordTempleDamage(world,{amount:absorbed,kind:'shield',position:hitPosition||[targetActor.position[0],targetActor.position[1]+1.3,targetActor.position[2]],owner:sourceProfile?.key,target:targetActor.key},now);}damage-=absorbed;}
+   if(target.shield&&!forceKill&&!fixedDamage){const absorbed=Math.min(Math.max(0,target.shield.hp),damage);if(absorbed>0){target.shield.hp=Math.max(0,target.shield.hp-absorbed);target.shield.lastHit=now;target.shield.lastAbsorbed=+absorbed.toFixed(2);target.shield.hitId=id();recordTempleDamage(world,{amount:absorbed,kind:'shield',position:hitPosition||[targetActor.position[0],targetActor.position[1]+1.3,targetActor.position[2]],owner:sourceProfile?.key,target:targetActor.key,guardHit},now);}damage-=absorbed;}
   const hpLost=Math.min(target.hp,damage);target.hp=Math.max(0,target.hp-hpLost);if(hpLost>0){const from=dropPosition||targetActor.position,dx=targetActor.position[0]-from[0],dz=targetActor.position[2]-from[2],length=Math.hypot(dx,dz)||1;target.hitReaction={id:id(),time:now,stunMs:100,vector:[dx/length,0,dz/length]};}
   // Persist only a bounded retaliation target on synthetic profiles. Do not
   // scan the shared damage journal or change real-player damage/defeat rules.
   if(target.ambientNpc===true&&hpLost>0&&sourceProfile?.key&&sourceProfile.key!==target.key)
    target.ambientAggro={key:sourceProfile.key,until:now+18000};
-  recordTempleDamage(world,{amount:damage,kind,position:hitPosition||[targetActor.position[0],targetActor.position[1]+1,targetActor.position[2]],owner:sourceProfile?.key,target:targetActor.key},now);
+  recordTempleDamage(world,{amount:damage,kind,position:hitPosition||[targetActor.position[0],targetActor.position[1]+1,targetActor.position[2]],owner:sourceProfile?.key,target:targetActor.key,guardHit},now);
   if(target.hp>0)return {target:targetActor.key,damage,defeated:false};
   if(target.ambientNpc!==true&&sourceProfile?.ambientNpc!==true)countWantedDeath(target,sourceProfile);
   target.deadUntil=now+5_000;target.lastKilledBy={key:sourceProfile?.key||null,name:cause==='monster'?'Art Master':sourceProfile?.name||(cause==='collector'?'COLLECTOR':'ENVIRONMENT'),time:now};
@@ -2178,10 +2200,10 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
   if(world.channelContactLocks)for(const [key,expiry] of Object.entries(world.channelContactLocks))
    if(expiry<now-2000)delete world.channelContactLocks[key];
   const hubSource=owner=>actors.some(a=>a.key===owner&&insideSafeZone(a.position));
-   if(world.monster?.active)changed=tickStatus(world.monster,now,(owner,amount)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng);})||changed;
-  for(const mob of world.monsters||[])if(mob?.active)changed=tickStatus(mob,now,(owner,amount)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'status',mob);})||changed;
-  for(const target of actors){const p=world.profiles[target.key];if(p&&artworkWorkDamageRatio(world,p,now)>0&&!(p.admin&&p.gmInvincible!==false)&&(p.spawnProtectedUntil||0)<=now&&p.hp>0)changed=tickStatus(p,now,(owner,amount)=>{if(!hubSource(owner))damagePlayer(world,world.profiles[owner],target,Math.min(amount,2),now,
-    (owner==='monster'||world.monster?.id===owner||(world.monsters||[]).some(m=>m.id===owner))?'monster':'status',target.position);})||changed;}
+   if(world.monster?.active)changed=tickStatus(world.monster,now,(owner,amount,guardHit)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'normal',world.monster,null,guardHit);})||changed;
+  for(const mob of world.monsters||[])if(mob?.active)changed=tickStatus(mob,now,(owner,amount,guardHit)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'status',mob,null,guardHit);})||changed;
+  for(const target of actors){const p=world.profiles[target.key];if(p&&artworkWorkDamageRatio(world,p,now)>0&&!(p.admin&&p.gmInvincible!==false)&&(p.spawnProtectedUntil||0)<=now&&p.hp>0)changed=tickStatus(p,now,(owner,amount,guardHit)=>{if(!hubSource(owner))damagePlayer(world,world.profiles[owner],target,Math.min(amount,2),now,
+    (owner==='monster'||world.monster?.id===owner||(world.monsters||[]).some(m=>m.id===owner))?'monster':'status',target.position,'normal',null,false,false,false,guardHit);})||changed;}
   if(world.groundDrops.some(drop=>!(drop.expiresAt>now)))world.groundDrops=world.groundDrops.filter(drop=>drop.expiresAt>now);if(world.groundDrops.length>ECONOMY.maxGroundDrops)world.groundDrops.splice(0,world.groundDrops.length-ECONOMY.maxGroundDrops);
   if(activeFighters>0){changed=replenishHearts(world,now)||changed;changed=spawnMonsterPack(world,now,rng)||changed;}
   if(activeFighters>0&&now>=world.nextGroundDropAt&&world.groundDrops.length<ECONOMY.maxGroundDrops){const point=GROUND_DROP_POINTS[Math.floor(rng()*GROUND_DROP_POINTS.length)],rolled=groundDropRoll(rng,world.delistedShopItems,world.relistedShopItems);world.groundDrops.push({id:id(),...rolled,position:[...point],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.nextGroundDropAt=now+ECONOMY.groundSpawnMinMs+rng()*(ECONOMY.groundSpawnMaxMs-ECONOMY.groundSpawnMinMs);world.activity.itemsSpawned++;changed=true;}
@@ -2256,8 +2278,8 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
        }
        return moveMonster(world,mob,target,distance);
       },hit:(target,amount,skill)=>{
-       if(target.mob)return damageMonster(world,ownerKey?world.profiles[ownerKey]:null,amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,rng,'monster',target.mob);
-       const result=damagePlayer(world,null,target,skill?.motion==='venom'?5:amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,'monster',mob.position,'normal',null,false,false,skill?.motion==='venom');applyMonsterImpactReaction(world,world.profiles[target.key],target,skill,now);return result;}});
+       if(target.mob)return damageMonster(world,ownerKey?world.profiles[ownerKey]:null,amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,rng,'monster',target.mob,null,!!ownerKey);
+       const result=damagePlayer(world,null,target,skill?.motion==='venom'?5:amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,'monster',mob.position,'normal',null,false,false,skill?.motion==='venom',!!ownerKey);applyMonsterImpactReaction(world,world.profiles[target.key],target,skill,now);return result;}});
     if(!mob.panBlastFlight&&!mob.whipPull&&!mob.vortexSpin&&effectActive(mob,'confuse',now)){
  const angle=(now/217+(mob.slot||0)*1.73)%(Math.PI*2);
  moveMonster(world,mob,[mob.position[0]+Math.cos(angle)*8,mob.position[1],mob.position[2]+Math.sin(angle)*8],.21);
@@ -3612,13 +3634,13 @@ function tickPersistentAttacks(world,actors,now,rng){
  return changed||world.persistentAttacks.length!==old;
 }
 
-function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.monster,hitPosition=null){
+function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.monster,hitPosition=null,guardHit=!!profile?.guard){
  if(profile?.guard){profile=world.profiles[profile.guard.owner];kind='monster';}
  if(monster?.paperBrain?.owner){
   if(insideArtSanctuary(monster.position)||monster.paperBrain.owner===profile?.key||sameCombatTeam(world,monster.paperBrain.owner,profile?.key))return null;
   if(profile?.ambientNpc)profile=null;
  }
- if(!monster?.active||profile?.focusMode===true||profile?.ambientNpc===true)return null;amount*=1+(effectActive(monster,'expose',now)?.power||0);amount*=1+(effectActive(monster,'soaked',now)?.power||0);const hpLost=Math.min(monster.hp,amount);monster.hp=Math.max(0,monster.hp-hpLost);recordTempleDamage(world,{amount,kind,position:hitPosition||[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.6,monster.position[2]],owner:profile?.key,target:monster.id},now);monster.lastHitAt=now;if(profile?.key){monster.aggroTarget=profile.key;monster.aggroUntil=now+26000;}if(monster.hp>0)return {monsterId:monster.id,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]],damage:+amount.toFixed(1),hp:monster.hp,defeated:false};
+ if(!monster?.active||profile?.focusMode===true||profile?.ambientNpc===true)return null;amount*=1+(effectActive(monster,'expose',now)?.power||0);amount*=1+(effectActive(monster,'soaked',now)?.power||0);const hpLost=Math.min(monster.hp,amount);monster.hp=Math.max(0,monster.hp-hpLost);recordTempleDamage(world,{amount,kind,position:hitPosition||[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.6,monster.position[2]],owner:profile?.key,target:monster.id,guardHit},now);monster.lastHitAt=now;if(profile?.key){monster.aggroTarget=profile.key;monster.aggroUntil=now+26000;}if(monster.hp>0)return {monsterId:monster.id,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]],damage:+amount.toFixed(1),hp:monster.hp,defeated:false};
  const keeper=monster.paperBrain?.owner&&world.profiles[monster.paperBrain.owner];
  const coin=Math.floor(ECONOMY.monsterCoinMin+rng()*(ECONOMY.monsterCoinMax-ECONOMY.monsterCoinMin+1)),gear=monsterDropRoll(rng,world.delistedShopItems,world.relistedShopItems);world.groundDrops.push({id:id(),kind:'coin',amount:coin,position:[monster.position[0]-1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs},{id:id(),...gear,position:[monster.position[0]+1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});monster.active=false;monster.defeatedAt=now;
  if(keeper)packGuard(world,keeper,monster,now,true);

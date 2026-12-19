@@ -116,7 +116,9 @@ test('guard attacks a nearby hostile monster without hitting its creator',()=>{
  mob.position=[m.position[0]+1,0,m.position[2]];
  const hp=mob.hp,own=w.profiles[player.key].hp;
  tick(2000);tick(3000);tick(4200);
- assert.ok(mob.hp<hp);assert.equal(w.profiles[player.key].hp,own);
+ assert.ok(mob.hp<hp);
+ assert.ok(w.damageEvents.some(e=>e.target===mob.id&&e.guardHit));
+ assert.equal(w.profiles[player.key].hp,own);
 });
 for(const skill of ['swipe','prism-1','tide-1'])test('guard retaliates with '+skill+' and excludes its owner',()=>{
  const {m,w,gm,player,tick,now}=guardScene(skill);
@@ -127,7 +129,9 @@ for(const skill of ['swipe','prism-1','tide-1'])test('guard retaliates with '+sk
  tick(2000);
  const t=2000+(SHOP_ITEMS.find(w=>w.id===skill)?.chargeMs||480);
  tick(t);tick(t+100);tick(t+450);tick(t+940);
- assert.ok(w.profiles.gm.hp<hp);assert.equal(w.profiles.visitor.hp,own);
+ assert.ok(w.profiles.gm.hp<hp);
+ assert.ok(w.damageEvents.some(e=>e.target===gm.key&&e.guardHit));
+ assert.equal(w.profiles.visitor.hp,own);
 });
 
 test('packed guard is private, preserves hp, cannot be duplicated or stolen',()=>{
@@ -138,7 +142,7 @@ test('packed guard is private, preserves hp, cannot be duplicated or stolen',()=
  const {monsterId:id}=applyAction(w,player,body,{now,rng:()=>.1});
  assert.equal(send(player,'guard-stow',id).guardId,id);
  const view=()=>worldView(w,player.key,now);
- assert.deepEqual(view().profile.guards,[{id,name:'Ink',level:3,equipped:false,price:0,readyAt:0}]);
+ assert.deepEqual(view().profile.guards,[{id,name:'Ink',media:body.media.id,level:3,equipped:false,price:0,readyAt:0}]);
  assert.ok(!JSON.stringify(worldView(w,gm.key,now)).includes(id));
  assert.ok(!view().monsters.some(m=>m.id===id));
  assert.ok(send(gm,'guard-equip',id).error);
@@ -245,6 +249,7 @@ test('wild drawing has no owner or inventory entry and attacks creator and NPC',
   const hp=w.profiles[actor.key].hp;
   for(let t=2000;t<=3500;t+=100)tickWorld(w,{now:now+t,actors:[actor],activeFighters:1});
   assert.ok(w.profiles[actor.key].hp<hp);
+  assert.ok(!w.damageEvents.some(e=>e.guardHit));
   assert.equal(m.active,true);
  }
 });
@@ -262,7 +267,7 @@ test('guard sale is unique, preserves cooldown, pays once and invalidates stale 
  const {guardMarketPage}=await import('../src/shared/artist-market.js');
  const {w,m,gm,player,now,tick}=guardScene('swipe');
  const send=(a,action,body={},dt=2000)=>applyAction(w,a,{action,guardId:m.id,...body},{now:now+dt,actors:[gm,player]});
- assert.ok(send(player,'artist-list',{price:42}).error);
+ assert.ok(send(player,'artist-list',{price:0}).error);
  const enemy=w.monsters[0];
  enemy.position=[m.position[0]+1,0,m.position[2]];
  enemy.skills=[{id:'test',motion:'stomp',phase:'active',origin:[...enemy.position],aim:[...m.position],start:now,end:now+1500,damage:10}];
@@ -288,4 +293,37 @@ test('guard sale is unique, preserves cooldown, pays once and invalidates stale 
  const giftId=w.profiles.visitor.artistMarketPending.id;
  assert.equal(send(player,'artist-claim',{giftId}).artistClaim.coins,42);
  assert.ok(send(player,'artist-claim',{giftId}).error);
+});
+test('list active drawing in one transaction and inspect the same art after sale',async()=>{
+ const {guardDetails}=await import('../src/shared/temple-rules.js');
+ const {w,m,gm,player,now}=guardScene('swipe');
+ const id=m.id,media=m.paper.media;
+ const send=(a,action,body={})=>applyAction(w,a,{action,guardId:id,...body},{now:now+500,actors:[player,gm]});
+ const bag=a=>worldView(w,a.key,now).profile.guards?.find(v=>v.id===id);
+ assert.equal(bag(player).media,media);
+ assert.equal(guardDetails(w,gm.key,id),null);
+ assert.ok(send(gm,'artist-list',{price:60}).error);
+ assert.ok(send(player,'artist-list',{price:-1}).error);
+ assert.equal(bag(player).equipped,true);
+ assert.equal(send(player,'artist-list',{price:60}).artistListedGuardId,id);
+ assert.equal(bag(player).equipped,false);
+ assert.ok(!w.monsters.some(g=>g.id===id));
+ const {token}=w.guardOffers[0];
+ assert.equal(w.guardOffers[0].media,media);
+ assert.equal(guardDetails(w,gm.key,id,token).maxHp,m.maxHp);
+ assert.ok(send(player,'guard-equip').error);
+ w.profiles.gm.wallet=70;
+ assert.equal(send(gm,'artist-buy',{price:60,token}).artistPurchasedGuardId,id);
+ assert.equal(bag(gm).name,'Ink');assert.equal(bag(gm).media,media);
+ assert.ok(!bag(player));assert.equal(guardDetails(w,player.key,id,token),null);
+ assert.deepEqual(guardDetails(w,gm.key,id).skills,['swipe']);
+});
+test('only the owner can name an old unnamed drawing once',()=>{
+ const {w,m,gm,player,now}=guardScene('swipe');
+ delete m.name;
+ const name=(a,name)=>applyAction(w,a,{action:'guard-name',guardId:m.id,name},{now});
+ assert.ok(name(gm,'Steal').error);assert.ok(name(player,' ').error);
+ assert.ok(name(player,'Wolf').guardId);
+ assert.ok(name(player,'Another').error);
+ assert.equal(worldView(w,player.key,now).profile.guards[0].name,'Wolf');
 });

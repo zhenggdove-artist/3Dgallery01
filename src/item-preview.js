@@ -134,19 +134,61 @@ export function previewMarkup(item,{defer=false}={}){
   '<span class="equipment-preview-pending" data-preview="'+escape(item.id)+'" aria-label="Loading full equipment model"></span>';
 }
 // Keep full-resolution PNGs, but do not decode an entire hidden inventory.
+// Reconstruct the drawing from its eight overlapping atlas tiles. Only
+// visible cells have a backing store. Share the inventory visibility observer.
+export function guardThumbnail(media,size=80){
+ return '<canvas width="0" height="0" aria-hidden="true" data-guard-size="'+size+'" data-preview-src="'+escape((globalThis.TEMPLE_CONFIG?.backendUrl||'')+'/api/media/'+encodeURIComponent(media))+'"></canvas>';
+}
+const guardQueue=new Set();
+let decodingGuards=0;
+function loadGuardTiles(){
+ while(decodingGuards<2&&guardQueue.size){
+  const canvas=guardQueue.values().next().value;
+  guardQueue.delete(canvas);
+  if(!previewRootVisible(canvas))continue;
+  const img=canvas.guardImage=new Image();
+  decodingGuards++;
+  img.decoding='async';
+  img.onload=img.onerror=()=>{
+   decodingGuards--;canvas.guardImage=null;
+   if(img.naturalWidth&&previewRootVisible(canvas)){
+    const n=Number(canvas.dataset.guardSize);
+    canvas.width=canvas.height=n;
+    const ctx=canvas.getContext('2d');
+    if(ctx)for(let i=0;i<8;i++)ctx.drawImage(img,i%4*256,(i>>2)*256,256,256,0,0,n,n);
+   }
+   loadGuardTiles();
+  };
+  img.src=canvas.dataset.previewSrc;
+ }
+}
+function releasePreviewImage(img){
+ if(img.dataset.guardSize){
+  guardQueue.delete(img);
+  if(img.guardImage){img.guardImage.onload=img.guardImage.onerror=null;img.guardImage.src='';img.guardImage=null;decodingGuards--;}
+  if(img.width)img.width=img.height=0;
+ }else if(img.hasAttribute('src'))img.removeAttribute('src');
+}
 const previewObservers=new WeakMap();
 const previewRootVisible=root=>root.isConnected&&!root.closest('#panel')?.hidden;
 export function releaseInventoryPreviews(root){
  previewObservers.get(root)?.observer.disconnect();previewObservers.delete(root);
- for(const img of root.querySelectorAll('img[data-preview]'))img.removeAttribute('src');
+ for(const img of root.querySelectorAll('img[data-preview],canvas[data-guard-size]'))releasePreviewImage(img);
+ loadGuardTiles();
 }
 function activatePreviewImage(img){
+ if(img.dataset.guardSize){
+  if(!img.width&&!img.guardImage){guardQueue.add(img);loadGuardTiles();}
+  return;
+ }
  const url=img.dataset.previewSrc;
  if(url&&img.getAttribute('src')!==url)img.setAttribute('src',url);
 }
 function observeInventoryPreviews(root){
- const images=new Set(root.querySelectorAll('img[data-preview-src]'));
+ const images=new Set(root.querySelectorAll('img[data-preview-src],canvas[data-guard-size]'));
  let state=previewObservers.get(root);
+ if(state)for(const old of state.images)if(old.dataset.guardSize&&!images.has(old))releasePreviewImage(old);
+ loadGuardTiles();
  if(!images.size){state?.observer.disconnect();previewObservers.delete(root);return;}
  if(typeof IntersectionObserver!=='function'){images.forEach(activatePreviewImage);return;}
  if(!state){
@@ -155,8 +197,9 @@ function observeInventoryPreviews(root){
    for(const entry of entries){
     const img=state.targets.get(entry.target);if(!img||!root.contains(img))continue;
     if(entry.isIntersecting)activatePreviewImage(img);
-    else if(img.hasAttribute('src'))img.removeAttribute('src');
+    else releasePreviewImage(img);
    }
+   loadGuardTiles();
   },{root:null,rootMargin:'128px'});
   state={observer,images:new Set(),targets:new Map(),byImage:new Map()};previewObservers.set(root,state);
  }

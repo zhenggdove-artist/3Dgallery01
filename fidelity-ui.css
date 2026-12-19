@@ -1448,11 +1448,13 @@ body #panel button[data-coin-error],body #toast.visible.coin-error{opacity:1!imp
 .monster-note{box-shadow:0 0 5px #ff5c93,-3px 0 6px #ffe05a,3px 0 6px #55e9ff,0 3px 6px #ac6bff!important}
 .monster-note::before{display:none}
 #panel .bag-cell.guard-item{display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:manipulation}
-#panel .guard-item small{font:700 9px Arial;white-space:nowrap}
 #panel .guard-item[aria-pressed=true]{outline:2px solid #35bc76;outline-offset:-3px}
 
-#panel .guard-item small{max-width:100%;overflow:hidden;text-overflow:ellipsis;line-height:11px}
-#panel .guard-item svg{flex:0 1 23px;min-height:0}
 #panel .guard-offer{overflow-wrap:anywhere;text-align:center}
 #panel .guard-offer canvas{display:block;width:min(130px,100%);height:auto;margin:auto}
 #toast.guard-created{background:rgba(16,20,60,.76)!important;color:#fff!important;padding:12px 18px;pointer-events:none}
+
+#panel .bag-cell canvas[data-guard-size]{display:block;position:absolute;inset:6%;width:88%;height:88%;pointer-events:none}
+#panel .bag-cell.guard-item,#panel .shop-cell:has(canvas[data-guard-size]){position:relative}
+#panel .guard-offer canvas[data-guard-size]{aspect-ratio:1}
+#panel #bag-detail [data-guard-list]{padding:3px 8px;min-height:28px}
