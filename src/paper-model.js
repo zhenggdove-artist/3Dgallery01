@@ -1,12 +1,42 @@
 import * as T from 'three';
+import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
 import {registerRenderOwner,releaseWearable,acquireRootTexture,releaseRootTextures} from './shared-render-resources.js';
 
+// Keep a single native-size RGBA source for WebKit uploads and context restoration.
+function atlasPixels(image){
+ if(!useStablePaintPixels())return image;
+ const canvas=document.createElement('canvas');
+ canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+ try{
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  if(!ctx)return image;
+  ctx.drawImage(image,0,0);
+  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+  if(!ctx.isContextLost?.())for(let i=3;i<pixels.data.length;i+=4)if(pixels.data[i])return pixels;
+ }catch(error){console.warn('Using original atlas image',error.message);}
+ finally{canvas.width=canvas.height=0;}
+ return image;
+}
+function loadAtlas(url){
+ const map=new T.Texture(),image=new Image();
+ image.crossOrigin='anonymous';
+ const clear=()=>{image.onload=image.onerror=null;map.removeEventListener('dispose',clear);};
+ map.addEventListener('dispose',clear);
+ image.onload=()=>{clear();map.image=atlasPixels(image);map.needsUpdate=true;};
+ // A legacy thumbnail may be cached without CORS headers. Retry once on a fresh URL.
+ image.onerror=()=>{
+  image.onerror=()=>{clear();console.warn('Paper atlas unavailable',url);};
+  image.src=url+'?recall=1';
+ };
+ image.src=url;
+ return map;
+}
 // All moving parts occupy a single indexed mesh. UVs and indices are immutable.
-export function createPaperModel(paper,height,load=url=>new T.TextureLoader().load(url)){
+export function createPaperModel(paper,height,load=loadAtlas){
  const root=registerRenderOwner(new T.Group(),'sharedGeometry'), pivot=new T.Group();
  const texture=acquireRootTexture(root,'paper:'+paper.media,()=>load((globalThis.TEMPLE_CONFIG?.backendUrl||'')+'/api/media/'+paper.media));
  texture.colorSpace=T.SRGBColorSpace;
- const material=new T.MeshBasicMaterial({map:texture,alphaTest:.36,side:T.DoubleSide});
+ const material=new T.MeshBasicMaterial({map:texture,alphaTest:.025,side:T.DoubleSide});
  const geo=new T.BufferGeometry(), count=paper.quad?8:7;
  const positions=new T.BufferAttribute(new Float32Array(count*12),3).setUsage(T.DynamicDrawUsage);
  const uv=[],index=[],joints=paper.pivots.match(/../g).map(v=>parseInt(v,16));
@@ -59,7 +89,29 @@ export function createPaperModel(paper,height,load=url=>new T.TextureLoader().lo
   }
   positions.needsUpdate=true;
  };
+ // Draw once per name change. The existing health bar handles camera alignment.
+ let label;
+ root.paperName=(bar,name)=>{
+  if(!bar||!name||label?.name===name)return;
+  if(!label){
+   label=new T.Mesh(bar.children[0].geometry,new T.MeshBasicMaterial({transparent:true,depthWrite:false,toneMapped:false}));
+   label.position.y=.38;label.scale.set(3.84,.6,1);bar.add(label);
+  }
+  const c=document.createElement('canvas');c.width=256;c.height=40;
+  const ctx=c.getContext('2d');if(!ctx)return;
+  label.name=name;
+  ctx.clearRect(0,0,c.width,c.height);ctx.font='bold 28px system-ui';
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.lineWidth=5;
+  ctx.strokeStyle='#151127';ctx.strokeText(name,128,20,248);
+  ctx.fillStyle='#fff';ctx.fillText(name,128,20,248);
+  const map=snapshotLabelTexture(T,c);map.colorSpace=T.SRGBColorSpace;
+  map.generateMipmaps=false;map.minFilter=T.LinearFilter;
+  label.material.map?.dispose();label.material.map=map;
+ };
  root.paperPose({},0);
- root.releasePaper=()=>releaseWearable(root,()=>{geo.dispose();material.dispose();releaseRootTextures(root);});
+ root.releasePaper=()=>releaseWearable(root,()=>{
+  if(label){label.material.map?.dispose();label.material.dispose();}
+  geo.dispose();material.dispose();releaseRootTextures(root);
+ });
  return root;
 }

@@ -29,7 +29,7 @@ import {fuseTemple,successfulFusion} from './temple-fusion.js';
 import {projectFusionForInstance,ensureFusionIdentity,ensureWeaponAffixes,appendInventoryInstance,appendInventoryInstances,removeInventoryInstance,selectEquipmentInstance,swapInventoryInstances,reorderInventoryInstances,removeInventoryInstances} from './fusion-instances.js';
 import {sniperMaterialStat} from './fusion-balance.js';
 import {advanceIslandEnemy,ISLAND_ENEMIES,ENEMY_HEIGHT,ENEMY_RADIUS} from './island-combat.js';
-import {spawnMonsterPack,spawnGmTestMonster,MONSTER_PACK_SIZE} from './monster-pack.js';
+import {spawnMonsterPack,spawnGmTestMonster,monsterPosition,MONSTER_PACK_SIZE} from './monster-pack.js';
 import {patrolMonster} from './monster-patrol.js';
 import {calicoPellets,shotgunDistanceScale} from './calico-pellets.js';
 import {pvpShotDamage,projectileFlightMs,sniperHitsHead,contactDamageIntervalMs,visibleCollisionLifetimeMs,SNIPER_RANGE,PALM_STORM_DURATION_MS,PALM_STORM_TICK_MS} from './combat-balance.js';
@@ -547,7 +547,7 @@ function placeGuard(world,m,actor){
  m.paperBrain.owner=actor.key;
  m.bodyHeight=ENEMY_HEIGHT*m.paper.sy;m.bodyRadius=ENEMY_RADIUS*m.paper.sx;
  m.position=[...actor.position];
- if(insideArtSanctuary(m.position)){m.position[0]+=m.position[0]>0?-guardGap(m):guardGap(m);return;}
+ if(insideArtSanctuary(m.position))m.paperBrain.restUntil=m.spawnedAt;
  moveMonster(world,m,[m.position[0]+1,0,m.position[2]],guardGap(m));
 }
 function guardAction(world,actor,profile,body,now){
@@ -710,8 +710,8 @@ export function applyAction(world,actor,body,context={}){
    const custom=body.paper?readPaper(world,body,context.rng??Math.random):null;
    if(body.paper&&!custom)return {error:'Invalid drawing or skills'};
    const guard=redeem&&body.paper.wild!==true;
-   if(custom&&!guard&&insideArtSanctuary(actor.position))return {error:'野生怪物須在 WRITE 安全區外生成'};
-   const result=spawnGmTestMonster(world,actor.position,context.now??Date.now());if(result.error)return result;
+   const outside=custom&&!guard&&insideArtSanctuary(actor.position);
+   const result=spawnGmTestMonster(world,outside?monsterPosition(context.rng,world.monsters):actor.position,context.now??Date.now());if(result.error)return result;
    world.revision=(world.revision||0)+1;
    if(custom){
     const m=result.monster;Object.assign(m,custom);
@@ -721,7 +721,7 @@ export function applyAction(world,actor,body,context={}){
     m.hp=m.maxHp=350+20*(m.level-1);m.damage=10+(m.level-1)/2;
    }
    if(guard)return {monsterId:result.monster.id,guardSummoned:true,level:custom.level};
-   return {monsterId:result.monster.id,notice:custom?'Paper enemy spawned':'Test Art Master spawned'};
+   return {monsterId:result.monster.id,notice:outside?'野生怪物已在留言區外圍生成':custom?'Paper enemy spawned':'Test Art Master spawned'};
   }
   if(SPACE_PAINT_ACTIONS.includes(body.action))return applySpacePaint(world,actor,body,context);
   if(body.allPlayers===true&&['gm-gift-item','gm-monster-scroll','gm-wing-canvas'].includes(body.action)){
@@ -2297,14 +2297,20 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
   if(activeFighters>0){
    for(const mob of world.monsters||[]){
     if(!mob?.active)continue;
-    if(mob.paperBrain?.owner&&insideArtSanctuary(mob.position)){
-     const owner=actors.find(a=>a.key===mob.paperBrain.owner&&a.role==='fighter');
-     if(!owner||insideArtSanctuary(owner.position)){mob.moving=false;continue;}
-     placeGuard(world,mob,owner);
-    }
-    if(insideArtSanctuary(mob.position)){if(mob.gmTest){mob.moving=false;continue;}mob.position=[...MONSTER_SPAWNS[(mob.slot||0)%MONSTER_SPAWNS.length]];}
+    const ownerKey=mob.paperBrain?.owner;
+    const inside=insideArtSanctuary(mob.position);
+    if(!ownerKey&&inside){if(mob.gmTest){mob.moving=false;continue;}mob.position=[...MONSTER_SPAWNS[(mob.slot||0)%MONSTER_SPAWNS.length]];}
     mob.bodyHeight=ENEMY_HEIGHT*(mob.paper?.sy??1);mob.bodyRadius=ENEMY_RADIUS*(mob.paper?.sx??1);
-    const fighters=actors.filter(a=>a.role==='fighter'&&world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.focusMode!==true&&!insideArtSanctuary(a.position));
+    // A companion can follow its owner in WRITE, but neither can start combat there.
+    const leader=ownerKey&&actors.find(a=>a.key===ownerKey&&a.role==='fighter'&&world.profiles[a.key]?.hp>0&&!world.profiles[a.key].focusMode);
+    const peaceful=ownerKey&&(inside||!leader||insideArtSanctuary(leader.position));
+    const fighters=peaceful?null:actors.filter(a=>a.role==='fighter'&&world.profiles[a.key]?.hp>0&&!world.profiles[a.key].focusMode&&!insideArtSanctuary(a.position));
+    if(peaceful){
+     const brain=mob.paperBrain;
+     brain.rival=brain.assist=null;
+     mob.skills.length=0;
+     if(brain.channel)brain.until=now;
+    }
     mob.lastPosition=[...mob.position];
     if(mob.paperBrain?.channel&&now>=mob.paperBrain.until){
      const owner='paper:'+mob.id;
@@ -2313,10 +2319,8 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
      if(world.prismLocks)delete world.prismLocks[owner];
      if(world.tidalLocks)delete world.tidalLocks[owner];
     }
-    const ownerKey=mob.paperBrain?.owner;
-    const leader=ownerKey&&fighters.find(a=>a.key===ownerKey);
     if(guards&&!ownerKey)for(const guard of guards)if(guard.mob.active)fighters.push(guard);
-    const targets=ownerKey?guardTargets(world,mob,leader,fighters,now):fighters;
+    const targets=peaceful?[]:ownerKey?guardTargets(world,mob,leader,fighters,now):fighters;
     if(ownerKey&&(targets.length||mob.skills.length||mob.paperBrain.until>now)){
      mob.paperBrain.lastCombat=now;mob.paperBrain.restUntil=now+5500;mob.paperBrain.walkUntil=0;
     }
@@ -3723,7 +3727,7 @@ export function moveMonster(world,monster,target,distance){
  const angle=Math.atan2(dz,dx),radius=Math.max(.35,Math.min(1.2,(monster.bodyRadius||.65)*.8));
  const valid=(x,z)=>{
   const p=[x,position[1]||0,z];
-  if(!insideArena(p,-2)||insideArtSanctuary(p)||
+  if(!insideArena(p,-2)||(!monster.paperBrain?.owner&&insideArtSanctuary(p))||
    cityBlocked(x,z,p[1],world.cityDamage||{},radius))return false;
   return !(world.structures||[]).some(s=>distance2d(p,s.position)<structureRadius(s)+1.1);
  };

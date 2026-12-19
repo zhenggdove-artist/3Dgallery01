@@ -35,7 +35,7 @@ export function showAnger(root,state,now){
   mark=root.userData.angerMark=new THREE.Sprite(angerMaterial);
   mark.scale.setScalar(.95);root.add(mark);
  }
- mark.visible=true;mark.position.set(.46,(state.bodyHeight||ENEMY_HEIGHT)+1.3,0);
+ mark.visible=true;mark.position.set(.46,(state.bodyHeight||ENEMY_HEIGHT)+(root.paperPose?1.9:1.3),0);
 }
 const makeInvisible=root=>{root.visible=false;return root;};
 // GLTF actor clones share geometry, but retain the original CPU arrays.
@@ -154,9 +154,14 @@ export class IslandEnemies{
   for(const mob of extras){
    if(!mob?.gmTest||!mob.active)continue;
    live.add(mob.id);let entry=this.testModels.get(mob.id);
+   const paper=paperRigs?.[mob.id];
+   if(entry&&paper&&entry.media!==paper.media){
+    if(entry.root)this.disposeTestModel(entry.root);
+    this.testModels.delete(mob.id);entry=null;
+   }
    if(!entry){
-    entry={state:mob,root:null};this.testModels.set(mob.id,entry);
-    const paper=paperRigs?.[mob.id];
+    if(mob.drawn&&!paper)continue;
+    entry={state:mob,root:null,media:paper?.media};this.testModels.set(mob.id,entry);
     Promise.resolve().then(()=>paper?
      import('./paper-model.js').then(({createPaperModel})=>createPaperModel(paper,ENEMY_HEIGHT)):
      this.loadTestModel(mob.model,ENEMY_HEIGHT)).then(root=>{
@@ -280,6 +285,7 @@ export class IslandEnemies{
    this.updateModel(root,state,dt,now,camera);
    const vital=vitalFor?.(state.id,state)||state;
    setHealthBar(root,vital.hp,vital.maxHp,(state.bodyHeight||ENEMY_HEIGHT)+.65);
+   if(root.paperName)root.paperName(root.userData.healthBar,state.name||('未命名 '+state.id.slice(0,5)));
    if(camera)faceHealthBar(root,camera);
    showAnger(root,state,now);
    sources.push(state);

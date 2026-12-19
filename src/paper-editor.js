@@ -338,7 +338,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    if(!result)throw Error('請重新連線');
    submitted=true;dlg.close();ui.closePanel();
    if(result.guardSummoned){
-    ui.toast(name+' · Lv '+result.level+' 已召喚。可在背包 → 補品找到，雙擊收回或召喚。');
+    ui.toast(name+' · Lv '+result.level+' 已召喚。可在背包 → 怪物找到，雙擊收回或召喚。');
     document.getElementById('toast')?.classList.add('guard-created');
    }
   }catch(error){status.textContent=error.message;}

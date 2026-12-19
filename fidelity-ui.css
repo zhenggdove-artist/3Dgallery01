@@ -1458,3 +1458,9 @@ body #panel button[data-coin-error],body #toast.visible.coin-error{opacity:1!imp
 #panel .bag-cell.guard-item,#panel .shop-cell:has(canvas[data-guard-size]){position:relative}
 #panel .guard-offer canvas[data-guard-size]{aspect-ratio:1}
 #panel #bag-detail [data-guard-list]{padding:3px 8px;min-height:28px}
+
+#panel .equip-position.equipped-guards{grid-template-columns:minmax(0,1fr)}
+#panel .equipped-guards>div{display:flex;max-width:100%;gap:3px;overflow-x:auto}
+#panel .equipped-guards>div>div{flex:none;width:58px}
+body #panel .equip-position.equipped-guards .bag-cell{width:36px;height:36px;margin:auto}
+#panel .equipped-guards span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

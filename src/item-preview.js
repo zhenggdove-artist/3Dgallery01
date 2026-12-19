@@ -148,7 +148,7 @@ function loadGuardTiles(){
   if(!previewRootVisible(canvas))continue;
   const img=canvas.guardImage=new Image();
   decodingGuards++;
-  img.decoding='async';
+  img.crossOrigin='anonymous';img.decoding='async';
   img.onload=img.onerror=()=>{
    decodingGuards--;canvas.guardImage=null;
    if(img.naturalWidth&&previewRootVisible(canvas)){

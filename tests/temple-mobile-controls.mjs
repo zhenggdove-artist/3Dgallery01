@@ -330,7 +330,7 @@ try {
   content.style.cssText='position:fixed;inset:0;z-index:999999;background:white;overflow:auto';
   document.body.append(content);
   const profile={inventory:[],inventoryInstances:[],equipment:{},guards:[{id:'ink',name:'Ink',media,level:7,equipped:true}]};
-  const ui={content,world:{profile},bagCategory:'comfort',emit(type,data){
+  const ui={content,world:{profile},bagCategory:'monsters',emit(type,data){
    if(type==='guard-detail')data.resolve({hp:50,maxHp:470,damage:13,skills:['stomp'],drive:50,path:'direct',pace:1});
   }};
   renderOriginalBag(ui,profile);
@@ -342,10 +342,59 @@ try {
  await cell.tap();
  assert.match(await inventory.locator('#bag-detail').innerText(),/Ink\s*· Lv 7/);
  assert.match(await inventory.locator('#bag-detail').innerText(),/HP 50 \/ 470 · ATK 13/);
+ await inventory.locator('[data-category="comfort"]').tap();
+ assert.equal(await cell.count(),0);
+ await inventory.locator('[data-category="equipment"]').tap();
+ assert.equal(await inventory.locator('.equipped-guards [data-guard-item="ink"]').count(),1);
+ assert.equal(await inventory.locator('.equipped-guards span').textContent(),'Ink');
+ assert.equal(await inventory.locator('.comfort-bag-gear [data-guard-item]').count(),0);
  await inventory.locator('[data-category="artist-list"]').tap();
  await inventory.locator('[data-artist-list-select="ink"]').tap();
  assert.equal(await inventory.locator('#bag-detail input[name=price]').count(),1);
  assert.match(await inventory.locator('#bag-detail').innerText(),/Ink\s*· Lv 7/);
+ // Render the uploaded drawing, then stow and recall it through Apple's pixel path.
+ const summons=await page.evaluate(async media=>{
+  const T=await import('three'),{IslandEnemies}=await import('/src/island-enemies.js');
+  const scene=new T.Scene(),enemy=new IslandEnemies(scene);
+  const state={id:'ink',gmTest:true,drawn:true,name:'Ink',active:true,position:[0,0,0],hp:50,maxHp:80,skills:[]};
+  const rig={ink:{...window.paperDrawn.data.paper,media}};
+  const renderer=templeTest.renderer,cam=new T.OrthographicCamera(-10,10,12,-2,.1,50);
+  cam.position.z=18;
+  const results=[];
+  for(const apple of [false,true]){
+   if(apple)Object.defineProperty(navigator,'userAgent',{value:'iPhone',configurable:true});
+   try{
+    enemy.sync(null,[state],null);
+    enemy.sync(null,[state],rig);
+    const end=performance.now()+10000;
+    while(!enemy.testModels.get('ink')?.root?.userData.paperMesh.material.map.image){
+     if(performance.now()>end)throw Error('Drawing texture missing');
+     await new Promise(requestAnimationFrame);
+    }
+    const root=enemy.testModels.get('ink').root;
+    enemy.update(.05,Date.now(),256,cam);
+    const target=new T.WebGLRenderTarget(160,112),old=renderer.getRenderTarget();
+    const pixels=new Uint8Array(160*112*4);
+    scene.background=new T.Color(0);
+    try{
+     renderer.setRenderTarget(target);renderer.render(scene,cam);
+     renderer.readRenderTargetPixels(target,0,0,160,112,pixels);
+    }finally{renderer.setRenderTarget(old);target.dispose();}
+    let body=0,bar=0,label=0;
+    for(let i=0;i<pixels.length;i+=4){
+     const row=Math.floor(i/640),r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+     if(row<90&&g>r&&g>b)body++;
+     if(row>=95&&row<=97&&r>g&&b>g)bar++;
+     if(row>97&&r>20&&g>20&&b>20)label++;
+    }
+    results.push([body>50,bar>0,label>0,root.userData.healthBar.children[2].name,
+     root.userData.paperMesh.material.map.image instanceof ImageData]);
+    enemy.sync(null,[]);
+   }finally{if(apple)delete navigator.userAgent;}
+  }
+  return results;
+ },submission.data.media.id);
+ assert.deepEqual(summons,[[true,true,true,'Ink',false],[true,true,true,'Ink',true]]);
  const colors=await page.evaluate(async()=>{
   const {releaseInventoryPreviews}=await import('/src/item-preview.js');
   const root=document.querySelector('#test-guard-bag');
