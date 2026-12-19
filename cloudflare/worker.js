@@ -1,6 +1,6 @@
 import {persistRuins,readRuins} from './ruins.js';
 import {ARTIST_MARKET_ACTIONS,guardMarketPage} from '../src/shared/artist-market.js';
-import {grantWelcomeWing} from '../src/shared/collect-reward.js';
+import {grantWelcomeWing,grantWelcomeMonster} from '../src/shared/collect-reward.js';
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
 import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persistCollectSales} from './collect.js';
 import {getCollectThumbnail,uploadCollectThumbnail} from './collect-thumbnail.js';
@@ -315,6 +315,7 @@ export class TempleRoom extends DurableObject{
       existing?null:color,now,admin,pendingStarter);
     if(pendingStarter)prepareStarterChoice(profile);
     grantWelcomeWing(profile,now); // Persisted atomically with the authenticated join below.
+    grantWelcomeMonster(profile,!existing&&!saved);
     if(admin&&!profile.wanted?.useName)profile.name='Ely';
     for(const row of this.sql.exec('SELECT id FROM sessions WHERE profile_key=?',profileKey).toArray())
       this.disconnectSession(row.id,false);
@@ -448,7 +449,7 @@ export class TempleRoom extends DurableObject{
      const spectatorWrite=session.role==='spectator'&&body.action==='plant';
      // Public spectators do not transmit a player pose. Only WRITE is allowed
      // to use the fixed central plant position, never combat or BUILD actions.
-     const noPoseAction=['choose-starter','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-wild-monster-settings','gm-wild-monster-respawn','gm-drawn-monster-return','gm-wing-canvas','gm-monster-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode',...ARTIST_MARKET_ACTIONS].includes(body.action);
+     const noPoseAction=['choose-starter','entry-drawing-guide','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-wild-monster-settings','gm-wild-monster-respawn','gm-drawn-monster-return','gm-wing-canvas','gm-monster-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode',...ARTIST_MARKET_ACTIONS].includes(body.action);
      if(!state?.position&&!spectatorWrite&&!noPoseAction)return json({error:'Connect and enter the Temple first'},409);
      const artworkSave=body.action==='set-artwork-layout',compactArtworkSave=artworkSave&&body.artworkSaveV293===true;
      const paintMutation=['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface'].includes(body.action),deltaMutation=artworkSave||paintMutation||isRealtimeAction(body.action),world=deltaMutation?this.combatWorld():this.world(),actor={key:session.profile_key,name:session.name,color:session.color,role:session.role,admin:!!world.profiles[session.profile_key]?.admin,position:spectatorWrite||!state?.position?[0,0,0]:state.position},actors=this.actors();

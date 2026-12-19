@@ -318,7 +318,7 @@ export function publicProfile(profile,spacePaintSuspended=false){
 
 export function worldProfileView(world,actorKey,now){
  const profile=world.profiles[actorKey];
- return profile?{guards:guardItems(world,profile),...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,starterSelectionId:profile.starterSelectionId||null,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,artistMarketGift:artistGiftView(profile),...(profile.admin?{artistMarketWallet:profile.wallet,wildMonsterSpawns:wildMonsterAdminView(world)}:{}),inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
+ return profile?{guards:guardItems(world,profile),...(profile.welcomeMonsterGrantedV1===true&&profile.starterSelectionId?{entryDrawingGuide:{dismissed:profile.entryDrawingGuide?.dismissed===true,wingClicked:profile.entryDrawingGuide?.wingClicked===true,monsterClicked:profile.entryDrawingGuide?.monsterClicked===true}}:{}),...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,starterSelectionId:profile.starterSelectionId||null,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,artistMarketGift:artistGiftView(profile),...(profile.admin?{artistMarketWallet:profile.wallet,wildMonsterSpawns:wildMonsterAdminView(world)}:{}),inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
 }
 
 export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,shareFrozenScene=false){
@@ -867,6 +867,16 @@ export function applyAction(world,actor,body,context={}){
    return {starterSelected:id};
   }
   if(starterProfile?.starterChoicePending)return {error:'Choose your starter weapon first'};
+  if(body.action==='entry-drawing-guide'){
+   if(actor.role!=='fighter'||starterProfile?.welcomeMonsterGrantedV1!==true||!starterProfile.starterSelectionId)
+    return {error:'Drawing guide is unavailable for this profile'};
+   const field=body.kind==='dismiss'?'dismissed':body.kind==='wing'?'wingClicked':body.kind==='monster'?'monsterClicked':null;
+   if(!field)return {error:'Invalid drawing guide action'};
+   const guide=starterProfile.entryDrawingGuide??={};
+   if(guide[field]!==true){guide[field]=true;world.revision++;}
+   return {drawingGuideAcknowledged:body.kind};
+  }
+
   if(body.action==='guard-name'){
    const name=paperName(body.name);
    const guard=starterProfile&&(starterProfile.guardStorage?.find(g=>g.id===body.guardId)||
