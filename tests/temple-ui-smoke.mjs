@@ -684,13 +684,17 @@ try{
    gachaCount:app.querySelectorAll('[data-draw-wing]').length,
    oneCheckout:app.querySelectorAll('[data-wing-checkout]').length,
    title:app.querySelector('.wing-shop-hero h3')?.textContent||'',
+   canvasOptions:[...app.querySelectorAll('button[data-design-reward]')].map(b=>[b.dataset.designReward,b.getAttribute('aria-pressed'),Boolean(b.querySelector('svg'))]),
+   canvasDropdowns:app.querySelectorAll('select[data-design-reward]').length,
    buttonVisible:getComputedStyle(button).display!=='none'};
  });
  assert.ok(support.panelWidth>900&&support.panelHeight>600,support);
  assert.equal(support.oneCheckout,1,support);
  assert.equal(support.gachaCount,0,support);
  assert.ok(support.buttonVisible,support);
- assert.equal(support.title,'Make your own wings.'); // Existing production heading; keep checkout assertions intact.
+ assert.equal(support.title,'Buy extra wing or monster canvases');
+ assert.deepEqual(support.canvasOptions,[['wing','true',true],['monster','false',true]]);
+ assert.equal(support.canvasDropdowns,0);
  await page.screenshot({path:output+'/win98-support-personal-wing.png'});
  await page.locator('#panel-close').click();
  const retiredSources=new Set(await page.evaluate(()=>[...window.__retiredPreviewSources]));
