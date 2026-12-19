@@ -62,13 +62,13 @@ export function bindStarterWeaponWindow({world,choose,lock}){
 }
 
 // This welcome note never intercepts a click intended for an existing control.
-// Clicking a gift as the first gesture both dismisses the note and checks off that gift.
+// Clicking either gift closes both pointers and records the chosen gift.
 export function bindEntryDrawingGuide({profile,active,send}){
  const note=document.createElement('aside');
  note.id='entry-drawing-guide';note.hidden=true;note.tabIndex=-1;
  note.setAttribute('role','dialog');note.setAttribute('aria-label','首次登入教學');
  note.setAttribute('aria-describedby','entry-drawing-guide-copy');
- note.innerHTML='<p id="entry-drawing-guide-copy" data-i18n-ignore>點選綠色禮物盒繪製一隻怪物加入這場鬧劇吧！<br>點選紅色禮物盒替自己繪製一雙夢想ㄉ翅膀吧！</p>';
+ note.innerHTML='<div class="collect-zalgo" aria-hidden="true"><i class="collect-zalgo-top"></i><i class="collect-zalgo-right"></i><i class="collect-zalgo-bottom"></i><i class="collect-zalgo-left"></i></div><p id="entry-drawing-guide-copy" data-i18n-ignore>點選綠色禮物盒繪製一隻怪物加入這場鬧劇吧！<br>點選紅色禮物盒替自己繪製一雙夢想ㄉ翅膀吧！</p>';
  document.body.append(note);
  const gifts={wing:document.getElementById('wing-gift-button'),monster:document.getElementById('monster-gift-button')};
  const fields={dismiss:'dismissed',wing:'wingClicked',monster:'monsterClicked'};
@@ -83,8 +83,9 @@ export function bindEntryDrawingGuide({profile,active,send}){
    note.hidden=!visible;
    if(visible)note.focus({preventScroll:true});
   }
-  for(const [kind,button] of Object.entries(gifts))
-   button?.classList.toggle('entry-drawing-gift-arrow',enabled&&!visible&&!button.hidden&&!done(kind,state));
+  const showArrows=enabled&&!visible&&!done('wing',state)&&!done('monster',state);
+  for(const button of Object.values(gifts))
+   button?.classList.toggle('entry-drawing-gift-arrow',showArrows&&!button.hidden);
  }
  function ack(kind){
   const state=profile()?.entryDrawingGuide;

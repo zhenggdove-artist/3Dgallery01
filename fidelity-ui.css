@@ -1495,8 +1495,8 @@ body #panel .equip-position.equipped-guards .bag-cell{width:36px;height:36px;mar
 
 /* The note is deliberately non-modal: any pointer click dismisses it without
    absorbing the first real game action. Only its arrow targets get CSS marks. */
-#entry-drawing-guide{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:10500;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:14px 17px;background:#141629f2;color:#fff;border:1px solid #c8c4e1;box-shadow:0 3px 20px #0008;pointer-events:none;outline:0;font:600 clamp(14px,3vw,17px)/1.65 system-ui,sans-serif}
+#entry-drawing-guide{--wanted-edge:18px;position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:10500;width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;padding:calc(var(--wanted-edge) + 9px) calc(var(--wanted-edge) + 12px);background:rgba(192,192,192,.70);color:#111;border:2px solid;border-color:#fff #404040 #404040 #fff;border-radius:0;box-shadow:2px 2px #0009;pointer-events:none;outline:0;font:700 clamp(14px,3vw,17px)/1.55 Tahoma,Arial,sans-serif}
 #entry-drawing-guide p{margin:0}
-#map-cluster :is(#monster-gift-button,#wing-gift-button).entry-drawing-gift-arrow::after{content:'▼';position:absolute;top:-23px;left:50%;transform:translateX(-50%);pointer-events:none;color:#fff;font:bold 20px/1 system-ui,sans-serif;text-shadow:0 0 2px #000,0 2px 4px #000;z-index:4}
-#map-cluster #monster-gift-button.entry-drawing-gift-arrow::after{color:#63ff9f}
-#map-cluster #wing-gift-button.entry-drawing-gift-arrow::after{color:#ff819c}
+#map-cluster :is(#monster-gift-button,#wing-gift-button).entry-drawing-gift-arrow::after{content:'';position:absolute;top:calc(100% + 4px);left:50%;width:24px;height:32px;background:#ffe337;clip-path:polygon(50% 0,100% 45%,68% 45%,68% 100%,32% 100%,32% 45%,0 45%);transform:translateX(-50%);pointer-events:none;z-index:4;animation:entry-gift-pointer 1.05s ease-in-out infinite}
+@keyframes entry-gift-pointer{0%,100%{transform:translate(-50%,6px);opacity:.88}48%{transform:translate(-50%,-3px);opacity:1}66%{opacity:.27}82%{opacity:1}}
+@media(prefers-reduced-motion:reduce){#map-cluster :is(#monster-gift-button,#wing-gift-button).entry-drawing-gift-arrow::after{animation:none}}
