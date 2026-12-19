@@ -738,7 +738,7 @@ body.panel-wing-painter .wing-painter-checker{touch-action:none;width:min(100%,c
 .wing-gm-options-body label{display:flex;justify-content:space-between;gap:3px;align-items:center}.wing-gm-options-body input,.wing-gm-options-body select{max-width:75px}
 body.panel-wing-painter .wing-left-wing-label{font-size:10px;display:flex;gap:4px;flex-wrap:wrap}
 @media(max-height:540px){body.panel-wing-painter .wing-painter-tools{gap:2px!important;padding:3px!important}body.panel-wing-painter .wing-tools-row button{min-height:18px}body.panel-wing-painter .wing-painter-tools>label input{height:17px}body.panel-wing-painter .wing-painter-tools>label{grid-template-columns:40px 1fr;align-items:center}body.panel-wing-painter .wing-painter-tools>label output{display:none}body.panel-wing-painter .wing-outline-note{font-size:9px}}
-#map-cluster :is(#wing-gift-button,#monster-gift-button){position:absolute;top:144px;right:calc(100% + 7px);width:26px;height:26px;padding:0;display:grid;place-items:center;background:transparent;border:0;pointer-events:auto;z-index:4}
+#map-cluster #monster-gift-button,#map-cluster #wing-gift-button{position:absolute;top:144px;right:calc(100% + 7px);width:26px;height:26px;padding:0;display:grid;place-items:center;background:transparent;border:0;pointer-events:auto;z-index:4}
 #map-cluster #wing-gift-button{filter:drop-shadow(0 0 5px #ff354a);animation:tiny-gift-glow 1.5s ease-in-out infinite alternate}
 #map-cluster #monster-gift-button{filter:drop-shadow(0 0 5px #17c572)}
 #map-cluster:has(#wing-gift-button:not([hidden])) #monster-gift-button{translate:-34px 0}
