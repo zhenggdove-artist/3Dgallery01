@@ -13,7 +13,7 @@ import {terrainStyle,TERRAIN_DEFAULTS,TERRAIN_SLIDERS} from './shared/terrain-st
 import {equippedItem} from './shared/fusion-adapter.js';
 import {tuningFields,equipmentTuning,tunedEquipment,tuningDamageRatio,weaponManaQuote,weaponManaLabel,restorativeCooldown} from './shared/equipment-tuning.js';
 import {FloatingGmEditorPanel} from './gm-floating-panel.js';
-import {renderOriginalBag,monsterIcon} from './bag-view.js';
+import {renderOriginalBag,monsterIcon,wingCanvasIcon} from './bag-view.js';
 import {isOfficialShopItem,isArtistListing,artistOwner} from './shared/artist-market.js';
 import {buyArtistItem,updateArtistGift,showGuardStats} from './artist-market-ui.js';
 import {patchShopContent} from './bag-dom.js';
@@ -1107,49 +1107,55 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
    const stage=status?.checkoutMode==='stage-only',busy=!!this.wingCheckoutBusy;
    const amount=Number.isInteger(status?.amount)&&status.amount>0?status.amount:30;
    const flexible=status?.flexibleAmount===true,maxQuantity=flexible?(status.maxQuantity||100):1,maxAmount=flexible?(status.maxAmount||20000):amount;
-   const draft=this.wingSupportDraft??={quantity:1,extra:''};
+   const draft=this.wingSupportDraft??={quantity:1,extra:'',reward:'wing'};
+   const zh=uiLanguage()==='zh-Hant',t=(en,tw)=>zh?tw:en;
+   const options={
+    wing:{label:t('Wing canvas','翅膀畫布'),icon:wingCanvasIcon},
+    monster:{label:t('Monster scroll','怪物繪製卷'),icon:monsterIcon}
+   };
    const quantity=Math.min(maxQuantity,Math.max(1,Number(draft.quantity)||1));
-   this.content.innerHTML=`<section class="wing-shop-panel wing-support-app wing-design-support" aria-label="Support GGTEMPLE">
-    <div class="y2k-shell-header"><strong>▣ &nbsp; GGTEMPLE — SUPPORT.EXE</strong>${stage?'<small>TEST MODE</small>':''}</div>
-    <div class="wing-support-controls">
-     <header class="wing-shop-hero">
-      <svg aria-hidden="true" width="64" height="48" viewBox="0 0 64 48"><path d="M31 36C11 35 4 20 4 7c12 1 22 9 27 24m2 5C53 35 60 20 60 7c-12 1-22 9-27 24" fill="#e6dcff" stroke="#574279" stroke-width="2"/><path d="M12 19c9 2 15 7 19 16m21-16c-9 2-15 7-19 16M32 3v12m-6-6h12" fill="none" stroke="#8c6ab3" stroke-width="2"/></svg>
-      <div><h3 data-design-title>Make your own wings.</h3>
-      <label><select aria-label="Reward" data-design-reward ${busy?'disabled':''}><option value="wing">Wing canvas · 翅膀繪製</option><option value="monster" ${draft.reward==='monster'?'selected':''}>Monster scroll · 怪物繪製卷</option></select></label><p data-design-info>Support GGTEMPLE and unlock your own wing canvases.</p></div>
-     </header>
+   this.content.innerHTML=`<section class="wing-shop-panel wing-support-app wing-design-support" aria-label="${t('Support GGTEMPLE','贊助 GGTEMPLE')}">
+    <div class="y2k-shell-header"><strong>▣ &nbsp; GGTEMPLE — SUPPORT.EXE</strong>${stage?`<small>${t('TEST MODE','測試模式')}</small>`:''}</div>
+    <div class="wing-support-controls" data-i18n-ignore>
+     <header class="wing-shop-hero"><div>
+      <h3>${t('Buy extra wing or monster canvases','購買額外的翅膀畫布或怪物畫布')}</h3>
+      <p>${t('Choose a canvas to draw your own wings or a monster, and support GGTEMPLE.','選一種畫布，就能畫自己的翅膀或怪物，同時支持 GGTEMPLE。')}</p>
+     </div></header>
+     <div class="wing-design-options" role="group" aria-label="${t('Choose a canvas','選擇畫布類型')}">
+      ${Object.entries(options).map(([reward,item])=>`<button type="button" data-design-reward="${reward}" aria-pressed="${(draft.reward||'wing')===reward}" ${busy?'disabled':''}><span aria-hidden="true">${item.icon}</span><strong>${item.label}</strong><small>NT$${amount}</small></button>`).join('')}
+     </div>
      <section class="wing-payment-preview">
-      <div class="wing-order-line"><span><span data-design-unit>Wing canvas</span> · NT$${amount} each</span><strong><label>Qty <select data-wing-order-quantity aria-label="Number of wing canvases" ${!flexible||busy?'disabled':''}>${Array.from({length:maxQuantity},(_,i)=>`<option value="${i+1}" ${quantity===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label></strong></div>
-      <div class="wing-order-line"><label for="wing-extra-support">Custom total (optional)</label><input id="wing-extra-support" data-wing-order-amount type="number" inputmode="numeric" min="${quantity*amount}" max="${maxAmount}" step="1" placeholder="NT$${quantity*amount}" value="${escape(draft.extra)}" ${!flexible||busy?'disabled':''} style="width:8em;max-width:45%;min-height:32px"></div>
-      <small>Each canvas costs NT$30. Monster scrolls are NT$30 each. Any extra amount is additional support.</small>
-      <div class="wing-order-line"><span data-wing-order-summary>${quantity} × Wing canvas</span><strong data-wing-order-total>NT$${quantity*amount}</strong></div>
-      <button type="button" class="panel-button wing-support-pay" data-wing-checkout ${ready&&!busy?'':'disabled'}>${busy?'Opening checkout…':ready?stage?'Open test checkout':'Continue to ECPay ↗':status?'Checkout unavailable':'Checking availability…'}</button>
-      <small class="wing-payment-hint" role="status">${busy?'Preparing your order.':ready?stage?'Test mode · no real charge.':'Payment takes place on ECPay.':status?'Online checkout is not available right now.':'Checking payment status.'}</small>
-      ${status?.requestFailed&&!busy?'<button type="button" class="panel-button" data-wing-status-retry>Retry payment status</button>':''}
-      ${profile.monsterScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-monster-scroll>${monsterIcon} ×${profile.monsterScrolls}</button>`:''}
-      ${credits>0?`<button type="button" class="panel-button wing-gift-action" data-open-gift>Open your canvas (${credits})</button>`:''}
+      <div class="wing-order-line"><span data-design-unit></span><strong><label>${t('Qty','數量')} <select data-wing-order-quantity aria-label="${t('Quantity','購買數量')}" ${!flexible||busy?'disabled':''}>${Array.from({length:maxQuantity},(_,i)=>`<option value="${i+1}" ${quantity===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label></strong></div>
+      <div class="wing-order-line"><label for="wing-extra-support">${t('Custom total (optional)','自訂總金額（選填）')}</label><input id="wing-extra-support" data-wing-order-amount type="number" inputmode="numeric" min="${quantity*amount}" max="${maxAmount}" step="1" placeholder="NT$${quantity*amount}" value="${escape(draft.extra)}" ${!flexible||busy?'disabled':''} style="width:8em;max-width:45%;min-height:32px"></div>
+      <small>${t('Both canvas types cost NT$'+amount+' each. Any amount above the order total is additional support.','兩種畫布皆為每份 NT$'+amount+'。超出訂單金額的部分為額外贊助。')}</small>
+      <div class="wing-order-line" aria-live="polite"><span data-wing-order-summary></span><strong data-wing-order-total></strong></div>
+      <button type="button" class="panel-button wing-support-pay" data-wing-checkout ${ready&&!busy?'':'disabled'}>${busy?t('Opening checkout…','正在開啟結帳…'):ready?stage?t('Open test checkout','開啟測試結帳'):t('Continue to ECPay ↗','前往綠界結帳 ↗'):status?t('Checkout unavailable','暫時無法結帳'):t('Checking availability…','正在確認付款狀態…')}</button>
+      <small class="wing-payment-hint" role="status">${busy?t('Preparing your order.','正在準備訂單。'):ready?stage?t('Test mode · no real charge.','測試模式，不會實際扣款。'):t('Payment takes place on ECPay.','付款將在綠界完成。'):status?t('Online checkout is not available right now.','目前無法線上付款。'):t('Checking payment status.','正在確認付款狀態。')}</small>
+      ${status?.requestFailed&&!busy?`<button type="button" class="panel-button" data-wing-status-retry>${t('Retry payment status','重新確認付款狀態')}</button>`:''}
+      ${profile.monsterScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-monster-scroll>${monsterIcon} ${t('Use a monster scroll','使用怪物繪製卷')} ×${profile.monsterScrolls}</button>`:''}
+      ${credits>0?`<button type="button" class="panel-button wing-gift-action" data-open-gift>${wingCanvasIcon} ${t('Use a wing canvas','使用翅膀畫布')} ×${credits}</button>`:''}
      </section>
     </div>
-    <footer class="y2k-taskbar"><span>WING STUDIO</span><span>One-time purchase</span></footer>
+    <footer class="y2k-taskbar"><span>${t('DRAWING STUDIO','繪製工作室')}</span><span>${t('One-time purchase','單次購買')}</span></footer>
    </section>`;
    const qty=this.content.querySelector('[data-wing-order-quantity]'),custom=this.content.querySelector('[data-wing-order-amount]'),pay=this.content.querySelector('[data-wing-checkout]');
+   const choices=[...this.content.querySelectorAll('button[data-design-reward]')];
    const refresh=()=>{
     const n=Number(qty.value),min=n*amount;
     custom.min=String(min);custom.placeholder='NT$'+min;
     const total=custom.value===''?min:Number(custom.value);
     const valid=Number.isSafeInteger(n)&&n>=1&&n<=maxQuantity&&Number.isSafeInteger(total)&&total>=min&&total<=maxAmount&&!custom.validity.badInput;
     draft.quantity=n;draft.extra=custom.value;
-    draft.reward=this.content.querySelector('[data-design-reward]').value;
-    const monster=draft.reward==='monster',unit=monster?'Monster scroll':'Wing canvas';
-    this.content.querySelector('[data-design-title]').textContent=monster?'Draw your monster.':'Make your own wings.';
-    this.content.querySelector('[data-design-info]').textContent=monster?'背包 → 全部 → 怪物繪製卷。每卷可生成一次。':'Support GGTEMPLE and unlock your own wing canvases.';
-    this.content.querySelector('[data-design-unit]').textContent=unit;
+    const monster=draft.reward==='monster',unit=options[monster?'monster':'wing'].label;
+    for(const button of choices)button.setAttribute('aria-pressed',String(button.dataset.designReward===(monster?'monster':'wing')));
+    this.content.querySelector('[data-design-unit]').textContent=t(unit+' · NT$'+amount+' each',unit+' · 每份 NT$'+amount);
     this.content.querySelector('[data-wing-order-summary]').textContent=n+' × '+unit;
-    this.content.querySelector('[data-wing-order-total]').textContent=valid?'NT$'+total.toLocaleString('en-US'):'Invalid amount';
-    custom.setCustomValidity(valid?'':'Enter a whole amount from NT$'+min+' to NT$'+maxAmount+'.');
+    this.content.querySelector('[data-wing-order-total]').textContent=valid?'NT$'+total.toLocaleString('en-US'):t('Invalid amount','金額無效');
+    custom.setCustomValidity(valid?'':t('Enter a whole amount from NT$'+min+' to NT$'+maxAmount+'.','請輸入 NT$'+min+' 至 NT$'+maxAmount+' 之間的整數。'));
     pay.disabled=!ready||busy||!valid;this.wingSupportSelection=valid?{quantity:n,amount:total,...(monster?{reward:'monster'}:{})}:null;
    };
    qty.addEventListener('change',()=>{if(custom.value!==''&&Number(custom.value)<Number(qty.value)*amount)custom.value='';refresh();});
-   this.content.querySelector('[data-design-reward]').addEventListener('change',refresh);
+   for(const button of choices)button.addEventListener('click',()=>{draft.reward=button.dataset.designReward;refresh();});
    custom.addEventListener('input',refresh);refresh();
   }
   setWingPaymentStatus(value){

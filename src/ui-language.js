@@ -807,9 +807,7 @@ Relic Shell|遺物外殼
 Pilgrim Mask|朝聖者面具
 Glass Crown|玻璃皇冠
 Temple Halo|神殿光環
-Support GGTEMPLE and unlock your own wing canvases.|贊助 GGTEMPLE 並解鎖自己的翅膀畫布。
 Qty|數量
-Number of wing canvases|翅膀畫布數量
 `;
 const dict=new Map(pairs.trim().split('\n').map(row=>{const [a,b]=row.split('|');return [a.toLowerCase(),b];}));
 const phraseKeys=[...dict.keys()].filter(s=>s.length>2).sort((a,b)=>b.length-a.length);

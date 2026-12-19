@@ -689,7 +689,7 @@ body.panel-wing-shop .wing-design-support .wing-payment-hint{text-align:center;c
 body.panel-wing-shop .wing-design-support .wing-gift-action{min-height:48px!important;background:#fff0ff!important;font:bold 14px Tahoma,Arial,sans-serif}
 body.panel-wing-shop .wing-design-support .y2k-taskbar{margin-top:auto}
 
-/* SUPPORT.EXE: classic window chrome, with just one item and one action. */
+/* SUPPORT.EXE: classic window chrome with two canvas choices and one checkout. */
 body.panel-wing-shop .wing-design-support{box-sizing:border-box;min-height:0;gap:0;padding:3px;background:#d7d4df;color:#242033;box-shadow:inset 1px 1px #fff,inset -1px -1px #686474;font-family:Tahoma,Arial,sans-serif}
 body.panel-wing-shop .wing-design-support .y2k-shell-header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:linear-gradient(95deg,#27235d,#575295);color:#fff;letter-spacing:.03em;font-size:13px}
 body.panel-wing-shop .wing-design-support .y2k-shell-header small{color:#fff;font-size:10px}
@@ -699,6 +699,10 @@ body.panel-wing-shop .wing-design-support .wing-shop-hero svg{flex:0 0 52px}
 body.panel-wing-shop .wing-design-support .wing-shop-hero h3{color:#242033;font:700 clamp(17px,4vw,23px)/1.2 Tahoma,Arial,sans-serif!important;margin:0}
 body.panel-wing-shop .wing-design-support .wing-shop-hero p{color:#494258;font:14px/1.45 Tahoma,Arial,sans-serif;margin:5px 0 0}
 body.panel-wing-shop .wing-design-support .wing-payment-preview{box-sizing:border-box;width:100%;gap:10px;padding:12px;background:#fff;border:1px solid #d7cfdf}
+body.panel-wing-shop .wing-design-support .wing-design-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+body.panel-wing-shop .wing-design-support .wing-design-options button{display:grid;justify-items:center;align-content:center;gap:4px;min-width:0;min-height:92px;padding:6px 4px;background:#fbf7fd!important;color:#242033!important;border:2px solid #b9b1ca!important;line-height:1.2;white-space:normal;text-align:center}
+body.panel-wing-shop .wing-design-support .wing-design-options button[aria-pressed=true]{background:#e9e1fa!important;border-color:#57418a!important;box-shadow:inset 0 0 0 1px #57418a}
+body.panel-wing-shop .wing-design-support .wing-design-options button:disabled{opacity:.72}
 .wing-order-line{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#242033;font-size:14px}.wing-order-line strong{white-space:nowrap;font-size:17px}
 body.panel-wing-shop .wing-design-support .wing-support-pay{min-height:44px!important;background:#34316a!important;color:#fff!important;font-size:14px;letter-spacing:0;border:2px outset #b9b4d7!important;border-radius:0}
 body.panel-wing-shop .wing-design-support .wing-support-pay:disabled{background:#e5e1ec!important;color:#534d61!important}
