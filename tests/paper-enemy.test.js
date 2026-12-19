@@ -279,7 +279,7 @@ test('wild drawing has no owner or inventory entry and attacks creator and NPC',
   const {w,player,body,now,tick}=setup(['swipe']);
   w.profiles.visitor.monsterScrolls=1;
   body.action='redeem-monster-scroll';body.paper.wild=true;
-  const result=applyAction(w,player,body,{now});
+  const result=applyAction(w,player,body,{now,rng:()=>.42});
   const m=w.monsters.at(-1);
   assert.ok(result.monsterId);assert.ok(!m.paperBrain.owner);
   assert.equal(new Set(m.paperBrain.skills).size,5);
@@ -287,7 +287,7 @@ test('wild drawing has no owner or inventory entry and attacks creator and NPC',
   assert.ok(!worldView(w,player.key,now).profile.guards?.length);
   const actor=npc?{...player,key:'ambient',ambientNpc:true}:player;
   if(npc){ensureProfile(w,actor.key,'Test',actor.color,now,false);w.profiles[actor.key].ambientNpc=true;}
-  actor.position=[78,0,0];
+  actor.position=[m.position[0]*.98,0,m.position[2]*.98];
   const hp=w.profiles[actor.key].hp;
   for(let t=2000;t<=3500;t+=100)tickWorld(w,{now:now+t,actors:[actor],activeFighters:1});
   assert.ok(w.profiles[actor.key].hp<hp);
@@ -432,8 +432,9 @@ test('server draws distinct skills, scales level and ignores client-selected abi
 for(const layer of [1,2,3])test('wild drop +'+layer+' survives pickup and fires all allowed echoes together',()=>{
  const {w,player,body,now}=setup([]);
  w.profiles.visitor.monsterScrolls=1;body.paper.wild=true;body.action='redeem-monster-scroll';
- assert.ok(applyAction(w,player,body,{now}).monsterId);
+ assert.ok(applyAction(w,player,body,{now,rng:()=>.42}).monsterId);
  const m=w.monsters.at(-1);m.hp=1;
+ player.position=[...m.position];
  m.effects={burn:{owner:player.key,power:1,next:now,until:now+1000}};
  const roll=[0,.10,.49,.85][layer];
  tickWorld(w,{now,actors:[player],activeFighters:1,rng:()=>roll});
@@ -486,7 +487,7 @@ test('wild scroll drawn in WRITE spawns outside the protected area',()=>{
  player.position=[4,0,3];w.profiles.visitor.monsterScrolls=1;
  body.paper.wild=true;body.action='redeem-monster-scroll';
  const result=applyAction(w,player,body,{now});
- assert.ok(result.monsterId);assert.match(result.notice,/外圍/);
+ assert.ok(result.monsterId);assert.match(result.notice,/已在地圖上生成/);
  const m=w.monsters.at(-1);
  assert.ok(Math.hypot(m.position[0],m.position[2])>=60);assert.ok(!m.paperBrain.owner);
 });
@@ -602,4 +603,106 @@ test('the monster XP progress bar uses the player XP curve and shows the remaini
   assert.equal(bar.value,40);
   assert.match(views.small.textContent,/距下級 860/);
  }finally{globalThis.document=before;}
+});
+
+test('wild species preserve exact atlas and combat traits on respawn, have 10x base stats, and GM controls are private',()=>{
+ const {w,body,now,player,gm}=setup([]);
+ const playerProfile=w.profiles[player.key];
+ playerProfile.monsterScrolls=2;
+ const summon=wild=>applyAction(w,player,{...body,action:'redeem-monster-scroll',paper:{...body.paper,wild}},{now,rng:()=>.45});
+ const wild=summon(true);assert.ok(wild.monsterId,wild.error);
+ const instance=w.monsters.at(-1),guard=summon(false);assert.ok(guard.monsterId,guard.error);
+ const tame=w.monsters.at(-1);
+ assert.equal(instance.level,tame.level);assert.equal(instance.maxHp,tame.maxHp*10);assert.equal(instance.damage,tame.damage*10);
+ const all=worldView(w,gm.key,now).profile.wildMonsterSpawns;
+ assert.deepEqual(all,[{id:wild.wildSpawnId,name:'Ink',respawnSeconds:300,enabled:true,nextSpawnAt:0,active:true}]);
+ assert.equal(worldView(w,player.key,now).profile.wildMonsterSpawns,undefined);
+ const publicMob=worldView(w,player.key,now).monsters.find(m=>m.id===instance.id);
+ assert.equal(publicMob.wild,true);assert.equal(publicMob.xp,undefined);
+ const settings={action:'gm-wild-monster-settings',id:wild.wildSpawnId,enabled:true,respawnSeconds:10};
+ assert.match(applyAction(w,player,settings,{now}).error,/GM/);
+ for(const respawnSeconds of [0,9,10.5,86401])assert.ok(applyAction(w,gm,{...settings,respawnSeconds},{now}).error);
+ assert.ok(!applyAction(w,gm,settings,{now}).error);
+ assert.ok(applyAction(w,gm,{...settings,action:'gm-wild-monster-respawn'},{now}).error,'no duplicate live instance');
+ player.position=[...instance.position];instance.hp=1;
+ instance.effects={burn:{owner:player.key,power:20,next:now+1,until:now+3000}};
+ const tick=(world,t,rng=()=>.8)=>tickWorld(world,{now:now+t,actors:[player],activeFighters:1,rng});
+ tick(w,1);
+ assert.equal(w.monsters.some(m=>m.id===instance.id),false);
+ assert.equal(w.wildMonsterSpawns[0].nextSpawnAt,now+10001);
+ assert.equal(playerProfile.xp,20);assert.equal(tame.xp,120);
+ const reloaded=forkCombatWorld(encodeCombatWorld(w));
+ tick(reloaded,10000);assert.ok(!reloaded.monsters.some(m=>m.wildSpawnId));
+ tick(reloaded,10001);
+ const reborn=reloaded.monsters.find(m=>m.wildSpawnId===wild.wildSpawnId);
+ assert.ok(reborn?.active);assert.notEqual(reborn.id,instance.id);
+ assert.notDeepEqual(reborn.position,instance.position);
+ assert.deepEqual(reborn.paper,instance.paper);assert.deepEqual(reborn.paperBrain.skills,instance.paperBrain.skills);
+ assert.equal(reborn.hp,instance.maxHp);assert.equal(reborn.xp,undefined);
+ assert.ok(!applyAction(reloaded,gm,{...settings,enabled:false},{now:now+10100}).error);
+ reborn.hp=1;reborn.effects={burn:{owner:player.key,power:20,next:now+10200,until:now+12000}};
+ tick(reloaded,10200);tick(reloaded,200000);
+ assert.ok(!reloaded.monsters.some(m=>m.wildSpawnId));
+ assert.ok(applyAction(reloaded,gm,{...settings,action:'gm-wild-monster-respawn'},{now:now+200000}).error);
+ assert.ok(!applyAction(reloaded,gm,settings,{now:now+200001}).error);
+ assert.ok(applyAction(reloaded,gm,{...settings,action:'gm-wild-monster-respawn'},{now:now+200002,rng:()=>.65}).monsterId);
+ assert.equal(reloaded.monsters.filter(m=>m.wildSpawnId).length,1);
+});
+
+test('player knockout awards the same XP to each active guardian, never a packed or wild drawing',()=>{
+ const {w,body,now,player,gm}=setup([]);
+ w.profiles[player.key].monsterScrolls=4;
+ const summon=wild=>applyAction(w,player,{...body,action:'redeem-monster-scroll',paper:{...body.paper,wild}},{now,rng:()=>.15});
+ const a=summon(false).monsterId,b=summon(false).monsterId,packed=summon(false).monsterId,wild=summon(true).monsterId;
+ assert.ok(a&&b&&packed&&wild);
+ assert.ok(applyAction(w,player,{action:'guard-stow',guardId:packed},{now:now+1}).guardId);
+ const victim=w.profiles[gm.key];victim.gmInvincible=false;victim.hp=1;victim.spawnProtectedUntil=0;
+ const result=damagePlayer(w,w.profiles[player.key],gm,15,now+1000,'pvp',gm.position,'normal',null,true);
+ assert.ok(result.defeated);
+ assert.equal(w.profiles[player.key].xp,60);
+ assert.equal(guardDetails(w,player.key,a).xp,60);assert.equal(guardDetails(w,player.key,b).xp,60);
+ assert.equal(guardDetails(w,player.key,packed).xp,0);
+ assert.equal(w.monsters.find(m=>m.id===wild).xp,undefined);
+});
+
+test('managed wild patrol uses independent spacing and never gains player-kill XP',()=>{
+ const {w,body,now,player,gm}=setup([]);
+ w.profiles[player.key].monsterScrolls=2;
+ const spawn=(rng)=>applyAction(w,player,{...body,action:'redeem-monster-scroll',paper:{...body.paper,wild:true}},{now,rng});
+ const ids=[spawn(()=>.18).monsterId,spawn(()=>.7).monsterId];assert.ok(ids.every(Boolean));
+ const managed=w.monsters.filter(m=>ids.includes(m.id)),positions=managed.map(m=>m.position.slice());
+ const ds=(a,b)=>Math.hypot(a[0]-b[0],a[2]-b[2]);
+ assert.ok(ds(...positions)>15);
+ player.position=[0,0,0]; // a real fighter keeps world ticking, outside engagement range
+ for(let t=500;t<=9000;t+=500){
+  tickWorld(w,{now:now+t,actors:[player],activeFighters:1,rng:()=>.1});
+  for(const mob of managed)for(const peer of [w.monster,...w.monsters]){
+   if(peer.active&&peer!==mob&&!peer.paperBrain?.owner&&ds(mob.position,peer.position)<7)
+    assert.ok(ds(mob.position,peer.position)>3,'no tight sticking or stacking');
+  }
+ }
+ assert.ok(managed.some((m,i)=>ds(m.position,positions[i])>2),'a managed monster patrolled');
+ gm.position=[...managed[0].position];const victim=w.profiles[gm.key];victim.gmInvincible=false;victim.hp=1;victim.spawnProtectedUntil=0;
+ const oldLevel=managed[0].level;
+ assert.ok(damagePlayer(w,null,gm,15,now+10000,'monster',gm.position,'normal',null,true,false,false,false,managed[0]).defeated);
+ assert.equal(managed[0].level,oldLevel);assert.equal(managed[0].xp,undefined);
+});
+
+test('GM return checks original atlas creator and moves the same legacy drawing exactly once',()=>{
+ const {w,gm,player,body,now}=setup(['swipe']);w.profiles[player.key].monsterScrolls=1;
+ const {monsterId:id}=applyAction(w,player,{...body,action:'redeem-monster-scroll'},{now,rng:()=>.5});
+ const live=w.monsters.find(m=>m.id===id);delete live.paperBrain.owner;live.hp-=9;
+ const original=structuredClone(live),input={action:'gm-drawn-monster-return',id,expectedMonsterName:live.name,expectedOwnerName:w.profiles[player.key].name};
+ const context={now:now+10,paperAtlasOwner:media=>media===body.media.id?player.key:null};
+ assert.ok(applyAction(w,player,input,context).error);
+ assert.ok(applyAction(w,gm,{...input,expectedOwnerName:'someone else'},context).error);
+ assert.ok(applyAction(w,gm,input,{now}).error);
+ live.wildSpawnId='managed';assert.ok(applyAction(w,gm,input,context).error);delete live.wildSpawnId;
+ assert.equal(applyAction(w,gm,input,context).guardId,id);
+ assert.equal(w.monsters.some(m=>m.id===id),false);
+ const packed=w.profiles[player.key].guardStorage[0];
+ for(const key of ['name','hp','maxHp','damage','level','paper'])assert.deepEqual(packed[key],original[key]);
+ assert.deepEqual(packed.paperBrain.skills,original.paperBrain.skills);
+ assert.equal(worldView(w,player.key,now+10).profile.guards[0].equipped,false);
+ assert.ok(applyAction(w,gm,input,context).error);assert.equal(w.profiles[player.key].guardStorage.length,1);
 });
