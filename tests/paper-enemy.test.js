@@ -80,3 +80,51 @@ test('only a GM grants scrolls, failures keep the scroll, successful spawn consu
  assert.ok(redeem().error);assert.equal(w.profiles[player.key].monsterScrolls,0);
  const m=w.monsters.at(-1);assert.equal(m.paper.sx,.8);assert.equal(m.paperBrain.drive,72);
 });
+
+function guardScene(skill){
+ const {w,gm,player,body,now}=setup([skill]);
+ w.profiles.visitor.monsterScrolls=1;
+ body.action='redeem-monster-scroll';
+ Object.assign(body.paper,{guard:true,owner:'gm'});
+ const spawn=applyAction(w,player,body,{now,actors:[gm,player]});
+ assert.ok(spawn.monsterId,spawn.error);
+ const m=w.monsters.at(-1);
+ assert.equal(m.paperBrain.owner,player.key);
+ assert.equal(w.profiles.visitor.monsterScrolls,0);
+ assert.ok(!worldView(w,player.key,now).monsters.at(-1).paperBrain);
+ const tick=(dt,actors=[player,gm])=>tickWorld(w,{now:now+dt,actors,activeFighters:actors.length,rng:()=>.5});
+ tick(100);
+ for(const v of [w.monster,...w.monsters])if(v!==m){v.position=[-80,0,0];v.nextAttackAt=now+99999;}
+ return {w,gm,player,m,tick,now};
+}
+test('a scroll guard separates, follows, stops and never adopts a stranger',()=>{
+ const {m,player,gm,tick}=guardScene('swipe');
+ const distance=()=>Math.hypot(m.position[0]-player.position[0],m.position[2]-player.position[2]);
+ player.position=[...m.position];
+ tick(600);tick(1100);assert.ok(distance()>3);
+ player.position=[65,0,0];const before=distance();
+ for(let t=1600;t<=6100;t+=500)tick(t);
+ assert.ok(distance()<before&&distance()>3&&distance()<5,distance());
+ const stopped=[...m.position];
+ tick(6600);tick(7100,[gm]);assert.deepEqual(m.position,stopped);
+ assert.equal(m.skills.length,0);
+});
+test('guard attacks a nearby hostile monster without hitting its creator',()=>{
+ const {m,w,tick,player}=guardScene('stomp');
+ const mob=w.monsters[0];
+ mob.position=[m.position[0]+1,0,m.position[2]];
+ const hp=mob.hp,own=w.profiles[player.key].hp;
+ tick(2000);tick(3000);tick(4200);
+ assert.ok(mob.hp<hp);assert.equal(w.profiles[player.key].hp,own);
+});
+for(const skill of ['swipe','prism-1','tide-1'])test('guard retaliates with '+skill+' and excludes its owner',()=>{
+ const {m,w,gm,player,tick,now}=guardScene(skill);
+ w.profiles.gm.gmInvincible=false;
+ gm.position=[m.position[0]+1,0,m.position[2]];
+ const hp=w.profiles.gm.hp,own=w.profiles.visitor.hp;
+ w.damageEvents=[{time:now+1500,owner:gm.key,target:player.key,amount:2}];
+ tick(2000);
+ const t=2000+(SHOP_ITEMS.find(w=>w.id===skill)?.chargeMs||480);
+ tick(t);tick(t+100);tick(t+450);tick(t+940);
+ assert.ok(w.profiles.gm.hp<hp);assert.equal(w.profiles.visitor.hp,own);
+});

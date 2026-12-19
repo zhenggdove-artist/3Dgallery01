@@ -1,3 +1,5 @@
+import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
+import {monsterIcon} from './bag-view.js';
 import {SHOP_ITEMS} from './shared/catalog.js';
 import {isDelisted} from './shared/shop-retirement.js';
 import {previewMarkup,hydrateItemPreviews,releaseInventoryPreviews} from './item-preview.js';
@@ -43,38 +45,46 @@ export function bake(ctx,bones,quad){
 
 export function openPaperEditor({network,sendAction,ui,redeem=false}){
  if(document.getElementById('paper-editor'))return;
- const dlg=document.createElement('dialog');dlg.id='paper-editor';
+ const dlg=document.createElement('dialog');dlg.id='paper-editor';dlg.className='wanted-window';
  dlg.innerHTML=`<style>
- #paper-editor{width:min(660px,94vw);max-height:90dvh;padding:10px;background:#ccc;color:#111;font:14px system-ui;overflow:auto;overscroll-behavior:contain}
+ #paper-editor{width:min(660px,94vw);max-height:90dvh;padding:18px;background:#ccc;color:#111;font:14px system-ui;overflow:hidden}
+ #paper-editor [data-scroll]{max-height:calc(90dvh - 44px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+ #paper-editor .wanted-perimeter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+ #paper-editor [data-chip]{display:inline-block;position:relative;vertical-align:middle;width:36px;height:36px;background:#f00;border:2px inset white;border-radius:0}
+ #paper-editor input[data-color]{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0;cursor:pointer}
+ #paper-editor [data-chip]:focus-within{outline:2px solid #122a84}
+ #paper-editor button:disabled{color:#888}
+ #paper-editor input[data-size]{width:min(130px,30vw)}
  #paper-editor::backdrop{background:#15172d99}
  #paper-editor header,#paper-editor footer,#paper-editor nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
  #paper-editor button,#paper-editor select{color:#111;background:#eee;padding:5px;border:2px outset #ddd;font:inherit}
  #paper-editor [aria-pressed=true],#paper-editor [data-save]{background:#122a84;color:white}
- #paper-editor canvas{display:block;width:min(100%,44dvh);margin:auto;aspect-ratio:1;touch-action:none;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
+ #paper-editor [data-sheet]{display:block;width:min(100%,44dvh);margin:auto;aspect-ratio:1;touch-action:none;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
  #paper-editor [data-items]{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:4px}
  #paper-editor article{background:white;padding:5px;font-size:12px}
  #paper-editor article img,#paper-editor article span{display:block;width:54px;height:54px;object-fit:contain;margin:auto}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
- <header><b>${redeem?'怪物繪製卷':'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
+ <div data-scroll><header><b>${redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
  <label>Lv <input data-level type=number min=1 max=999 value=1></label><button data-close style="margin-left:auto">關閉</button></header>
- <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo>復原</button></nav>
- <div data-pens><label>顏色 <input data-color type=color value="#25203b"></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button></div>
+ <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button></nav>
+ <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
- <canvas width=256 height=256></canvas><p data-help></p>
+ <canvas data-sheet width=256 height=256></canvas><p data-help></p>
  <fieldset><legend>Art Master 行為</legend>
+ ${redeem?'<label><input type="checkbox" data-guard>為自己而戰</label>':''}
  <label>路線 <select data-path><option value="direct">直追</option><option value="flank">側翼包抄</option><option value="weave">蛇行</option></select></label>
  <label>移速 <input data-pace type=range min=50 max=150 value=100><span>100%</span></label>
  <label>積極度 <input data-drive type=range min=0 max=100 value=50><span>50</span></label>
  </fieldset>
   <b>Art Master</b><div data-art></div>
  <details><summary>武器技能</summary><nav><button data-prev>上一頁</button><output></output><button data-next>下一頁</button></nav><div data-items></div></details>
- <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer>`;
+ <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer></div>`;
  document.body.append(dlg);
  const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),view=canvas.getContext('2d'),layers=[layer(),layer()],flat=layer();
  const mask=layer(),base=layer();
- const pens={0:['#25203b',5],3:['#ffdb52',22],1:['#a33856',7]};
- const history=[],chosen=new Set(['swipe','stomp']),items=$('[data-items]');
+ const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
+ const history=[],redo=[],chosen=new Set(['swipe','stomp']),items=$('[data-items]');
  let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,page=0,cached=null,busy=false,sx=1,sy=1;
  const point=e=>{
   const r=canvas.getBoundingClientRect(),clip=v=>Math.min(255,Math.max(0,Math.round(v)));
@@ -110,7 +120,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   $('[data-erase]').setAttribute('aria-pressed',erase);
   $('[data-pens]').hidden=!pens[tab];$('[data-frame]').hidden=tab!==4;
   if(pens[tab]){
-   $('[data-color]').value=pens[tab][0];$('[data-size]').value=pens[tab][1];$('[data-width]').textContent=pens[tab][1]+' px';
+   $('[data-chip]').style.backgroundColor=$('[data-color]').value=pens[tab][0];$('[data-size]').value=pens[tab][1];$('[data-width]').textContent=pens[tab][1]+' px';
   }
   $('[data-help]').innerHTML=tab===2?'拖曳圓點定位關節，方點對準末端。鄰近筆畫會跟著骨頭動。<br>'+labels.slice(0,quad?8:7).map((s,i)=>'<b style="background:'+colors[i]+'">'+s+'</b>').join(' '):
    tab===4?'拖曳角點或邊框調整大小。取消鎖定可分開調整寬高。':
@@ -118,13 +128,44 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    tab===1?'紋理只顯示在輪廓內。':'一筆描出外框，放開自動封閉填色。可分別畫出四肢、下顎與尾巴。';
   render();
  }
- const save=h=>{history.push(h);if(history.length>12)history.shift();};
  const snapshot=c=>c.getImageData(0,0,256,256);
  const paintLayer=()=>tab===3?base:layers[tab];
- $('[data-color]').oninput=e=>{
-  if(!pens[tab]||busy)return;
-  pens[tab][0]=e.target.value;
-  if(tab===3){cached=null;render();}
+ function buttons(){
+  $('[data-undo]').disabled=!history.length;
+  $('[data-redo]').disabled=!redo.length;
+ }
+ function save(h){
+  redo.length=0;
+  history.push(h);if(history.length>12)history.shift();
+  buttons();
+ }
+ // Swap the affected layer only. Both stacks share the same twelve slots.
+ function swap(from,to){
+  const h=from.pop();if(!h)return;
+  tab=h.tab;cached=null;
+  if(h.color)[pens[tab][0],h.color]=[h.color,pens[tab][0]];
+  else if(tab===2)[bones,h.data]=[h.data,bones];
+  else if(tab===4)[sx,sy,h.sx,h.sy]=[h.sx,h.sy,sx,sy];
+  else{
+   const c=paintLayer(),old=snapshot(c);
+   c.putImageData(h.data,0,0);h.data=old;
+   if(h.mask){const prev=snapshot(mask);mask.putImageData(h.mask,0,0);h.mask=prev;}
+  }
+  to.push(h);buttons();
+ }
+ let picking=false;
+ const picker=$('[data-color]');
+ picker.onclick=()=>{picking=false;};
+ picker.oninput=picker.onchange=e=>{
+  if(!pens[tab]||busy||drag)return;
+  const color=e.target.value;
+  if(color!==pens[tab][0]){
+   if(tab===3&&!picking)save({tab,color:pens[tab][0]});
+   picking=true;
+   $('[data-chip]').style.backgroundColor=pens[tab][0]=color;
+   if(tab===3){cached=null;render();}
+  }
+  if(e.type==='change')picking=false;
  };
  $('[data-size]').oninput=e=>{
   if(pens[tab])pens[tab][1]=+e.target.value;
@@ -160,6 +201,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  }
  canvas.onpointerdown=e=>{
   if(drag||busy)return;
+  picking=false;
   const [x,y]=point(e);let i=0,j=0,best=20;
   if(tab===4){
    for(const [a,b] of handles){
@@ -196,15 +238,13 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   const b=e.target.dataset;
   if(b.tab){tab=+b.tab;erase=false;}
   else if('erase'in b)erase=!erase;
-  else if('undo'in b&&history.length){
-   const h=history.pop();tab=h.tab;cached=null;
-   if(tab===2)bones=h.data;
-   else if(tab===4){sx=h.sx;sy=h.sy;}
-   else{paintLayer().putImageData(h.data,0,0);if(h.mask)mask.putImageData(h.mask,0,0);}
-  }else return;
+  else if('undo'in b)swap(history,redo);
+  else if('redo'in b)swap(redo,history);
+  else return;
+  picking=false;
   tools();
  };
- $('[data-type]').onchange=e=>{if(drag)return;quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);history.length=0;cached=null;tools();};
+ $('[data-type]').onchange=e=>{if(drag)return;quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);history.length=redo.length=0;buttons();cached=null;tools();};
  for(const el of dlg.querySelectorAll('[data-pace],[data-drive]'))el.oninput=()=>el.nextElementSibling.textContent=el.value+(el.hasAttribute('data-pace')?'%':'');
  const check=(key,text)=>`<label><input type=checkbox data-skill="${key}" ${chosen.has(key)?'checked':''}>${text}</label>`;
  $('[data-art]').innerHTML=[['swipe','揮拳／咬擊'],['stomp','跳躍震地'],['beam','光束'],['freeze','冰凍'],['venom','毒液']].map(a=>check(...a)).join('');
@@ -223,7 +263,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  $('[data-close]').onclick=()=>dlg.close();
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
- dlg.onclose=()=>{releaseInventoryPreviews(items);history.length=0;
+ dlg.onclose=()=>{releaseInventoryPreviews(items);stopWantedFrame(dlg);history.length=redo.length=0;
   for(const c of [view,flat,mask,base,...layers])c.canvas.width=c.canvas.height=0;
   dlg.remove();};
  $('[data-save]').onclick=async()=>{
@@ -241,7 +281,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     cached={media,pivots,bounds};
    }
    const {media,pivots,bounds}=cached;
-   const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{quad,pivots,bounds,sx,sy,
+   const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{...(redeem&&$('[data-guard]').checked?{guard:true}:{}),quad,pivots,bounds,sx,sy,
     path:$('[data-path]').value,pace:+$('[data-pace]').value/100,drive:+$('[data-drive]').value,skills:[...chosen],level},media},{throwOnError:true});
    if(!result)throw Error('請重新連線');
    dlg.close();ui.closePanel();
@@ -249,4 +289,5 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   finally{busy=false;dlg.inert=false;}
  };
  dlg.showModal();tools();
+ mountWantedFrame(dlg,{...ui.world?.wantedSettings?.zalgo,color:'#142fb8'});
 }

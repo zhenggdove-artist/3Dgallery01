@@ -266,7 +266,9 @@ try {
   await route.fulfill({json:{type:route.request().headers()['content-type'],id:'00000000-0000-4000-8000-000000000010'}});
  });
  const paper=page.locator('#paper-editor');
- const sheet=paper.locator('canvas');
+ const sheet=paper.locator('[data-sheet]');
+ assert.equal(await paper.locator('[data-chip]').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 0, 0)');
+ assert.equal(await paper.locator('.wanted-perimeter').count(),1);
  const drawLine=async points=>{
   await sheet.scrollIntoViewIfNeeded();
   const r=await sheet.boundingBox();
@@ -277,6 +279,10 @@ try {
   await page.mouse.up();
  };
  await drawLine([[40,40],[210,40],[210,210],[40,210]]);
+ await paper.locator('[data-undo]').tap();
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(128,128,1,1).data[3]),0);
+ await paper.locator('[data-redo]').tap();
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(128,128,1,1).data[3]),255);
  await paper.locator('[data-tab="3"]').tap();
  await paper.locator('[data-color]').evaluate(el=>{el.value='#41bc5c';el.dispatchEvent(new Event('input'));});
  assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
@@ -286,7 +292,7 @@ try {
  await paper.locator('[data-path]').selectOption('weave');
  await paper.locator('[data-tab="1"]').tap();
  await paper.locator('[data-color]').evaluate(el=>el.value='#fb496c');
- await paper.locator('canvas').tap();
+ await paper.locator('[data-sheet]').tap();
  await paper.locator('[data-type]').selectOption({index:1});
  await paper.locator('[data-tab="2"]').tap();
  await paper.locator('summary').tap();

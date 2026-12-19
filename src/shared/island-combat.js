@@ -63,7 +63,7 @@ export function monsterSkillContains(skill,p,now,origin=skill.origin){
  }
  return segmentDistance(p,skill.origin,skill.aim)<=config.radius;
 }
-export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,disabled=false,silenced=false,slow=0}){
+export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap,disabled=false,silenced=false,slow=0}){
  const dt=Math.min(.5,Math.max(0,(now-(monster.updatedAt??now-500))/1000));
  monster.updatedAt=now;monster.moving=false;monster.patrolling=false;monster.skills??=[];
  // Eliminate persisted dashes before collision and skill gating.
@@ -98,6 +98,16 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,disabled=f
   }
  }
  monster.skills=monster.skills.filter(s=>SKILLS[s.motion]&&now<s.end);
+ if(leader){
+  const from=monster.position,to=leader.position,d=flatDistance(from,to);
+  if(d<gap-.1||(!targets.length&&d>gap+1)){
+   const away=d<gap;
+   const aim=away?[from[0]+(d?(from[0]-to[0])/d:1),from[1],from[2]+(d?(from[2]-to[2])/d:0)]:to;
+   const speed=(d>12?12:6)*monster.paperBrain.pace;
+   monster.moving=!!move(aim,Math.min(Math.abs(d-gap),speed*(1-slow)*dt));
+   if(away)return;
+  }
+ }
  if(!targets.length){monster.aggroTarget=null;monster.aggroUntil=0;return;}
  const aggro=monster.aggroTarget&&now<(monster.aggroUntil||0)?targets.find(a=>a.key===monster.aggroTarget):null;
  // Stable nearest target without sorting or allocating one object per fighter.
