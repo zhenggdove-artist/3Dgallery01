@@ -316,9 +316,9 @@ function runArt(w,a,actor,actors,now,r,out){
 }
 function decide(w,a,actors,now,r){
  const target=nearbyTarget(w,a,actors,now),chance=r(),p=a.personality;
- // Builders make a commitment before choosing a discretionary attack. The
- // caller still handles actual retaliation first and will interrupt the job.
- if((p===2||p===5||chance<.26||now-w.ambientNpcs.nextBuildAt>12000)&&startNpcBuild(w,a,actors,now,r))return;
+ // Dedicated builders commit early. Other roles do not forfeit an art run,
+ // paint action or discretionary fight just because construction is available.
+ if((p===2||p===5)&&startNpcBuild(w,a,actors,now,r))return;
  if(target&&(p===0||p===3||p===4||chance<.08)){
   a.mode='fight';a.target=target.key;a.goal=null;a.nextThink=now+between(r,2600,5400);return;
  }
@@ -333,6 +333,7 @@ function decide(w,a,actors,now,r){
  if((p===1||chance<.12)&&now>=w.ambientNpcs.nextPaintAt){
   const paint=paintGoal(w,a,r);if(paint){a.mode='paint';a.paint=paint;a.goal=paint.goal;a.nextThink=now+45000;return;}
  }
+ if((chance<.26||now-w.ambientNpcs.nextBuildAt>12000)&&startNpcBuild(w,a,actors,now,r))return;
  if(chance<.2){a.mode='idle';a.goal=null;a.animation='idle';a.nextThink=now+between(r,2500,6500);return;}
  const direction=between(r,-Math.PI,Math.PI),distance=between(r,9,30);
  const next=[a.position[0]+Math.cos(direction)*distance,0,a.position[2]+Math.sin(direction)*distance];
