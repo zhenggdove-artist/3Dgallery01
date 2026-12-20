@@ -6,7 +6,7 @@ const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
 test('continuous short idle callbacks still drain cold resources without full scans',()=>{
  let now=0,callback=null,queued=10,work=0;
  const context={assetsReady:true,joined:true,document:{hidden:false},contextLost:false,gpuAuxSuspended:false,ui:{paperEditorActive:false},
-  performance:{now:()=>now},camera:{},graphicsResizePending:false,profileRender:true,renderDiagnostics:{},
+  performance:{now:()=>now},camera:{},graphicsResizePending:false,profileRender:true,renderDiagnostics:{},gpuFrames:{pending:[],limit:2},
   requestIdleCallback:f=>{callback=f;return 1;},recordCameraStage(){},console:{warn:(m,e)=>{throw e;}},
   arena:{presentation:{vfx:{}},retireIdleMediaScratch(){}},
   renderMemory:{hasPendingMaintenance:()=>queued>0,beginMaintenance(){work++;},poolScan:{},frameRetires:1,
@@ -24,7 +24,13 @@ test('continuous short idle callbacks still drain cold resources without full sc
  assert.ok(callback);context.ui.paperEditorActive=true;
  {const f=callback;callback=null;f({didTimeout:true,timeRemaining:()=>1});}
  assert.equal(work,10);assert.equal(queued,1);
- context.ui.paperEditorActive=false;now=12000;context.scheduleRenderMaintenance(now);
- assert.ok(callback);{const f=callback;callback=null;f({didTimeout:true,timeRemaining:()=>1});}
+ now=12000;context.scheduleRenderMaintenance(now);
+ assert.ok(callback);{const f=callback;callback=null;f({didTimeout:false,timeRemaining:()=>5});}
  assert.equal(work,11);assert.equal(queued,0);
+ queued=1;now=13000;context.gpuFrames.pending.push({});context.scheduleRenderMaintenance(now);
+ assert.ok(callback);{const f=callback;callback=null;f({didTimeout:false,timeRemaining:()=>5});}
+ assert.equal(work,11);assert.equal(queued,1);
+ context.ui.paperEditorActive=false;context.gpuFrames.pending=[];now=14000;context.scheduleRenderMaintenance(now);
+ assert.ok(callback);{const f=callback;callback=null;f({didTimeout:true,timeRemaining:()=>1});}
+ assert.equal(work,12);assert.equal(queued,0);
 });

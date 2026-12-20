@@ -12,6 +12,7 @@ import {CityFireField} from './city-fire-field.js';
 import {CitySplinterField} from './city-splinter-field.js';
 import {CityVisibleIndices} from './city-visible-indices.js';
 import {installCityColorPalette} from './city-color-palette.js';
+import {residencyView} from './render-residency.js';
 import {archiveStaticTexture,restoreStaticTexture,forgetStaticTexture,staticTextureSavedBytes,trackImmutableAttributeUploads,staticAttributeArchiveInfo} from './static-texture-archive.js';
 
 // All 432 lots remain present on mobile. Simplification changes only geometry
@@ -537,7 +538,7 @@ export class OuterCity{
   this.impactPlumes=new CityImpactPlumes(this.root,this.plumeResources,mobile);
   this.fireField=new CityFireField(this.root,this.lots,this.plumeResources,mobile,80);
   this.splinters=new CitySplinterField(this.root,mobile);
-  this.preparedChunks=new Map();this.preparingChunks=new Map();this.chunkBuildQueue=[];this.rubblePacking={pieces:0,sourceMeshes:0,triangles:0,sourceBytes:0,packedBytes:0};
+  this.preparedChunks=new Map();this.preparingChunks=new Map();this.chunkBuildQueue=[];this.chunkBuildCurrent=null;this.rubblePacking={pieces:0,sourceMeshes:0,triangles:0,sourceBytes:0,packedBytes:0};
   this.pendingEjections=[];this.pendingEjectionKeys=new Set();
   this.fixturePrefabs=new Map();this.fixtureWarmQueue=[];
   this.deformationBasis=new Map();this.basisIdleQueue=[];this.basisIdleHandle=null;
@@ -841,18 +842,17 @@ export class OuterCity{
   // constructing every destroyed house synchronously during login.
   this.prepareChunks(lot);
   const job=this.preparingChunks.get(lot.index);
-  if(job)job.activate=true;
+  if(job){job.activate=true;job.live=job.live||animate;this.rubbleEmptyView=null;}
  }
  // The full-resolution collapsed-house sculpture is prepared incrementally
  // after the first hit, not synchronously at the expensive killing blow.
  prepareChunks(lot){
   const index=lot.index;
   if(this.chunks.has(index)||this.preparedChunks.has(index)||this.preparingChunks.has(index))return;
-  const root=new THREE.Group();root.position.set(lot.x,0,lot.z);root.rotation.y=-lot.yaw;
-  root.name='Solid volumetric collapse '+lot.id;
-  const job={lot,root,pieces:[],descriptions:chunkDescriptions(lot),
-   random:random(900+index*73),step:0,activate:false,boxGeometryCache:new Map()};
-  this.preparingChunks.set(index,job);this.chunkBuildQueue.push(job);
+  // A heavily damaged saved world can contain hundreds of lots. Keep
+  // unadmitted jobs as tiny descriptors, never hundreds of half-built roots.
+  const job={lot,root:null,pieces:[],step:0,activate:false,live:false};
+  this.preparingChunks.set(index,job);this.chunkBuildQueue.push(job);this.rubbleEmptyView=null;
  }
  activatePreparedChunks(lot,effect){
   this.preparedChunks.delete(lot.index);
@@ -877,12 +877,45 @@ export class OuterCity{
   this.chunks.set(lot.index,effect);
  }
  disposePreparedChunks(effect){
+  if(!effect?.root)return;
   const geometries=new Set(),materials=new Set();effect.root.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const mat of Array.isArray(o.material)?o.material:[o.material])materials.add(mat);});
   for(const g of geometries)g.dispose();for(const m of materials)if(m!==this.rubbleMaterial)m.dispose();effect.root.removeFromParent();
  }
- stepChunkPreparation(){
-  const job=this.chunkBuildQueue.shift();if(!job)return;
-  if(this.preparingChunks.get(job.lot.index)!==job)return;
+ // One partial job at a time. A fixed camera does not scan a large
+ // invisible backlog every frame. Live and visible ruins precede speculative
+ // undamaged-house preparations, but all geometry uses the original builder.
+ selectChunkJob(camera){
+  if(!this.chunkBuildQueue.length)return null;
+  if(!camera)return this.chunkBuildQueue.shift();
+  const view=residencyView(camera,Infinity,false);
+  if(this.rubbleEmptyView?.equals(view.matrix))return null;
+  const sphere=this.rubbleJobSphere??=new THREE.Sphere();let best=-1,score=Infinity;
+  for(let i=0;i<this.chunkBuildQueue.length;i++){
+   const job=this.chunkBuildQueue[i],lot=job.lot;
+   const distance=Math.hypot(lot.x-view.eye.x,lot.z-view.eye.z);
+   sphere.center.set(lot.x,Math.max(1,lot.height*.09),lot.z);
+   sphere.radius=Math.hypot(lot.width,lot.depth)*.85+Math.max(5,lot.height*.17);
+   const visible=view.guardFrustum.intersectsSphere(sphere);
+   // Nearby lots are prepared before turning the camera; distant offscreen
+   // lots retain their exact collapsed state and wait for actual demand.
+   if(!visible&&distance>24+sphere.radius)continue;
+   const rank=distance+(visible?0:100)+(job.activate?0:200)-(job.live?300:0);
+   if(rank<score){score=rank;best=i;}
+  }
+  if(best<0){(this.rubbleEmptyView??=new THREE.Matrix4()).copy(view.matrix);return null;}
+  this.rubbleEmptyView=null;return this.chunkBuildQueue.splice(best,1)[0];
+ }
+ stepChunkPreparation(camera=null){
+  let job=this.chunkBuildCurrent;
+  if(!job||this.preparingChunks.get(job.lot.index)!==job){
+   job=this.selectChunkJob(camera);this.chunkBuildCurrent=job||null;
+  }
+  if(!job)return;
+  if(!job.root){
+   const lot=job.lot,root=job.root=new THREE.Group();
+   root.position.set(lot.x,0,lot.z);root.rotation.y=-lot.yaw;root.name='Solid volumetric collapse '+lot.id;
+   job.descriptions=chunkDescriptions(lot);job.random=random(900+lot.index*73);job.boxGeometryCache=new Map();
+  }
   const {lot,random:r}=job,index=job.step;
   const [x,y,z,w,h,d,c]=job.descriptions[index];
   const mesh=buildBrokenStructure(lot,index,w,h,d,c);
@@ -897,8 +930,8 @@ export class OuterCity{
    spin:new THREE.Vector3((r()-.5)*1.5,0,(r()-.5)*1.5),
    h,moving:false,settled:true,wasInitiallySettled:true});
   job.step++;
-  if(job.step<job.descriptions.length){this.chunkBuildQueue.push(job);return;}
-  this.preparingChunks.delete(lot.index);
+  if(job.step<job.descriptions.length)return;
+  this.chunkBuildCurrent=null;this.preparingChunks.delete(lot.index);
   const effect={root:job.root,pieces:job.pieces,stage:3,age:0,animateStarted:false};
   if(job.activate)this.activatePreparedChunks(lot,effect);
   else{
@@ -1150,7 +1183,7 @@ export class OuterCity{
   this.chunks.clear();
   for(const job of this.preparingChunks.values())this.disposePreparedChunks(job);
   for(const effect of this.preparedChunks.values())this.disposePreparedChunks(effect);
-  this.preparingChunks.clear();this.preparedChunks.clear();this.chunkBuildQueue=[];
+  this.preparingChunks.clear();this.preparedChunks.clear();this.chunkBuildQueue=[];this.chunkBuildCurrent=null;this.rubbleEmptyView=null;
   this.pendingEjections=[];this.pendingEjectionKeys?.clear();this.deformationBasis?.clear();
   for(const effect of this.debris)this.removeDebris(effect);this.debris=[];
   this.impactPlumes.reset();
@@ -1158,7 +1191,7 @@ export class OuterCity{
   this.flashes=[];
  }
  blocked(x,z,y=0){return cityBlocked(x,z,y,this.damage);}
- update(time,dt=1/60,camera=null){
+ update(time,dt=1/60,camera=null,suspendRubble=false){
   updateRooftopSignClock(time);
   const tmp=this.frameTransform??=new THREE.Object3D();
   // Camera-dependent cosmetic instances are submitted once, using the final
@@ -1237,7 +1270,7 @@ export class OuterCity{
   for(const batch of this.scrapBatches)if(batch.count){batch.instanceMatrix.clearUpdateRanges();batch.instanceMatrix.addUpdateRange(0,batch.count*16);batch.instanceMatrix.needsUpdate=true;}
   // One costly VFX geometry job per frame, including simultaneous AOE hits.
   // Structural tiers, collision, hit tint and smoke still react immediately.
-  if(!this.processEjections())this.stepChunkPreparation();
+  if(!suspendRubble&&!this.processEjections())this.stepChunkPreparation(camera);
   this.pruneDeformationBasis();
   // Ruined buildings are already grounded; the fragment pools handle all
   // falling motion without iterating through every destroyed house each frame.
@@ -1334,7 +1367,7 @@ export class OuterCity{
   this.gpuPose?.texture.dispose();
   for(const job of this.preparingChunks.values())this.disposePreparedChunks(job);
   for(const effect of this.preparedChunks.values())this.disposePreparedChunks(effect);
-  this.preparingChunks.clear();this.preparedChunks.clear();this.chunkBuildQueue=[];
+  this.preparingChunks.clear();this.preparedChunks.clear();this.chunkBuildQueue=[];this.chunkBuildCurrent=null;this.rubbleEmptyView=null;
   this.pendingEjections=[];this.pendingEjectionKeys?.clear();
   for(const effect of this.debris)this.removeDebris(effect);
   this.impactPlumes.dispose();
