@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createInitialWorld,createProfile,damagePlayer,applyAction,advanceCombatContacts} from '../src/shared/temple-rules.js';
 import {encodeCombatWorld,forkCombatWorld} from '../cloudflare/combat-world-cache.js';
-import {prepareAmbientNpcs,ambientActors,ambientSnapshot,attachAmbientProfiles,detachAmbientProfiles,stepAmbientNpcs,isAmbientKey} from '../cloudflare/ambient-npcs.js';
+import {prepareAmbientNpcs,ambientActors,ambientSnapshot,attachAmbientProfiles,detachAmbientProfiles,stepAmbientNpcs,isAmbientKey,MAX_NPC_HOUSES} from '../cloudflare/ambient-npcs.js';
+import {recordRuin,pendingRuins} from '../src/shared/ruin-record.js';
 import {CITY_LOTS,cityWallPoint,cityBlocked} from '../src/shared/city-layout.js';
 const now=10000000;
 function rng(seed=123){return()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
@@ -63,7 +64,7 @@ test('NPCs build bounded uneven clusters and real roof stacks, even under quiet 
   let before=0;
   for(let t=500;t<=300000;t+=500){
    stepAmbientNpcs(w,ambientActors(w),now+t,r);
-   const count=houses().length;assert.ok(count-before<=1);assert.ok(count<=12);before=count;
+   const count=houses().length;assert.ok(count-before<=1);assert.ok(count<=MAX_NPC_HOUSES);before=count;
   }
   const placed=houses();
   assert.ok(placed.length>=8,`seed ${seed} only built ${placed.length}`);
@@ -78,4 +79,31 @@ test('NPCs build bounded uneven clusters and real roof stacks, even under quiet 
   assert.ok(houses().length>after,`seed ${seed} did not replace removed houses`);
   detachAmbientProfiles(w);
  }
+});
+
+test('only sixty standing NPC houses use slots; ruin records and other structures do not',()=>{
+ const w=createInitialWorld(now),r=rng(317);prepareAmbientNpcs(w,true,now,[],r);attachAmbientProfiles(w);
+ const owner=w.ambientNpcs.agents[0].key;
+ const houses=()=>w.structures.filter(h=>h.kind==='house'&&h.hp>0&&isAmbientKey(h.owner));
+ const fixture=(i,overrides={})=>({id:'quota-fixture-'+i,owner,kind:'house',hp:220,maxHp:220,
+  position:[(i%10)*3-14,0,Math.floor(i/10)*3-8],rotation:0,seed:1,stuff:true,...overrides});
+ assert.equal(MAX_NPC_HOUSES,60);
+ // Seed quota records in the protected centre, away from eligible construction sites.
+ w.structures.push(...Array.from({length:60},(_,i)=>fixture(i)));
+ w.structures.push(fixture(60,{owner:'human-builder'}),fixture(61,{kind:'cube'}),fixture(62,{hp:0}));
+ for(let i=63;i<100;i++)recordRuin(w,fixture(i,{hp:0}));
+ const run=(from,to)=>{for(let t=from;t<=to;t+=500){
+  stepAmbientNpcs(w,ambientActors(w),now+t,r);
+  assert.ok(houses().length<=60);
+ }};
+ run(500,30000);
+ assert.equal(houses().length,60);
+ assert.ok(houses().every(h=>h.id.startsWith('quota-fixture-')),'must not add a sixty-first house');
+ const [removed,...standing]=w.structures;w.structures=standing;recordRuin(w,{...removed,hp:0});
+ assert.equal(houses().length,59);
+ run(30500,120000);
+ assert.equal(houses().length,60,'an archived ruin must free one slot for an actual build');
+ assert.equal(houses().filter(h=>!h.id.startsWith('quota-fixture-')).length,1);
+ assert.equal(pendingRuins(w).length,38,'refill must not delete the existing ruin archive');
+ detachAmbientProfiles(w);
 });
