@@ -7,9 +7,9 @@ import {combatRows,restoreCombatOverlay} from '../cloudflare/combat-persistence.
 import {SHOP_ITEMS} from '../src/shared/catalog.js';
 // Representative evidence fixes initial combat stats independently of the
 // weapon-drop RNG. Keep the older combat/XP fixtures at their original levels.
-const LOW_DRAWING={version:1,trace:{activeMs:2400,slowMs:720,fastMs:240,steps:18,strokes:1,length:90,lengthSq:8100},pixels:{coverage:.02,grid:1,balance:.2,hues:1,dominant:1,edges:0}};
-const MID_DRAWING={version:1,trace:{activeMs:3000,slowMs:900,fastMs:600,steps:250,strokes:8,short:3,long:3,length:1000,lengthSq:160000,changes:3,colorChanges:2,sizeChanges:2,pauses:3},pixels:{coverage:.25,grid:7,balance:.8,hues:2,dominant:.6,edges:.045}};
-const HIGH_DRAWING={version:1,trace:{activeMs:85000,slowMs:36000,fastMs:12000,pauses:12,strokes:32,short:13,long:9,length:4500,lengthSq:1100000,steps:1700,turns:40,fastTurns:3,peak:2,changes:14,colorChanges:6,sizeChanges:6,erasures:3,undos:3},pixels:{coverage:.42,grid:13,balance:.9,hues:6,dominant:.31,edges:.15}};
+const LOW_DRAWING={version:1,trace:{activeMs:10000,slowMs:4000,fastMs:1000,steps:200,strokes:1,length:90,lengthSq:8100},pixels:{coverage:.02,grid:1,balance:.2,hues:1,dominant:1,edges:0}};
+const MID_DRAWING={version:1,trace:{activeMs:73000,slowMs:29200,fastMs:7300,steps:1460,strokes:8,short:3,long:3,length:1000,lengthSq:160000,changes:3,colorChanges:2,sizeChanges:2,pauses:3},pixels:{coverage:.25,grid:7,balance:.8,hues:2,dominant:.6,edges:.045}};
+const HIGH_DRAWING={version:1,trace:{activeMs:180000,slowMs:72000,fastMs:18000,pauses:12,strokes:32,short:13,long:9,length:4500,lengthSq:1100000,steps:3600,turns:40,fastTurns:3,peak:2,changes:14,colorChanges:6,sizeChanges:6,erasures:3,undos:3},pixels:{coverage:.42,grid:13,balance:.9,hues:6,dominant:.31,edges:.15}};
 function setup(skills){
  const now=19000000,w=createInitialWorld(now);
  const gm={key:'gm',name:'GM',role:'fighter',admin:true,position:[75,0,0],color:'#ffffff'};

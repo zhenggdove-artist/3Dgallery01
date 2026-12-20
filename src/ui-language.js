@@ -63,6 +63,8 @@ SPECTATOR|觀眾
 FIGHTER · GM|玩家 · GM
 SPECTATOR · GM|觀眾 · GM
 MONSTER|怪物
+Choose monster|選擇怪物
+Monster scroll|怪物繪製卷
 Art Master|藝術大師
 Collector|收藏家
 COLLECTOR · APPRAISAL|收藏家 · 鑑賞

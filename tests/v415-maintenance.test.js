@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
 test('continuous short idle callbacks still drain cold resources without full scans',()=>{
  let now=0,callback=null,queued=10,work=0;
- const context={assetsReady:true,joined:true,document:{hidden:false},contextLost:false,gpuAuxSuspended:false,
+ const context={assetsReady:true,joined:true,document:{hidden:false},contextLost:false,gpuAuxSuspended:false,ui:{paperEditorActive:false},
   performance:{now:()=>now},camera:{},graphicsResizePending:false,profileRender:true,renderDiagnostics:{},
   requestIdleCallback:f=>{callback=f;return 1;},recordCameraStage(){},console:{warn:(m,e)=>{throw e;}},
   arena:{presentation:{vfx:{}},retireIdleMediaScratch(){}},
@@ -18,4 +18,13 @@ test('continuous short idle callbacks still drain cold resources without full sc
   if(callback){const f=callback;callback=null;f({didTimeout:false,timeRemaining:()=>1});}
  }
  assert.equal(work,10);assert.equal(queued,0);
+ // A scheduled maintenance callback cannot run expensive work when the
+ // foreground modal opens between scheduling and callback execution.
+ queued=1;now=11000;context.scheduleRenderMaintenance(now);
+ assert.ok(callback);context.ui.paperEditorActive=true;
+ {const f=callback;callback=null;f({didTimeout:true,timeRemaining:()=>1});}
+ assert.equal(work,10);assert.equal(queued,1);
+ context.ui.paperEditorActive=false;now=12000;context.scheduleRenderMaintenance(now);
+ assert.ok(callback);{const f=callback;callback=null;f({didTimeout:true,timeRemaining:()=>1});}
+ assert.equal(work,11);assert.equal(queued,0);
 });

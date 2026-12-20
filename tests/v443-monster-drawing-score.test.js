@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import {createDrawingTrace,analyzeDrawingPixels,evaluateDrawing,traitsForDrawing,DRAWING_SCORE_VERSION,drawingComment} from '../src/shared/monster-drawing-score.js';
 import {applyAction,createInitialWorld,ensureProfile,guardDetails,worldView} from '../src/shared/temple-rules.js';
 
-const detailed={version:1,trace:{activeMs:85000,slowMs:36000,fastMs:12000,pauses:12,strokes:32,short:13,long:9,length:4500,lengthSq:1100000,steps:1700,turns:40,fastTurns:3,peak:2,changes:14,colorChanges:6,sizeChanges:6,erasures:3,undos:3},pixels:{coverage:.42,grid:13,balance:.9,hues:6,dominant:.31,edges:.15}};
+const detailed={version:DRAWING_SCORE_VERSION,trace:{activeMs:180000,slowMs:72000,fastMs:18000,pauses:12,strokes:32,short:13,long:9,length:4500,lengthSq:1100000,steps:3600,turns:40,fastTurns:3,peak:2,changes:14,colorChanges:6,sizeChanges:6,erasures:3,undos:3},pixels:{coverage:.42,grid:13,balance:.9,hues:6,dominant:.31,edges:.15}};
 const minimal={version:1,trace:{activeMs:1100,slowMs:300,fastMs:300,steps:18,strokes:1,length:90,lengthSq:8100},pixels:{coverage:.02,grid:1,balance:.2,hues:1,dominant:1,edges:0}};
 const flat={...detailed,pixels:{coverage:.98,grid:16,balance:1,hues:1,dominant:.96,edges:.001}};
 test('time, stroke variability and actual editing reward a considered drawing, not waiting or filling the canvas',()=>{
  const good=evaluateDrawing(detailed),small=evaluateDrawing(minimal),fill=evaluateDrawing(flat);
- assert.ok(good.score>=85,JSON.stringify(good));assert.ok(small.score<=15);assert.equal(small.comment,'minimal');
- assert.ok(fill.score<=25);assert.equal(fill.comment,'filled');
+ assert.ok(good.score>=85,JSON.stringify(good));assert.ok(small.score<=15);assert.match(small.comment,/^minimal:/);
+ assert.ok(fill.score<=18);assert.match(fill.comment,/^filled:/);
  const scribble=evaluateDrawing({...detailed,trace:{...detailed.trace,fastTurns:350,turns:420,peak:42}});
- assert.ok(scribble.score<=45&&scribble.score<good.score);assert.equal(scribble.comment,'wild');
+ assert.ok(scribble.score<=30&&scribble.score<good.score);assert.match(scribble.comment,/^wild:/);
  assert.match(drawingComment('color'),/色彩層次/);
  assert.equal(evaluateDrawing({score:100,level:999}).score,0);
  for(let s=0;s<100;s++){const a=traitsForDrawing(s),b=traitsForDrawing(s+1);assert.ok(a.level<=b.level&&a.pace<b.pace&&a.drive<b.drive);}
@@ -42,7 +42,7 @@ test('one alpha-based pixel pass distinguishes a blank corner, full single colou
 test('bounded evidence survives malicious types and does not trust a supplied score',()=>{
  const bad={version:1,trace:{activeMs:Infinity,strokes:-4,steps:'10000',fastTurns:1e100,peak:NaN},pixels:{coverage:-5,grid:1e100,hues:{},edges:Infinity},score:999};
  const result=evaluateDrawing(bad);assert.ok(Number.isInteger(result.score)&&result.score>=0&&result.score<=100);
- assert.ok(result.score<20);assert.equal(evaluateDrawing({version:2,trace:detailed.trace,pixels:detailed.pixels}).score,0);
+ assert.ok(result.score<20);assert.equal(evaluateDrawing({version:3,trace:detailed.trace,pixels:detailed.pixels}).score,0);
 });
 test('server derives stats reproducibly, keeps score on pack/re-equip and ignores client level/pace/drive',()=>{
  const now=1700000000000,w=createInitialWorld(now);
@@ -53,11 +53,30 @@ test('server derives stats reproducibly, keeps score on pack/re-equip and ignore
  const a=w.monsters.find(m=>m.id===low.monsterId),b=w.monsters.find(m=>m.id===high.monsterId);
  assert.ok(a.level<b.level&&a.maxHp<b.maxHp&&a.damage<b.damage&&a.paperBrain.pace<b.paperBrain.pace&&a.paperBrain.drive<b.paperBrain.drive);
  assert.equal(high.drawingScore,evaluateDrawing(detailed).score);assert.equal(b.paper.drawingScore,high.drawingScore);
- assert.equal(high.drawingComment,'color');assert.ok(!JSON.stringify(w).includes('activeMs'));assert.ok(!JSON.stringify(w).includes('\"evaluation\"'));
+ assert.match(high.drawingComment,/^color:/);assert.ok(!JSON.stringify(w).includes('activeMs'));assert.ok(!JSON.stringify(w).includes('\"evaluation\"'));
  assert.ok(applyAction(w,actor,{action:'guard-stow',guardId:b.id},{now:now+500}).guardId);
  assert.equal(guardDetails(w,actor.key,b.id).drawingScore,high.drawingScore);
  assert.ok(applyAction(w,actor,{action:'guard-equip',guardId:b.id},{now:now+1000}).guardId);
  assert.equal(guardDetails(w,actor.key,b.id).drawingScore,high.drawingScore);
  const legacy=submit(undefined,()=>.99);assert.equal(legacy.level,1);assert.equal(legacy.drawingScore,0);
  assert.equal(worldView(w,actor.key,now).profile.monsterScrolls,0);
+});
+
+test('even a busy colourful quick sketch cannot earn 90; repeated fast coverage stays low',()=>{
+ const quick={...detailed,trace:{...detailed.trace,activeMs:18000,slowMs:5000,fastMs:4000,steps:650}};
+ const q=evaluateDrawing(quick);assert.ok(q.score>=20&&q.score<=30,JSON.stringify(q));assert.match(q.comment,/^quick:/);
+ const reckless={...detailed,trace:{...detailed.trace,activeMs:180000,slowMs:20000,fastMs:95000,steps:5000,cellVisits:900,fastRevisits:390}};
+ const r=evaluateDrawing(reckless);assert.ok(r.score<=30);assert.match(r.comment,/^wild:/);
+ assert.notEqual(drawingComment(q.comment),drawingComment(r.comment));
+ assert.ok(drawingComment(q.comment).length>35&&drawingComment(q.comment,true).length>70);
+ // Previous clients still use the stricter server evaluation, not the V443 rubric.
+ assert.equal(evaluateDrawing({...quick,version:1}).score,q.score);
+ const impossible={...detailed,trace:{...detailed.trace,steps:5}};
+ assert.ok(evaluateDrawing(impossible).score<=20);
+});
+test('English Monster label is canonical and translates to Chinese only when requested',async()=>{
+ const {bagTabRows}=await import('../src/bag-view.js');
+ const {translateUi}=await import('../src/ui-language.js');
+ const label=bagTabRows().flat().find(([id])=>id==='monsters')[1];
+ assert.equal(label,'Monster');assert.equal(translateUi(label,'en'),'Monster');assert.equal(translateUi(label,'zh-Hant'),'怪物');
 });

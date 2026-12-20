@@ -68,7 +68,7 @@ function showDrawingReview(result){
  dialog.style.cssText='width:min(360px,85vw);padding:16px;background:#d0d0d0;color:#111;border:3px outset #fff;box-shadow:3px 3px #242247;font:14px system-ui;text-align:center';
  const score=document.createElement('strong'),comment=document.createElement('p'),level=document.createElement('p'),button=document.createElement('button');
  score.style.cssText='display:block;font-size:23px;color:#142fb8';
- score.textContent=(english?'Drawing effort: ':'繪畫用心度：')+result.drawingScore+' / 100';
+ score.textContent=(english?'AI artistic rating: ':'AI 藝術性評分：')+result.drawingScore+' / 100';
  comment.textContent=drawingComment(result.drawingComment,english);
  level.textContent=(english?'Initial level: ':'初始等級：')+'Lv '+result.level;
  button.type='button';button.textContent=english?'OK':'確認';
@@ -99,7 +99,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
  <div data-scroll><header><b>${redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
- <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>用心度決定 Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
+ <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>${uiLanguage()==='zh-Hant'?'AI 將評分怪物的藝術性':'AI will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
  <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button></nav>
  <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><label data-outline><input type=checkbox data-no-line>無輪廓線</label></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
@@ -107,7 +107,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  <fieldset><legend>Art Master 行為</legend>
  ${redeem?'<label><input type="checkbox" data-wild>製造野生怪物（在地圖巡邏並重生，不進背包）</label>':''}
  <label>路線 <select data-path><option value="direct">直追</option><option value="flank">側翼包抄</option><option value="weave">蛇行</option></select></label>
- <small>等級、移動速度與積極度由繪畫用心度決定。</small>
+ <small>${uiLanguage()==='zh-Hant'?'AI 藝術性評分將決定初始等級、移速與積極度。':'The AI artistic rating determines starting level, movement speed and aggression.'}</small>
  </fieldset>
  <p data-skills>野生怪物 · 隨機 5 種武器技能 · 不會升級</p>
  <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer></div>`;
@@ -141,11 +141,43 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  // The editor's small CPU-backed canvases must not queue GPU work behind
  // the live 3D scene. Rasterize every pointer sample, but composite only
  // once per presentation frame; no point, brush precision or layer is lost.
- let paintFrame=0,dirtyRegion=null;
+ let paintFrame=0,dirtyRegion=null,fullPaint=false;
+ // Store exact segment endpoints in one small fixed buffer. Pointer handlers
+ // do not issue Canvas2D drawing commands (including no-outline previews).
+ const brushBuffer=new Uint16Array(4096);
+ let brushCount=0;
+ function configureBrush(ctx,color){
+  ctx.globalCompositeOperation=erase?'destination-out':'source-over';
+  ctx.strokeStyle=color;ctx.lineWidth=pens[tab][1];ctx.lineCap='round';ctx.lineJoin='round';
+ }
+ function drawBuffered(ctx,color){
+  configureBrush(ctx,color);
+  for(let i=0;i<brushCount;i+=4){
+   const x=brushBuffer[i],y=brushBuffer[i+1],u=brushBuffer[i+2],v=brushBuffer[i+3];
+   ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u===x&&v===y?u+.01:u,v);ctx.stroke();
+  }
+ }
+ function flushBrush(){
+  if(!brushCount||!drag)return;
+  drawBuffered(drag.noLine?view:paintLayer(),pens[tab][0]);
+  if(tab===0&&erase)drawBuffered(mask,'black');
+  brushCount=0;
+ }
+ function queueBrush(x,y,u,v){
+  if(brushCount===brushBuffer.length)flushBrush();
+  brushBuffer[brushCount++]=x;brushBuffer[brushCount++]=y;brushBuffer[brushCount++]=u;brushBuffer[brushCount++]=v;
+ }
  function cancelPaintFrame(){
   if(paintFrame)cancelAnimationFrame(paintFrame);
-  paintFrame=0;dirtyRegion=null;
+  paintFrame=0;dirtyRegion=null;fullPaint=false;
  }
+ function flushQueuedPaint(){
+  const region=dirtyRegion,full=fullPaint;cancelPaintFrame();flushBrush();
+  if(!dlg.isConnected||!dlg.open)return;
+  if(full)render();else if(region&&!drag?.noLine)render([region[0],region[1],region[2]-region[0],region[3]-region[1]]);
+ }
+ function schedulePaint(){if(!paintFrame)paintFrame=requestAnimationFrame(()=>{paintFrame=0;flushQueuedPaint();});}
+ function queueFullPaint(){fullPaint=true;schedulePaint();}
  function queuePaint(left,top,right,bottom){
   if(dirtyRegion){
    dirtyRegion[0]=Math.min(dirtyRegion[0],left);
@@ -153,10 +185,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    dirtyRegion[2]=Math.max(dirtyRegion[2],right);
    dirtyRegion[3]=Math.max(dirtyRegion[3],bottom);
   }else dirtyRegion=[left,top,right,bottom];
-  if(!paintFrame)paintFrame=requestAnimationFrame(()=>{
-   const region=dirtyRegion;paintFrame=0;dirtyRegion=null;
-   if(region&&dlg.isConnected&&dlg.open)render([region[0],region[1],region[2]-region[0],region[3]-region[1]]);
-  });
+  schedulePaint();
  }
  function render(region){
   if(region){
@@ -193,7 +222,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    view.fillRect(u-4,v-4,8,8);view.strokeRect(u-4,v-4,8,8);
   });
  }
- function tools(){
+ function tools(redraw=true){
   for(const b of dlg.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',+b.dataset.tab===tab);
   $('[data-pick]').setAttribute('aria-pressed',sampling);
   $('[data-outline]').hidden=tab!==0;
@@ -206,7 +235,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    tab===4?'拖曳角點或邊框調整大小。取消鎖定可分開調整寬高。':
    tab===3?'調色會變更整體底色。用筆局部上色，橡皮擦恢復原底色。':
    tab===1?'紋理只顯示在輪廓內。':'一筆描出外框，放開自動封閉填色。可分別畫出四肢、下顎與尾巴。';
-  render();
+  if(redraw){cancelPaintFrame();render();}
  }
  // Copy on-device, never synchronously read pixels while drawing.
  function snapshot(c,reuse){
@@ -251,15 +280,16 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  }
  let picking=false,sampling=false;
  const picker=$('[data-color]');
- picker.onclick=()=>{picking=false;};
+ picker.onclick=e=>{picking=false;const age=performance.now()-e.timeStamp;if(age>=80&&age<10000)window.templeIphoneDiag?.rare('paper-color-delay',Math.round(age));};
  picker.oninput=picker.onchange=e=>{
   if(!pens[tab]||busy||drag)return;
+  if(window.templeIphoneDiag&&Number.isFinite(e.timeStamp)){const age=performance.now()-e.timeStamp;if(age>=80&&age<10000)window.templeIphoneDiag.rare('paper-color-delay',Math.round(age));}
   const color=e.target.value;
   if(color!==pens[tab][0]){
    if(tab===3&&!picking)save({tab,color:pens[tab][0]});
    picking=true;
    $('[data-chip]').style.backgroundColor=pens[tab][0]=color;
-   if(tab===3){cached=null;render();}
+   if(tab===3){cached=null;queueFullPaint();}
   }
   if(e.type==='change')picking=false;
  };
@@ -267,11 +297,6 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   if(pens[tab])pens[tab][1]=+e.target.value;
   $('[data-width]').textContent=e.target.value+' px';
  };
- function segment(c,x,y,u,v,color){
-  c.globalCompositeOperation=erase?'destination-out':'source-over';
-  c.strokeStyle=color;c.lineWidth=pens[tab][1];c.lineCap='round';c.lineJoin='round';
-  c.beginPath();c.moveTo(x,y);c.lineTo(u===x&&v===y?u+.01:u,v);c.stroke();
- }
  function stroke(e){
   if(!drag||drag.id!==e.pointerId)return;
   if(pens[tab]){
@@ -283,15 +308,14 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     if(x===drag.x&&y===drag.y&&drag.drawn)continue;
     changed=drag.drawn=true;cached=null;
     trace.move(x,y,sample.timeStamp??e.timeStamp);
-    segment(drag.noLine?view:paintLayer(),drag.x,drag.y,x,y,pens[tab][0]);
+    queueBrush(drag.x,drag.y,x,y);
     if(tab===0){
-     if(erase)segment(mask,drag.x,drag.y,x,y,'black');
-     else drag.path.lineTo(x,y);
+     if(!erase)drag.path.lineTo(x,y);
     }
     left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
     drag.x=x;drag.y=y;
    }
-   if(!changed||drag.noLine)return;
+   if(!changed)return;
    const pad=Math.ceil(pens[tab][1]/2)+2;
    left=Math.max(0,left-pad);top=Math.max(0,top-pad);
    queuePaint(left,top,Math.min(256,right+pad),Math.min(256,bottom+pad));
@@ -311,6 +335,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  }
  canvas.onpointerdown=e=>{
   if(drag||busy)return;
+  flushQueuedPaint();
+  const age=performance.now()-e.timeStamp;if(age>=80&&age<10000)window.templeIphoneDiag?.rare('paper-pointer-delay',Math.round(age));
   picking=false;
   const rect=canvas.getBoundingClientRect(),[x,y]=point(e,rect);let i=0,j=0,best=20;
   if(sampling){
@@ -349,21 +375,22 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  canvas.onpointermove=stroke;
  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
   if(drag?.id!==e.pointerId)return;
-  if(e.type==='pointerup'){
-   stroke(e);
-   if(drag.path){
-    drag.path.closePath();mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(drag.path);
-    if(!drag.noLine)layers[0].stroke(drag.path);
-   }
+  if(e.type==='pointerup')stroke(e);
+  flushBrush();
+  const outline=!!drag.path,abandoned=drag.noLine&&e.type!=='pointerup';
+  if(e.type==='pointerup'&&outline){
+   drag.path.closePath();mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(drag.path);
+   if(!drag.noLine)layers[0].stroke(drag.path);
   }
-  trace.finish();cancelPaintFrame();drag=null;render();
+  if(outline||abandoned){cancelPaintFrame();render();}else flushQueuedPaint();
+  trace.finish();drag=null;
  };
  dlg.onclick=e=>{
   if(busy||drag)return;
   const b=e.target.dataset;
-  if('pick'in b){sampling=!sampling;erase=false;tools();return;}
+  if('pick'in b){flushQueuedPaint();sampling=!sampling;erase=false;tools(false);return;}
   if(b.tab){tab=+b.tab;erase=false;}
-  else if('erase'in b)erase=!erase;
+  else if('erase'in b){flushQueuedPaint();erase=!erase;sampling=picking=false;tools(false);return;}
   else if('undo'in b)swap(history,redo);
   else if('redo'in b)swap(redo,history);
   else return;
@@ -376,7 +403,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
  dlg.onclose=()=>{
-  trace.finish();cancelPaintFrame();drag=null;layoutEvents.abort();stopWantedFrame(dlg);clear(history);clear(redo);
+  flushBrush();trace.finish();cancelPaintFrame();drag=null;layoutEvents.abort();stopWantedFrame(dlg);clear(history);clear(redo);
   if(!submitted&&dirty){
    const controls={};
    for(const id of ['name','lock','no-line','path']){
@@ -386,9 +413,10 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     pens,quad,bones,tab,sx,sy,controls,trace});
   }
   for(const c of [view,flat,mask,base,...layers])c.canvas.width=c.canvas.height=0;
-  dlg.remove();};
+  dlg.remove();ui.paperEditorActive=false;ui.emit?.('paper-editor-focus',{open:false});};
  $('[data-save]').onclick=async()=>{
   if(busy||drag)return;
+  flushQueuedPaint();
   const status=$('[data-status]'),name=$('[data-name]').value.trim();
   if(!name){status.textContent='請先為怪物取名';$('[data-name]').focus();return;}
   busy=true;dlg.inert=true;status.textContent='生成中…';
@@ -421,6 +449,6 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?'野生怪物 · 隨機 5 種武器技能 · 不會升級':'守護怪物 · 隨機 1 種武器技能';$('[data-save]').textContent=wild.checked?'登記並生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
   wild.onchange();
  }
- dlg.showModal();tools();
+ dlg.showModal();ui.paperEditorActive=true;ui.emit?.('paper-editor-focus',{open:true});tools();
  mountWantedFrame(dlg,{...ui.world?.wantedSettings?.zalgo,color:'#142fb8'});
 }

@@ -467,7 +467,7 @@ canvas.addEventListener('auxclick',e=>{if(e.button===1&&canEditMiddleOrbit())e.p
 
 const portraitViewport=new EquipmentPortraitViewport();
 function refreshEquipmentPortrait(){
- if(contextLost||gpuAuxSuspended)return;
+ if(contextLost||gpuAuxSuspended||ui.paperEditorActive)return;
  const own=ui.panelName==='bag'&&ui.bagCategory==='equipment';const inspected=own?null:playerSocial.portrait();let canvas=own?document.getElementById('bag-portrait'):inspected?.canvas;const root=own?localRoot:roots.get(inspected?.key);
  if(canvas?.dataset.portraitRetired){const replacement=canvas.cloneNode(false);delete replacement.dataset.portraitRetired;canvas.replaceWith(replacement);if(own)ui.bagPortraitCanvas=replacement;canvas=replacement;}
  if(!canvas?.isConnected||!root){if(portraitViewport.canvas)portraitViewport.close();return;}
@@ -667,7 +667,7 @@ const playerSocial=bindPlayerSocial({canvas,camera,roots,arena,ui,network,previe
 const artworkComments=bindArtworkComments({canvas,camera,arena,ui,network,canPick:()=>joined&&!ui.photoMode&&!ui.panelName&&!gmEditingEnabled(self?.profile)&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
 bindWantedList(ui,network,navigateArtwork,(action,data)=>sendAction(action,data,{throwOnError:true}));
 bindCollect(ui,network,arena);
-const starterWindow=bindStarterWeaponWindow({world:()=>world,choose:id=>sendAction('choose-starter',{itemId:id},{throwOnError:true}),lock:pending=>{if(controller)controller.setEnabled(!pending&&!ui.panelName&&!wasDead&&!artEditor.mode&&!writer.active&&!platformDelete.active);}});
+const starterWindow=bindStarterWeaponWindow({world:()=>world,choose:id=>sendAction('choose-starter',{itemId:id},{throwOnError:true}),lock:pending=>{if(controller)controller.setEnabled(!pending&&!ui.panelName&&!ui.paperEditorActive&&!wasDead&&!artEditor.mode&&!writer.active&&!platformDelete.active);}});
 const entryDrawingGuide=bindEntryDrawingGuide({profile:()=>world?.profile,active:()=>joined&&roomSceneReady&&self?.role==='fighter'&&!world?.profile?.starterChoicePending&&!document.getElementById('starter-weapon-dialog').open,
  send:kind=>sendAction('entry-drawing-guide',{kind},{silent:true}),settings:()=>world?.entrySettings?.drawingGuide});
 const guardSkillNotice=bindGuardSkillNotice({profile:()=>world?.profile,active:()=>joined&&roomSceneReady&&self?.role==='fighter'&&document.getElementById('entry-drawing-guide')?.hidden===true&&!world?.profile?.starterChoicePending});
@@ -803,7 +803,7 @@ network.addEventListener('state-ack',event=>{
  if(!controller||ack.seq!==network.lastAcceptedSequence||ack.seq<=network.lastCorrectedSequence)return;
  if(controller&&ack.seq===network.lastAcceptedSequence&&!network.spawnConfirmed){
   network.spawnConfirmed=true;
-  if(!ui.panelName&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wasDead)controller.setEnabled(true);
+  if(!ui.panelName&&!ui.paperEditorActive&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wasDead)controller.setEnabled(true);
  }
  // WRITE owns local cinematic motion. Its server pose is evaluated at a
  // different instant; treating the difference as a walking correction
@@ -1314,7 +1314,7 @@ ui.addEventListener('spectator-lift',event=>{
  if(controller?.role==='spectator')controller.spectatorLift=Number(event.detail)||0;
 });
 ui.addEventListener('spectator-follow',event=>followSpectator(event.detail));ui.addEventListener('spectator-cycle',()=>cycleSpectator());
-ui.addEventListener('panel',event=>{if(event.detail.open)wallPainter.stop();chargeStarted=null;attackHoldStarted=null;chargeRequest=null;pendingAInteraction=null;clearChargeDelay();if(event.detail.open){attackHeld=false;}if(event.detail.open&&staffChannel){arena.presentation.vfx.stopChannel(localRoot);localRoot.userData.staffCastingUntil=0;const pending=staffChannelPromise,acknowledged=staffChannel.ready;staffChannel=null;++staffChannelSerial;void requestStaffChannelStop(acknowledged,pending,()=>sendAction('attack',{phase:'channel-stop'}));}if(event.detail.open)artworkThrow.cancel();controller?.setEnabled(!world?.profile?.starterChoicePending&&!event.detail.open&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active);if(!event.detail.open&&(writer.phase==='write'||writer.legacy))writer.cancel();});
+ui.addEventListener('panel',event=>{if(event.detail.open)wallPainter.stop();chargeStarted=null;attackHoldStarted=null;chargeRequest=null;pendingAInteraction=null;clearChargeDelay();if(event.detail.open){attackHeld=false;}if(event.detail.open&&staffChannel){arena.presentation.vfx.stopChannel(localRoot);localRoot.userData.staffCastingUntil=0;const pending=staffChannelPromise,acknowledged=staffChannel.ready;staffChannel=null;++staffChannelSerial;void requestStaffChannelStop(acknowledged,pending,()=>sendAction('attack',{phase:'channel-stop'}));}if(event.detail.open)artworkThrow.cancel();controller?.setEnabled(!world?.profile?.starterChoicePending&&!event.detail.open&&!ui.paperEditorActive&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active);if(!event.detail.open&&(writer.phase==='write'||writer.legacy))writer.cancel();});
 let skyColorPreview=null;
 const savedSkyColor=()=>world?.environment?.skyBaseColor||'#101b36';
 const applySkyColor=color=>scene.userData.moonlitSky?.setBaseColor(color);
@@ -1514,10 +1514,26 @@ if(localRoot&&profile){syncLevel(localRoot,profile);if(self.name!==profile.name)
  controller.stats=profile.stats||{speed:1,jump:1,gravity:1};statusVisuals.sync(localRoot,profile.effects);if(profile.impulse&&controller.lastImpulse!==profile.impulse.id){controller.lastImpulse=profile.impulse.id;controller.knockback=new THREE.Vector3(...profile.impulse.vector).multiplyScalar(5);}}if(dead){if(artworkWork?.mode==='edit'){if(artEditor.selected)artEditor.close();endArtworkWork();}if(wallPainter.active)wallPainter.stop();if(!wasDead&&localRoot){bursts.play(localRoot.position,'death-'+self.key+'-'+profile.deadUntil);audio.play('explosion');}wasDead=true;controller?.setEnabled(false);ui.death(profile.deadUntil,profile.lastKilledBy?.name||'');}else if(joined){if(wasDead&&controller){
  // The server respawn timestamp above is the sole teleport authority.
  wasDead=false;ui.toast('RESPAWNED · WRITE HUB');
-}if(!profile?.starterChoicePending&&!ui.panelName&&!artEditor.mode&&!writer.active&&!platformDelete.active)controller?.setEnabled(true);ui.death(0);}if(profile&&self)self.profile=profile;if(roomSceneReady){starterWindow.sync();entryDrawingGuide.sync();guardSkillNotice.sync();}}
+}if(!profile?.starterChoicePending&&!ui.panelName&&!ui.paperEditorActive&&!artEditor.mode&&!writer.active&&!platformDelete.active)controller?.setEnabled(true);ui.death(0);}if(profile&&self)self.profile=profile;if(roomSceneReady){starterWindow.sync();entryDrawingGuide.sync();guardSkillNotice.sync();}}
 
 async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(action)){const error=new Error('GM tools are disabled in mobile preview');if(options.throwOnError)throw error;ui.toast(error.message);return null;}const inventoryAction=['buy','sell','sell-bulk','equip','unequip','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-equipment-tuning','gm-player-level','gm-wing-canvas','gm-monster-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear',...ARTIST_MARKET_ACTIONS].includes(action);if(!joined||!controller&&!inventoryAction&&action!=='focus-mode'){if(inventoryAction)ui.toast('CONNECT TO TEMPLE FIRST');return null;}try{const result=await network.action(action,data,{preferHttp:action==='attack'&&!network.contactFastV093});if(result.contactDamage)receiveCombatDamage(result.contactDamage);if(result.contactStructures)arena.applyStructureEvents(result.contactStructures.hits,result.contactStructures.broken);if(result.purchased){const purchased=itemById(result.purchased.itemId);ui.purchaseNotice(purchased?.name||result.purchased.itemId,result.purchased.quantity);}if(inventoryAction){ui.inventoryActionError='';ui.inventoryActionNotice=result.sold?`SOLD ${result.sold.count} · BAG ${result.sold.remaining}/${result.sold.capacity}`:'';}if(action==='swap-inventory'&&result.inventoryReordered&&data.order)ui.bagSort='manual';if(result.world)acceptWorldView(result.world,true);else if(action!=='attack'&&action!=='set-artwork-layout'&&Number.isFinite(result.worldRevision)){const authoritative=network.wireWorld;if(authoritative?.revision>=result.worldRevision){if(queuedWorld?.revision<=authoritative.revision)queuedWorld=null;acceptWorldView(authoritative);}}if(inventoryAction&&['bag','shop','shop-prices'].includes(ui.panelName)){document.activeElement?.blur();if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel();}if(!result.purchased&&result.notice)ui.toast(result.notice);if(result.resetMessages)ui.clearChat();if(['gm-wing-draw','wing-draw'].includes(action)&&result.wingDraw)ui.showWingDraw(result.wingDraw);if(['gm-wing-remove','gm-wing-set-rate'].includes(action)&&ui.panelName==='wing-manage')ui.renderPanel();if(action==='fuse'&&result.fusion){ui.fusionFeedback(!!result.fusion.success,result.notice);audio.play(result.fusion.success?'fusion-success':'fusion-fail',1);}if(result.attackEvent)showAttack(result.attackEvent);if(result.throwEvent)showThrowPulse(result.throwEvent);if(action==='pickup-coin'||action==='pickup-drop')audio.play('coin');for(const hit of result.structureHits||(result.structureHit?[result.structureHit]:[]))arena.showStructureHit(hit);for(const broken of result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[]))arena.showStructureBreak(broken);if(result.hit?.defeated)ui.toast(`DEFEATED · ${result.hit.lostCoins} COINS DROPPED`);return result;}catch(error){if(['gm-wing-draw','wing-draw'].includes(action))ui.cancelWingDraw();if(options.throwOnError)throw error;if(options.silent||/^Weapon is recovering$/i.test(error.message||''))return null;if(action==='fuse')ui.fusionFeedback(false,error.message);if(['buy','sell','sell-bulk','equip'].includes(action)){ui.inventoryActionNotice='';ui.inventoryActionError=String(error.message||'Transaction failed');const status=ui.content.querySelector('[data-inventory-error]');if(status){status.textContent=ui.inventoryActionError;status.hidden=false;}if(action==='buy'&&/item is not sold|invalid weapon quality|unknown action/i.test(ui.inventoryActionError)){void network.request('/health',{auth:false,timeoutMs:5000}).then(health=>{if(health?.features?.wearableCatalog!==SHOP_CATALOG_REVISION){ui.inventoryActionError='SERVER CATALOG OUT OF DATE · '+String(error.message);const node=ui.content.querySelector('[data-inventory-error]');if(node){node.textContent=ui.inventoryActionError;node.hidden=false;}}}).catch(()=>{});}}if((action==='pickup-artwork'||!/^Move closer to (?:the )?(?:artwork|coin|drop)/i.test(error.message||''))&&performance.now()-toastErrorAt>400){toastErrorAt=performance.now();ui.toast(error.message);}return null;}}
 
+// A top-layer drawing dialog is the foreground application. Preserve the
+// last world image under it and keep authoritative gameplay/network updates;
+// do not fight Pencil input for WebGL submissions or media decoder time.
+let lastPaperVisualAt=0;
+ui.addEventListener('paper-editor-focus',({detail:{open}})=>{
+ if(open){
+  lastPaperVisualAt=0;controller?.setEnabled(false);wallPainter.stop();ui.emit('attack-cancel');
+  if(portraitRefreshFrame!==null){cancelAnimationFrame(portraitRefreshFrame);portraitRefreshFrame=null;}
+  try{portraitViewport.close();releaseIdleItemPreviewRenderer();arena.pauseArtworkVideos();}catch(error){console.warn('Paper editor media suspension',error);}
+  iphoneDiag?.mark('paper-editor-open',gpuFrames.pending.length);
+ }else{
+  lastPaperVisualAt=0;lastSuccessfulSubmissionAt=0;last=performance.now();fpsAt=last;fpsFrames=0;
+  if(!ui.panelName&&!world?.profile?.starterChoicePending&&!wasDead&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active)controller?.setEnabled(true);
+  if(ui.panelName)ui.renderPanel();iphoneDiag?.mark('paper-editor-close');
+ }
+});
 ui.addEventListener('use-monster-scroll',async()=>{
  if(!controller||!world?.profile?.monsterScrolls||buildPlacement||artworkWork||artBombUploading)return;
  const panel=ui.panelName;
@@ -1712,14 +1728,14 @@ function updateContactPreviews(now=performance.now()){
 }
 let screenShakeUntil=0;
 const heardStompLandings=new Set();
-function update(dt,time,movementDt=dt,animationDt=dt){
+function update(dt,time,movementDt=dt,animationDt=dt,paperModal=false,paperVisualDt=0){
   let logicStage=performance.now();const nowMs=Date.now();
   if(queuedWorld){const pending=queuedWorld;queuedWorld=null;acceptWorldView(pending);}
   logicStage=recordCameraStage(4,logicStage);
   for(const [key,value] of combatVitals)if(value.revision<=(world?.revision??-1))combatVitals.delete(key);
   showFastLocalHealth();const currentVitals=combatVital(self?.key,world?.profile);
-  renderer.getSize(overlaySize);damageNumbers.update(camera,overlaySize.x,overlaySize.y);if(!contextLost&&!gpuAuxSuspended)vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);
-  if(joined)minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector,ui.teamKeys,ui.teamColor,arena.artworks,world);
+  if(!paperModal||paperVisualDt){renderer.getSize(overlaySize);damageNumbers.update(camera,overlaySize.x,overlaySize.y);if(!paperModal&&!contextLost&&!gpuAuxSuspended)vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);}
+  if(joined&&(!paperModal||paperVisualDt))minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector,ui.teamKeys,ui.teamColor,arena.artworks,world);
   logicStage=recordCameraStage(5,logicStage);
   if(joined&&controller){
    const debuffs=world?.profile?.effects||{};
@@ -1745,6 +1761,11 @@ function update(dt,time,movementDt=dt,animationDt=dt){
     for(let step=0;step<substeps;step++)state=controller.update(simulationDt/substeps,step===substeps-1);
      if(iphoneDiag&&iphoneFirstWalk&&state?.animation==='walk'){iphoneFirstWalk=false;iphoneDiag.mark('first-walk');}
     if(!wasGrounded&&controller.grounded)audio.play('land',.95);arena.setPlayerAnimation(localRoot,state.animation);if(!(writer.active&&writer.legacy)&&self?.role==='fighter')network.sendState(state);const remotePositionAlpha=1-Math.exp(-dt*11),remoteRotationAlpha=1-Math.exp(-dt*12);for(const [key,target] of remoteTargets){const root=roots.get(key);if(!root)continue;root.position.lerp(target.position,remotePositionAlpha);root.rotation.y=lerpAngle(root.rotation.y,target.rotation,remoteRotationAlpha);arena.setPlayerAnimation(root,target.animation);}const near=arena.nearest(localRoot.position.toArray()),holding=hasHeldArtwork(world?.artworks,self.key);if(!holding&&artworkThrow.started!==null)artworkThrow.cancel();controller.holdingArt=holding;ui.setNear(near,holding,artEditor.mode==='replace'||artEditor.confirmingReplace);if(buildPlacement)updateBuildPlacement(buildPlacement);if(self?.role==='fighter')void pickups.poll(world,localRoot.position,self.key,performance.now(),nowMs);const profile=world?.profile;if(profile?.deadUntil>Date.now())ui.death(profile.deadUntil,profile.lastKilledBy?.name||'');}
+  // Controller physics, network.sendState, damage and world receipts above
+  // remain on their original frame clock. Only hidden presentation is
+  // serviced at a low rate to retire old effects without accumulating them.
+  if(paperModal&&!paperVisualDt)return;
+  if(paperModal)dt=animationDt=paperVisualDt;
   platformDelete.update();
   collectorView.update(time,camera);
   for(const view of extraCollectorViews)view.update(time,camera);
@@ -1786,7 +1807,7 @@ function update(dt,time,movementDt=dt,animationDt=dt){
   }
   updateContactPreviews();
   logicStage=recordCameraStage(6,logicStage);
-  arena.update(dt,time,camera,roots,localRoot,combatVital,animationDt,contextLost||gpuAuxSuspended);
+  arena.update(dt,time,camera,roots,localRoot,combatVital,animationDt,contextLost||gpuAuxSuspended||paperModal);
   logicStage=recordCameraStage(7,logicStage);
   if(arena.monster)updateHitFlash(arena.monster,performance.now());
   for(const {root} of arena.islandEnemies.extraLive)updateHitFlash(root,performance.now());
@@ -1967,7 +1988,7 @@ function runRenderMaintenance(deadline){
  try{runRenderMaintenanceWork(deadline);}catch(error){console.warn('Render maintenance failed',error);}finally{recordCameraStage(10,started);}
 }
 function runRenderMaintenanceWork(deadline){
- if(!assetsReady||!joined||document.hidden||contextLost||gpuAuxSuspended)return;
+ if(!assetsReady||!joined||document.hidden||contextLost||gpuAuxSuspended||ui.paperEditorActive)return;
  const now=performance.now();
  // A timeout may reclaim one cold resource and inspect a bounded pool slice.
  // Never scan/sort an entire pool or sample diagnostics on a forced deadline.
@@ -2076,7 +2097,10 @@ function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=
  runtimeStalls.frames++;runtimeStalls.lastFrameAt=now;runtimeStalls.maxGapMs=Math.max(runtimeStalls.maxGapMs,elapsed);if(elapsed>50)runtimeStalls.over50++;if(elapsed>250)runtimeStalls.over250++;renderMemory.beginFrame();if(arena.outerCity)arena.outerCity.memoryManager=renderMemory;
  // An unexpected model/animation exception cannot prevent the render pass.
  // Individual effects are also contained at source; this is a final guard.
- if(now>externalUntil)try{update(dt,now/1000,catchUpDt,catchUpDt);if(wallPainter.mode3D)wallPainter.updateGuide();}catch(error){
+ const paperModal=!!ui.paperEditorActive;
+ const paperVisualDt=paperModal&&(!lastPaperVisualAt||now-lastPaperVisualAt>=240)?Math.min(.24,lastPaperVisualAt?(now-lastPaperVisualAt)/1000:dt):0;
+ if(paperVisualDt)lastPaperVisualAt=now;
+ if(now>externalUntil)try{update(dt,now/1000,catchUpDt,catchUpDt,paperModal,paperVisualDt);if(wallPainter.mode3D&&!paperModal)wallPainter.updateGuide();}catch(error){
   runtimeStalls.logicFaults++;iphoneDiag?.rare('logic-fault');renderDiagnostics.lastError=String(error?.message||error);if(now-lastFrameFaultAt>2000){lastFrameFaultAt=now;console.error('Gameplay update fault; render frame preserved',error);}
  }
  const updated=performance.now();
@@ -2090,6 +2114,9 @@ function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=
  // A lost GPU context must not freeze the input, movement, authority or HUD lane.
  // Only actual rendering and GPU-dependent maintenance wait for restoration.
  if(contextLost){if(now-fpsAt>1000){fps=0;fpsFrames=0;fpsAt=now;}return;}
+ // Drain in-flight fences but submit no background 3D frames while the
+ // editor owns the screen. The original quality and cadence resume on close.
+ if(paperModal){if(gpuFrames.pending.length)gpuFrames.reapCompleted();return;}
  // The cap applies only to the render submission. Keep input, networking,
  // gameplay and elapsed-time animation updates on their original clock.
  if(!renderClock.due(now))return;
