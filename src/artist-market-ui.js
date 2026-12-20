@@ -30,19 +30,50 @@ export function renderDrawnMonsterProgress(node,monster){
  if(label.textContent!==text)label.textContent=text;
  if(bar.max!==required)bar.max=required;if(bar.value!==xp)bar.value=xp;
 }
-export function showGuardStats(ui,node,guard){
- if(!node||node.guardId===guard.id)return;
- node.guardId=guard.id;
- const progress=document.createElement('div'),details=document.createElement('div');
- renderDrawnMonsterProgress(progress,guard);details.textContent='讀取素質…';node.replaceChildren(progress,details);
+function updateGuardDetailText(ui,node,guard,stats){
+ const live=!guard.token&&guard.equipped&&ui.world?.monsters?.find(m=>m.id===guard.id&&m.active);
+ const hp=live?.hp??stats.hp,maxHp=live?.maxHp??stats.maxHp,damage=live?.damage??stats.damage;
+ const language=uiLanguage();
+ if(node.guardTextStats===stats&&node.guardTextHp===hp&&node.guardTextMaxHp===maxHp&&node.guardTextDamage===damage&&node.guardTextLanguage===language)return;
+ node.guardTextStats=stats;node.guardTextHp=hp;node.guardTextMaxHp=maxHp;node.guardTextDamage=damage;node.guardTextLanguage=language;
+ const {drive,path,pace}=stats;
+ const names=(stats.skills||[]).map(s=>skillNames[s]||((itemById(s.replace(/^basic:/,''))?.name||s)+(s.startsWith('basic:')?'（普通）':'')));
+ const line='HP '+Math.ceil(hp)+' / '+maxHp+' · ATK '+damage+' · 減傷 '+(stats.defense||0)+'% · 移速 '+Math.round(100*pace)+'% · 積極度 '+drive+' · '+({direct:'直追',flank:'側翼包抄',weave:'蛇行'}[path]||path)+' · 技能 '+names.join('、');
+ const rating=Number.isInteger(stats.drawingScore)?t('AI artistic rating: ','AI 藝術性評分：')+stats.drawingScore+'/100 · '+drawingComment(stats.drawingComment,uiLanguage()!=='zh-Hant'):'';
+ if(node.guardDetailLine.textContent!==line)node.guardDetailLine.textContent=line;
+ if(node.guardRating.textContent!==rating)node.guardRating.textContent=rating;
+ if(node.guardRating.hidden===!!rating)node.guardRating.hidden=!rating;
+}
+export function showGuardStats(ui,node,guard,{retry=false}={}){
+ if(!node)return;
+ const identity=guard.id+'|'+(guard.token||'');
+ if(node.guardIdentity!==identity||!node.guardProgress){
+  node.guardIdentity=identity;node.guardRequestKey=null;node.guardStats=null;node.guardTextStats=null;node.guardError=false;
+  node.guardProgress=document.createElement('div');node.guardDetailLine=document.createElement('div');
+  node.guardRating=document.createElement('p');node.guardRating.style.margin='5px 0';node.guardRating.hidden=true;
+  node.guardDetailLine.textContent='讀取素質…';
+  node.replaceChildren(node.guardProgress,node.guardDetailLine,node.guardRating);
+ }
+ node.guardCurrent=guard;
+ // The BAG receipt is the freshest source of XP, even while the detail
+ // request is in flight. Never let a delayed reply roll back the bar.
+ renderDrawnMonsterProgress(node.guardProgress,Number.isFinite(guard.xp)||!node.guardStats?guard:node.guardStats);
+ if(node.guardStats)updateGuardDetailText(ui,node,guard,node.guardStats);
+ // Skills can change at level-up and packed/summoned stats may differ.
+ // XP-only snapshots never trigger extra HTTP or replace the selected view.
+ const key=identity+'|'+guard.level+'|'+(!!guard.equipped);
+ if(node.guardRequestKey===key&&!(retry&&node.guardError))return;
+ node.guardRequestKey=key;node.guardError=false;
+ const request=Symbol('guard-detail');node.guardRequest=request;
  ui.emit('guard-detail',{id:guard.id,token:guard.token,resolve:stats=>{
-  if(!node.isConnected||node.guardId!==guard.id)return;
-  const {hp,maxHp,damage,skills,drive,path,pace}=stats;
-  if(Number.isFinite(stats.level))renderDrawnMonsterProgress(progress,stats);
-  const names=skills.map(s=>skillNames[s]||((itemById(s.replace(/^basic:/,''))?.name||s)+(s.startsWith('basic:')?'（普通）':'')));
-  details.textContent='HP '+Math.ceil(hp)+' / '+maxHp+' · ATK '+damage+' · 減傷 '+(stats.defense||0)+'% · 移速 '+Math.round(100*pace)+'% · 積極度 '+drive+' · '+({direct:'直追',flank:'側翼包抄',weave:'蛇行'}[path]||path)+' · 技能 '+names.join('、');
-  if(Number.isInteger(stats.drawingScore)){const rating=document.createElement('p');rating.style.margin='5px 0';rating.textContent=t('AI artistic rating: ','AI 藝術性評分：')+stats.drawingScore+'/100 · '+drawingComment(stats.drawingComment,uiLanguage()!=='zh-Hant');details.append(rating);}
- },reject:err=>{if(node.isConnected&&node.guardId===guard.id)details.textContent=err.message;}});
+  if(!node.isConnected||node.guardRequest!==request)return;
+  const current=node.guardCurrent;node.guardStats=stats;
+  if(Number.isFinite(stats.level)&&(!Number.isFinite(current.xp)||!Number.isFinite(current.level)||stats.level>current.level))renderDrawnMonsterProgress(node.guardProgress,stats);
+  else renderDrawnMonsterProgress(node.guardProgress,current);
+  updateGuardDetailText(ui,node,current,stats);
+ },reject:err=>{
+  if(node.isConnected&&node.guardRequest===request){node.guardError=true;node.guardDetailLine.textContent=err.message;}
+ }});
 }
 export function renderArtistListingDetail(ui,profile){
  const detail=ui.content.querySelector('#bag-detail');if(!detail)return;

@@ -6,6 +6,7 @@ const VIEW_SPAN=132; // Follow the local player: the former 500m overview made e
 const BOSS_WIDTH=21,BOSS_HEIGHT=27;
 // Keep the whole head inside the circular CSS clip, preserving true bearings.
 const BOSS_EDGE_RADIUS=VIEW_SPAN*.49-Math.hypot(BOSS_WIDTH/2,BOSS_HEIGHT/2);
+const GUARDIAN_COLOR='#0089ff',GUARDIAN_BORDER='#12395e';
 const PLAYER_COLORS=['#1785dc','#ffb332','#30a66d','#ec5799','#8056e9','#14a6aa','#bf4b38'];
 const svgElement=tag=>document.createElementNS(SVG_NS,tag);
 
@@ -28,6 +29,15 @@ function triangle(color,stroke){
  element.setAttribute('stroke-width','2');
  element.setAttribute('stroke-linejoin','round');
  return element;
+}
+
+function guardianDot(){
+ // Blue diamond: distinguish an owned guard from a blue, white-rimmed
+ // player circle even at the 80px mobile minimap minimum.
+ const node=svgElement('path');node.setAttribute('d','M 0 -6 L 6 0 L 0 6 L -6 0 Z');
+ node.setAttribute('fill',GUARDIAN_COLOR);node.setAttribute('stroke',GUARDIAN_BORDER);
+ node.setAttribute('stroke-width','1.6');node.setAttribute('stroke-linejoin','round');
+ node.setAttribute('aria-label','Your summoned guardian');return node;
 }
 
 function bossHead(){
@@ -60,6 +70,7 @@ export class Minimap{
   this.layer=document.getElementById('map-dynamic');
   this.nodes=new Map();
   this.playerColors=new Map();
+  this.equippedGuardIds=new Set();
   this.nextColor=0;
   this.next=0;
   const base=document.getElementById('map-static');
@@ -89,6 +100,15 @@ export class Minimap{
    points.push({id:'player:'+id,x:p.x,z:p.z,type:'player',team:!!teamKeys?.has(id),color:teamKeys?.has(id)&&teamColor?teamColor:this.playerColors.get(id)});
   }
   if(ambient)for(const [id,record] of ambient){const p=mapPosition(record.position);if(!p||record.player.profile.deadUntil>Date.now())continue;if(!this.playerColors.has(id))this.playerColors.set(id,PLAYER_COLORS[this.nextColor++%PLAYER_COLORS.length]);points.push({id:'player:'+id,x:p.x,z:p.z,type:'player',team:false,color:this.playerColors.get(id)});}
+  // Other players' public monster records intentionally do not disclose
+  // their owner. Match IDs against the current viewer's authoritative
+  // equipped-guard list; the reused Set changes only with profile snapshots.
+  const ownedGuards=selfKey&&world?.profile?.key===selfKey?world.profile.guards:null;
+  if(this.guardSource!==ownedGuards||this.guardOwner!==selfKey){
+   this.guardSource=ownedGuards;this.guardOwner=selfKey;this.equippedGuardIds.clear();
+   if(Array.isArray(ownedGuards))for(const guard of ownedGuards)
+    if(guard?.equipped===true&&typeof guard.id==='string')this.equippedGuardIds.add(guard.id);
+  }
   const boss=monster?.active?mapPosition(monster.position):null;
   if(boss){
    const point={id:'boss',x:boss.x,z:boss.z,type:monster.boss===true?'boss':'monster'};
@@ -97,7 +117,9 @@ export class Minimap{
   for(let index=0;index<(monsters?.length||0);index++){
    const mob=monsters[index],p=mob?.active?mapPosition(mob.position):null;
    if(p){
-    const point={id:'monster:'+(mob.id??index),x:p.x,z:p.z,type:mob.boss===true?'boss':'monster'};
+    const owned=mob.boss!==true&&mob.wild!==true&&this.equippedGuardIds.has(mob.id);
+    if(owned&&Number.isFinite(mob.hp)&&mob.hp<=0)continue;
+    const point={id:'monster:'+(mob.id??index),x:p.x,z:p.z,type:mob.boss===true?'boss':owned?'guardian':'monster'};
     if(point.type==='boss')constrainBossPoint(point,origin);points.push(point);
    }
   }
@@ -118,9 +140,11 @@ export class Minimap{
    let node=this.nodes.get(p.id);
    // In-place reuse across position updates; only spawn/despawn or an
    // authoritative type transition creates/removes the SVG.
-   if(node&&((p.type==='boss')!==(node.tagName==='svg'))){node.remove();node=null;}
+   if(node&&((p.type==='boss')!==(node.tagName==='svg')||
+     p.type==='guardian'&&node.tagName!=='path'||p.type==='monster'&&node.tagName==='path')){node.remove();node=null;}
    if(!node){
     if(p.type==='boss')node=bossHead();
+    else if(p.type==='guardian')node=guardianDot();
     else if(p.type==='self')node=triangle('#fffdf2','#21343f');
     else if(p.type==='collector')node=triangle('#ac39e8','#fff');
     else if(p.type==='artwork')node=star();
@@ -141,7 +165,7 @@ export class Minimap{
     attr(node,'x',p.x-BOSS_WIDTH/2);attr(node,'y',p.z-BOSS_HEIGHT/2);
     attr(node,'data-map-offscreen',p.offscreen===true);
     attr(node,'aria-label',p.offscreen?'BOSS outside minimap; marker indicates its direction':'BOSS');
-   }else if(p.type==='artwork')attr(node,'transform','translate('+p.x+' '+p.z+')');
+   }else if(p.type==='artwork'||p.type==='guardian')attr(node,'transform','translate('+p.x+' '+p.z+')');
    else if(p.type==='self'||p.type==='collector')
     attr(node,'transform','translate('+p.x+' '+p.z+') rotate('+
      (p.type==='self'?-p.rotation*180/Math.PI:0)+')');
@@ -157,6 +181,7 @@ export class Minimap{
   // Only restack when new marker nodes are inserted; keep the red head
   // readable over overlapping normal dots while retaining the avatar on top.
   if(this.stackChanged){
+   for(const node of this.nodes.values())if(node.getAttribute('data-map-kind')==='guardian')this.layer.append(node);
    for(const node of this.nodes.values())if(node.getAttribute('data-map-kind')==='boss')this.layer.append(node);
    this.stackChanged=false;
   }

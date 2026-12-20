@@ -62,23 +62,38 @@ function guardSlot(guards){
  const active=guards?.filter(g=>g.equipped);
  return `<div class="equip-position equipped-guards"><b>Monster</b><div>${active?.length?active.map(g=>`<div>${guardCell(g)}<span>${esc(g.name)}</span></div>`).join(''):`<button type="button" class="bag-cell" data-open-monsters aria-label="Choose monster">＋</button>`}</div></div>`;
 }
-function inspectGuard(ui,item,tab){
- const detail=ui.content.querySelector('#bag-detail');
+function inspectGuard(ui,item,tab,retry=false){
+ const detail=ui.content.querySelector('#bag-detail');if(!detail)return;
  const status=(item.price?'上架中 · '+item.price+' COINS · ':'')+(item.equipped?'雙擊收回':item.readyAt>Date.now()?'冷卻至 '+new Date(item.readyAt).toLocaleTimeString():'雙擊召喚');
- detail.innerHTML=`<strong>${esc(item.name)}</strong> · Lv ${item.level} · ${esc(status)}<div data-guard-stats></div><button type="button" data-guard-list>${item.price?'管理上架':'上架販售'}</button>`;
- showGuardStats(ui,detail.querySelector('[data-guard-stats]'),item);
- detail.querySelector('[data-guard-list]').onclick=()=>{
-  ui.artistListReturnCategory=tab;ui.artistListSelected=item.id;ui.bagCategory='artist-list';
-  renderOriginalBag(ui,ui.world.profile);
- };
- if(item.unnamed&&!item.price){
-  const button=document.createElement('button');button.type='button';button.textContent='補取名字';
-  button.onclick=()=>{
+ if(detail.dataset.guardInspection!==item.id||!detail.querySelector('[data-guard-stats]')){
+  detail.dataset.guardInspection=item.id;
+  detail.innerHTML='<strong data-guard-name></strong> · <span data-guard-status></span><div data-guard-stats></div><button type="button" data-guard-list></button><button type="button" data-guard-name-fix hidden>補取名字</button>';
+  detail.querySelector('[data-guard-list]').onclick=()=>{
+   delete detail.dataset.guardInspection;ui.artistListReturnCategory=ui.bagCategory||tab;ui.artistListSelected=item.id;ui.bagCategory='artist-list';
+   renderOriginalBag(ui,ui.world.profile);
+  };
+  detail.querySelector('[data-guard-name-fix]').onclick=()=>{
    const name=window.prompt('怪物名稱（1–32 字）')?.trim();
    if(name)ui.emit('server-action',{action:'guard-name',guardId:item.id,name});
   };
-  detail.append(button);
  }
+ const name=detail.querySelector('[data-guard-name]'),summary=detail.querySelector('[data-guard-status]');
+ if(name.textContent!==item.name)name.textContent=item.name;
+ const label='Lv '+item.level+' · '+status;if(summary.textContent!==label)summary.textContent=label;
+ showGuardStats(ui,detail.querySelector('[data-guard-stats]'),item,{retry});
+ const list=detail.querySelector('[data-guard-list]'),listLabel=item.price?'管理上架':'上架販售';
+ if(list.textContent!==listLabel)list.textContent=listLabel;
+ const fix=detail.querySelector('[data-guard-name-fix]'),hideFix=!(item.unnamed&&!item.price);if(fix.hidden!==hideFix)fix.hidden=hideFix;
+}
+export function refreshBagGuardInspection(ui,profile){
+ const detail=ui.content.querySelector('#bag-detail'),id=detail?.dataset.guardInspection;
+ if(!id)return;
+ const tab=ui.bagCategory||'all';
+ const item=profile?.guards?.find(g=>g.id===id);
+ if(!item||tab==='artist-list'){
+  delete detail.dataset.guardInspection;detail.textContent='Tap to inspect · Double tap to equip / remove';return;
+ }
+ inspectGuard(ui,item,tab);
 }
 export function renderOriginalBag(ui,profile){
  const scroll={content:ui.content.scrollTop,items:ui.content.querySelector('#bag-items')?.scrollTop||0,tabs:ui.content.querySelector('#bag-tabs')?.scrollLeft||0};
@@ -176,7 +191,7 @@ export function renderOriginalBag(ui,profile){
  }else if(keepGrid){
   const fresh=document.createElement('template');fresh.innerHTML=body;
   reconcileBagGrid(keepGrid,fresh.content);
-  if(!listing)ui.content.querySelector('#bag-detail').textContent='Tap to inspect · Double tap to equip / remove';
+  if(!listing&&!ui.content.querySelector('#bag-detail').dataset.guardInspection)ui.content.querySelector('#bag-detail').textContent='Tap to inspect · Double tap to equip / remove';
   ui.content.querySelector('#bag-sort').value=ui.bagSort||'recent';
  }else{
   ui.content.innerHTML=`<div class="original-bag">${bagStatus}<nav id="bag-tabs">${bagTabRows(tab).map(row=>`<div class="bag-tab-row">${row.map(([id,label])=>`<button type="button" ${id==='fusion'?'id="fusion-toggle"':id==='artist-list'?'id="artist-list-button" class="artist-market-glow"':''} data-category="${id}" aria-pressed="${id==='fusion'?!!ui.bagFusionMode:id===tab}">${id==='fusion'?'FUSION: '+(ui.bagFusionMode?'ON':'OFF'):label}</button>`).join('')}</div>`).join('')}</nav><div class="bag-toolbar" ${listing||tab==='monsters'?'hidden':''}><label class="bag-sort-control">SORT <select id="bag-sort"><option value="recent" ${!ui.bagSort||ui.bagSort==='recent'?'selected':''}>Newest first</option><option value="quality" ${ui.bagSort==='quality'?'selected':''}>Quality ↓</option><option value="manual" ${ui.bagSort==='manual'?'selected':''}>Manual order</option></select></label><button type="button" id="bag-sale-toggle" aria-expanded="${!!ui.bagSaleOpen}" aria-controls="bag-sale-tools">SELL</button></div>${bulkMarkup}<div id="bag-items" class="${tab==='equipment'?'equipment-view':''}">${body}</div><div id="bag-detail">Tap to inspect · Double tap to equip / remove</div><p id="bag-feedback">${!listing&&ui.bagFusionMode?'Drag same-category gear to fuse.':''}</p></div>`;
@@ -218,18 +233,18 @@ export function renderOriginalBag(ui,profile){
    const item=ui.world.profile.guards?.find(g=>g.id===guardId);
    if(!item)return;
    if(!(ui.guardTap?.id===guardId&&ui.guardTap.on===on&&now-ui.guardTap.time<500)){
-    ui.guardTap={id:guardId,time:now,on};inspectGuard(ui,item,tab);return;
+    ui.guardTap={id:guardId,time:now,on};inspectGuard(ui,item,tab,true);return;
    }
    ui.guardTap=null;
    ui.emit('server-action',{action:on?'guard-stow':'guard-equip',guardId});return;
   }
-  const canvas=e.target.closest('[data-wing-canvas]');if(canvas){const now=performance.now();if(ui.canvasTap&&now-ui.canvasTap<500){ui.canvasTap=0;ui.openPanel('wing-personal-painter');}else{ui.canvasTap=now;ui.content.querySelector('#bag-detail').textContent='WING CANVAS · Double tap to design your own wings';}return;}
+  const canvas=e.target.closest('[data-wing-canvas]');if(canvas){delete ui.content.querySelector('#bag-detail').dataset.guardInspection;const now=performance.now();if(ui.canvasTap&&now-ui.canvasTap<500){ui.canvasTap=0;ui.openPanel('wing-personal-painter');}else{ui.canvasTap=now;ui.content.querySelector('#bag-detail').textContent='WING CANVAS · Double tap to design your own wings';}return;}
   const target=e.target.closest('[data-quick-slot-target]');
   if(target){
    ui.selectedQuickSlot=Number(target.dataset.quickSlotTarget);
    renderOriginalBag(ui,ui.world.profile);return;
   }
-  const b=e.target.closest('[data-bag-item]');if(!b)return;const i=tieredItem(b.dataset.bagItem,Number(b.dataset.inventoryIndex??-1));if(!i)return;
+  const b=e.target.closest('[data-bag-item]');if(!b)return;delete ui.content.querySelector('#bag-detail').dataset.guardInspection;const i=tieredItem(b.dataset.bagItem,Number(b.dataset.inventoryIndex??-1));if(!i)return;
   // Acknowledgement occurs on explicit BAG inspection only, not on purchase,
   // drag, hover, tab changes or automatic equipment rendering.
   if(unseenIds.has(i.id)){
@@ -267,6 +282,7 @@ export function renderOriginalBag(ui,profile){
  // Every full preview is produced during startup; for a newly designed GM
  // wing, hydrate all pending DOM thumbnails together after its first render.
  if(listing)renderArtistListingDetail(ui,profile);
+ else refreshBagGuardInspection(ui,profile);
  void hydrateItemPreviews(ui.content);
  if(tab==='equipment')ui.emit('equipment-portrait');
 }
