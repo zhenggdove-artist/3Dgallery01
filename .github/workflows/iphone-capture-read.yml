@@ -41,7 +41,8 @@ jobs:
           }
           console.log('CAPTURE_COUNT',result.batches.length);
           console.log('CAPTURE_TOTAL',result.total??result.batches.length,'NEXT_OFFSET',result.nextOffset??'none');
-          console.log('LATEST_UPDATED',Math.max(0,...result.batches.map(row=>Number(row.updated)||0)));\n          for(const row of result.batches)if(Number(row.updated)>=1797786000000)console.log('CAPTURE_BATCH '+JSON.stringify(row));
+          console.log('LATEST_UPDATED',Math.max(0,...result.batches.map(row=>Number(row.updated)||0)));
+          for(const row of result.batches)if(Number(row.updated)>=1797786000000)console.log('CAPTURE_BATCH '+JSON.stringify(row));
           JS
       - name: Verify deployed encrypted round trip with synthetic data
         if: github.ref != 'refs/heads/diagnostic-reader'
