@@ -155,7 +155,7 @@ async function decodeNativeArtworkSource(arena,blob,mime,lodURL=null,signal=null
  // A nominal PNG/WebP can contain animation. Only a structurally validated
  // static container may share its native decoded source across upload IDs.
  let immutable=false;if(owner&&staticNativeMime(mime))try{immutable=await isStaticArtworkImage(blob,mime);}catch{}
- return acquireNativeImageContent(immutable?owner:null,blob,mime,()=>decodeUniqueNativeArtworkSource(arena,blob,mime,immutable?lodURL:null,signal),releaseOriginalImageSource);
+ return acquireNativeImageContent(immutable?owner:null,blob,mime,()=>decodeUniqueNativeArtworkSource(arena,blob,mime,immutable&&useStablePaintPixels()?lodURL:null,signal),releaseOriginalImageSource);
 }
 async function decodeUniqueNativeArtworkSource(arena,blob,mime,lodURL=null,signal=null){
  const owner=arena.largeArtworkUploads;

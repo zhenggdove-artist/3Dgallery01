@@ -58,3 +58,7 @@ dw/dk **不得**寫入 repository、AGENTS.md、workflow、Actions log、URL que
 - 本機讀取頁新增 renderHealth，僅輸出已存的數值白名單、獨立版本時間與最多 8 筆摘要。可能來自較早遊戲，須與 sessions.started、版本和時間核對。沒有紀錄時為 null。
 - 診斷模式進場 15 秒後的 play-raf-gap 記錄 ≥250 ms 幀間隔，每兩秒至多一次。數值依序為間隔毫秒、GPU 待處理、contextLost、作品載入數、貼圖、幾何體、場景回收佇列、資源池候選、距上次維護毫秒、Chat 輸入中。背景切回亦可能造成間隔。
 - 加密心跳的同步探針共用一次本機及一次待送寫入，序號、上限、回執和加密格式不變。一般事件仍同步保存。
+
+## V433 (2026-12-20)
+- 本機 renderHealth 白名單新增 contextLosses、contextRestores、renderFaults、gpuFenceFailures。欄位缺少時代表沒有樣本，不能當作零。讀取時請核對版本及 sessionStartedAt。忙碌時完整樣本仍可能來自較早工作階段。
+- mobile-gpu-stall 和 desktop-gpu-stall 的兩個數字代表待完成幀數、最早等待時間（毫秒）。暫時塞車保留原本的繪圖環境，由瀏覽器送出的 main-context-lost 與 main-context-restored 另行記錄。紀錄中斷本身無法證實記憶體耗盡。

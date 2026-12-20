@@ -138,9 +138,9 @@ function readPixels(s,width,height,generation){
 export async function createArtworkVideo(root,video,read=readPixels){
  const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,gpuDormant:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read};
  // Keep the original URL lease until the artwork is disposed. Detaching a
- // paused source lets mobile Safari reclaim decoder surfaces independently
+ // paused source lets the browser reclaim decoder surfaces independently
  // of the last full-resolution RGBA frame used by the gallery.
- if(video.src&&(useStablePaintPixels()||globalThis.matchMedia?.('(pointer:coarse)').matches))state.mobileSource=video.src;
+ if(video.src)state.mobileSource=video.src;
  owners++;registerRenderOwner(state,'video');artworkVideoOwners.set(root,state);
  try{
   const pixels=await read(state,state.width,state.height);
@@ -199,7 +199,7 @@ export function parkArtworkVideo(s){
  return true;
 }
 function attachSource(s){
- const v=s.video;s.parked=false;s.dirty=true;s.decoded=true;
+ const v=s.video;if(s.parked)s.reattached=false;s.parked=false;s.dirty=true;s.decoded=true;
  v.onloadedmetadata=()=>{
   v.onloadedmetadata=null;
   if(!s.disposed&&!s.parked&&s.resumeAt>0&&s.resumeAt<v.duration){
@@ -237,7 +237,7 @@ export function setArtworkVideoPlaying(s,wanted,now){
  if(s.playPending||!v.paused)return;
  let result;try{result=v.play();}catch(error){s.retryAt=now+(retryMuted(s,error)?0:1000);return;}
  const pending=Promise.resolve(result);s.playPending=pending;
- pending.then(()=>{if(s.disposed||!s.wanted)v.pause();},error=>{
+ pending.then(()=>{if(s.disposed||!s.wanted)v.pause();else if(s.playPending===pending)s.reattached=false;},error=>{
   if(s.playPending!==pending||s.disposed||!s.wanted)return;
   if(retryMuted(s,error))return;
   s.retryAt=performance.now()+1000;

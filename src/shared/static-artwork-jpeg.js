@@ -2,7 +2,15 @@
 // Native HTMLImageElement decoding remains the rendering authority.
 const SOF=[0xc0,0xc1,0xc2];
 async function markerDirectory(blob,start,end,allowMPF){
- const read=async(p,n)=>new Uint8Array(await blob.slice(p,p+n).arrayBuffer());
+ // JPEG markers cluster before the scan. Avoid a native Blob read per
+ // marker while retaining the same segment and MPF boundaries.
+ let base=start,bytes=new Uint8Array(await blob.slice(start,Math.min(end,start+16384)).arrayBuffer());
+ const read=async(p,n)=>{
+  if(p<base||p+n>base+bytes.length){
+   base=p;bytes=new Uint8Array(await blob.slice(p,Math.min(end,p+Math.max(16384,n))).arrayBuffer());
+  }
+  return bytes.subarray(p-base,p-base+n);
+ };
  const head=await read(start,2);if(head[0]!==255||head[1]!==216)return null;
  let frame=false,mpf=null,p=start+2;
  for(let segments=0;segments<512&&p+4<=end;segments++){

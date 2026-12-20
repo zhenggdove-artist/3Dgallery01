@@ -20,12 +20,12 @@ test('30/60 use the same RAF phase on common refresh rates without catch-up burs
  assert.equal(loadFrameLimit({getItem(){throw Error('private mode');}}),60);
 });
 
-async function fixture(){
- const root={},video={src:'blob:original',paused:true,currentTime:4.25,duration:60,readyState:2,
+async function fixture(src='blob:original'){
+ const root={},video={src,paused:true,currentTime:4.25,duration:60,readyState:2,
   videoWidth:4,videoHeight:2,pause(){this.paused=true;},play(){this.paused=false;return Promise.resolve();},
   load(){this.currentTime=0;this.readyState=0;this.loads=(this.loads||0)+1;},removeAttribute(k){delete this[k];}};
  const texture=await createArtworkVideo(root,video,async()=>new Uint8Array(32).fill(19));
- const s=artworkVideoOwners.get(root);s.mobileSource=video.src;
+ const s=artworkVideoOwners.get(root);assert.equal(s.mobileSource,video.src);
  return {root,s,video,texture};
 }
 
@@ -73,4 +73,19 @@ test('silent frame callback after a seek cannot freeze a playing mobile texture'
  await new Promise(r=>setTimeout(r,20));
  updateArtworkVideoFrame(s,true);assert.equal(s.copies,2);
  releaseArtworkVideo(root);
+});
+
+test('uncached desktop streams detach and resume repeatedly without replacing the poster',async()=>{
+ const url='https://example.invalid/api/art-media/test';
+ const {root,s,video,texture}=await fixture(url),pixels=texture.image.data;
+ try{
+  for(let i=1;i<=3;i++){
+   video.currentTime=i;
+   setArtworkVideoPlaying(s,false,i*3000);setArtworkVideoPlaying(s,false,i*3000+1801);
+   assert.equal(video.src,undefined);assert.equal(texture.image.data,pixels);
+   setArtworkVideoPlaying(s,true,i*3000+2000);video.readyState=2;video.onloadedmetadata();
+   await Promise.resolve();
+   assert.equal(video.src,url);assert.equal(video.currentTime,i);assert.equal(video.paused,false);
+  }
+ }finally{releaseArtworkVideo(root);}
 });
