@@ -79,7 +79,7 @@ function showDrawingReview(result){
  dialog.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  dialog.addEventListener('keydown',e=>e.stopPropagation());dialog.showModal();
 }
-export function openPaperEditor({network,sendAction,ui,redeem=false}){
+export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false}){
  if(document.getElementById('paper-editor'))return;
  const dlg=document.createElement('dialog');dlg.id='paper-editor';dlg.className='wanted-window';
  dlg.innerHTML=`<style>
@@ -97,32 +97,51 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  #paper-editor header,#paper-editor footer,#paper-editor nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
  #paper-editor button,#paper-editor select{color:#111;background:#eee;padding:5px;border:2px outset #ddd;font:inherit}
  #paper-editor [aria-pressed=true],#paper-editor [data-save]{background:#122a84;color:white}
- #paper-editor [data-sheet]{display:block;width:min(100%,44dvh);margin:auto;aspect-ratio:1;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
+ #paper-editor [data-viewport]{width:min(100%,44dvh);margin:auto;aspect-ratio:1;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:#dedede}
+ #paper-editor [data-sheet]{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transform-origin:center;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
- <div data-scroll><header><b>${redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
+ <div data-scroll><header><b>${boss?'BOSS 卷軸':redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
  <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>${uiLanguage()==='zh-Hant'?'AI 將評分怪物的藝術性':'AI will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
  <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button></nav>
  <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><label data-outline><input type=checkbox data-no-line>無輪廓線</label></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
- <canvas data-sheet width=256 height=256></canvas><p data-help></p>
+ <div data-viewport><canvas data-sheet width=256 height=256></canvas></div><small data-zoom-status style="display:block;text-align:center">雙指縮放 · 100%</small><p data-help></p>
  <fieldset><legend>Art Master 行為</legend>
- ${redeem?'<label><input type="checkbox" data-wild>製造野生怪物（在地圖巡邏並重生，不進背包）</label>':''}
+ ${redeem&&!boss?'<label><input type="checkbox" data-wild>製造野生怪物（在地圖巡邏並重生，不進背包）</label>':''}
  <label>路線 <select data-path><option value="direct">直追</option><option value="flank">側翼包抄</option><option value="weave">蛇行</option></select></label>
  <small>${uiLanguage()==='zh-Hant'?'AI 藝術性評分將決定初始等級、移速與積極度。':'The AI artistic rating determines starting level, movement speed and aggression.'}</small>
  </fieldset>
- <p data-skills>野生怪物 · 隨機 5 種武器技能 · 不會升級</p>
- <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer></div>`;
+ <p data-skills>${boss?'BOSS · 1.5 倍尺寸 · 同時施放 3 種技能 · 不會升級':'野生怪物 · 隨機 5 種武器技能 · 不會升級'}</p>
+ <footer><button data-save>${boss?'登記並生成 BOSS · 消耗 1 卷':'在目前位置生成'+(redeem?' · 消耗 1 卷':'')}</button><strong data-status role=status></strong></footer></div>`;
  document.body.append(dlg);
- const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),view=canvas.getContext('2d',{willReadFrequently:true}),layers=[layer(),layer()],flat=layer();
+ const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),viewport=$('[data-viewport]'),view=canvas.getContext('2d',{willReadFrequently:true}),layers=[layer(),layer()],flat=layer();
  let mask=layer(),base=layer();
  const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
  const history=[],redo=[];
  let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,cached=null,busy=false,sx=1,sy=1;
- const slot=redeem?'scroll':'gm',owner=ui.self?.key??ui.world?.profile?.key;
+ const slot=boss?'boss':redeem?'scroll':'gm',owner=ui.self?.key??ui.world?.profile?.key;
  const draft=drafts.get(slot);
  const trace=draft&&owner===draft.owner&&draft.trace?draft.trace:createDrawingTrace();
  let submitted=false,dirty=false;
+ let zoom=1,panX=0,panY=0,pinch=null,gestureConsumed=false,firstTouch=null;
+ const touches=new Map();
+ function updateZoom(){
+  canvas.style.transform=`translate(${panX}px,${panY}px) scale(${zoom})`;
+  $('[data-zoom-status]').textContent=(uiLanguage()==='zh-Hant'?'雙指縮放 · ':'Pinch to zoom · ')+Math.round(zoom*100)+'%';
+ }
+ function touchPair(){
+  const [a,b]=touches.values();return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)};
+ }
+ function zoomGesture(){
+  const next=touchPair(),ratio=Math.min(5,Math.max(.65,pinch.zoom*next.d/Math.max(1,pinch.d)))/pinch.zoom;
+  zoom=pinch.zoom*ratio;
+  const r=pinch.rect,cx=r.left+r.width/2,cy=r.top+r.height/2;
+  const cap=(v,n)=>Math.max(-n,Math.min(n,v));
+  panX=cap(next.x-cx-(pinch.x-cx-pinch.panX)*ratio,Math.max(0,(zoom-1)*r.width/2));
+  panY=cap(next.y-cy-(pinch.y-cy-pinch.panY)*ratio,Math.max(0,(zoom-1)*r.height/2));
+  updateZoom();
+ }
  if(draft&&owner===draft.owner){
   [mask,base,...layers].forEach((ctx,i)=>ctx.putImageData(draft.images[i],0,0));
   Object.assign(pens,draft.pens);
@@ -177,7 +196,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   };
   while(pending.length){
    const job=pending[0];
-   if(!job.saved){save({tab:job.tab,stroke:true});job.saved=true;}
+   if(job.cancelled){discardSnapshot(job);pending.shift();full=true;continue;}
+   if(!job.saved){save({tab:job.tab,stroke:true},job.touch&&!job.ended?job:null);job.saved=true;}
    // Render prior completed strokes before showing an active no-outline preview.
    if(job.noLine&&!job.ended)present();
    if(job.segments.length){
@@ -194,7 +214,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     }
     full=true;
    }
-   pending.shift();
+   commitSnapshot(job);pending.shift();
   }
   present();buttons();
   const elapsed=performance.now()-start;
@@ -268,19 +288,35 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  const paintLayer=()=>tab===3?base:layers[tab];
  function buttons(){
   const undo=$('[data-undo]'),again=$('[data-redo]');
-  const canUndo=!!(history.length||pending.length),canRedo=!!redo.length&&(!pending.length||pending.at(-1).saved);
+  const canUndo=!!(history.length||pending.length||drag?.undoSnapshot),canRedo=!!redo.length&&(!pending.length||pending.at(-1).saved);
   if(undo.disabled===canUndo)undo.disabled=!canUndo;if(again.disabled===canRedo)again.disabled=!canRedo;
  }
- function save(h){
-  dirty=true;clear(redo);
-  const old=history.length===12?history.shift():null;
+ function pushHistory(h){clear(redo);if(history.length===12)release(history.shift());history.push(h);dirty=true;}
+ function save(h,tentative=null){
+  if(!tentative){dirty=true;clear(redo);}
+  const old=!tentative&&history.length===12?history.shift():null;
   if(h.stroke){
    h.data=snapshot(paintLayer(),old?.data?.canvas?old.data:null);
    if(tab===0)h.mask=snapshot(mask,old?.mask);
    if(old?.mask&&!h.mask)release({mask:old.mask});
   }else release(old);
-  history.push(h);
+  if(tentative)tentative.undoSnapshot=h;else history.push(h);
   buttons();
+ }
+ function commitSnapshot(job){
+  if(job.undoSnapshot){pushHistory(job.undoSnapshot);job.undoSnapshot=null;}
+ }
+ function discardSnapshot(job){
+  const h=job.undoSnapshot;if(!h)return;
+  if(h.tab===4){sx=h.sx;sy=h.sy;}
+  else if(h.tab===2){bones=h.data;}
+  else{
+   const old=h.tab===3?base:layers[h.tab];
+   if(h.tab===3)base=h.data;else layers[h.tab]=h.data;
+   old.canvas.width=old.canvas.height=0;
+   if(h.mask){mask.canvas.width=mask.canvas.height=0;mask=h.mask;}
+  }
+  job.undoSnapshot=null;cached=null;
  }
  // Swap the affected layer only. Both stacks share the same twelve slots.
  function swap(from,to){
@@ -301,7 +337,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  const picker=$('[data-color]');
  picker.onclick=e=>{picking=false;const age=performance.now()-e.timeStamp;if(age>=80&&age<10000)window.templeIphoneDiag?.rare('paper-color-delay',Math.round(age));};
  picker.oninput=picker.onchange=e=>{
-  if(!pens[tab]||busy||drag)return;
+  if(!pens[tab]||busy||drag||gestureConsumed)return;
   if(window.templeIphoneDiag&&Number.isFinite(e.timeStamp)){const age=performance.now()-e.timeStamp;if(age>=80&&age<10000)window.templeIphoneDiag.rare('paper-color-delay',Math.round(age));}
   const color=e.target.value;
   if(color!==pens[tab][0]){
@@ -351,7 +387,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   }else if(tab===2){cached=null;bones[drag.i][drag.j]=x;bones[drag.i][drag.j+1]=y;}
   render();
  }
- canvas.onpointerdown=e=>{
+ function startPointer(e){
   if(drag||busy)return;
   e.preventDefault();
   if(sampling||!pens[tab])flushQueuedPaint();
@@ -365,52 +401,121 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    picker.onchange({type:'change',target:picker});
    sampling=false;tools();return;
   }
+  const touch=e.pointerType==='touch';
   if(tab===4){
    for(const [a,b] of handles){
     const d=Math.hypot(x-128-a*sx*56,y-128-b*sy*56);
     if(d<best){best=d;i=a;j=b;}
    }
    if(best===20)return;
-   save({tab,sx,sy});
+   drag={id:e.pointerId,x,y,i,j,sx,sy,rect,touch};
+   save({tab,sx,sy},touch?drag:null);
   }else if(tab===2){
    bones.slice(0,quad?8:7).forEach((b,k)=>{for(const t of [0,2]){
     const d=Math.hypot(x-b[t],y-b[t+1]);if(d<best){best=d;i=k;j=t;}
    }});
    if(best===20)return;
-   save({tab,data:structuredClone(bones)});
+   drag={id:e.pointerId,x,y,i,j,sx,sy,rect,touch};
+   save({tab,data:structuredClone(bones)},touch?drag:null);
   }
-  drag={id:e.pointerId,x,y,i,j,sx,sy,rect};
+  drag??={id:e.pointerId,x,y,i,j,sx,sy,rect,touch};
   if(pens[tab]){
    Object.assign(drag,{tab,erase,color:pens[tab][0],width:pens[tab][1],segments:[],region:null});
+   if(touch)drag.traceBefore=trace.checkpoint();
    trace.begin(x,y,e.timeStamp,drag.color,drag.width,erase);
    if(tab===0&&!erase){drag.noLine=$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
-   pending.push(drag);dirty=true;buttons();
+   pending.push(drag);if(!touch)dirty=true;buttons();
   }
-  try{canvas.setPointerCapture(e.pointerId);}catch{}stroke(e);
+  if(!touch)try{canvas.setPointerCapture(e.pointerId);}catch{}stroke(e);
  };
  // Layout is stable during a captured stroke. Refresh its bounds only when
  // the dialog really scrolls or the viewport changes, not per input sample.
- const layoutChanged=()=>{if(drag)drag.rect=canvas.getBoundingClientRect();};
+ const layoutChanged=()=>{if(drag)drag.rect=canvas.getBoundingClientRect();if(pinch)pinch.rect=viewport.getBoundingClientRect();};
  const layoutEvents=new AbortController();
  $('[data-scroll]').addEventListener('scroll',layoutChanged,{passive:true,signal:layoutEvents.signal});
  window.addEventListener('resize',layoutChanged,{passive:true,signal:layoutEvents.signal});
  window.visualViewport?.addEventListener('resize',layoutChanged,{passive:true,signal:layoutEvents.signal});
- canvas.onpointermove=stroke;
+ function cancelForPinch(){
+  if(!drag)return;
+  if(drag.touch){
+   const job=drag;drag=null;
+   if(pens[tab]){
+    trace.restore(job.traceBefore);job.cancelled=job.ended=true;queueFullPaint();
+   }else{discardSnapshot(job);render();buttons();}
+   return;
+  }
+ }
  const finishPointer=e=>{
   if(drag?.id!==e.pointerId)return;
   if(e.type==='pointerup')stroke(e);
   if(pens[tab]){
    drag.ended=true;drag.complete=e.type==='pointerup';
    trace.finish();schedulePaint();
-  }
+  }else commitSnapshot(drag);
   drag=null;
  };
- canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=finishPointer;
- // If Safari briefly refuses capture, a release elsewhere still ends that
- // stroke; it must never hold the next touch hostage.
- for(const type of ['pointerup','pointercancel'])document.addEventListener(type,finishPointer,{capture:true,signal:layoutEvents.signal});
+ const nativeTouch='ontouchstart' in window||navigator.maxTouchPoints>0;
+ const nativePointer=e=>nativeTouch&&e.isTrusted&&e.pointerType==='touch';
+ const pointerDown=e=>{
+  if(busy||e.button>0)return;
+  if(e.pointerType!=='touch'){if(e.target===canvas)startPointer(e);return;}
+  if(!viewport.contains(e.target))return;
+  e.preventDefault();touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  // Pointer captures belong to the stationary viewport, not the moving sheet.
+  try{viewport.setPointerCapture(e.pointerId);}catch{}
+  if(touches.size>=2){
+   if(!gestureConsumed&&!drag?.touch&&drag)return; // Do not interrupt a stylus.
+   if(!gestureConsumed){firstTouch=null;cancelForPinch();pinch={...touchPair(),zoom,panX,panY,rect:viewport.getBoundingClientRect()};gestureConsumed=true;}
+   return;
+  }
+  if(!gestureConsumed&&!drag&&e.target===canvas)firstTouch=e;
+ };
+ const pointerMove=e=>{
+  if(touches.has(e.pointerId)){
+   touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+   if(gestureConsumed){if(pinch&&touches.size>=2)zoomGesture();return;}
+   if(firstTouch?.pointerId===e.pointerId&&!sampling){
+    const start=firstTouch;firstTouch=null;startPointer(start);
+   }
+  }
+  stroke(e);
+ };
+ const pointerStop=e=>{
+  if(touches.has(e.pointerId)){
+   touches.delete(e.pointerId);
+   if(gestureConsumed){pinch=null;if(!touches.size)gestureConsumed=false;return;}
+   if(firstTouch?.pointerId===e.pointerId){
+    const start=firstTouch;firstTouch=null;
+    if(e.type==='pointerup')startPointer(sampling?e:start);
+   }
+  }
+  finishPointer(e);
+ };
+ viewport.addEventListener('pointerdown',e=>{if(!nativePointer(e))pointerDown(e);});
+ viewport.addEventListener('pointermove',e=>{if(!nativePointer(e))pointerMove(e);});
+ // Document capture handles releases outside the viewport. Native iOS touch
+ // cancellations are independent of pointer capture and must use TouchList.
+ for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>{if(!nativePointer(e))pointerStop(e);},{capture:true,signal:layoutEvents.signal});
+ viewport.addEventListener('lostpointercapture',e=>{if(!nativePointer(e)&&!touches.has(e.pointerId))finishPointer(e);});
+ if(nativeTouch){
+  const nativeId=t=>'touch:'+t.identifier;
+  const sample=(t,type,e)=>({pointerId:nativeId(t),pointerType:'touch',button:0,clientX:t.clientX,clientY:t.clientY,timeStamp:e.timeStamp,target:t.target,type,preventDefault:()=>{if(e.cancelable)e.preventDefault();}});
+  const nativeEvent=e=>{
+   for(const id of touches.keys())if(typeof id==='string'&&![...e.touches].some(t=>nativeId(t)===id)&&![...e.changedTouches].some(t=>nativeId(t)===id))pointerStop({pointerId:id,type:'pointercancel'});
+   for(const t of e.changedTouches){
+    const id=nativeId(t);
+    if(e.type==='touchstart'){if(viewport.contains(t.target))pointerDown(sample(t,'pointerdown',e));}
+    else if(touches.has(id)||drag?.id===id){
+     if(e.cancelable)e.preventDefault();
+     if(e.type==='touchmove')pointerMove(sample(t,'pointermove',e));
+     else pointerStop(sample(t,e.type==='touchend'?'pointerup':'pointercancel',e));
+    }
+   }
+  };
+  for(const type of ['touchstart','touchmove','touchend','touchcancel'])viewport.addEventListener(type,nativeEvent,{passive:false});
+ }
  dlg.onclick=e=>{
-  if(busy||drag)return;
+  if(busy||drag||gestureConsumed)return;
   const b=e.target.dataset;
   if(b.tab||'undo'in b||'redo'in b)flushQueuedPaint();
   if('pick'in b){flushQueuedPaint();sampling=!sampling;erase=false;tools(false);return;}
@@ -422,13 +527,14 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   sampling=picking=false;
   tools();
  };
- $('[data-type]').onchange=e=>{if(drag)return;flushQueuedPaint();quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);clear(history);clear(redo);buttons();cached=null;tools();};
+ $('[data-type]').onchange=e=>{if(drag||gestureConsumed)return;flushQueuedPaint();quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);clear(history);clear(redo);buttons();cached=null;tools();};
  dlg.oninput=()=>{dirty=true;};
  $('[data-close]').onclick=()=>dlg.close();
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
  dlg.onclose=()=>{
   if(drag&&pens[tab]){drag.ended=true;drag.complete=false;}
+  else if(drag)commitSnapshot(drag);
   trace.finish();drag=null;flushQueuedPaint();cancelPaintFrame();layoutEvents.abort();stopWantedFrame(dlg);clear(history);clear(redo);
   if(!submitted&&dirty){
    const controls={};
@@ -441,7 +547,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   for(const c of [view,flat,mask,base,...layers])c.canvas.width=c.canvas.height=0;
   dlg.remove();ui.paperEditorActive=false;ui.emit?.('paper-editor-focus',{open:false});};
  $('[data-save]').onclick=async()=>{
-  if(busy||drag)return;
+  if(busy||drag||gestureConsumed)return;
   flushQueuedPaint();
   const status=$('[data-status]'),name=$('[data-name]').value.trim();
   if(!name){status.textContent='請先為怪物取名';$('[data-name]').focus();return;}
@@ -457,7 +563,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     cached={media,pivots,bounds,evaluation};
    }
    const {media,pivots,bounds,evaluation}=cached;
-   const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:!redeem||$('[data-wild]').checked,quad,pivots,bounds,sx,sy,
+   const result=await sendAction(boss?'redeem-boss-scroll':redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:boss||!redeem||$('[data-wild]').checked,quad,pivots,bounds,sx,sy,
     path:$('[data-path]').value,evaluation},media},{throwOnError:true});
    if(!result)throw Error('請重新連線');
    submitted=true;dlg.close();ui.closePanel();
@@ -469,12 +575,12 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   }catch(error){status.textContent=error.message;}
   finally{busy=false;dlg.inert=false;}
  };
- if(redeem){
+ if(redeem&&!boss){
   const wild=$('[data-wild]');
   wild.checked=false;
   wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?'野生怪物 · 隨機 5 種武器技能 · 不會升級':'守護怪物 · 隨機 1 種武器技能';$('[data-save]').textContent=wild.checked?'登記並生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
   wild.onchange();
  }
- dlg.showModal();ui.paperEditorActive=true;ui.emit?.('paper-editor-focus',{open:true});tools();
+ dlg.showModal();updateZoom();ui.paperEditorActive=true;ui.emit?.('paper-editor-focus',{open:true});tools();
  mountWantedFrame(dlg,{...ui.world?.wantedSettings?.zalgo,color:'#142fb8'});
 }

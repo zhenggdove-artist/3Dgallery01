@@ -80,3 +80,18 @@ test('English Monster label is canonical and translates to Chinese only when req
  const label=bagTabRows().flat().find(([id])=>id==='monsters')[1];
  assert.equal(label,'Monster');assert.equal(translateUi(label,'en'),'Monster');assert.equal(translateUi(label,'zh-Hant'),'怪物');
 });
+
+test('pinch cancellation restores every drawing evidence counter and rolling-window state',()=>{
+ const a=createDrawingTrace(),b=createDrawingTrace();
+ for(const trace of [a,b]){
+  trace.begin(20,20,0,'#ff0000',5,false);trace.move(30,30,20);trace.move(40,40,40);trace.finish();
+ }
+ const before=a.checkpoint();
+ a.begin(34,30,60,'#ffee00',9,true);
+ for(let i=0;i<20;i++)a.move(i%2?30:70,30,70+i*5);
+ a.restore(before);
+ for(const trace of [a,b]){
+  trace.begin(40,40,200,'#00ff00',5,false);trace.move(50,40,210);trace.move(59,40,220);trace.finish();
+ }
+ assert.deepEqual(a.summary(),b.summary());
+});

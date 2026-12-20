@@ -196,12 +196,12 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap
     return;
    }
    if(!basic&&!b.started&&choice!=='black-cat'){
-    b.started=now;monster.nextAttackAt=now+(weapon.chargeMs||1500);
+    b.started=now;monster.nextAttackAt=now+(monster.boss?Math.max(...b.skills.map(id=>itemById(id)?.chargeMs||1500)):weapon.chargeMs||1500);
     showPaperAim(monster,target.a,now,monster.nextAttackAt);return;
    }
    showPaperAim(monster,target.a,now,now+350);
    cast?.(target.a,choice);b.started=0;b.cursor=(b.cursor+1)%b.skills.length;
-   monster.nextAttackAt=now+Math.max(1900+(50-drive)*8-12*Math.max(0,(monster.level||1)-1),weapon.cooldown||0);
+   monster.nextAttackAt=now+Math.max(1900+(50-drive)*8-12*Math.max(0,(monster.level||1)-1),monster.boss?Math.max(...b.skills.map(id=>itemById(id)?.cooldown||0)):weapon.cooldown||0);
    monster.attackCount=count+1;return;
   }
   if(target.d>SKILLS[choice].range)return;
