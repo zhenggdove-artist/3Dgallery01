@@ -5,12 +5,17 @@ import {createWorldPatch,applyWorldPatch} from '../src/shared/world-patch.js';
 import {encodeCombatWorld,forkCombatWorld} from '../cloudflare/combat-world-cache.js';
 import {combatRows,restoreCombatOverlay} from '../cloudflare/combat-persistence.js';
 import {SHOP_ITEMS} from '../src/shared/catalog.js';
+// Representative evidence fixes initial combat stats independently of the
+// weapon-drop RNG. Keep the older combat/XP fixtures at their original levels.
+const LOW_DRAWING={version:1,trace:{activeMs:2400,slowMs:720,fastMs:240,steps:18,strokes:1,length:90,lengthSq:8100},pixels:{coverage:.02,grid:1,balance:.2,hues:1,dominant:1,edges:0}};
+const MID_DRAWING={version:1,trace:{activeMs:3000,slowMs:900,fastMs:600,steps:250,strokes:8,short:3,long:3,length:1000,lengthSq:160000,changes:3,colorChanges:2,sizeChanges:2,pauses:3},pixels:{coverage:.25,grid:7,balance:.8,hues:2,dominant:.6,edges:.045}};
+const HIGH_DRAWING={version:1,trace:{activeMs:85000,slowMs:36000,fastMs:12000,pauses:12,strokes:32,short:13,long:9,length:4500,lengthSq:1100000,steps:1700,turns:40,fastTurns:3,peak:2,changes:14,colorChanges:6,sizeChanges:6,erasures:3,undos:3},pixels:{coverage:.42,grid:13,balance:.9,hues:6,dominant:.31,edges:.15}};
 function setup(skills){
  const now=19000000,w=createInitialWorld(now);
  const gm={key:'gm',name:'GM',role:'fighter',admin:true,position:[75,0,0],color:'#ffffff'};
  const player={...gm,admin:false,key:'visitor',position:[77,0,0]};
  for(const a of [gm,player])ensureProfile(w,a.key,a.name,a.color,now,a.admin);
- const body={action:'gm-enemy-spawn',media:{type:'image/webp',id:crypto.randomUUID()},paper:{name:"Ink",level:3,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),skills}};
+ const body={action:'gm-enemy-spawn',media:{type:'image/webp',id:crypto.randomUUID()},paper:{name:"Ink",level:3,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),skills,evaluation:MID_DRAWING}};
  // Force a particular ability only in the combat fixture, after the server roll.
  const act=a=>{
   const result=applyAction(w,a,body,{now,actors:[gm,player],rng:()=>.5});
@@ -85,14 +90,14 @@ test('only a GM grants scrolls, failures keep the scroll, successful spawn consu
  Object.assign(body.paper,{sx:.8,sy:1.6,pace:1.2,path:'weave',drive:72});
  assert.ok(redeem().monsterId);
  assert.ok(redeem().error);assert.equal(w.profiles[player.key].monsterScrolls,0);
- const m=w.monsters.at(-1);assert.equal(m.paper.sx,.8);assert.equal(m.paperBrain.drive,50);
+ const m=w.monsters.at(-1);assert.equal(m.paper.sx,.8);assert.equal(m.paperBrain.drive,55);
 });
 
 function guardScene(skill){
  const {w,gm,player,body,now}=setup([skill]);
  w.profiles.visitor.monsterScrolls=1;
  body.action='redeem-monster-scroll';
- body.paper.owner='gm';
+ body.paper.owner='gm';body.paper.evaluation=LOW_DRAWING;
  const spawn=applyAction(w,player,body,{now,rng:()=>.1,actors:[gm,player]});
  assert.ok(spawn.monsterId,spawn.error);
  assert.equal(spawn.guardSummoned,true);
@@ -146,7 +151,7 @@ test('packed guard is private, preserves hp, cannot be duplicated or stolen',()=
  const {w,player,gm,body,now}=setup(['stomp']);
  const send=(actor,action,guardId)=>applyAction(w,actor,{action,guardId},{now});
  w.profiles.visitor.monsterScrolls=1;
- body.action='redeem-monster-scroll';
+ body.action='redeem-monster-scroll';body.paper.evaluation=LOW_DRAWING;
  const {monsterId:id}=applyAction(w,player,body,{now,rng:()=>.1});
  assert.equal(send(player,'guard-stow',id).guardId,id);
  const view=()=>worldView(w,player.key,now);
@@ -258,12 +263,12 @@ test('other player weapon contact returns a defeated guard to inventory',()=>{
  assert.ok(worldView(w,player.key,now+1800).profile.guards[0].readyAt>now+60_000);
 });
 
-test('blank names keep the scroll and the server rolls both level endpoints',()=>{
+test('blank names keep the scroll and verified drawing evidence reaches both level endpoints',()=>{
  for(const [rng,level] of [[0,1],[.99999,20]]){
   const {w,player,body,now}=setup(['swipe']);
   player.position=[0,0,0];
   w.profiles.visitor.monsterScrolls=1;
-  body.action='redeem-monster-scroll';body.paper.level=999;
+  body.action='redeem-monster-scroll';body.paper.level=999;body.paper.evaluation=level===20?HIGH_DRAWING:undefined;
   const submit=name=>{body.paper.name=name;return applyAction(w,player,body,{now,rng:()=>rng});};
   assert.ok(submit('  ').error);assert.ok(submit('a'.repeat(33)).error);
   assert.equal(w.profiles.visitor.monsterScrolls,1);
@@ -411,12 +416,12 @@ test('bulk GM gifts cover saved players and live guests once, ignoring NPCs, bad
  }
  assert.equal(p['guest:live'].gmGuestWingCredits,1);
 });
-test('server draws distinct skills, scales level and ignores client-selected abilities',()=>{
+test('server draws distinct skills, scales score-derived level and ignores client-selected abilities',()=>{
  for(const wild of [false,true]){
   const roll=r=>{
    const {w,player,body,now}=setup(['fake-weapon']);
    w.profiles.visitor.monsterScrolls=1;
-   body.action='redeem-monster-scroll';body.paper.wild=wild;
+   body.action='redeem-monster-scroll';body.paper.wild=wild;body.paper.evaluation=r>.5?HIGH_DRAWING:undefined;
    const result=applyAction(w,player,body,{now,rng:()=>r});
    assert.ok(result.monsterId,result.error);
    const mob=w.monsters.at(-1),skills=mob.paperBrain.skills;
@@ -707,16 +712,16 @@ test('GM return checks original atlas creator and moves the same legacy drawing 
  assert.ok(applyAction(w,gm,input,context).error);assert.equal(w.profiles[player.key].guardStorage.length,1);
 });
 
-test('drawn monsters roll pace and aggression once and ignore legacy client settings',()=>{
+test('drawn monsters derive pace and aggression from drawing evidence, not RNG or legacy client settings',()=>{
  const {w,gm,player,body,now}=setup([]);
  w.profiles[player.key].monsterScrolls=3;
- const draw=(rng,pace,drive)=>applyAction(w,player,{...body,action:'redeem-monster-scroll',paper:{...body.paper,path:'weave',pace,drive}},{now,rng});
- const first=draw(()=>.1,1.5,100),second=draw(()=>.9,.5,0),
-       same=draw(()=>.1,-1,900);
+ const draw=(rng,pace,drive,evaluation)=>applyAction(w,player,{...body,action:'redeem-monster-scroll',paper:{...body.paper,path:'weave',pace,drive,evaluation}},{now,rng});
+ const first=draw(()=>.1,1.5,100,LOW_DRAWING),second=draw(()=>.9,.5,0,HIGH_DRAWING),
+       same=draw(()=>.9,-1,900,LOW_DRAWING);
  for(const result of [first,second,same])assert.ok(result.monsterId,result.error);
  const lookup=id=>w.monsters.find(m=>m.id===id);
  const a=lookup(first.monsterId),b=lookup(second.monsterId),c=lookup(same.monsterId);
- assert.equal(a.paperBrain.drive,10);assert.equal(b.paperBrain.drive,90);
+ assert.equal(a.paperBrain.drive,13);assert.equal(b.paperBrain.drive,100);
  assert.ok(a.paperBrain.pace<b.paperBrain.pace);assert.equal(a.paperBrain.path,'weave');
  assert.equal(a.paperBrain.pace,c.paperBrain.pace);assert.equal(a.paperBrain.drive,c.paperBrain.drive);
  const stats=[a.paperBrain.pace,a.paperBrain.drive,a.paperBrain.path];

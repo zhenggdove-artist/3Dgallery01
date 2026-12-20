@@ -1,6 +1,8 @@
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
+import {createDrawingTrace,analyzeDrawingPixels,drawingComment,DRAWING_SCORE_VERSION} from './shared/monster-drawing-score.js';
+import {uiLanguage} from './ui-language.js';
 
 const human=[[128,88,128,155],[128,72,128,30],[109,64,145,64],[91,88,45,143],[165,88,211,143],[109,162,87,237],[147,162,169,237],[0,0,0,0]];
 const animal=[[85,114,165,114],[182,89,214,58],[193,91,236,98],[153,139,148,219],[177,139,199,219],[70,139,52,219],[94,139,105,219],[62,107,20,61]];
@@ -12,8 +14,9 @@ function layer(width=256,height=256){
 }
 // Bind once, never in the frame loop. Overlap the cut by two pixels to
 // keep neighbouring pieces joined, and crop empty space from each quad.
-export function bake(ctx,bones,quad){
+export function bake(ctx,bones,quad,trace){
  const source=ctx.getImageData(0,0,256,256).data;
+ const evaluation=trace?{version:DRAWING_SCORE_VERSION,trace:trace.summary(),pixels:analyzeDrawingPixels(source)}:null;
  const atlas=layer(1024,512),image=atlas.createImageData(1024,512);
  const limits=bones.map(()=>[255,255,0,0]),dist=new Float64Array(8);
  let sample=-1,alpha=0;
@@ -37,7 +40,7 @@ export function bake(ctx,bones,quad){
  }
  if(alpha<7){atlas.canvas.width=atlas.canvas.height=0;throw Error('請先畫出底面');}
  atlas.putImageData(image,0,0);
- return {canvas:atlas.canvas,sample,bounds:limits.flatMap(r=>r[0]>r[2]?[0,0,0,0]:r).map(hex).join(''),
+ return {canvas:atlas.canvas,sample,evaluation,bounds:limits.flatMap(r=>r[0]>r[2]?[0,0,0,0]:r).map(hex).join(''),
   pivots:bones.flatMap(b=>b.slice(0,2)).map(hex).join('')};
 }
 
@@ -57,6 +60,23 @@ async function verifyDrawing(blob,canvas,sample){
 }
 // One temporary drawing per mode, scoped to the current player and page.
 const drafts=new Map();
+function showDrawingReview(result){
+ if(!Number.isInteger(result.drawingScore))return;
+ const english=uiLanguage()!=='zh-Hant';
+ const dialog=document.createElement('dialog');
+ dialog.id='paper-drawing-review';
+ dialog.style.cssText='width:min(360px,85vw);padding:16px;background:#d0d0d0;color:#111;border:3px outset #fff;box-shadow:3px 3px #242247;font:14px system-ui;text-align:center';
+ const score=document.createElement('strong'),comment=document.createElement('p'),level=document.createElement('p'),button=document.createElement('button');
+ score.style.cssText='display:block;font-size:23px;color:#142fb8';
+ score.textContent=(english?'Drawing effort: ':'繪畫用心度：')+result.drawingScore+' / 100';
+ comment.textContent=drawingComment(result.drawingComment,english);
+ level.textContent=(english?'Initial level: ':'初始等級：')+'Lv '+result.level;
+ button.type='button';button.textContent=english?'OK':'確認';
+ button.style.cssText='background:#eee;border:2px outset #fff;padding:5px 24px;color:#111';
+ dialog.append(score,comment,level,button);document.body.append(dialog);
+ dialog.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ dialog.addEventListener('keydown',e=>e.stopPropagation());dialog.showModal();
+}
 export function openPaperEditor({network,sendAction,ui,redeem=false}){
  if(document.getElementById('paper-editor'))return;
  const dlg=document.createElement('dialog');dlg.id='paper-editor';dlg.className='wanted-window';
@@ -79,7 +99,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
  <div data-scroll><header><b>${redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
- <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>隨機 Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
+ <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>用心度決定 Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
  <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button></nav>
  <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><label data-outline><input type=checkbox data-no-line>無輪廓線</label></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
@@ -87,7 +107,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  <fieldset><legend>Art Master 行為</legend>
  ${redeem?'<label><input type="checkbox" data-wild>製造野生怪物（在地圖巡邏並重生，不進背包）</label>':''}
  <label>路線 <select data-path><option value="direct">直追</option><option value="flank">側翼包抄</option><option value="weave">蛇行</option></select></label>
- <small>等級、移動速度與積極度由系統隨機決定。</small>
+ <small>等級、移動速度與積極度由繪畫用心度決定。</small>
  </fieldset>
  <p data-skills>野生怪物 · 隨機 5 種武器技能 · 不會升級</p>
  <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer></div>`;
@@ -99,6 +119,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,cached=null,busy=false,sx=1,sy=1;
  const slot=redeem?'scroll':'gm',owner=ui.self?.key??ui.world?.profile?.key;
  const draft=drafts.get(slot);
+ const trace=draft&&owner===draft.owner&&draft.trace?draft.trace:createDrawingTrace();
  let submitted=false,dirty=false;
  if(draft&&owner===draft.owner){
   [mask,base,...layers].forEach((ctx,i)=>ctx.putImageData(draft.images[i],0,0));
@@ -216,6 +237,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  // Swap the affected layer only. Both stacks share the same twelve slots.
  function swap(from,to){
   const h=from.pop();if(!h)return;
+  if(from===history)trace.undo();
   tab=h.tab;cached=null;
   if(h.color)[pens[tab][0],h.color]=[h.color,pens[tab][0]];
   else if(tab===2)[bones,h.data]=[h.data,bones];
@@ -257,9 +279,10 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    let left=drag.x,right=left,top=drag.y,bottom=top,changed=false;
    const n=samples?.length||0;
    for(let i=0;i<=n;i++){
-    const [x,y]=point(i<n?samples[i]:e,r);
+    const sample=i<n?samples[i]:e,[x,y]=point(sample,r);
     if(x===drag.x&&y===drag.y&&drag.drawn)continue;
     changed=drag.drawn=true;cached=null;
+    trace.move(x,y,sample.timeStamp??e.timeStamp);
     segment(drag.noLine?view:paintLayer(),drag.x,drag.y,x,y,pens[tab][0]);
     if(tab===0){
      if(erase)segment(mask,drag.x,drag.y,x,y,'black');
@@ -312,6 +335,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    save({tab,data:structuredClone(bones)});
   }else save({tab,stroke:true});
   drag={id:e.pointerId,x,y,i,j,sx,sy,rect};
+  if(pens[tab])trace.begin(x,y,e.timeStamp,pens[tab][0],pens[tab][1],erase);
   if(tab===0&&!erase){drag.noLine=$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
   canvas.setPointerCapture(e.pointerId);stroke(e);
  };
@@ -332,7 +356,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     if(!drag.noLine)layers[0].stroke(drag.path);
    }
   }
-  cancelPaintFrame();drag=null;render();
+  trace.finish();cancelPaintFrame();drag=null;render();
  };
  dlg.onclick=e=>{
   if(busy||drag)return;
@@ -352,14 +376,14 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
  dlg.onclose=()=>{
-  cancelPaintFrame();drag=null;layoutEvents.abort();stopWantedFrame(dlg);clear(history);clear(redo);
+  trace.finish();cancelPaintFrame();drag=null;layoutEvents.abort();stopWantedFrame(dlg);clear(history);clear(redo);
   if(!submitted&&dirty){
    const controls={};
    for(const id of ['name','lock','no-line','path']){
     const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
    }
    drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
-    pens,quad,bones,tab,sx,sy,controls});
+    pens,quad,bones,tab,sx,sy,controls,trace});
   }
   for(const c of [view,flat,mask,base,...layers])c.canvas.width=c.canvas.height=0;
   dlg.remove();};
@@ -370,23 +394,24 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   busy=true;dlg.inert=true;status.textContent='生成中…';
   try{
    if(!cached){
-    const {canvas:atlas,pivots,bounds,sample}=bake(flat,bones,quad);
+    const {canvas:atlas,pivots,bounds,sample,evaluation}=bake(flat,bones,quad,trace);
     const blob=await new Promise(resolve=>atlas.toBlob(resolve,'image/webp',.9));
     atlas.width=atlas.height=0;
     if(!blob)throw Error('無法輸出圖像');
     await verifyDrawing(blob,atlas,sample);
     const media=await uploadEncodedMedia(network,blob);
-    cached={media,pivots,bounds};
+    cached={media,pivots,bounds,evaluation};
    }
-   const {media,pivots,bounds}=cached;
+   const {media,pivots,bounds,evaluation}=cached;
    const result=await sendAction(redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:!redeem||$('[data-wild]').checked,quad,pivots,bounds,sx,sy,
-    path:$('[data-path]').value},media},{throwOnError:true});
+    path:$('[data-path]').value,evaluation},media},{throwOnError:true});
    if(!result)throw Error('請重新連線');
    submitted=true;dlg.close();ui.closePanel();
    if(result.guardSummoned){
     ui.toast(name+' · Lv '+result.level+' 已召喚。可在背包 → 怪物找到，雙擊收回或召喚。');
     document.getElementById('toast')?.classList.add('guard-created');
    }
+   showDrawingReview(result);
   }catch(error){status.textContent=error.message;}
   finally{busy=false;dlg.inert=false;}
  };

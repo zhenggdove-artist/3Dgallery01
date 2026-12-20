@@ -4,7 +4,7 @@ import {chromium} from 'playwright';
 
 const root=new URL('../',import.meta.url);
 const browser=await chromium.launch({headless:true, ...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
-const html='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><script type="module">import {openPaperEditor} from "/src/paper-editor.js";window.openDrawing=()=>openPaperEditor({ui:{world:{profile:{key:"brush-test"}},closePanel(){}},redeem:true});openDrawing();window.ready=true;</script>';
+const html='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><script type="module">import {openPaperEditor} from "/src/paper-editor.js";import {evaluateDrawing,traitsForDrawing} from "/src/shared/monster-drawing-score.js";window.openDrawing=()=>openPaperEditor({ui:{world:{profile:{key:"brush-test"}},closePanel(){},toast(){}},sendAction:async(action,data)=>{window.submission={action,data};const {score,comment}=evaluateDrawing(data.paper.evaluation);return {guardSummoned:true,level:traitsForDrawing(score).level,drawingScore:score,drawingComment:comment};},redeem:true});openDrawing();window.ready=true;</script>';
 async function exercise(baseline=null){
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -14,7 +14,7 @@ async function exercise(baseline=null){
   // Stub the unneeded inventory icon and upload transport, not the editor,
   // actual 2D canvas APIs, or animated wanted frame.
   if(path==='/src/bag-view.js')return route.fulfill({contentType:'application/javascript',body:'export const monsterIcon="MONSTER";'});
-  if(path==='/src/media-ui.js')return route.fulfill({contentType:'application/javascript',body:'export async function uploadEncodedMedia(){throw Error("unexpected upload");}'});
+  if(path==='/src/media-ui.js')return route.fulfill({contentType:'application/javascript',body:'export async function uploadEncodedMedia(_network,blob){return {type:blob.type,id:"00000000-0000-4000-8000-000000000010"};}'});
   if(!path.startsWith('/src/'))return route.abort();
   const body=path==='/src/paper-editor.js'&&baseline?baseline:await readFile(new URL(path.substring(1),root),'utf8');
   return route.fulfill({contentType:'application/javascript',body});
@@ -73,6 +73,19 @@ async function exercise(baseline=null){
   assertSame(reopenedHash>>>0,beforeClose,'draft round trip');
   return {stats,initial,lastAfter,outside,inside};
  });
+ if(!baseline){
+  await page.locator('#paper-editor [data-name]').fill('Latency fixture');
+  await page.locator('#paper-editor [data-save]').click();
+  await page.locator('#paper-drawing-review').waitFor({state:'visible'});
+  const data=await page.evaluate(()=>({submission:window.submission,review:document.querySelector('#paper-drawing-review').textContent}));
+  const e=data.submission.data.paper.evaluation;
+  assert.equal(data.submission.action,'redeem-monster-scroll');assert.equal(e.version,1);
+  assert.ok(e.trace.steps>3500&&e.trace.strokes>=24);assert.ok(e.pixels.coverage>.5&&e.pixels.grid>=12);
+  assert.match(data.review,/\/ 100/);assert.match(data.review,/Lv /);
+  assert.ok(JSON.stringify(e).length<1000,'only compact counters and pixel stats are sent');
+  await page.locator('#paper-drawing-review button').click();
+  await page.locator('#paper-drawing-review').waitFor({state:'detached'});
+ }
  await page.close();assert.deepEqual(errors,[]);return result;
 }
 try{
