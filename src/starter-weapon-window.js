@@ -3,6 +3,8 @@ import {isDelisted} from './shared/shop-retirement.js';
 import {tunedEquipment,weaponManaQuote,weaponManaLabel} from './shared/equipment-tuning.js';
 import {explainWeapon} from './shared/weapon-info.js';
 import {itemPreviewUrl,itemPreview} from './item-preview.js';
+import {uiLanguage} from './ui-language.js';
+import {drawingGuideStripMarkup,renderEntryDrawingGuideText} from './entry-presentation.js';
 
 // Use only the same already-baked PNGs as BAG and SHOP. No render loop,
 // duplicate asset cache, auxiliary WebGL context or scene is created here.
@@ -63,22 +65,30 @@ export function bindStarterWeaponWindow({world,choose,lock}){
 
 // This welcome note never intercepts a click intended for an existing control.
 // Clicking either gift closes both pointers and records the chosen gift.
-export function bindEntryDrawingGuide({profile,active,send}){
+export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefined}){
  const note=document.createElement('aside');
- note.id='entry-drawing-guide';note.hidden=true;note.tabIndex=-1;
+ note.id='entry-drawing-guide';note.className='entry-drawing-guide-window';note.hidden=true;note.tabIndex=-1;
  note.setAttribute('role','dialog');note.setAttribute('aria-label','首次登入教學');
  note.setAttribute('aria-describedby','entry-drawing-guide-copy');
- note.innerHTML='<div class="collect-zalgo" aria-hidden="true"><i class="collect-zalgo-top"></i><i class="collect-zalgo-right"></i><i class="collect-zalgo-bottom"></i><i class="collect-zalgo-left"></i></div><p id="entry-drawing-guide-copy" data-i18n-ignore>點選綠色禮物盒繪製一隻怪物加入這場鬧劇吧！<br>點選紅色禮物盒替自己繪製一雙夢想ㄉ翅膀吧！</p>';
+ note.innerHTML=drawingGuideStripMarkup+'<p id="entry-drawing-guide-copy" data-i18n-ignore></p>';
  document.body.append(note);
  const gifts={wing:document.getElementById('wing-gift-button'),monster:document.getElementById('monster-gift-button')};
  const fields={dismiss:'dismissed',wing:'wingClicked',monster:'monsterClicked'};
- let owner=null,local=new Set();
+ let owner=null,local=new Set(),lastSettings,lastLanguage;
  const done=(kind,state)=>state?.[fields[kind]]===true||local.has(kind);
  function sync(){
   const p=profile(),state=p?.entryDrawingGuide,key=p?.key||null;
   if(key!==owner){owner=key;local=new Set();}
   const enabled=!!state&&active();
   const visible=enabled&&!done('dismiss',state);
+  if(visible){
+   const value=settings(),language=uiLanguage();
+   if(value!==lastSettings||language!==lastLanguage){
+    lastSettings=value;lastLanguage=language;
+    renderEntryDrawingGuideText(note,value,language);
+    note.setAttribute('aria-label',language==='en'?'New player guide':'首次登入教學');
+   }
+  }
   if(note.hidden===visible){
    note.hidden=!visible;
    if(visible)note.focus({preventScroll:true});
@@ -105,6 +115,7 @@ export function bindEntryDrawingGuide({profile,active,send}){
    if(button&&!button.hidden&&button.contains(event.target))ack(kind);
   }
  },true);
+ document.addEventListener('temple-language-change',sync);
  note.addEventListener('keydown',event=>{
   if(!['Enter',' ','Escape'].includes(event.key))return;
   event.preventDefault();event.stopPropagation();ack('dismiss');
