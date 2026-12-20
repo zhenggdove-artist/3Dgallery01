@@ -20,7 +20,7 @@ jobs:
     steps:
       - name: Read encrypted batches only
         env:
-          CHANNEL: d32e3002688485551b175556fa43e454e47f4d39eda1ab39fde00c4c98d0921f
+          CHANNEL: 02394bd391a6e4e52aee8e47ed918ee45c90f5489d195f51604c956bd6c82ac3
           OFFSET: ${{ inputs.offset || '0' }}
         run: |
           node --input-type=module - <<'JS'
@@ -41,7 +41,7 @@ jobs:
           }
           console.log('CAPTURE_COUNT',result.batches.length);
           console.log('CAPTURE_TOTAL',result.total??result.batches.length,'NEXT_OFFSET',result.nextOffset??'none');
-          for(const row of result.batches)console.log('CAPTURE_BATCH '+JSON.stringify(row));
+          console.log('LATEST_UPDATED',Math.max(0,...result.batches.map(row=>Number(row.updated)||0)));\n          for(const row of result.batches)if(Number(row.updated)>=1797786000000)console.log('CAPTURE_BATCH '+JSON.stringify(row));
           JS
       - name: Verify deployed encrypted round trip with synthetic data
         if: github.ref != 'refs/heads/diagnostic-reader'
