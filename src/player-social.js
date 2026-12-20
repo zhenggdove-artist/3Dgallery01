@@ -19,9 +19,10 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
  let inspectedMonsterId=null,monsterInfoTimer=null;
  function hideMonsterInfo(){monsterInfo.hidden=true;inspectedMonsterId=null;if(monsterInfoTimer!==null){clearTimeout(monsterInfoTimer);monsterInfoTimer=null;}}
  function renderMonsterInfo(m){
-  const name=m.name||'未命名怪物';if(monsterTitle.textContent!==name)monsterTitle.textContent=name;
-  monsterProgress.hidden=m.wild===true;
-  if(!monsterProgress.hidden)renderDrawnMonsterProgress(monsterProgress,m);
+  const name=(m.boss?'BOSS · ':'')+(m.name||'未命名怪物');if(monsterTitle.textContent!==name)monsterTitle.textContent=name;
+  monsterProgress.hidden=m.wild===true&&!m.boss;
+  if(m.boss){const label='Lv '+m.level+' · HP '+Math.ceil(m.hp)+' / '+m.maxHp;if(monsterProgress.textContent!==label)monsterProgress.textContent=label;}
+  else if(!monsterProgress.hidden)renderDrawnMonsterProgress(monsterProgress,m);
  }
  function showMonsterInfo(m){
   inspectedMonsterId=m.id;monsterInfo.hidden=false;renderMonsterInfo(m);

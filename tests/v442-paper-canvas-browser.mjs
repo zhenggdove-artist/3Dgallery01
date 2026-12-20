@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {chromium,webkit} from 'playwright';
 
 const root=new URL('../',import.meta.url);
 const safari=process.env.PAPER_ENGINE==='webkit';
-const browser=safari?await webkit.launch({headless:true}):await chromium.launch({headless:true, ...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
+const browser=safari?await webkit.launch({headless:true}):await chromium.launch({headless:true, ...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:existsSync(chromium.executablePath())?{}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
 const html='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><script type="module">import {openPaperEditor} from "/src/paper-editor.js";import {evaluateDrawing,traitsForDrawing} from "/src/shared/monster-drawing-score.js";window.openDrawing=()=>openPaperEditor({ui:{world:{profile:{key:"brush-test"}},closePanel(){},toast(){}},sendAction:async(action,data)=>{window.submission={action,data};const {score,comment}=evaluateDrawing(data.paper.evaluation);return {guardSummoned:true,level:traitsForDrawing(score).level,drawingScore:score,drawingComment:comment};},redeem:true});openDrawing();window.ready=true;</script>';
 async function exercise(baseline=null){
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
@@ -100,6 +101,43 @@ async function exercise(baseline=null){
   assertSame(hash(),beforeRapid,'eight independent undo operations');
   click('[data-tab="1"]');
   if(!isBaseline&&(rapidInput.brushWrites||rapidInput.fullWrites||rapidInput.copies))throw Error('raster work ran inside rapid pointer burst '+JSON.stringify(rapidInput));
+  if(!isBaseline){
+   picker.value='#093fea';picker.dispatchEvent(new Event('change'));
+   const beforePinch=hash(),couldRedo=!dlg.querySelector('[data-redo]').disabled;
+   const vp=dlg.querySelector('[data-viewport]'),base=vp.getBoundingClientRect();
+   const makeTouch=(id,x,y)=>({identifier:id,target:c,clientX:base.left+x*base.width,clientY:base.top+y*base.height});
+   const native=(type,changed,all)=>{
+    const ev=new Event(type,{bubbles:true,cancelable:true});
+    Object.defineProperties(ev,{changedTouches:{value:changed},touches:{value:all}});
+    c.dispatchEvent(ev);
+   };
+   let a=makeTouch(31,.39,.45),b=makeTouch(32,.60,.45);
+   native('touchstart',[a],[a]);a=makeTouch(31,.39,.50);native('touchmove',[a],[a]);
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   if(hash()===beforePinch)throw Error('first tentative stroke did not paint before pinch');
+   native('touchstart',[b],[a,b]);
+   a=makeTouch(31,.25,.50);b=makeTouch(32,.75,.50);native('touchmove',[a,b],[a,b]);
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   assertSame(hash(),beforePinch,'pinch rolled back first-finger ink');
+   assertSame(!dlg.querySelector('[data-redo]').disabled,couldRedo,'pinch preserves redo');
+   if(realRect().width<base.width*1.8)throw Error('native pinch did not zoom');
+   native('touchend',[b],[a]);a=makeTouch(31,.34,.52);native('touchmove',[a],[a]);native('touchend',[a],[]);
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   assertSame(hash(),beforePinch,'remaining finger did not paint');
+   // Correct source-space brush coordinates at the new CSS scale.
+   picker.value='#093fea';picker.dispatchEvent(new Event('change'));
+   const enlarged=realRect(),onPaper=(id,x,y)=>({identifier:id,target:c,clientX:enlarged.left+x/256*enlarged.width,clientY:enlarged.top+y/256*enlarged.height});
+   a=onPaper(33,115,128);native('touchstart',[a],[a]);a=onPaper(33,140,128);native('touchmove',[a],[a]);native('touchend',[a],[]);
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   assertSame(pixel(128,128).slice(0,3).join(','),'9,63,234','zoomed touch paint maps to original pixels');
+   click('[data-undo]');assertSame(hash(),beforePinch,'undo zoomed stroke');
+   // Contracting two fingers returns to the full sheet; visual zoom is not
+   // the physical monster size and must never change the saved bitmap.
+   a=makeTouch(34,.20,.50);b=makeTouch(35,.80,.50);native('touchstart',[a,b],[a,b]);a=makeTouch(34,.425,.50);b=makeTouch(35,.575,.50);native('touchmove',[a,b],[a,b]);native('touchend',[a,b],[]);
+   if(realRect().width>=base.width)throw Error('native pinch contraction did not zoom out');
+   assertSame(hash(),beforePinch,'zoom out preserves every raster pixel');
+   if(!dlg.querySelector('[data-zoom-status]').textContent.includes('%'))throw Error('missing pinch zoom status');
+  }
   const beforeClose=hash(),outside=pixel(4,4),inside=pixel(125,125);
   click('[data-close]');await new Promise(resolve=>requestAnimationFrame(resolve));window.openDrawing();
   const reopened=document.querySelector('#paper-editor [data-sheet]').getContext('2d'),reopenedData=reopened.getImageData(0,0,256,256).data;
@@ -107,6 +145,33 @@ async function exercise(baseline=null){
   assertSame(reopenedHash>>>0,beforeClose,'draft round trip');
   return {stats,initial,lastAfter,outside,inside,colorBefore,colorAfter,rapidInput,rapidHash};
  },!!baseline);
+ if(!baseline&&!safari){
+  // The actual Chromium touch input path emits trusted pointer AND native
+  // TouchList events. The native stream must not duplicate or lose strokes.
+  const c=page.locator('#paper-editor [data-sheet]'),vp=page.locator('#paper-editor [data-viewport]');
+  const base=await vp.boundingBox(),sx=(x)=>base.x+base.width*x,sy=(y)=>base.y+base.height*y;
+  const before=await c.evaluate(el=>el.toDataURL());
+  const cdp=await page.context().newCDPSession(page);
+  const touch=(id,x,y)=>({id,x:sx(x),y:sy(y)});
+  const dispatch=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+  await dispatch('touchStart',[touch(0,.37,.42),touch(1,.63,.42)]);
+  await dispatch('touchMove',[touch(0,.20,.42),touch(1,.80,.42)]);
+  await dispatch('touchEnd',[]);
+  const enlarged=await c.boundingBox();assert.ok(enlarged.width>base.width*1.8,'trusted device pinch enlarges the actual sheet');
+  assert.equal(await c.evaluate(el=>el.toDataURL()),before,'trusted pinch leaves artwork unchanged');
+  // Consecutive real one-finger strokes at the enlarged viewport, with no
+  // delay between touchEnd and the next touchStart.
+  await page.locator('#paper-editor [data-color]').evaluate(el=>{el.value='#48a3ef';el.dispatchEvent(new Event('change'));});
+  for(const y of [.47,.53]){
+   await dispatch('touchStart',[touch(0,.43,y)]);
+   await dispatch('touchMove',[touch(0,.57,y)]);
+   await dispatch('touchEnd',[]);
+  }
+  await page.waitForFunction(old=>document.querySelector('[data-sheet]').toDataURL()!==old,before);
+  await page.locator('#paper-editor [data-undo]').click();assert.notEqual(await c.evaluate(el=>el.toDataURL()),before,'one of two strokes is still present after first undo');
+  await page.locator('#paper-editor [data-undo]').click();assert.equal(await c.evaluate(el=>el.toDataURL()),before,'both strokes independently undo');
+  await cdp.detach();
+ }
  if(!baseline){
   await page.locator('#paper-editor [data-name]').fill('Latency fixture');
   await page.locator('#paper-editor [data-save]').click();
@@ -134,5 +199,5 @@ try{
   assert.equal(result.rapidHash,old.rapidHash,'fast-completed outlines match earlier implementation');
   console.log(JSON.stringify({oldCopiesPerBurst:old.stats[0].after,newCopiesPerBurst:result.stats[0].after,oldLayoutReads:old.stats[0].reads,newLayoutReads:result.stats[0].reads,oldLastDispatchMs:old.stats.at(-1).dispatchMs,newLastDispatchMs:result.stats.at(-1).dispatchMs,pixelsMatch:true,oldRapidInput:old.rapidInput,newRapidInput:result.rapidInput}));
  }
- console.log('PAPER_BRUSH_BATCH_OK: 24 strokes, 3600+ coalesced samples, eight rapid outlines with zero raster calls in input handlers, independent undo/redo, exact pixels, eraser, draft.');
+ console.log('PAPER_BRUSH_BATCH_OK: 24 strokes, 3600+ coalesced samples, eight rapid outlines with zero raster calls in input handlers, independent undo/redo, exact pixels, eraser, draft, pinch zoom and immediate touch strokes.');
 }finally{await browser.close();}

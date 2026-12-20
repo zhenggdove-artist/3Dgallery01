@@ -122,6 +122,7 @@ export function renderOriginalBag(ui,profile){
  // Use the same visible stack order for mouse and touch reordering.
  if(!listing)ui.bagReorderGroups=grouped;
  body=(listing||tab==='monsters'?(profile.guards||[]).map(g=>guardCell(g,listing)).join(''):'')+
+ (!listing&&['all','monsters'].includes(tab)&&profile.bossScrolls>0?`<button type="button" class="bag-cell wing-canvas-note monster-note" aria-label="BOSS scroll" title="BOSS scroll" data-boss-scroll>${scrollFrame}${guardFace}</svg><small style="position:absolute;top:2px;left:3px;color:#82182f;font-weight:bold">BOSS</small><b>×${profile.bossScrolls}</b></button>`:'')+
  (!listing&&tab==='all'&&profile.monsterScrolls>0?`<button type="button" class="bag-cell wing-canvas-note monster-note" aria-label="Monster scroll" data-monster-scroll>${scrollFrame}${guardFace}</svg><b>×${profile.monsterScrolls}</b></button>`:'')+
  (['all','wings'].includes(tab)&&profile.wingDesignCredits>0?`<button class="bag-cell wing-canvas-note" data-wing-canvas title="Double tap to draw wings">${wingCanvasArtwork}<b>×${profile.wingDesignCredits}</b></button>`:'')+grouped.map(({item,index,count})=>cell(item,index,count)).join('')+
   '<div class="bag-cell" aria-hidden="true"></div>'.repeat(Math.max(0,42-grouped.length-((listing||tab==='monsters')?profile.guards?.length||0:0)));}

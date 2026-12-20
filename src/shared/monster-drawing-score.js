@@ -135,7 +135,11 @@ export function createDrawingTrace(){
   }
   stroke=null;
  }
- return {begin,move,finish,undo(){record.undos=cap(record.undos+1);},summary(){return {...record};}};
+ // A two-finger zoom cancels a tentative first-finger stroke without
+ // counting it as art, an undo, or a deliberate tool change.
+ function checkpoint(){return {record:{...record},turns:turns.slice(),visits:visits.slice(),windowAt,lastPen};}
+ function restore(saved){if(!saved)return;Object.assign(record,saved.record);turns.set(saved.turns);visits.set(saved.visits);windowAt=saved.windowAt;lastPen=saved.lastPen;stroke=null;}
+ return {begin,move,finish,checkpoint,restore,undo(){record.undos=cap(record.undos+1);},summary(){return {...record};}};
 }
 
 // Reuse the already-read final composite (256×256 RGBA). Only the successful

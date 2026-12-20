@@ -224,6 +224,8 @@ jobs:
         run: node tests/v316-rubble-browser.mjs webkit
       - name: Verify actual WebKit 3D graffiti tile uploads and pixel replay
         run: node tests/v121-paint-webkit.mjs
+      - name: Verify WebKit monster painting input and two-finger zoom
+        run: PAPER_ENGINE=webkit node tests/v442-paper-canvas-browser.mjs
       - name: Verify actual Safari/WebKit module graph and 0% startup
         run: node tests/temple-safari-startup.mjs
       - if: always()

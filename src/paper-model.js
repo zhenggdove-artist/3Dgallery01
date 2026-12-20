@@ -98,7 +98,7 @@ export function createPaperModel(paper,height,load=loadAtlas){
  geo.setIndex(index);geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setAttribute('position',positions);
  geo.boundingSphere=new T.Sphere(new T.Vector3(0,height*.5,0),height*1.6);
  const mesh=new T.Mesh(geo,material),mouth=new T.Group();
- pivot.scale.set(paper.sx??1,paper.sy??1,1);
+ pivot.scale.set(paper.sx??1,paper.sy??1,paper.boss?1.5:1);
  pivot.add(mesh,mouth);root.add(pivot);
  Object.assign(root.userData,{paperMesh:mesh,pivot,bones:{Head:mouth},materials:[[material,material.color.clone()]]});
  const scale=height/256;

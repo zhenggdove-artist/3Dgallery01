@@ -83,10 +83,10 @@ function ultimateHint(fields,tuning){
 }
 
 export function inventoryPanelSignature(profile,panel='shop'){
- if(panel==='wing-shop')return (profile?.monsterScrolls||0)+':'+String(Math.max(0,Number(profile?.wingDesignCredits)||0));
+ if(panel==='wing-shop')return (profile?.monsterScrolls||0)+':'+(profile?.bossScrolls||0)+':'+String(Math.max(0,Number(profile?.wingDesignCredits)||0));
  return JSON.stringify([
   profile?.inventory,profile?.equipment,profile?.equippedInstanceIds,panel==='bag'?null:profile?.wallet,profile?.fusion,profile?.inventoryCapacity,profile?.admin,
-  profile?.wingDesignCredits,profile?.monsterScrolls,panel==='bag'?profile?.guards:null,profile?.quickSlots,profile?.level,
+  profile?.wingDesignCredits,profile?.monsterScrolls,profile?.bossScrolls,panel==='bag'?profile?.guards:null,profile?.quickSlots,profile?.level,
   (profile?.inventoryInstances||[]).map(row=>[row.uid,row.itemId,row.shopTier])
  ]);
 }
@@ -273,7 +273,10 @@ export class TempleUI extends EventTarget{
     addEventListener('gm-mobile-preview-change',()=>{this.syncGmInteraction();this.shopGift=null;if(this.panelName&&!this.controlLayout?.editor)this.closePanel();});$('photo-button').onclick=()=>this.emit('photo-request');$('graphics-button').onclick=()=>this.openPanel('graphics');$('gallery-guide').onclick=()=>this.openPanel('gallery-guide');$('wing-gift-button').onclick=()=>this.openPanel('wing-personal-painter');
     $('monster-gift-button').onclick=()=>{
      if(this.photoMode||this.operationPrompts?.editor||this.controlLayout?.editor||this.self?.gmSpectatorPreview)return;
-     if(this.world?.profile?.monsterScrolls>0)this.emit('use-monster-scroll');
+     const p=this.world?.profile;
+     if(p?.bossScrolls>0&&p?.monsterScrolls>0){this.bagCategory='all';this.openPanel('bag');}
+     else if(p?.bossScrolls>0)this.emit('use-monster-scroll',{boss:true});
+     else if(p?.monsterScrolls>0)this.emit('use-monster-scroll');
     };
     $('panel-close').onclick=()=>this.closePanel();document.getElementById('dock').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.panel)this.openPanel(button.dataset.panel);else if(button.id==='wing-gift-button')this.openPanel('wing-personal-painter');else if(button.dataset.action)this.emit(button.dataset.action);});
     $('build-confirm').onclick=()=>this.emit('build-confirm');$('build-rotate').onclick=()=>this.emit('build-rotate');$('build-cancel').onclick=()=>this.emit('build-cancel');
@@ -351,7 +354,7 @@ export class TempleUI extends EventTarget{
       else if(action==='player-mail-artists'){if(this.gmMailPending)return;const sender=this.self.key,target='all-artists',body=this.content.querySelector('[data-gm-mail-body]')?.value.trim();if(!body||body.length>500)return this.toast('請輸入訊息（1–500 字元）');if(!confirm('以 GM 身分寄送給所有目前有上傳作品的藝術家（包含離線玩家）？'))return;const previous=this.gmMailRequest,requestId=previous?.sender===sender&&previous?.target===target&&previous?.body===body?previous.requestId:crypto.randomUUID();this.gmMailRequest={sender,target,body,requestId,broadcast:true};this.emit('gm-player-mail',this.gmMailRequest);}
       else if(action==='player-mail-send'){if(this.gmMailPending)return;const sender=this.gmMailSender||this.self.key,target=this.gmTargetKey,body=this.content.querySelector('[data-gm-mail-body]')?.value.trim();if(!target||target===sender||!body||body.length>500)return this.toast('請選擇不同的寄件人與收件人並輸入訊息');const previous=this.gmMailRequest,requestId=previous?.sender===sender&&previous?.target===target&&previous?.body===body?previous.requestId:crypto.randomUUID();this.gmMailRequest={sender,target,body,requestId};this.emit('gm-player-mail',this.gmMailRequest);}
       else if(action==='player-prev'||action==='player-next'){this.gmTargetPage=Math.max(0,(this.gmTargetPage||0)+(action==='player-next'?1:-1));this.gmTargetKey='';this.refreshGmPlayerTargets();}
-      else if(['self-level','player-level','player-canvas','player-monster','player-3d-grant','player-3d-revoke','player-3d-clear','player-gift-item','player-gift-coins'].includes(action)){
+      else if(['self-level','player-level','player-canvas','player-monster','player-boss','player-3d-grant','player-3d-revoke','player-3d-clear','player-gift-item','player-gift-coins'].includes(action)){
        if(this.gmPlayerActionPending)return;
        if(action.startsWith('player-3d-')&&this.world?.environment?.spacePaintSuspended===true)return;
        const selfOnly=action==='self-level',targetKey=selfOnly?this.self.key:this.gmTargetKey;
@@ -370,6 +373,7 @@ export class TempleUI extends EventTarget{
         }
        }else if(action==='player-3d-grant'||action==='player-3d-revoke'){if(targetKey===this.self.key)return this.toast('GM 已具有 3D 畫筆權限');if(action==='player-3d-grant'&&!target.online&&target.persistent===false)return this.toast('訪客已離線，請指定仍在線或 Google 登入的玩家');this.emit('server-action',{action:'gm-space-paint-access',targetKey,enabled:action==='player-3d-grant'});}
        else if(action==='player-3d-clear'){if(confirm('永久移除 '+target.name+' 的所有 3D 筆跡及其表面塗鴉？'))this.emit('server-action',{action:'gm-space-paint-clear',targetKey});}
+       else if(action==='player-boss'){if(!target.online&&target.persistent===false)return this.toast('訪客需在線才能領取');this.emit('server-action',{action:'gm-boss-scroll',targetKey});}
        else if(action==='player-monster'){if(!target.online&&target.persistent===false)return this.toast('訪客需在線才能領取');this.emit('server-action',{action:'gm-monster-scroll',targetKey});}
        else if(action==='player-canvas'){if(!target.online&&target.persistent===false)return this.toast('訪客帳號不保留登入身分，請待玩家上線後贈送');this.emit('server-action',{action:'gm-wing-canvas',targetKey});}
        else{const level=Number(this.content.querySelector(selfOnly?'[data-gm-self-level]':'[data-gm-level]')?.value);if(!Number.isInteger(level)||level<1||level>999)return this.toast('等級須為 1–999');this.emit('server-action',{action:'gm-player-level',targetKey,level});}
@@ -517,7 +521,7 @@ export class TempleUI extends EventTarget{
 }const fighters=this.players.filter(p=>p.role==='fighter').length,spectators=this.players.length-fighters;setHudText('online',`${fighters} · ${spectators}/100`);this.renderRoster();this.renderQuickBar(profile);
     const gift=$('wing-gift-button');
     if(gift){const hidden=!(Number(profile?.wingDesignCredits)||0);if(gift.hidden!==hidden)gift.hidden=hidden;}
-    const monsterGift=$('monster-gift-button'),hideMonster=!(profile?.monsterScrolls>0);
+    const monsterGift=$('monster-gift-button'),hideMonster=!(profile?.monsterScrolls>0||profile?.bossScrolls>0);
     if(monsterGift&&monsterGift.hidden!==hideMonster)monsterGift.hidden=hideMonster;
     this.showCanvasGrant(profile);updateArtistGift(this,profile);
     const monster=this.world?.monster,visible=false;const monsterHud=$('monster-hud');if(monsterHud.hidden===visible)monsterHud.hidden=!visible;if(visible){$('monster-name').textContent=`${String(monster.variant).toUpperCase()} · GENERATION ${monster.generation}`;$('monster-hp').max=monster.maxHp;$('monster-hp').value=monster.hp;}}
@@ -527,11 +531,11 @@ export class TempleUI extends EventTarget{
    if(this.seenCanvasGrant===grant.id)return;
    try{if(localStorage.getItem(key)===grant.id)return;localStorage.setItem(key,grant.id);}catch{}
    this.seenCanvasGrant=grant.id;
-   const monster=grant.reward==='monster';
-   if(!(monster?profile.monsterScrolls>0:profile.wingDesignCredits>0))return;
+   const monster=grant.reward==='monster',boss=grant.reward==='boss';
+   if(!(boss?profile.bossScrolls>0:monster?profile.monsterScrolls>0:profile.wingDesignCredits>0))return;
    document.querySelector('.canvas-grant-celebration')?.remove();
    const el=document.createElement('div');el.className='canvas-grant-celebration';el.setAttribute('role','status');
-   el.innerHTML=`<strong>THANK YOU!</strong><span>${monster?monsterIcon:'WING CANVAS'} ×${Number(grant.quantity)||1}</span><small>${grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
+   el.innerHTML=`<strong>THANK YOU!</strong><span>${boss?'BOSS SCROLL':monster?monsterIcon:'WING CANVAS'} ×${Number(grant.quantity)||1}</span><small>${grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
    document.body.append(el);setTimeout(()=>el.remove(),3600);
   }
   renderQuickBar(profile){
@@ -833,7 +837,7 @@ export class TempleUI extends EventTarget{
     const action=button.dataset.gmAction;
     if(action.startsWith('player-all-')){button.disabled=!!pending;continue;}
     if(action==='player-mail-artists'){button.disabled=!!pending||!!this.gmMailPending;continue;}
-    button.disabled=!!pending||(action==='player-mail-send'&&(this.gmMailPending||selected?.key===(this.gmMailSender||this.self.key)))||(action==='player-prev'?this.gmTargetPage===0:action==='player-next'?this.gmTargetPage>=pages-1:!selected||((action==='player-canvas'||action==='player-monster'||action.startsWith('player-gift-'))&&!selected.online&&selected.persistent===false));
+    button.disabled=!!pending||(action==='player-mail-send'&&(this.gmMailPending||selected?.key===(this.gmMailSender||this.self.key)))||(action==='player-prev'?this.gmTargetPage===0:action==='player-next'?this.gmTargetPage>=pages-1:!selected||((action==='player-canvas'||action==='player-monster'||action==='player-boss'||action.startsWith('player-gift-'))&&!selected.online&&selected.persistent===false));
    }
   }
   gmRosterMarkup(search='',filter='all'){
@@ -883,7 +887,7 @@ export class TempleUI extends EventTarget{
        ${this.gmRosterMarkup(saved['player-search']||'',saved['player-filter']||'all')}
        <div class="gm-player-row"><input data-gm-level aria-label="指定玩家等級" type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(target?(selectedLevel??target.level):1)}"><button type="button" data-gm-action="player-level" ${disabled}>調整玩家等級</button></div>
        <button class="gm-canvas-gift" type="button" data-gm-action="player-canvas" ${disabled}>贈送翅膀畫布 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-canvas">普發翅膀畫布 ×1</button>
-       <button class="gm-canvas-gift" type="button" data-gm-action="player-monster" ${disabled}>贈送怪物繪製卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-monster">普發怪物繪製卷 ×1</button>
+       <button class="gm-canvas-gift" type="button" data-gm-action="player-monster" ${disabled}>贈送怪物繪製卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-monster">普發怪物繪製卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-boss" ${disabled}>贈送 BOSS 卷軸 ×1</button>
        <small>商店商品請直接在 SHOP 選擇品質與數量後按「贈送」。</small>
        <label>贈送金幣</label><div class="gm-player-row"><input data-gm-gift-coins type="number" inputmode="numeric" min="1" step="1" value="${escape(saved['gift-coins']??'')}" placeholder="金幣數量" aria-label="金幣數量"><button type="button" data-gm-action="player-gift-coins" ${disabled}>贈送金幣</button></div>
 ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使用（全服）</small>':`       <div class="gm-player-row"><button type="button" data-gm-action="player-3d-grant" ${disabled}>開通 3D PAINT</button><button type="button" data-gm-action="player-3d-revoke" ${disabled}>回收 3D PAINT</button></div>
@@ -920,14 +924,15 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       </details>
       <details class="gm-wild-controls" data-gm-wild-controls>
        <summary>手繪野生怪物 · 重生管理</summary>
-       <p>每隻怪物可獨立設定重生秒數。取消勾選並儲存後，下次不再生成。</p>
+       <p>每隻怪物可獨立設定重生秒數。取消勾選並儲存後，下次不再生成；按「立即收回」則立刻離場，保留原始設計。</p>
+       <label>BOSS 生命值倍率（以同等級野生怪物為基準）<input type="number" min="1" max="100" step="any" data-gm-boss-hp value="${Number(this.world?.profile?.bossHpMultiplier)||3}"></label><button type="button" data-gm-boss-hp-save>儲存 BOSS 生命倍率</button><small data-gm-boss-hp-current>目前倍率：${Number(this.world?.profile?.bossHpMultiplier)||3}×</small>
        <div class="gm-presence-list" data-gm-wild-list></div>
        <small data-gm-wild-empty hidden>目前沒有手繪野生怪物。</small>
        <hr><h4>舊版手繪怪物歸還</h4>
        <p>可歸還有完整原始資料的舊版怪物（含仍有紀錄的已倒下怪物）。伺服器會核對原始創作者；不會用同名怪物或重新生成的資料代替。</p>
        <label>舊版手繪怪物<select data-gm-return-monster></select></label>
        <label>原創作者的完整名稱<input data-gm-return-owner type="text" maxlength="64" autocomplete="off"></label>
-       <button type="button" data-gm-return-monster-submit>歸還至創作者背包</button>
+       <button type="button" data-gm-return-monster-submit>歸還至創作者背包</button><button type="button" data-gm-legacy-wild-recall>立即收回所選舊版野生怪物</button>
        <hr><h4>已核對的歷史原件</h4>
        <p>僅顯示已備妥歷史原件的個案，不會產生同名複製品。</p>
        <div data-gm-staged-guard-list></div>
@@ -982,11 +987,15 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     if(!this.isGM())return;
     const controls=this.content.querySelector('[data-gm-wild-controls]');if(!controls?.open)return;
     this.refreshGmStagedGuards(controls);
-    const legacy=(this.world?.monsters||[]).filter(m=>(m.active&&m.hp>0||m.active===false&&m.hp<=0&&Number.isFinite(m.defeatedAt)&&m.defeatedAt>0)&&m.drawn===true&&!m.wildSpawnId);
+    const mult=Number(this.world?.profile?.bossHpMultiplier)||3,field=controls.querySelector('[data-gm-boss-hp]');
+    if(field&&document.activeElement!==field&&(field.dataset.previous===undefined||field.value===field.dataset.previous))field.value=String(mult);
+    if(field)field.dataset.previous=String(mult);
+    const multLabel=controls.querySelector('[data-gm-boss-hp-current]');if(multLabel&&multLabel.textContent!=='目前倍率：'+mult+'×')multLabel.textContent='目前倍率：'+mult+'×';
+    const legacy=(this.world?.monsters||[]).filter(m=>(m.active&&m.hp>0||m.active===false&&(m.hp<=0&&Number.isFinite(m.defeatedAt)&&m.defeatedAt>0||m.hp>0&&m.wild&&Number.isFinite(m.recalledAt)&&m.recalledAt>0))&&m.drawn===true&&!m.wildSpawnId);
     const select=controls.querySelector('[data-gm-return-monster]'),signature=JSON.stringify(legacy.map(m=>[m.id,m.name,m.level,m.active]));
     if(select.dataset.signature!==signature){
      const before=select.value;
-     select.innerHTML='<option value="">'+(legacy.length?'選擇原始怪物':'沒有可驗證的原始怪物資料')+'</option>'+legacy.map(m=>`<option value="${escape(m.id)}">${escape(m.name||'未命名怪物')} · Lv ${escape(m.level||1)} · ${m.active?'場上':'已倒下'} · #${escape(String(m.id).slice(-8))}</option>`).join('');
+     select.innerHTML='<option value="">'+(legacy.length?'選擇原始怪物':'沒有可驗證的原始怪物資料')+'</option>'+legacy.map(m=>`<option value="${escape(m.id)}">${escape(m.name||'未命名怪物')} · Lv ${escape(m.level||1)} · ${m.active?'場上':m.recalledAt?'已收回':'已倒下'} · #${escape(String(m.id).slice(-8))}</option>`).join('');
      if(legacy.some(m=>m.id===before))select.value=before;
      select.dataset.signature=signature;
     }
@@ -998,18 +1007,19 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       let row=retained.get(id);retained.delete(id);
       if(!row){
         row=document.createElement('article');row.dataset.gmWildId=id;row.className='gm-presence-row';
-        row.innerHTML=`<strong data-gm-wild-name data-i18n-ignore></strong><small data-gm-wild-status></small><label>重生間隔（秒）<input type="number" inputmode="numeric" min="10" max="86400" step="1" required data-gm-wild-seconds></label><label><input type="checkbox" data-gm-wild-enabled>允許重生</label><div class="gm-tools"><button type="button" data-gm-wild-save>儲存設定</button><button type="button" data-gm-wild-respawn>立刻復活</button></div>`;
+        row.innerHTML=`<strong data-gm-wild-name data-i18n-ignore></strong><small data-gm-wild-status></small><label>重生間隔（秒）<input type="number" inputmode="numeric" min="10" max="86400" step="1" required data-gm-wild-seconds></label><label><input type="checkbox" data-gm-wild-enabled>允許重生</label><div class="gm-tools"><button type="button" data-gm-wild-save>儲存設定</button><button type="button" data-gm-wild-respawn>立刻復活</button><button type="button" data-gm-wild-recall>立即收回</button></div>`;
         row.querySelector('[data-gm-wild-enabled]').addEventListener('change',()=>this.refreshGmWildMonsters());
         list.append(row);
       }
       const {name,active,nextSpawnAt}=data,heading=row.querySelector('[data-gm-wild-name]'),status=row.querySelector('[data-gm-wild-status]');
-      const label=String(name||'未命名怪物'),state=!enabled?'停用重生':active?'在地圖上':nextSpawnAt>0?'預定重生：'+gmDate(nextSpawnAt):'等待生成';
+      const label=(data.boss?'BOSS · ':'')+String(name||'未命名怪物'),state=active&&!enabled?'在地圖上（已停用重生）':!enabled?'停用重生':active?'在地圖上':nextSpawnAt>0?'預定重生：'+gmDate(nextSpawnAt):'等待生成';
       if(heading.textContent!==label)heading.textContent=label;if(status.textContent!==state)status.textContent=state;
       const interval=row.querySelector('[data-gm-wild-seconds]'),toggle=row.querySelector('[data-gm-wild-enabled]');
       if(row.gmWildSeconds===undefined||interval.value===String(row.gmWildSeconds)&&document.activeElement!==interval)interval.value=String(seconds);
       if(row.gmWildEnabled===undefined||toggle.checked===row.gmWildEnabled)toggle.checked=enabled;
       row.gmWildSeconds=seconds;row.gmWildEnabled=enabled;
       row.querySelector('[data-gm-wild-respawn]').disabled=!enabled||!toggle.checked||!!active;
+      row.querySelector('[data-gm-wild-recall]').disabled=!enabled&&!active;
     }
     for(const row of retained.values())row.remove();
   }
@@ -1201,6 +1211,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       <button type="button" class="panel-button wing-support-pay" data-wing-checkout ${ready&&!busy?'':'disabled'}>${busy?t('Opening checkout…','正在開啟結帳…'):ready?stage?t('Open test checkout','開啟測試結帳'):t('Continue to ECPay ↗','前往綠界結帳 ↗'):status?t('Checkout unavailable','暫時無法結帳'):t('Checking availability…','正在確認付款狀態…')}</button>
       <small class="wing-payment-hint" role="status">${busy?t('Preparing your order.','正在準備訂單。'):ready?stage?t('Test mode · no real charge.','測試模式，不會實際扣款。'):t('Payment takes place on ECPay.','付款將在綠界完成。'):status?t('Online checkout is not available right now.','目前無法線上付款。'):t('Checking payment status.','正在確認付款狀態。')}</small>
       ${status?.requestFailed&&!busy?`<button type="button" class="panel-button" data-wing-status-retry>${t('Retry payment status','重新確認付款狀態')}</button>`:''}
+      ${profile.bossScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-boss-scroll>${monsterIcon} ${t('Use a BOSS scroll','使用 BOSS 卷軸')} ×${profile.bossScrolls}</button>`:''}
       ${profile.monsterScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-monster-scroll>${monsterIcon} ${t('Use a monster scroll','使用怪物繪製卷')} ×${profile.monsterScrolls}</button>`:''}
       ${credits>0?`<button type="button" class="panel-button wing-gift-action" data-open-gift>${wingCanvasIcon} ${t('Use a wing canvas','使用翅膀畫布')} ×${credits}</button>`:''}
      </section>
@@ -1392,18 +1403,34 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       this.emit('server-action',{action:'gm-staged-drawn-monster-return',id:row.id,expectedMonsterName:row.name,expectedOwnerName:row.ownerName});
      return;
     }
+    if(button.hasAttribute('data-gm-legacy-wild-recall')){
+     if(!this.isGM()||this.self.gmSpectatorPreview)return;
+     const id=button.closest('[data-gm-wild-controls]').querySelector('[data-gm-return-monster]').value;
+     const m=this.world?.monsters?.find(m=>m.id===id&&m.active&&m.drawn&&m.wild&&!m.wildSpawnId);
+     if(!m)return this.toast('請選擇仍在場上的舊版手繪野生怪物');
+     this.emit('server-action',{action:'gm-wild-monster-recall',id});return;
+    }
     if(button.hasAttribute('data-gm-return-monster-submit')){
      if(!this.isGM()||this.self.gmSpectatorPreview)return;
      const panel=button.closest('[data-gm-wild-controls]'),id=panel.querySelector('[data-gm-return-monster]').value,expectedOwnerName=panel.querySelector('[data-gm-return-owner]').value.trim();
-     const m=this.world?.monsters?.find(m=>m.id===id&&(m.active&&m.hp>0||m.active===false&&m.hp<=0&&Number.isFinite(m.defeatedAt)&&m.defeatedAt>0)&&m.drawn===true&&!m.wildSpawnId);
+     const m=this.world?.monsters?.find(m=>m.id===id&&(m.active&&m.hp>0||m.active===false&&(m.hp<=0&&Number.isFinite(m.defeatedAt)&&m.defeatedAt>0||m.hp>0&&m.wild&&Number.isFinite(m.recalledAt)&&m.recalledAt>0))&&m.drawn===true&&!m.wildSpawnId);
      if(!m?.name||!expectedOwnerName)return this.toast('請選擇有名稱的怪物，並輸入原創作者的完整名稱');
      if(window.confirm('將「'+m.name+'」歸還至「'+expectedOwnerName+'」的背包？伺服器會再次核對原創作者。'))this.emit('server-action',{action:'gm-drawn-monster-return',id,expectedMonsterName:m.name,expectedOwnerName});
      return;
     }
-    if(button.matches('[data-gm-wild-save],[data-gm-wild-respawn]')){
+    if(button.hasAttribute('data-gm-boss-hp-save')){
+     if(!this.isGM()||this.self.gmSpectatorPreview)return;
+     const field=this.content.querySelector('[data-gm-boss-hp]'),multiplier=field.valueAsNumber;
+     if(!field.reportValidity()||!Number.isFinite(multiplier)||multiplier<1||multiplier>100)return this.toast('請輸入 1 到 100 的生命倍率');
+     this.emit('server-action',{action:'gm-boss-hp-multiplier',multiplier});return;
+    }
+    if(button.matches('[data-gm-wild-save],[data-gm-wild-respawn],[data-gm-wild-recall]')){
      if(!this.isGM()||this.self.gmSpectatorPreview)return;
      const row=button.closest('[data-gm-wild-id]'),id=row?.dataset.gmWildId,data=this.world?.profile?.wildMonsterSpawns?.find(x=>String(x.id)===id);
      if(!data)return;
+     if(button.matches('[data-gm-wild-recall]')){
+      this.emit('server-action',{action:'gm-wild-monster-recall',id});return;
+     }
      if(button.matches('[data-gm-wild-respawn]')){
       if(data.enabled!==false&&!data.active)this.emit('server-action',{action:'gm-wild-monster-respawn',id});return;
      }
@@ -1470,6 +1497,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      if(button.hasAttribute('data-plant-page')){this.plantPage=Number(button.dataset.plantPage);this.renderPlantList();return;}
      if(button.dataset.openPlant){const plant=(this.world?.plants||[]).find(p=>p.id===button.dataset.openPlant);if(plant){this.selectedPlant=plant;if(this.panelName==='plant-list')this.renderPlantList();else this.showPlantList(plant.id);}return;}if(button.hasAttribute('data-open-wing-shop')){this.openPanel('wing-shop');return;}
     if(button.hasAttribute('data-open-wing-painter')){this.openPanel('wing-painter');return;}
+    if(button.hasAttribute('data-boss-scroll')){this.emit('use-monster-scroll',{boss:true});return;}
     if(button.hasAttribute('data-monster-scroll')){this.emit('use-monster-scroll');return;}
     if(button.hasAttribute('data-open-gift')){this.openPanel('wing-personal-painter');return;}
     if(button.hasAttribute('data-wing-status-retry')){this.setWingPaymentStatus(null);this.emit('wing-payment-status-request');return;}
