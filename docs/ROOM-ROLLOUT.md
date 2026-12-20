@@ -91,3 +91,13 @@ Tests cover an offline account, both canvas kinds, same-order replay, and
 rollback after a failed account save. This does not migrate other economics:
 the market, admin gifts, pending combat rewards and Collect still need
 cross-room accounting for cutover.
+
+The staged canonical wing market adapter invokes the current game action
+rules, with stable receipts and no full profile in the reply. Its SQLite tests
+cover a seller and buyer in different rooms, a buyer who switches after
+purchase, the seller keeping the original wing, price changes, exactly-once
+claims, and atomic rollback. Guard listings and purchases are deliberately
+not routed through this wing adapter: an equipped guard may be active in
+another room. Before binding these routes to the live Worker, implement the
+canonical guard record and notification refresh; avoid globally broadcasting
+full world snapshots for market changes.
