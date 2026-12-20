@@ -1227,7 +1227,17 @@ ui.addEventListener('guard-market-page',async({detail})=>{
 });
 ui.addEventListener('artist-market-action',async event=>{const {action,data,resolve,reject}=event.detail;const request={...data,requestId:crypto.randomUUID()},token=network.token,base=network.base;try{let result;try{result=await sendAction(action,request,{throwOnError:true});}catch(error){if(network.token!==token||network.base!==base||network.closedByUser||!/Cannot reach the Temple server|伺服器回覆逾時/i.test(String(error?.message||'')))throw error;result=await sendAction(action,request,{throwOnError:true});}if(!result)throw Error('Transaction not confirmed');resolve(result);}catch(error){reject(error);}});
 ui.addEventListener('server-action',event=>{const {action,...data}=event.detail;
- if(action==='fuse'){
+ if(action==='gm-staged-drawn-monster-return'){
+  if(ui.gmStagedGuardPending)return;
+  ui.gmStagedGuardPending=true;ui.refreshGmWildMonsters();
+  void sendAction(action,data,{throwOnError:true}).then(result=>{
+   if(!result?.guardId)throw Error('伺服器未確認歸還');
+   const row=ui.gmLegacyGuardRecovery?.find(r=>r.id===result.guardId);
+   if(row)row.status='restored';
+  }).catch(error=>ui.toast(error.message||'歸還失敗')).finally(()=>{
+   ui.gmStagedGuardPending=false;ui.refreshGmWildMonsters();ui.requestGmPresence();
+  });
+ }else if(action==='fuse'){
   if(ui.bagFusionPending)return;
   ui.bagFusionPending=true;
   void sendAction(action,data).finally(()=>{ui.bagFusionPending=false;});

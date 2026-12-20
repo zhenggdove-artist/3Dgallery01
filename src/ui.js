@@ -790,6 +790,7 @@ export class TempleUI extends EventTarget{
   setGmPresence(data){
     if(!this.isGM())return;
     this.gmPresenceData={online:Array.isArray(data?.online)?data.online:[],events:Array.isArray(data?.events)?data.events:[]};
+    this.gmLegacyGuardRecovery=Array.isArray(data?.legacyGuardRecovery)?data.legacyGuardRecovery:[];
     this.gmKnownPlayers??=new Map();for(const p of Array.isArray(data?.knownPlayers)?data.knownPlayers:[])if(p.key)this.gmKnownPlayers.set(p.key,{...this.gmKnownPlayers.get(p.key),...p});
     this.gmPresenceLoading=false;this.gmPresenceError='';
     if(this.panelName==='gm'){this.renderGm();this.emit('gm-memory-stage',{stage:'presence-applied'});}else if(this.panelName==='gm-artworks')this.renderGmArtworks();else if(this.shopGift)this.refreshGmPlayerTargets();
@@ -927,6 +928,9 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
        <label>舊版手繪怪物<select data-gm-return-monster></select></label>
        <label>原創作者的完整名稱<input data-gm-return-owner type="text" maxlength="64" autocomplete="off"></label>
        <button type="button" data-gm-return-monster-submit>歸還至創作者背包</button>
+       <hr><h4>已核對的歷史原件</h4>
+       <p>僅顯示已備妥歷史原件的個案，不會產生同名複製品。</p>
+       <div data-gm-staged-guard-list></div>
       </details>
       <p><strong>GM 指令：</strong><code>/enemy+1</code> 單次召喚測試 Art Master · <code>/recoverposition</code> 找回座標 -100 的作品 · <code>/reset building</code> 復原房屋（保留塗鴉） · <code>/clean graffic</code> 清除塗鴉 · <code>/reset message</code> 清空留言 · <code>/reset</code> 清空玩家作品 · <code>/recovery</code> 還原藝術品</p>
       <h3>全服操作提示</h3>
@@ -966,9 +970,18 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     if(focusKey){const next=this.content.querySelector('[data-gm-'+focusKey+']');next?.focus({preventScroll:true});if(typeof caret==='number'&&next?.setSelectionRange)try{next.setSelectionRange(caret,caret);}catch{}}
     this.content.scrollTop=scroll;
   }
+  refreshGmStagedGuards(controls){
+    const list=controls.querySelector('[data-gm-staged-guard-list]'),items=this.gmLegacyGuardRecovery||[];
+    if(!list)return;
+    const labels={ready:'可歸還',restored:'已歸還',unverified:'原始歸屬未核對',conflict:'已有紀錄，無法重複歸還',unavailable:'暫不可歸還'};
+    const signature=JSON.stringify([items,!!this.gmStagedGuardPending]);if(list.dataset.signature===signature)return;
+    list.innerHTML=items.length?items.map(row=>`<article class="gm-presence-row"><strong>${escape(row.name)} · Lv ${escape(row.level)} · ${escape(row.ownerName||'原創作者未核對')}</strong><small>${escape(labels[row.status]||'暫不可歸還')} · #${escape(String(row.id).slice(-8))}</small>${row.status==='ready'?'<button type="button" data-gm-staged-guard-return="'+escape(row.id)+'" '+(this.gmStagedGuardPending?'disabled':'')+'>歸還原件</button>':''}</article>`).join(''):'<small>目前沒有備妥的歷史原件。</small>';
+    list.dataset.signature=signature;
+  }
   refreshGmWildMonsters(){
     if(!this.isGM())return;
     const controls=this.content.querySelector('[data-gm-wild-controls]');if(!controls?.open)return;
+    this.refreshGmStagedGuards(controls);
     const legacy=(this.world?.monsters||[]).filter(m=>(m.active&&m.hp>0||m.active===false&&m.hp<=0&&Number.isFinite(m.defeatedAt)&&m.defeatedAt>0)&&m.drawn===true&&!m.wildSpawnId);
     const select=controls.querySelector('[data-gm-return-monster]'),signature=JSON.stringify(legacy.map(m=>[m.id,m.name,m.level,m.active]));
     if(select.dataset.signature!==signature){
@@ -1370,6 +1383,13 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      if(!this.isGM()||this.self.gmSpectatorPreview)return;
      const color=normalizeGuardHealFlashColor(button.closest('[data-gm-guard-heal-controls]')?.querySelector('[data-gm-guard-heal-color]')?.value);
      if(color)this.emit('server-action',{action:'gm-guard-heal-flash-color',color});
+     return;
+    }
+    if(button.hasAttribute('data-gm-staged-guard-return')){
+     if(!this.isGM()||this.self.gmSpectatorPreview||this.gmStagedGuardPending)return;
+     const row=this.gmLegacyGuardRecovery?.find(r=>r.id===button.dataset.gmStagedGuardReturn&&r.status==='ready');
+     if(row&&window.confirm('將歷史原件「'+row.name+'」歸還至「'+row.ownerName+'」？此動作不會產生副本。'))
+      this.emit('server-action',{action:'gm-staged-drawn-monster-return',id:row.id,expectedMonsterName:row.name,expectedOwnerName:row.ownerName});
      return;
     }
     if(button.hasAttribute('data-gm-return-monster-submit')){
