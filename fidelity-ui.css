@@ -1504,7 +1504,7 @@ body #panel .equip-position.equipped-guards .bag-cell{width:36px;height:36px;mar
 @keyframes entry-gift-pointer{0%,100%{transform:translate(-50%,6px);opacity:.88}48%{transform:translate(-50%,-3px);opacity:1}66%{opacity:.27}82%{opacity:1}}
 @media(prefers-reduced-motion:reduce){#map-cluster :is(#monster-gift-button,#wing-gift-button).entry-drawing-gift-arrow::after{animation:none}}
 
-#entry .entry-zalgo-window .temple-win98-titlebar>#entry-language-toggle{position:relative;flex:none;display:inline-flex;align-items:center;gap:2px;min-height:22px;padding:2px 4px;cursor:pointer;font:700 9px/1 Tahoma,Arial,sans-serif;color:#181818;background:#c0c0c0;border:1px solid;border-color:#fff #505050 #505050 #fff;border-radius:0;box-shadow:1px 1px #252525}
+#entry .entry-zalgo-window .temple-win98-titlebar>#entry-language-toggle{position:relative;flex:none;display:inline-flex;align-items:center;gap:2px;width:max-content;min-width:0;justify-content:center;white-space:nowrap;min-height:22px;padding:2px 4px;cursor:pointer;font:700 9px/1 Tahoma,Arial,sans-serif;color:#181818;background:#c0c0c0;border:1px solid;border-color:#fff #505050 #505050 #fff;border-radius:0;box-shadow:1px 1px #252525}
 #entry-language-toggle [data-code]{padding:1px;color:#393939}
 #entry-language-toggle[data-language="en"] [data-code="en"],#entry-language-toggle[data-language="zh-Hant"] [data-code="zh-Hant"]{color:white;background:#000080}
 #entry-language-toggle:focus-visible{outline:2px solid white;outline-offset:2px}

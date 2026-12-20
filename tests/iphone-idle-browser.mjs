@@ -21,7 +21,9 @@ try{
  assert.equal(await locale.evaluate(b=>{
   const card=b.closest('#entry .entry-zalgo-window'),r=b.getBoundingClientRect(),outer=card.getBoundingClientRect();
   const edge=parseFloat(getComputedStyle(card).getPropertyValue('--wanted-edge'))||18;
-  return b.parentElement.matches('.temple-win98-titlebar')&&r.height<=24&&r.top>=outer.top+edge-1&&r.right<=outer.right-edge+1;
+  const left=b.firstElementChild.getBoundingClientRect().left-r.left,right=r.right-b.lastElementChild.getBoundingClientRect().right;
+  return b.parentElement.matches('.temple-win98-titlebar')&&r.height<=24&&r.top>=outer.top+edge-1&&r.right<=outer.right-edge+1
+    &&r.width>=32&&r.width<=54&&left>=3&&right>=3&&left<=7&&right<=7&&Math.abs(left-right)<=1;
  }),true,'compact language selector must fit inside the frame, outside Zalgo bands');
  await locale.click();
  await page.waitForFunction(()=>document.getElementById('entry').lang==='zh-Hant'&&document.querySelector('#guest-form h2').textContent==='以訪客身分遊玩');
