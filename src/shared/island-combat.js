@@ -67,7 +67,7 @@ function showPaperAim(m,target,now,end){
  const cue=m.paperAim??={id:'weapon',motion:'paper-aim',phase:'warning',radius:.85,start:now};
  cue.origin=m.position;cue.aim=target.position;cue.end=end;
 }
-export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap,disabled=false,silenced=false,slow=0}){
+export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap,formationSlot=null,disabled=false,silenced=false,slow=0}){
  const dt=Math.min(.5,Math.max(0,(now-(monster.updatedAt??now-500))/1000));
  monster.updatedAt=now;monster.moving=false;monster.patrolling=false;monster.skills??=[];
  // Eliminate persisted dashes before collision and skill gating.
@@ -103,7 +103,29 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap
   }
  }
  monster.skills=monster.skills.filter(s=>SKILLS[s.motion]&&now<s.end);
- if(leader){
+ if(leader&&formationSlot!==null&&!targets.length&&!monster.skills.length){
+  const from=monster.position,to=leader.position,b=monster.paperBrain,d=flatDistance(from,to);
+  // Distinct sectors plus independent, staggered rest/walk cycles stop
+  // identical drawings from marching in lockstep. Keep idle windows so
+  // the existing owner-heal gesture remains possible.
+  if(!b.restUntil)b.restUntil=now+3500+formationSlot*500;
+  if(now>=b.restUntil&&(!b.walkUntil||now>=b.walkUntil)){
+   if(b.walkUntil){b.walkUntil=0;b.restUntil=now+4500+formationSlot*400;}
+   else{
+    b.walkUntil=now+2100;
+    b.formationOffset=b.formationOffset?(-b.formationOffset):(formationSlot%2?-.2:.2);
+   }
+  }
+  const angle=formationSlot*(Math.PI*2/3)+(b.formationOffset||0);
+  const goal=[to[0]+Math.cos(angle)*gap,from[1],to[2]+Math.sin(angle)*gap];
+  const remaining=flatDistance(from,goal);
+  if(remaining>.12&&dt>0){
+   const idleWalk=!!b.walkUntil&&remaining<2;
+   const speed=d>12?12:idleWalk?2:6;
+   monster.moving=!!move(goal,Math.min(remaining,speed*b.pace*(1-slow)*dt));
+   monster.patrolling=monster.moving&&idleWalk;
+  }
+ }else if(leader){
   const from=monster.position,to=leader.position,d=flatDistance(from,to);
   if(monster.paperBrain.assist)gap=1.5;
   if(d<gap-.1||(!targets.length&&d>gap+1)){
@@ -150,7 +172,7 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap
    const pos=target.a.position,from=monster.position;
    let aim=pos;
    if(target.d>4&&b.path&&b.path!=='direct'){
-    const side=b.path==='weave'?Math.sin((now-monster.spawnedAt)*.003):count%2?-1:1;
+    const side=b.path==='weave'?Math.sin((now-monster.spawnedAt)*.003+(formationSlot||0)*2*Math.PI/3):(count+(formationSlot||0))%2?-1:1;
     const k=side*Math.min(.7,(target.d-4)/5);
     aim=[pos[0]-(pos[2]-from[2])*k,pos[1],pos[2]+(pos[0]-from[0])*k];
    }

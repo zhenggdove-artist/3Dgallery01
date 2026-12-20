@@ -73,7 +73,9 @@ function showDrawingReview(result){
  level.textContent=(english?'Initial level: ':'初始等級：')+'Lv '+result.level;
  button.type='button';button.textContent=english?'OK':'確認';
  button.style.cssText='background:#eee;border:2px outset #fff;padding:5px 24px;color:#111';
- dialog.append(score,comment,level,button);document.body.append(dialog);
+ dialog.append(score,comment,level);
+ if(result.guardStored){const note=document.createElement('p');note.textContent=english?'Three guardians are already summoned. Your new monster is saved in your bag.':'已召喚三隻守護怪物。新怪物已儲存至背包。';dialog.append(note);}
+ dialog.append(button);document.body.append(dialog);
  dialog.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  dialog.addEventListener('keydown',e=>e.stopPropagation());dialog.showModal();
 }
@@ -95,7 +97,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  #paper-editor header,#paper-editor footer,#paper-editor nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
  #paper-editor button,#paper-editor select{color:#111;background:#eee;padding:5px;border:2px outset #ddd;font:inherit}
  #paper-editor [aria-pressed=true],#paper-editor [data-save]{background:#122a84;color:white}
- #paper-editor [data-sheet]{display:block;width:min(100%,44dvh);margin:auto;aspect-ratio:1;touch-action:none;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
+ #paper-editor [data-sheet]{display:block;width:min(100%,44dvh);margin:auto;aspect-ratio:1;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
  <div data-scroll><header><b>${redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
@@ -138,54 +140,70 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   return [clip((e.clientX-r.left)*256/r.width),clip((e.clientY-r.top)*256/r.height)];
  };
  const handles=[[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]];
- // The editor's small CPU-backed canvases must not queue GPU work behind
- // the live 3D scene. Rasterize every pointer sample, but composite only
- // once per presentation frame; no point, brush precision or layer is lost.
- let paintFrame=0,dirtyRegion=null,fullPaint=false;
- // Store exact segment endpoints in one small fixed buffer. Pointer handlers
- // do not issue Canvas2D drawing commands (including no-outline previews).
- const brushBuffer=new Uint16Array(4096);
- let brushCount=0;
- function configureBrush(ctx,color){
-  ctx.globalCompositeOperation=erase?'destination-out':'source-over';
-  ctx.strokeStyle=color;ctx.lineWidth=pens[tab][1];ctx.lineCap='round';ctx.lineJoin='round';
+ // Pointer events collect geometry only. Completed strokes are queued,
+ // not synchronously finalized on pointerup. A new pointer can immediately
+ // start even while an earlier outline is waiting for its display frame.
+ // FIFO jobs preserve style, geometry and independent undo snapshots.
+ let paintFrame=0,fullPaint=false;
+ const pending=[];
+ function configureBrush(ctx,job,color){
+  ctx.globalCompositeOperation=job.erase?'destination-out':'source-over';
+  ctx.strokeStyle=color;ctx.lineWidth=job.width;ctx.lineCap='round';ctx.lineJoin='round';
  }
- function drawBuffered(ctx,color){
-  configureBrush(ctx,color);
-  for(let i=0;i<brushCount;i+=4){
-   const x=brushBuffer[i],y=brushBuffer[i+1],u=brushBuffer[i+2],v=brushBuffer[i+3];
+ function drawBuffered(ctx,job,color){
+  configureBrush(ctx,job,color);
+  const points=job.segments;
+  for(let i=0;i<points.length;i+=4){
+   const x=points[i],y=points[i+1],u=points[i+2],v=points[i+3];
    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u===x&&v===y?u+.01:u,v);ctx.stroke();
   }
  }
- function flushBrush(){
-  if(!brushCount||!drag)return;
-  drawBuffered(drag.noLine?view:paintLayer(),pens[tab][0]);
-  if(tab===0&&erase)drawBuffered(mask,'black');
-  brushCount=0;
- }
- function queueBrush(x,y,u,v){
-  if(brushCount===brushBuffer.length)flushBrush();
-  brushBuffer[brushCount++]=x;brushBuffer[brushCount++]=y;brushBuffer[brushCount++]=u;brushBuffer[brushCount++]=v;
- }
+ function queueBrush(job,x,y,u,v){job.segments.push(x,y,u,v);}
  function cancelPaintFrame(){
   if(paintFrame)cancelAnimationFrame(paintFrame);
-  paintFrame=0;dirtyRegion=null;fullPaint=false;
+  paintFrame=0;fullPaint=false;
+ }
+ function mergeRegion(a,b){
+  if(!a)return b;if(!b)return a;
+  a[0]=Math.min(a[0],b[0]);a[1]=Math.min(a[1],b[1]);
+  a[2]=Math.max(a[2],b[2]);a[3]=Math.max(a[3],b[3]);return a;
  }
  function flushQueuedPaint(){
-  const region=dirtyRegion,full=fullPaint;cancelPaintFrame();flushBrush();
-  if(!dlg.isConnected||!dlg.open)return;
-  if(full)render();else if(region&&!drag?.noLine)render([region[0],region[1],region[2]-region[0],region[3]-region[1]]);
+  const start=performance.now();let region=null,full=fullPaint;
+  cancelPaintFrame();
+  const present=()=>{
+   if(full)render();else if(region)render([region[0],region[1],region[2]-region[0],region[3]-region[1]]);
+   region=null;full=false;
+  };
+  while(pending.length){
+   const job=pending[0];
+   if(!job.saved){save({tab:job.tab,stroke:true});job.saved=true;}
+   // Render prior completed strokes before showing an active no-outline preview.
+   if(job.noLine&&!job.ended)present();
+   if(job.segments.length){
+    if(!job.noLine||!job.ended)drawBuffered(job.noLine?view:paintLayer(),job,job.color);
+    if(job.tab===0&&job.erase)drawBuffered(mask,job,'black');
+    if(!job.noLine)region=mergeRegion(region,job.region);
+    job.segments.length=0;job.region=null;
+   }
+   if(!job.ended)break;
+   if(job.path){
+    if(job.complete){
+     job.path.closePath();mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(job.path);
+     if(!job.noLine)layers[0].stroke(job.path);
+    }
+    full=true;
+   }
+   pending.shift();
+  }
+  present();buttons();
+  const elapsed=performance.now()-start;
+  if(elapsed>=50)window.templeIphoneDiag?.rare('paper-raster-delay',Math.round(elapsed));
  }
  function schedulePaint(){if(!paintFrame)paintFrame=requestAnimationFrame(()=>{paintFrame=0;flushQueuedPaint();});}
  function queueFullPaint(){fullPaint=true;schedulePaint();}
- function queuePaint(left,top,right,bottom){
-  if(dirtyRegion){
-   dirtyRegion[0]=Math.min(dirtyRegion[0],left);
-   dirtyRegion[1]=Math.min(dirtyRegion[1],top);
-   dirtyRegion[2]=Math.max(dirtyRegion[2],right);
-   dirtyRegion[3]=Math.max(dirtyRegion[3],bottom);
-  }else dirtyRegion=[left,top,right,bottom];
-  schedulePaint();
+ function queuePaint(job,left,top,right,bottom){
+  job.region=mergeRegion(job.region,[left,top,right,bottom]);schedulePaint();
  }
  function render(region){
   if(region){
@@ -249,8 +267,9 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  function clear(stack){for(const h of stack)release(h);stack.length=0;}
  const paintLayer=()=>tab===3?base:layers[tab];
  function buttons(){
-  $('[data-undo]').disabled=!history.length;
-  $('[data-redo]').disabled=!redo.length;
+  const undo=$('[data-undo]'),again=$('[data-redo]');
+  const canUndo=!!(history.length||pending.length),canRedo=!!redo.length&&(!pending.length||pending.at(-1).saved);
+  if(undo.disabled===canUndo)undo.disabled=!canUndo;if(again.disabled===canRedo)again.disabled=!canRedo;
  }
  function save(h){
   dirty=true;clear(redo);
@@ -286,6 +305,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   if(window.templeIphoneDiag&&Number.isFinite(e.timeStamp)){const age=performance.now()-e.timeStamp;if(age>=80&&age<10000)window.templeIphoneDiag.rare('paper-color-delay',Math.round(age));}
   const color=e.target.value;
   if(color!==pens[tab][0]){
+   if(tab===3&&pending.length)flushQueuedPaint();
    if(tab===3&&!picking)save({tab,color:pens[tab][0]});
    picking=true;
    $('[data-chip]').style.backgroundColor=pens[tab][0]=color;
@@ -308,17 +328,15 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     if(x===drag.x&&y===drag.y&&drag.drawn)continue;
     changed=drag.drawn=true;cached=null;
     trace.move(x,y,sample.timeStamp??e.timeStamp);
-    queueBrush(drag.x,drag.y,x,y);
-    if(tab===0){
-     if(!erase)drag.path.lineTo(x,y);
-    }
+    queueBrush(drag,drag.x,drag.y,x,y);
+    if(drag.path)drag.path.lineTo(x,y);
     left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
     drag.x=x;drag.y=y;
    }
    if(!changed)return;
-   const pad=Math.ceil(pens[tab][1]/2)+2;
+   const pad=Math.ceil(drag.width/2)+2;
    left=Math.max(0,left-pad);top=Math.max(0,top-pad);
-   queuePaint(left,top,Math.min(256,right+pad),Math.min(256,bottom+pad));
+   queuePaint(drag,left,top,Math.min(256,right+pad),Math.min(256,bottom+pad));
    return;
   }
   const [x,y]=point(e,drag.rect);
@@ -335,7 +353,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  }
  canvas.onpointerdown=e=>{
   if(drag||busy)return;
-  flushQueuedPaint();
+  e.preventDefault();
+  if(sampling||!pens[tab])flushQueuedPaint();
   const age=performance.now()-e.timeStamp;if(age>=80&&age<10000)window.templeIphoneDiag?.rare('paper-pointer-delay',Math.round(age));
   picking=false;
   const rect=canvas.getBoundingClientRect(),[x,y]=point(e,rect);let i=0,j=0,best=20;
@@ -359,11 +378,15 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    }});
    if(best===20)return;
    save({tab,data:structuredClone(bones)});
-  }else save({tab,stroke:true});
+  }
   drag={id:e.pointerId,x,y,i,j,sx,sy,rect};
-  if(pens[tab])trace.begin(x,y,e.timeStamp,pens[tab][0],pens[tab][1],erase);
-  if(tab===0&&!erase){drag.noLine=$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
-  canvas.setPointerCapture(e.pointerId);stroke(e);
+  if(pens[tab]){
+   Object.assign(drag,{tab,erase,color:pens[tab][0],width:pens[tab][1],segments:[],region:null});
+   trace.begin(x,y,e.timeStamp,drag.color,drag.width,erase);
+   if(tab===0&&!erase){drag.noLine=$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
+   pending.push(drag);dirty=true;buttons();
+  }
+  try{canvas.setPointerCapture(e.pointerId);}catch{}stroke(e);
  };
  // Layout is stable during a captured stroke. Refresh its bounds only when
  // the dialog really scrolls or the viewport changes, not per input sample.
@@ -373,21 +396,23 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  window.addEventListener('resize',layoutChanged,{passive:true,signal:layoutEvents.signal});
  window.visualViewport?.addEventListener('resize',layoutChanged,{passive:true,signal:layoutEvents.signal});
  canvas.onpointermove=stroke;
- canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+ const finishPointer=e=>{
   if(drag?.id!==e.pointerId)return;
   if(e.type==='pointerup')stroke(e);
-  flushBrush();
-  const outline=!!drag.path,abandoned=drag.noLine&&e.type!=='pointerup';
-  if(e.type==='pointerup'&&outline){
-   drag.path.closePath();mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(drag.path);
-   if(!drag.noLine)layers[0].stroke(drag.path);
+  if(pens[tab]){
+   drag.ended=true;drag.complete=e.type==='pointerup';
+   trace.finish();schedulePaint();
   }
-  if(outline||abandoned){cancelPaintFrame();render();}else flushQueuedPaint();
-  trace.finish();drag=null;
+  drag=null;
  };
+ canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=finishPointer;
+ // If Safari briefly refuses capture, a release elsewhere still ends that
+ // stroke; it must never hold the next touch hostage.
+ for(const type of ['pointerup','pointercancel'])document.addEventListener(type,finishPointer,{capture:true,signal:layoutEvents.signal});
  dlg.onclick=e=>{
   if(busy||drag)return;
   const b=e.target.dataset;
+  if(b.tab||'undo'in b||'redo'in b)flushQueuedPaint();
   if('pick'in b){flushQueuedPaint();sampling=!sampling;erase=false;tools(false);return;}
   if(b.tab){tab=+b.tab;erase=false;}
   else if('erase'in b){flushQueuedPaint();erase=!erase;sampling=picking=false;tools(false);return;}
@@ -397,13 +422,14 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   sampling=picking=false;
   tools();
  };
- $('[data-type]').onchange=e=>{if(drag)return;quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);clear(history);clear(redo);buttons();cached=null;tools();};
+ $('[data-type]').onchange=e=>{if(drag)return;flushQueuedPaint();quad=!!e.target.selectedIndex;bones=structuredClone(quad?animal:human);clear(history);clear(redo);buttons();cached=null;tools();};
  dlg.oninput=()=>{dirty=true;};
  $('[data-close]').onclick=()=>dlg.close();
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
  dlg.onclose=()=>{
-  flushBrush();trace.finish();cancelPaintFrame();drag=null;layoutEvents.abort();stopWantedFrame(dlg);clear(history);clear(redo);
+  if(drag&&pens[tab]){drag.ended=true;drag.complete=false;}
+  trace.finish();drag=null;flushQueuedPaint();cancelPaintFrame();layoutEvents.abort();stopWantedFrame(dlg);clear(history);clear(redo);
   if(!submitted&&dirty){
    const controls={};
    for(const id of ['name','lock','no-line','path']){

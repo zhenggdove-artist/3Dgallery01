@@ -727,12 +727,23 @@ function groundDrawing(world,m){
  if(y&&!m.panBlastFlight&&!m.whipPull&&!m.vortexSpin)
   m.position[1]=Math.max(spellGroundHeight(world,x,z,y),cityGroundHeight(x,z,y,world.cityDamage),houseFloor(world.structures,x,z,y));
 }
+export const MAX_ACTIVE_GUARDS=3;
+const liveGuardOf=(m,key)=>m?.active&&m.hp>0&&m.paperBrain?.owner===key;
+function activeGuardCount(world,key){
+ let count=0;
+ for(const m of world.monsters||[])if(liveGuardOf(m,key))count++;
+ return count;
+}
 function placeGuard(world,m,actor){
  m.paperBrain.owner=actor.key;
  m.bodyHeight=ENEMY_HEIGHT*m.paper.sy;m.bodyRadius=ENEMY_RADIUS*m.paper.sx;
  m.position=[...actor.position];
- if(insideArtSanctuary(m.position))m.paperBrain.restUntil=m.spawnedAt;
- moveMonster(world,m,[m.position[0]+1,0,m.position[2]],guardGap(m));
+ // Every summoned companion starts in its own 120-degree sector. Use the
+ // same swept collision as normal movement, including its sibling guards.
+ const peers=(world.monsters||[]).filter(v=>v!==m&&liveGuardOf(v,actor.key));
+ const angle=peers.length*2*Math.PI/MAX_ACTIVE_GUARDS;
+ if(insideArtSanctuary(m.position))m.paperBrain.restUntil=m.spawnedAt+peers.length*500;
+ moveMonster(world,m,[m.position[0]+Math.cos(angle),0,m.position[2]+Math.sin(angle)],guardGap(m),peers);
  groundDrawing(world,m);
 }
 // The room supplies only real fighters with a live socket and accepted pose.
@@ -740,9 +751,16 @@ export function reconcileGuardPresence(world,actors,now=Date.now()){
  const online=new Map();
  for(const actor of actors)if(actor.role==='fighter'&&!online.has(actor.key))online.set(actor.key,actor);
  let changed=false;
+ const counts=new Map();
  for(const m of world.monsters||[]){
   const owner=m.paperBrain?.owner,profile=owner&&world.profiles[owner];
-  if(!m.active||!(m.hp>0)||!profile||online.has(owner))continue;
+  if(!m.active||!(m.hp>0)||!profile)continue;
+  const count=counts.get(owner)||0;
+  // Legacy saves may have more than three active guards. Keep the original
+  // first three, stow the excess intact, and never queue excess auto-resumes.
+  if(count>=MAX_ACTIVE_GUARDS){packGuard(world,profile,m,now,false);changed=true;continue;}
+  counts.set(owner,count+1);
+  if(online.has(owner))continue;
   packGuard(world,profile,m,now,false).resumeOnReturn=true;
   profile.guardResumePending=true;
   changed=true;
@@ -751,14 +769,17 @@ export function reconcileGuardPresence(world,actors,now=Date.now()){
   const profile=world.profiles[key];
   if(!profile?.guardResumePending||!(profile.hp>0)||(profile.deadUntil||0)>now)continue;
   const bag=profile.guardStorage||[];
+  let count=counts.get(key)||0;
   for(let i=0;i<bag.length;){
    const guard=bag[i];
-   if(!guard.resumeOnReturn||guardReadyAt(guard)>now){i++;continue;}
+   if(!guard.resumeOnReturn){i++;continue;}
+   if(count>=MAX_ACTIVE_GUARDS){delete guard.resumeOnReturn;changed=true;i++;continue;}
+   if(guardReadyAt(guard)>now){i++;continue;}
    const result=spawnGmTestMonster(world,actor.position,now);
    if(result.error)break;
    const m=Object.assign(result.monster,guard);
    bag.splice(i,1);delete m.resumeOnReturn;delete m.readyAt;
-   placeGuard(world,m,actor);changed=true;
+   placeGuard(world,m,actor);changed=true;count++;
   }
   if(!bag.some(guard=>guard.resumeOnReturn)){delete profile.guardResumePending;changed=true;}
  }
@@ -773,6 +794,7 @@ function guardAction(world,actor,profile,body,now){
   if(i<0)return {error:'找不到守護怪物'};
   const readyAt=guardReadyAt(bag[i]);
   if(readyAt>now)return {error:'冷卻中，剩餘 '+Math.ceil((readyAt-now)/1000)+' 秒'};
+  if(activeGuardCount(world,actor.key)>=MAX_ACTIVE_GUARDS)return {error:'You can summon up to 3 guardian monsters. Stow one first.'};
   const result=spawnGmTestMonster(world,actor.position,now);
   if(result.error)return result;
   const m=Object.assign(result.monster,bag.splice(i,1)[0]);delete m.resumeOnReturn;
@@ -991,6 +1013,14 @@ export function applyAction(world,actor,body,context={}){
     if(!monster)entry.nextSpawnAt=now+5000;
     entries.push(entry);gm.monsterScrolls--;world.revision++;
     return {monsterId:monster?.id,wildSpawnId:entry.id,level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment,notice:monster?'野生怪物已在地圖上生成':'已登記野生怪物，找到空位後就會生成'};
+   }
+   // The drawing scroll creates an owned record even when all three active
+   // positions are occupied. It can be summoned later after stowing one.
+   if(guard&&activeGuardCount(world,actor.key)>=MAX_ACTIVE_GUARDS){
+    const monsterId=crypto.randomUUID(),level=custom.level,maxHp=350+20*(level-1);
+    (gm.guardStorage??=[]).push({id:monsterId,...custom,level,xp:0,hp:maxHp,maxHp,damage:10+(level-1)/2,readyAt:0});
+    gm.monsterScrolls--;world.revision++;
+    return {monsterId,guardStored:true,level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment,notice:'Only 3 guardian monsters may be summoned. New monster saved to your bag.'};
    }
    const outside=custom&&!guard&&insideArtSanctuary(actor.position);
    const result=spawnGmTestMonster(world,outside?monsterPosition(context.rng,world.monsters):actor.position,context.now??Date.now());if(result.error)return result;
@@ -2563,11 +2593,15 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
   if(activeFighters>0&&now>=world.nextGroundDropAt&&world.groundDrops.length<ECONOMY.maxGroundDrops){const point=GROUND_DROP_POINTS[Math.floor(rng()*GROUND_DROP_POINTS.length)],rolled=groundDropRoll(rng,world.delistedShopItems,world.relistedShopItems);world.groundDrops.push({id:id(),...rolled,position:[...point],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.nextGroundDropAt=now+ECONOMY.groundSpawnMinMs+rng()*(ECONOMY.groundSpawnMaxMs-ECONOMY.groundSpawnMinMs);world.activity.itemsSpawned++;changed=true;}
   if(activeFighters>0&&!world.monster.active&&now>=world.monster.nextSpawnAt){const spawn=MONSTER_SPAWNS[Math.floor(rng()*MONSTER_SPAWNS.length)],variant=['warden','drowned','signal'][Math.floor(rng()*3)],maxHp={warden:420,drowned:520,signal:360}[variant];world.monster={active:true,id:id(),variant,position:[...spawn],hp:maxHp,maxHp,generation:(world.monster.generation||0)+1,spawnedAt:now,nextAttackAt:now+2_000,nextSpawnAt:now+ECONOMY.monsterIntervalMs};changed=true;}
   // Only equipped guards enter the existing target list. Never register them as players.
-  let guards;
+  let guards,guardGroups;
   for(let i=(world.monsters?.length||0)-1;i>=0&&world.monsters[i]?.gmTest;i--){
-   const m=world.monsters[i];
-   if(m.active&&m.paperBrain?.owner&&!insideArtSanctuary(m.position))
-    (guards??=[]).push({key:m.id,position:m.position,mob:m});
+   const m=world.monsters[i],owner=m.paperBrain?.owner;
+   if(!m.active||!owner)continue;
+   // Also group the sanctuary guards: peaceful following needs separation
+   // too. One bounded group per owner; no all-monsters pairwise search.
+   const group=(guardGroups??=new Map()).get(owner);
+   if(group)group.unshift(m);else guardGroups.set(owner,[m]);
+   if(!insideArtSanctuary(m.position))(guards??=[]).push({key:m.id,position:m.position,mob:m});
   }
   if(world.monster.active){const monster=world.monster;monster.model=ISLAND_ENEMIES.includes(monster.model)?monster.model:ISLAND_ENEMIES[(monster.generation||0)%ISLAND_ENEMIES.length];if(insideArtSanctuary(monster.position)){monster.position=[...MONSTER_SPAWNS[(monster.generation||0)%MONSTER_SPAWNS.length]];monster.skills=[];}monster.attackStyles=true;monster.level??=1+(monster.generation||0)%12;monster.damage=12+monster.level*2;monster.bodyHeight=ENEMY_HEIGHT;monster.bodyRadius=ENEMY_RADIUS;monster.position[1]=0;const fighters=actors.filter(a=>a.role==='fighter'&&world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.focusMode!==true&&!insideArtSanctuary(a.position));monster.lastPosition=[...monster.position];advanceIslandEnemy(monster,guards?fighters.concat(guards):fighters,now,{disabled:!!monster.panBlastFlight||!!monster.whipPull||!!monster.vortexSpin&&now<monster.vortexSpin.time+VORTEX_SPIN_MS||!!effectActive(monster,'stun',now)||!!effectActive(monster,'root',now)||!!effectActive(monster,'freeze',now),silenced:!!effectActive(monster,'paralysis',now),slow:effectActive(monster,'root',now)?1:effectActive(monster,'slow',now)?.power||0,move:(target,distance)=>{
  const confused=effectActive(monster,'confuse',now);
@@ -2588,7 +2622,8 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
   if(activeFighters>0){
    for(const mob of world.monsters||[]){
     if(!mob?.active)continue;
-    const ownerKey=mob.paperBrain?.owner;
+    const ownerKey=mob.paperBrain?.owner,peers=ownerKey&&guardGroups?.get(ownerKey);
+    const formationSlot=peers?.length>1?peers.indexOf(mob):null;
     const inside=insideArtSanctuary(mob.position);
     if(!ownerKey&&inside){if(mob.wildSpawnId){const site=wildSpawnSite(world,mob.paper,rng);if(!site){mob.moving=false;continue;}mob.position=site;mob.patrolTarget=null;}else if(mob.gmTest){mob.moving=false;continue;}else mob.position=[...MONSTER_SPAWNS[(mob.slot||0)%MONSTER_SPAWNS.length]];}
     mob.bodyHeight=ENEMY_HEIGHT*(mob.paper?.sy??1);mob.bodyRadius=ENEMY_RADIUS*(mob.paper?.sx??1);
@@ -2616,12 +2651,12 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
     if(ownerKey&&(targets.length||mob.skills.length||mob.paperBrain.until>now)){
      mob.paperBrain.lastCombat=now;mob.paperBrain.restUntil=now+5500;mob.paperBrain.walkUntil=0;
     }
-    advanceIslandEnemy(mob,targets,now,{leader,gap:ownerKey?guardGap(mob):0,cast:mob.paperBrain?(target,weapon)=>paperCast(world,mob,target,weapon,now,actors,rng,emitPaperAttack):null,disabled:!!mob.panBlastFlight||!!mob.whipPull||!!mob.vortexSpin&&now<mob.vortexSpin.time+(mob.vortexSpin.durationMs??VORTEX_SPIN_MS)||!!effectActive(mob,'stun',now)||!!effectActive(mob,'root',now)||!!effectActive(mob,'freeze',now),silenced:!!effectActive(mob,'paralysis',now),slow:effectActive(mob,'root',now)?1:effectActive(mob,'slow',now)?.power||0,
+    advanceIslandEnemy(mob,targets,now,{leader,gap:ownerKey?guardGap(mob):0,formationSlot,cast:mob.paperBrain?(target,weapon)=>paperCast(world,mob,target,weapon,now,actors,rng,emitPaperAttack):null,disabled:!!mob.panBlastFlight||!!mob.whipPull||!!mob.vortexSpin&&now<mob.vortexSpin.time+(mob.vortexSpin.durationMs??VORTEX_SPIN_MS)||!!effectActive(mob,'stun',now)||!!effectActive(mob,'root',now)||!!effectActive(mob,'freeze',now),silenced:!!effectActive(mob,'paralysis',now),slow:effectActive(mob,'root',now)?1:effectActive(mob,'slow',now)?.power||0,
      move:(target,distance)=>{
        const confused=effectActive(mob,'confuse',now);
        if(confused){
-        const angle=(now/210+(mob.generation||0)*2.4+(mob.id?.length||0))%(Math.PI*2);
-        return moveMonster(world,mob,[mob.position[0]+Math.cos(angle)*8,mob.position[1],mob.position[2]+Math.sin(angle)*8],distance);
+        const angle=(now/210+(mob.generation||0)*2.4+(mob.id?.length||0)+(formationSlot||0)*2*Math.PI/3)%(Math.PI*2);
+        return moveMonster(world,mob,[mob.position[0]+Math.cos(angle)*8,mob.position[1],mob.position[2]+Math.sin(angle)*8],distance,peers);
        }
        if(leader){
         const d=distance2d(leader.position,mob.position),gap=mob.paperBrain.assist?1.5:guardGap(mob);
@@ -2635,13 +2670,13 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
          }
         }
        }
-       return moveMonster(world,mob,target,distance);
+       return moveMonster(world,mob,target,distance,peers);
       },hit:(target,amount,skill)=>{
        if(target.mob)return damageMonster(world,ownerKey?world.profiles[ownerKey]:null,amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,rng,'monster',target.mob,null,!!ownerKey,mob);
        const result=damagePlayer(world,null,target,skill?.motion==='venom'?5*(mob.wildSpawnId?WILD_COMBAT_SCALE:1):amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,'monster',mob.position,'normal',null,false,false,skill?.motion==='venom',!!ownerKey,mob);applyMonsterImpactReaction(world,world.profiles[target.key],target,skill,now);return result;}});
     if(!mob.panBlastFlight&&!mob.whipPull&&!mob.vortexSpin&&effectActive(mob,'confuse',now)){
- const angle=(now/217+(mob.slot||0)*1.73)%(Math.PI*2);
- moveMonster(world,mob,[mob.position[0]+Math.cos(angle)*8,mob.position[1],mob.position[2]+Math.sin(angle)*8],.21);
+ const angle=(now/217+(mob.slot||formationSlot||0)*1.73)%(Math.PI*2);
+ moveMonster(world,mob,[mob.position[0]+Math.cos(angle)*8,mob.position[1],mob.position[2]+Math.sin(angle)*8],.21,peers);
 }else if(!mob.panBlastFlight&&!mob.whipPull&&!mob.vortexSpin&&!effectActive(mob,'root',now)&&!effectActive(mob,'freeze',now)&&
  !ownerKey&&!mob.aggroTarget&&!(mob.paperBrain&&mob.moving)&&!fighters.some(a=>distance2d(a.position,mob.position)<18))
  patrolMonster(mob,now,rng,(target,distance)=>moveMonster(world,mob,target,distance),mob.wildSpawnId?target=>keepWildSpacing(world,mob,target,11):undefined);
@@ -4017,7 +4052,7 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
 // Both ambient patrol and combat pathfinding share these server-owned solid
 // house colliders. Sweep each stride to prevent tunnelling across thin walls;
 // deterministic sliding preserves movement without entering a facade.
-export function moveMonster(world,monster,target,distance){
+export function moveMonster(world,monster,target,distance,guardPeers=null){
  const position=monster.position,dx=target[0]-position[0],dz=target[2]-position[2];
  if(Math.hypot(dx,dz)<1e-6||distance<=0)return false;
  const angle=Math.atan2(dz,dx),radius=Math.max(.35,Math.min(1.2,(monster.bodyRadius||.65)*.8));
@@ -4042,12 +4077,28 @@ export function moveMonster(world,monster,target,distance){
   }
   if(!valid(position[0],position[2]))return false;
  }
+ // A companion may slide past (or actively move out of) an already
+ // overlapping sibling. Never let its next stride move closer if they
+ // start inside the clearance. Restrict only sibling movement, not hits,
+ // casts, wild monsters, or other owners.
+ const separated=(x,z)=>{
+  for(const peer of guardPeers){
+   if(peer===monster||!peer.active||!(peer.hp>0))continue;
+   const dx=peer.position[0]-position[0],dz=peer.position[2]-position[2];
+   const before=dx*dx+dz*dz,after=(peer.position[0]-x)**2+(peer.position[2]-z)**2;
+   const gap=Math.max(1.8,Math.min(5,((monster.bodyRadius||ENEMY_RADIUS)+(peer.bodyRadius||ENEMY_RADIUS))*.8));
+   if(before<gap*gap?after<=before+1e-8:after<gap*gap)return false;
+  }
+  return true;
+ };
  for(const offset of [0,.68,-.68,1.2,-1.2,Math.PI]){
   const dirX=Math.cos(angle+offset),dirZ=Math.sin(angle+offset);
   const steps=Math.max(1,Math.ceil(distance/.5));
   let safe=true;
-  for(let j=1;j<=steps;j++)if(!valid(position[0]+dirX*distance*j/steps,
-    position[2]+dirZ*distance*j/steps)){safe=false;break;}
+  for(let j=1;j<=steps;j++){
+   const x=position[0]+dirX*distance*j/steps,z=position[2]+dirZ*distance*j/steps;
+   if(!valid(x,z)||guardPeers?.length&&!separated(x,z)){safe=false;break;}
+  }
   if(!safe)continue;
   position[0]+=dirX*distance;position[2]+=dirZ*distance;return true;
  }
