@@ -43,7 +43,7 @@ export function roomDirectory(state,now){
 }
 // requestedRoom null = automatic. Explicit room never silently falls back.
 // Active and pending occupy DIFFERENT rooms during a handoff.
-export function reserveRoom(state,{profile,expectedFence,requestId,requestedRoom=null,now}){
+export function reserveRoom(state,{profile,expectedFence,requestId,requestedRoom=null,now},cachedOccupancy){
  if(!keyOk(profile)||!keyOk(requestId)||!Number.isSafeInteger(expectedFence)||expectedFence<0||
     !timeOk(now)||(requestedRoom!==null&&!roomOk(requestedRoom)))return fail('invalid');
  pruneAdmission(state,now);
@@ -56,7 +56,7 @@ export function reserveRoom(state,{profile,expectedFence,requestId,requestedRoom
  if(pending)return fail('pending',{fence:currentFence});
  if(lease&&(requestedRoom===null||requestedRoom===lease.room))
   return {ok:true,lease:copy(lease),fence:currentFence};
- const rooms=occupancy(state,now);
+ const rooms=cachedOccupancy??occupancy(state,now);
  const vacancy=r=>r.players+r.reservations<TEMPLE_ROOM_CAPACITY;
  const target=requestedRoom===null?rooms.find(vacancy):rooms[requestedRoom-1];
  if(!target||!vacancy(target))return fail('full',{room:requestedRoom,sourceRoom:lease?.room??null});
