@@ -101,3 +101,11 @@ not routed through this wing adapter: an equipped guard may be active in
 another room. Before binding these routes to the live Worker, implement the
 canonical guard record and notification refresh; avoid globally broadcasting
 full world snapshots for market changes.
+
+The staged client network adoption resets old room revisions, socket, moves,
+refresh timers and raster requests before adopting a committed server snapshot.
+It rejects stale HTTP results and does nothing when a destination is full.
+Capability is taken from the authenticated join response (currently absent).
+The game scene still needs to consume the room-changed event to remove old
+actors and local world deltas while preserving shared exhibit media and the
+renderer. No gear control or real switch endpoint is enabled by this module.
