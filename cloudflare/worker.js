@@ -809,6 +809,7 @@ export class TempleRoom extends DurableObject{
     this.ambientCheckAt=now+500;
     const live=this.sockets().map(ws=>({ws,meta:ws.deserializeAttachment()}));
     this.ambientReadySockets=live.filter(x=>x.meta?.ambientSupport&&x.meta.ambientReadyAt&&x.meta.ambientReadyAt<=now).map(x=>x.ws);
+    this.ambientRealFighters=new Set(live.filter(x=>x.meta?.role==='fighter').map(x=>x.meta.profileKey||x.meta.sessionId).filter(Boolean)).size;
     // Older clients must not be hit by an actor they cannot see.
     this.ambientAllowed=this.ambientReadySockets.length>0&&!live.some(x=>x.meta?.role==='fighter'&&!x.meta.ambientSupport);
    }
@@ -833,7 +834,8 @@ export class TempleRoom extends DurableObject{
    const realActors=this.actors();
    const guardPresenceRelevant=world.monsters?.some(m=>m?.active&&m.paperBrain?.owner)||realActors.some(actor=>world.profiles[actor.key]?.guardResumePending);
    const guardPresenceChanged=guardPresenceRelevant&&reconcileGuardPresence(world,realActors.filter(actor=>this.ctx.getWebSockets(actor.id).some(ws=>ws.readyState===1&&!this.closed.has(ws))),now);
-   const ambientChanged=prepareAmbientNpcs(world,this.ambientInterest(now),now,realActors);
+   const ambientEnabled=this.ambientInterest(now);
+   const ambientChanged=prepareAmbientNpcs(world,ambientEnabled,now,realActors,Math.random,this.ambientRealFighters);
    attachAmbientProfiles(world);
    const actors=world.ambientNpcs?realActors.concat(ambientActors(world)):realActors;
    setCombatTeams(world,teamMembershipMap(this));

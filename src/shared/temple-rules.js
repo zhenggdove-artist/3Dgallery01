@@ -318,7 +318,7 @@ export function publicProfile(profile,spacePaintSuspended=false){
 
 export function worldProfileView(world,actorKey,now){
  const profile=world.profiles[actorKey];
- return profile?{guards:guardItems(world,profile),...(profile.welcomeMonsterGrantedV1===true&&profile.starterSelectionId?{entryDrawingGuide:{dismissed:profile.entryDrawingGuide?.dismissed===true,wingClicked:profile.entryDrawingGuide?.wingClicked===true,monsterClicked:profile.entryDrawingGuide?.monsterClicked===true}}:{}),...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,starterSelectionId:profile.starterSelectionId||null,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,artistMarketGift:artistGiftView(profile),...(profile.admin?{artistMarketWallet:profile.wallet,wildMonsterSpawns:wildMonsterAdminView(world)}:{}),inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
+ return profile?{guards:guardItems(world,profile),...(profile.guardSkillNotices?.length?{guardSkillNotices:clone(profile.guardSkillNotices)}:{}),...(profile.welcomeMonsterGrantedV1===true&&profile.starterSelectionId?{entryDrawingGuide:{dismissed:profile.entryDrawingGuide?.dismissed===true,wingClicked:profile.entryDrawingGuide?.wingClicked===true,monsterClicked:profile.entryDrawingGuide?.monsterClicked===true}}:{}),...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,starterSelectionId:profile.starterSelectionId||null,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,artistMarketGift:artistGiftView(profile),...(profile.admin?{artistMarketWallet:profile.wallet,wildMonsterSpawns:wildMonsterAdminView(world)}:{}),inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
 }
 
 export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,shareFrozenScene=false){
@@ -653,7 +653,7 @@ function guardReadyAt(m){
  // Already-defeated drawings from a previous deployment use this same clock.
  return ready&&Number.isFinite(m.lastHitAt)?Math.min(ready,m.lastHitAt+GUARD_RECALL_COOLDOWN_MS):ready;
 }
-function drawnKillReward(world,source,victimLevel,base,storedOwner=null){
+function drawnKillReward(world,source,victimLevel,base,now,storedOwner=null){
  if(!source)return;
  let m=source;
  if(typeof source==='string'){
@@ -664,15 +664,39 @@ function drawnKillReward(world,source,victimLevel,base,storedOwner=null){
  }
  if(!m?.paperBrain||!m.paperBrain.owner&&!storedOwner)return;
  const defeatedLevel=Math.max(1,Math.floor(Number(victimLevel)||1));
- awardGuardXp(world,m,base+Math.floor(base*(defeatedLevel-1)/20));
+ awardGuardXp(world,m,base+Math.floor(base*(defeatedLevel-1)/20),now,storedOwner);
 }
-function awardGuardXp(world,m,earned){
+export function awardGuardXp(world,m,earned,now,storedOwner=null){
+ if(!m?.paperBrain||!Number.isFinite(earned)||earned<=0)return;
  const level=Math.max(1,Math.floor(Number(m.level)||1));
  m.xp=(m.xp||0)+earned;
  let next=level,needed=levelXpRequired(next);
  while(m.xp>=needed){m.xp-=needed;next++;needed=levelXpRequired(next);}
  if(next===level)return;
  const gain=next-level;
+ const owner=m.paperBrain.owner||storedOwner,profile=owner&&world.profiles?.[owner];
+ if(profile&&Math.floor(next/5)>Math.floor(level/5)){
+  const skills=[...(m.paperBrain.skills||[])];
+  // Higher shop tiers of the same weapon cast the same ability. Unlock a
+  // distinct move, not another damage tier of a move already in the roster.
+  const ability=w=>w?.exotic?w.id:w?.family||w?.id;
+  const owned=new Set(skills.map(id=>ability(itemById(id))||id)),distinct=new Map();
+  for(const w of SHOP_ITEMS){
+   if(w.slot!=='weapon'||isDelisted(world,w.id))continue;
+   const key=ability(w);
+   if(!owned.has(key)&&!distinct.has(key))distinct.set(key,w);
+  }
+  const eligible=[...distinct.values()],notices=[];
+  for(let at=(Math.floor(level/5)+1)*5;at<=next&&eligible.length;at+=5){
+   const index=(hashString(m.id+':'+at)>>>0)%eligible.length;
+   const [skill]=eligible.splice(index,1);
+   skills.push(skill.id);notices.push({id:m.id+':'+at,guardId:m.id,guardName:m.name||'',level:at,skill:skill.id,time:now});
+  }
+  if(notices.length){
+   m.paperBrain.skills=skills;
+   profile.guardSkillNotices=[...(profile.guardSkillNotices||[]),...notices].slice(-32);
+  }
+ }
  m.level=next;m.maxHp+=20*gain;if(m.hp>0)m.hp=Math.min(m.maxHp,m.hp+12*gain);
  m.damage+=.5*gain;
  m.paperBrain.pace=+(m.paperBrain.pace*levelAttributeScale(next)/levelAttributeScale(level)).toFixed(4);
@@ -2157,7 +2181,7 @@ export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dr
   world.killEvents??=[];world.killEvents.push({id:id(),time:now,killerKey:sourceProfile?.key||null,killerName:target.lastKilledBy.name,victimKey:target.key,victimName:target.name||targetActor.name||'PLAYER',cause});if(world.killEvents.length>24)world.killEvents.splice(0,world.killEvents.length-24);
   releasePlayerWorldState(world,targetActor.key,now);if(sourceProfile&&sourceProfile.key!==target.key&&sourceProfile.ambientNpc!==true&&target.ambientNpc!==true)awardPlayerKillXp(world,sourceProfile,60,now,guardHit);const lost=target.ambientNpc===true?0:Math.floor(target.wallet*ECONOMY.deathCoinFraction);target.wallet-=lost;
   if(lost>0)world.groundDrops.push({id:id(),kind:'coin',amount:lost,position:[...dropPosition],owner:targetActor.key,ownerLockedUntil:now+2_000,createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
-  if(target.ambientNpc!==true)drawnKillReward(world,drawnSource||sourceProfile?.key,target.level,60,drawnOwner);
+  if(target.ambientNpc!==true)drawnKillReward(world,drawnSource||sourceProfile?.key,target.level,60,now,drawnOwner);
   return {target:targetActor.key,damage,defeated:true,lostCoins:lost,cause};
 }
 
@@ -2229,7 +2253,7 @@ function awardPlayerKillXp(world,profile,amount,now,guardHit){
  addXp(world,profile,amount,now);
  if(guardHit||profile.ambientNpc)return;
  for(const m of world.monsters||[]){
-  if(m.active&&m.hp>0&&m.paperBrain?.owner===profile.key)awardGuardXp(world,m,amount);
+  if(m.active&&m.hp>0&&m.paperBrain?.owner===profile.key)awardGuardXp(world,m,amount,now);
  }
 }
 
@@ -3969,7 +3993,7 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
  world.monsterDeathEvents??=[];
  world.monsterDeathEvents.push({id:id(),monsterId:monster.id,time:now,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]]});
  if(world.monsterDeathEvents.length>48)world.monsterDeathEvents.splice(0,world.monsterDeathEvents.length-48);
- drawnKillReward(world,winner,monster.level,120,drawnOwner);
+ drawnKillReward(world,winner,monster.level,120,now,drawnOwner);
  if(profile)awardPlayerKillXp(world,profile,120,now,guardHit);return {monsterId:monster.id,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]],damage:+amount.toFixed(1),hp:0,defeated:true};}
 // Both ambient patrol and combat pathfinding share these server-owned solid
 // house colliders. Sweep each stride to prevent tunnelling across thin walls;

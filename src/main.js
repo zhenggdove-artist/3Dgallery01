@@ -58,7 +58,7 @@ import {PLAYER_SPAWNS,insideSafeZone} from './shared/arena.js';
 import {canPlaceBookstore,canPlaceStuff,canPlaceArtworkAt,previewImmediateBuildingDamage,houseVisualContact,previewActorContacts} from './shared/temple-rules.js';
 import {updateHitFlash,markMonsterVitalFlash} from './hit-flash.js';
 import {itemById,ITEMS,EQUIPPABLE_SLOTS,attackStats} from './shared/catalog.js';
-import {bindStarterWeaponWindow,bindEntryDrawingGuide} from './starter-weapon-window.js';
+import {bindStarterWeaponWindow,bindEntryDrawingGuide,bindGuardSkillNotice} from './starter-weapon-window.js';
 import {warmItemPreviews,setOutfitPreviewCharacter,setRemovedPreviewAssets,previewMarkup,hydrateItemPreviews,releaseIdleItemPreviewRenderer} from './item-preview.js';
 import {GPUFrameQueue} from './gpu-frame-queue.js';
 import {auxiliaryRendererDiagnostics} from './auxiliary-renderer.js';
@@ -670,6 +670,7 @@ bindCollect(ui,network,arena);
 const starterWindow=bindStarterWeaponWindow({world:()=>world,choose:id=>sendAction('choose-starter',{itemId:id},{throwOnError:true}),lock:pending=>{if(controller)controller.setEnabled(!pending&&!ui.panelName&&!wasDead&&!artEditor.mode&&!writer.active&&!platformDelete.active);}});
 const entryDrawingGuide=bindEntryDrawingGuide({profile:()=>world?.profile,active:()=>joined&&roomSceneReady&&self?.role==='fighter'&&!world?.profile?.starterChoicePending&&!document.getElementById('starter-weapon-dialog').open,
  send:kind=>sendAction('entry-drawing-guide',{kind},{silent:true}),settings:()=>world?.entrySettings?.drawingGuide});
+const guardSkillNotice=bindGuardSkillNotice({profile:()=>world?.profile,active:()=>joined&&roomSceneReady&&self?.role==='fighter'&&document.getElementById('entry-drawing-guide')?.hidden===true&&!world?.profile?.starterChoicePending});
 
 ui.addEventListener('join',async event=>{
    if(event.detail?.mode==='guest'&&ui.googleAuthenticated)
@@ -685,7 +686,7 @@ ui.addEventListener('join',async event=>{
     if(renderer.getContext().isContextLost())throw Error('Graphics context lost during room preparation; reload to recover');
     // Apply the newest queued authoritative world before exposing the entry.
     if(queuedWorld){const pending=queuedWorld;queuedWorld=null;acceptWorldView(pending);}
-    iphoneDiag?.mark('room-render-ready',renderer.info.memory.textures,renderer.info.memory.geometries);ui.enter({...data,self,world,players});roomSceneReady=true;starterWindow.sync();entryDrawingGuide.sync();network.sendAmbientReady();iphoneDiag?.mark('room-entered');stopWantedFrame(document.querySelector('#entry .temple-entry-card'));audio.startMusic();
+    iphoneDiag?.mark('room-render-ready',renderer.info.memory.textures,renderer.info.memory.geometries);ui.enter({...data,self,world,players});roomSceneReady=true;starterWindow.sync();entryDrawingGuide.sync();guardSkillNotice.sync();network.sendAmbientReady();iphoneDiag?.mark('room-entered');stopWantedFrame(document.querySelector('#entry .temple-entry-card'));audio.startMusic();
     if(!entryWarmFence)startEntryGallery();
     void resumeWingCheckout(network,ui);
     // Chat starts empty on every login; only post-login realtime messages appear.
@@ -694,7 +695,7 @@ ui.addEventListener('join',async event=>{
    if(!roomSceneReady){
     // joined is provisional until UI entry succeeds: socket callbacks need it
     // during room setup, but failure must not lock out the next attempt.
-    joined=false;roomSceneReady=false;entryDrawingGuide.sync();entryWarmFence=null;gmCursor.reset();
+    joined=false;roomSceneReady=false;entryDrawingGuide.sync();guardSkillNotice.hide();entryWarmFence=null;gmCursor.reset();
     if(network.token||network.socket){network.close();network.token='';network.joinData=null;}
     controller?.dispose();controller=null;
     clearAmbientPlayers();
@@ -1467,7 +1468,7 @@ function syncWorld(){gmCursor.sync();if(!world)return;
    bursts.play(death.position,'monster-death-'+death.id);
   }
  if(arena.monster)statusVisuals.sync(arena.monster,world.monster?.effects);
- for(const {root,state} of arena.islandEnemies.extraLive)statusVisuals.sync(root,state?.effects);const profile=world.profile,dead=Number(profile?.hp)<=0&&Number(profile?.deadUntil)>0;
+ for(const {root,state} of arena.islandEnemies.extraLive){statusVisuals.sync(root,state?.effects);if(state?.drawn&&!state.wild)syncLevel(root,state);}const profile=world.profile,dead=Number(profile?.hp)<=0&&Number(profile?.deadUntil)>0;
 // Follow the SERVER's revive timestamp and spawn instead of relying on
 // wasDead: an iOS background tab may miss the five-second death overlay.
 if(controller&&!dead&&Number(profile?.lastRespawnAt)>lastAppliedRespawnAt){
@@ -1503,7 +1504,7 @@ if(localRoot&&profile){syncLevel(localRoot,profile);if(self.name!==profile.name)
  controller.stats=profile.stats||{speed:1,jump:1,gravity:1};statusVisuals.sync(localRoot,profile.effects);if(profile.impulse&&controller.lastImpulse!==profile.impulse.id){controller.lastImpulse=profile.impulse.id;controller.knockback=new THREE.Vector3(...profile.impulse.vector).multiplyScalar(5);}}if(dead){if(artworkWork?.mode==='edit'){if(artEditor.selected)artEditor.close();endArtworkWork();}if(wallPainter.active)wallPainter.stop();if(!wasDead&&localRoot){bursts.play(localRoot.position,'death-'+self.key+'-'+profile.deadUntil);audio.play('explosion');}wasDead=true;controller?.setEnabled(false);ui.death(profile.deadUntil,profile.lastKilledBy?.name||'');}else if(joined){if(wasDead&&controller){
  // The server respawn timestamp above is the sole teleport authority.
  wasDead=false;ui.toast('RESPAWNED · WRITE HUB');
-}if(!profile?.starterChoicePending&&!ui.panelName&&!artEditor.mode&&!writer.active&&!platformDelete.active)controller?.setEnabled(true);ui.death(0);}if(profile&&self)self.profile=profile;if(roomSceneReady){starterWindow.sync();entryDrawingGuide.sync();}}
+}if(!profile?.starterChoicePending&&!ui.panelName&&!artEditor.mode&&!writer.active&&!platformDelete.active)controller?.setEnabled(true);ui.death(0);}if(profile&&self)self.profile=profile;if(roomSceneReady){starterWindow.sync();entryDrawingGuide.sync();guardSkillNotice.sync();}}
 
 async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(action)){const error=new Error('GM tools are disabled in mobile preview');if(options.throwOnError)throw error;ui.toast(error.message);return null;}const inventoryAction=['buy','sell','sell-bulk','equip','unequip','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-equipment-tuning','gm-player-level','gm-wing-canvas','gm-monster-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear',...ARTIST_MARKET_ACTIONS].includes(action);if(!joined||!controller&&!inventoryAction&&action!=='focus-mode'){if(inventoryAction)ui.toast('CONNECT TO TEMPLE FIRST');return null;}try{const result=await network.action(action,data,{preferHttp:action==='attack'&&!network.contactFastV093});if(result.contactDamage)receiveCombatDamage(result.contactDamage);if(result.contactStructures)arena.applyStructureEvents(result.contactStructures.hits,result.contactStructures.broken);if(result.purchased){const purchased=itemById(result.purchased.itemId);ui.purchaseNotice(purchased?.name||result.purchased.itemId,result.purchased.quantity);}if(inventoryAction){ui.inventoryActionError='';ui.inventoryActionNotice=result.sold?`SOLD ${result.sold.count} · BAG ${result.sold.remaining}/${result.sold.capacity}`:'';}if(action==='swap-inventory'&&result.inventoryReordered&&data.order)ui.bagSort='manual';if(result.world)acceptWorldView(result.world,true);else if(action!=='attack'&&action!=='set-artwork-layout'&&Number.isFinite(result.worldRevision)){const authoritative=network.wireWorld;if(authoritative?.revision>=result.worldRevision){if(queuedWorld?.revision<=authoritative.revision)queuedWorld=null;acceptWorldView(authoritative);}}if(inventoryAction&&['bag','shop','shop-prices'].includes(ui.panelName)){document.activeElement?.blur();if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel();}if(!result.purchased&&result.notice)ui.toast(result.notice);if(result.resetMessages)ui.clearChat();if(['gm-wing-draw','wing-draw'].includes(action)&&result.wingDraw)ui.showWingDraw(result.wingDraw);if(['gm-wing-remove','gm-wing-set-rate'].includes(action)&&ui.panelName==='wing-manage')ui.renderPanel();if(action==='fuse'&&result.fusion){ui.fusionFeedback(!!result.fusion.success,result.notice);audio.play(result.fusion.success?'fusion-success':'fusion-fail',1);}if(result.attackEvent)showAttack(result.attackEvent);if(result.throwEvent)showThrowPulse(result.throwEvent);if(action==='pickup-coin'||action==='pickup-drop')audio.play('coin');for(const hit of result.structureHits||(result.structureHit?[result.structureHit]:[]))arena.showStructureHit(hit);for(const broken of result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[]))arena.showStructureBreak(broken);if(result.hit?.defeated)ui.toast(`DEFEATED · ${result.hit.lostCoins} COINS DROPPED`);return result;}catch(error){if(['gm-wing-draw','wing-draw'].includes(action))ui.cancelWingDraw();if(options.throwOnError)throw error;if(options.silent||/^Weapon is recovering$/i.test(error.message||''))return null;if(action==='fuse')ui.fusionFeedback(false,error.message);if(['buy','sell','sell-bulk','equip'].includes(action)){ui.inventoryActionNotice='';ui.inventoryActionError=String(error.message||'Transaction failed');const status=ui.content.querySelector('[data-inventory-error]');if(status){status.textContent=ui.inventoryActionError;status.hidden=false;}if(action==='buy'&&/item is not sold|invalid weapon quality|unknown action/i.test(ui.inventoryActionError)){void network.request('/health',{auth:false,timeoutMs:5000}).then(health=>{if(health?.features?.wearableCatalog!==SHOP_CATALOG_REVISION){ui.inventoryActionError='SERVER CATALOG OUT OF DATE · '+String(error.message);const node=ui.content.querySelector('[data-inventory-error]');if(node){node.textContent=ui.inventoryActionError;node.hidden=false;}}}).catch(()=>{});}}if((action==='pickup-artwork'||!/^Move closer to (?:the )?(?:artwork|coin|drop)/i.test(error.message||''))&&performance.now()-toastErrorAt>400){toastErrorAt=performance.now();ui.toast(error.message);}return null;}}
 

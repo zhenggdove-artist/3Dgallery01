@@ -12,6 +12,8 @@ import {CITY_LOTS,cityBlocked,cityWallPoint,paintPointInReach,cityStage,CITY_MAX
 
 export const AMBIENT_PREFIX='ambient-npc:';
 export const MAX_AMBIENT_NPCS=10,MAX_NPC_HOUSES=60,MAX_NPC_STROKES=64;
+const AMBIENT_SEAT_BUDGET=25;
+export const ambientNpcLimit=realFighters=>Math.max(0,Math.min(MAX_AMBIENT_NPCS,AMBIENT_SEAT_BUDGET-Math.max(0,Math.floor(Number(realFighters)||0))));
 const NAME_GROUPS=[
  ['阿宏','小孟','李沛','阿哲','郁婷','陳小安','王大仁','阿川','小美','家豪','筱庭','白先生'],
  ['nora','Mike','leo','Alex H','matt','Daniel','hana','Lina','Sophia','Milo','Jordan','Ivy','Frances','Tommy'],
@@ -94,19 +96,49 @@ export function detachAmbientProfiles(w){
 export function ambientSnapshot(w){
  return agentsOf(w).map(a=>{const p=a.profile;return {key:a.key,id:a.key,name:p.name,color:p.color,role:'fighter',npc:true,state:{position:a.position,rotation:a.rotation,animation:a.animation,sampleAt:a.poseAt||a.profile.createdAt||0,spawnAt:a.lastRespawnAt||p.createdAt||0},profile:{key:a.key,level:p.level,hp:p.hp,maxHp:p.maxHp,equipment:p.equipment,deadUntil:p.deadUntil,spawnProtectedUntil:p.spawnProtectedUntil||0,effects:p.effects||{},hitReaction:p.hitReaction||null,admin:false}};});
 }
+function releaseAmbientActors(w,dropped){
+ const keys=new Set(dropped.map(a=>a.key));
+ if(!keys.size)return;
+ for(const a of dropped){
+  if(w.artworks?.[a.artId]?.holder===a.key)w.artworks[a.artId].holder=null;
+  if(w.profiles?.[a.key]===a.profile)delete w.profiles[a.key];
+ }
+ w.persistentAttacks=(w.persistentAttacks||[]).filter(a=>!keys.has(a.owner));
+ for(const field of ['prismLocks','tidalLocks'])for(const key of Object.keys(w[field]||{}))if(keys.has(key))delete w[field][key];
+ for(const p of Object.values(w.profiles||{}))for(const [key,e] of Object.entries(p.effects||{}))if(keys.has(e?.owner))delete p.effects[key];
+ const room=w.ambientNpcs;
+ if(keys.has(room.builderKey)){room.builderKey=null;room.builderUntil=0;}
+ if(room.turn?.keys?.some(key=>keys.has(key)))room.turn=null;
+}
 // Bounded room record in the existing combat journal, not in real profiles.
-export function prepareAmbientNpcs(w,enabled,now,realActors=[],r=Math.random){
+export function prepareAmbientNpcs(w,enabled,now,realActors=[],r=Math.random,connectedCount=realActors.length){
+ const limit=ambientNpcLimit(connectedCount);
+ enabled=enabled&&limit>0;
  if(!enabled||(w.ambientNpcs&&w.ambientNpcs.behaviorVersion!==AMBIENT_BEHAVIOR_VERSION)){
   if(!w.ambientNpcs)return false;
-  for(const a of agentsOf(w))if(w.artworks?.[a.artId]?.holder===a.key)w.artworks[a.artId].holder=null;
-  detachAmbientProfiles(w);delete w.ambientNpcs;
+  releaseAmbientActors(w,agentsOf(w));
+  delete w.ambientNpcs;
+  // Also clear owner references left by a different behavior version.
   w.persistentAttacks=(w.persistentAttacks||[]).filter(a=>!isAmbientKey(a.owner));
   for(const field of ['prismLocks','tidalLocks'])for(const key of Object.keys(w[field]||{}))if(isAmbientKey(key))delete w[field][key];
   for(const p of Object.values(w.profiles||{}))for(const [key,e] of Object.entries(p.effects||{}))if(isAmbientKey(e?.owner))delete p.effects[key];
   w.revision=(w.revision||0)+1;if(!enabled)return true;
  }
- if(w.ambientNpcs)return rotate(w,w.ambientNpcs,realActors,now,r);
- const count=5+Math.min(5,Math.floor(r()*6)),names=new Set(realActors.map(a=>a.name)),agents=[],phase=between(r,-Math.PI,Math.PI);
+ if(w.ambientNpcs){
+  const room=w.ambientNpcs;
+  if(room.agents.length>limit){
+   // Prefer retiring idle actors. Full rooms still release held artwork and
+   // cancel timed combat owned by a retiring NPC, without touching buildings.
+   const activity=a=>Number(!!(a.holding||a.cast||a.profile.channelWeapon||a.mode==='fight'||a.mode==='build'));
+   const outgoing=[...room.agents].sort((a,b)=>activity(a)-activity(b)).slice(0,room.agents.length-limit);
+   const keys=new Set(outgoing.map(a=>a.key));
+   releaseAmbientActors(w,outgoing);
+   room.agents=room.agents.filter(a=>!keys.has(a.key));room.vacancy=true;
+   return true;
+  }
+  return rotate(w,room,realActors,now,r,limit);
+ }
+ const count=Math.min(limit,5+Math.min(5,Math.floor(r()*6))),names=new Set(realActors.map(a=>a.name)),agents=[],phase=between(r,-Math.PI,Math.PI);
  // Guarantee both Chinese and Latin names, while shuffling the remaining
  // distinct styles. No single naming pattern dominates the population.
  const styles=[2,1,5,3,4,0,6,7];for(let i=styles.length-1;i>3;i--){const j=3+Math.floor(r()*(i-2));[styles[i],styles[j]]=[styles[j],styles[i]];}
@@ -245,15 +277,15 @@ export function chatter(room,now,r){
  if(text)return {id:crypto.randomUUID(),npc:true,profileKey:speaker.key,name:speaker.profile.name,text,time:now};
 }
 // Rotate before profiles are attached, so an outgoing actor never enters the tick.
-function rotate(w,room,real,now,r){
+function rotate(w,room,real,now,r,limit=MAX_AMBIENT_NPCS){
  if(now<room.rotateAt)return false;
  const list=room.agents;
  room.rotateAt=now+between(r,45000,100000);
- if(list.length<=5||list.length<10&&(room.vacancy||r()<.45)){
+ if(list.length<limit&&(list.length<=5||room.vacancy||r()<.45)){
   const actors=real.concat(list),names=new Set(real.map(t=>t.name));
   for(const a of list)names.add(a.profile.name);
   const i=room.serial++,style=list.filter(a=>/^[\x00-\x7f]+$/.test(a.profile.name)).length<2?1:i%NAME_GROUPS.length;
-  const a=createAgent(w,i,now,r,names,actors,10,room.phase,style);
+  const a=createAgent(w,i,now,r,names,actors,limit,room.phase,style);
   if(!a)return false;
   list.push(a);room.vacancy=false;
  }else{
