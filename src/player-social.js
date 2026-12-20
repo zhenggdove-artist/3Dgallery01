@@ -181,10 +181,13 @@ export function bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMa
   if(drawnMonster){
    const guardId=drawnMonster.id;
    showMonsterInfo(drawnMonster);
-   if(!ui.world?.profile?.guards?.some(g=>g.equipped&&g.id===guardId)){petTap=null;return;}
+   const own=ui.world?.profile?.guards?.some(g=>g.equipped&&g.id===guardId);
+   if(!own&&drawnMonster.wild){petTap=null;return;}
    const now=performance.now();
    if(petTap?.id===guardId&&now-petTap.time<450){
-    petTap=null;ui.emit('server-action',{action:'guard-pet',guardId});
+    petTap=null;
+    if(own)ui.emit('server-action',{action:'guard-pet',guardId});
+    else ui.emit('monster-comments-open',{id:guardId,title:drawnMonster.name||'Monster'});
    }else petTap={id:guardId,time:now};
    return;
   }

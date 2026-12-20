@@ -64,7 +64,12 @@ FIGHTER · GM|玩家 · GM
 SPECTATOR · GM|觀眾 · GM
 MONSTER|怪物
 Choose monster|選擇怪物
+Monster unavailable|怪物已不在場上或無法評論
+Invalid comment request|無效的評論請求
+Comment request already used|這次評論請求已使用
 Monster scroll|怪物繪製卷
+You can summon up to 3 guardian monsters. Stow one first.|最多同時召喚 3 隻守護怪物，請先收回一隻。
+Only 3 guardian monsters may be summoned. New monster saved to your bag.|目前已有 3 隻守護怪物，新怪物已儲存至背包。
 Art Master|藝術大師
 Collector|收藏家
 COLLECTOR · APPRAISAL|收藏家 · 鑑賞

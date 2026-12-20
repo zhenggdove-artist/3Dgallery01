@@ -66,3 +66,6 @@ dw/dk **不得**寫入 repository、AGENTS.md、workflow、Actions log、URL que
 ## V444 monster drawing foreground
 - `paper-editor-open` records outstanding main GPU frames; `paper-editor-close` delimits the editor session. The world stays connected, controller/authoritative snapshots still advance; the obscured WebGL submission lane and artwork media are held until close. Limited presentation cleanup runs while the editor is open. Do not interpret the intentional gap in world submissions during this modal as GPU failure.
 - `paper-pointer-delay` and `paper-color-delay` record only input dispatch latency in ms (80–10000 ms) in diagnostic mode, rate-limited through the existing rare marker; no stroke positions, colour or art data are logged.
+
+## V445 continuous monster brush
+- Completed strokes enter the same ordered compositor queue as in-progress strokes; a new stroke is accepted immediately without waiting for bitmap snapshots, outline fill or composite on pointerup. `paper-raster-delay` records elapsed raster drain time in milliseconds (>=50ms), not artwork content; compare with `paper-pointer-delay` on the same session.

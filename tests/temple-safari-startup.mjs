@@ -163,3 +163,7 @@ try{
  console.log('WebKit Safari module graph booted: '+JSON.stringify({timings:loaded,errorCount:messages.length}));
  await page.screenshot({path:'output/temple-safari-startup/success.png'});
 } finally{await browser.close();}
+
+// Exercise the same rapid-stroke fixture with WebKit, not Chromium emulation.
+process.env.PAPER_ENGINE='webkit';
+await import('./v442-paper-canvas-browser.mjs');

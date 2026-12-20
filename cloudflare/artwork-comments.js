@@ -1,4 +1,6 @@
 import {collectComment} from './collect.js';
+import {encodeCombatWorld} from './combat-world-cache.js';
+import {combatRows} from './combat-persistence.js';
 import {artworkDefinitions} from '../src/shared/artwork-library.js';
 import {PLATFORMS} from '../src/shared/arena.js';
 import galleryState from '../state.min.json' with {type:'json'};
@@ -28,4 +30,50 @@ export async function artworkCommentsApi(room,request,session,url){
  const page=Math.max(0,Math.min(Math.floor(Number.MAX_SAFE_INTEGER/PAGE),Math.floor(Number(url.searchParams.get('page'))||0)));
  const rows=room.sql.exec('SELECT id,author,text,created_at AS createdAt FROM artwork_comments WHERE artwork_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',id,PAGE+1,page*PAGE).toArray();
  return response({comments:rows.slice(0,PAGE),page,more:rows.length>PAGE,credit:artworkCreditCount(room.sql,id)});
+}
+
+// Monster comments have their own namespace and do not mint artwork
+// CREDIT/Collect rewards. The request identifier makes a lost ACK safe.
+export function initializeMonsterComments(sql){
+ sql.exec('CREATE TABLE IF NOT EXISTS monster_comments (id TEXT PRIMARY KEY, monster_id TEXT NOT NULL, author TEXT NOT NULL, reviewer TEXT NOT NULL, request_id TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(reviewer,request_id))');
+ sql.exec('CREATE INDEX IF NOT EXISTS monster_comments_target_idx ON monster_comments(monster_id,created_at DESC,id DESC)');
+}
+const monsterTarget=(world,id,key)=>(world.monsters||[]).find(m=>m.id===id&&m.active&&m.hp>0&&m.paper&&m.paperBrain?.owner&&m.paperBrain.owner!==key&&world.profiles?.[m.paperBrain.owner]);
+const monsterCommentCount=(sql,id)=>Number(sql.exec('SELECT COUNT(*) AS n FROM monster_comments WHERE monster_id=?',id).toArray()[0]?.n||0);
+export async function monsterCommentsApi(room,request,session,url){
+ const id=url.searchParams.get('id')||'',key=session.profile_key;
+ if(!id||id.length>128||!room.readWorld().profiles?.[key])return response({error:'Monster unavailable'},404);
+ if(!room.consumeRate('monster-comments:'+key+':'+request.method,request.method==='POST'?12:60,60000))return response({error:'Too many requests'},429);
+ if(request.method==='POST'){
+  const reader=request.body?.getReader();if(!reader)return response({error:'Missing comment'},400);
+  let bytes=0,parts=[];try{for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.length;if(bytes>8192){await reader.cancel();return response({error:'Comment too large'},413);}parts.push(value);}}finally{reader.releaseLock();}
+  let body;try{body=JSON.parse(await new Blob(parts).text());}catch{return response({error:'Invalid comment'},400);}
+  const text=typeof body?.text==='string'?body.text.trim():'',requestId=body?.requestId;
+  if(!text||text.length>500)return response({error:'Comment must contain 1–500 characters'},400);
+  if(typeof requestId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))return response({error:'Invalid comment request'},400);
+  const prior=room.sql.exec('SELECT id,monster_id AS monsterId,author,text,created_at AS createdAt FROM monster_comments WHERE reviewer=? AND request_id=?',key,requestId).toArray()[0];
+  if(prior){
+   if(prior.monsterId!==id||prior.text!==text)return response({error:'Comment request already used'},409);
+   const {monsterId,...comment}=prior;return response({comment,count:monsterCommentCount(room.sql,id),hpAdded:10,replayed:true});
+  }
+  // Fork the live authoritative world only after awaiting the body. Never
+  // mutate the shared read snapshot; persist comment+HP together or neither.
+  const world=room.combatWorld(),profile=world.profiles?.[key],monster=monsterTarget(world,id,key);
+  if(!profile||!monster)return response({error:'Monster unavailable'},404);
+  if(!Number.isFinite(monster.maxHp)||monster.maxHp>Number.MAX_SAFE_INTEGER-10)return response({error:'Monster unavailable'},409);
+  const entry={id:crypto.randomUUID(),author:profile.name,text,createdAt:Date.now()};
+  monster.maxHp+=10;monster.hp=Math.min(monster.maxHp,monster.hp+10);world.revision=(world.revision||0)+1;
+  const encoded=encodeCombatWorld(world,room.combatStateCache),rows=combatRows(world,encoded,true);
+  room.ctx.storage.transactionSync(()=>{
+   room.sql.exec('INSERT INTO monster_comments VALUES(?,?,?,?,?,?,?)',entry.id,id,entry.author,key,requestId,entry.text,entry.createdAt);
+   room.saveCombat(world,encoded,rows);
+  });
+  room.installCombat(world,encoded,rows);room.broadcastWorld(world);
+  return response({comment:entry,count:monsterCommentCount(room.sql,id),hpAdded:10,maxHp:monster.maxHp});
+ }
+ const monster=monsterTarget(room.readWorld(),id,key);
+ if(!monster)return response({error:'Monster unavailable'},404);
+ const page=Math.max(0,Math.min(Math.floor(Number.MAX_SAFE_INTEGER/PAGE),Math.floor(Number(url.searchParams.get('page'))||0)));
+ const rows=room.sql.exec('SELECT id,author,text,created_at AS createdAt FROM monster_comments WHERE monster_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',id,PAGE+1,page*PAGE).toArray();
+ return response({comments:rows.slice(0,PAGE),page,more:rows.length>PAGE,count:monsterCommentCount(room.sql,id),maxHp:monster.maxHp});
 }
