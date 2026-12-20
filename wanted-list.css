@@ -148,7 +148,7 @@
 #hud.functions-open #dock #collect-button{--menu-row:4;right:136px;display:grid;place-items:center;color:#493350;font:13px sans-serif}
 
 #panel.collect-window .wanted-perimeter{display:none!important}
-#panel.collect-window .collect-zalgo,#starter-weapon-dialog .collect-zalgo{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
+#panel.collect-window .collect-zalgo,#starter-weapon-dialog .collect-zalgo,#entry-drawing-guide .collect-zalgo{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
 .collect-zalgo i{position:absolute;display:block;overflow:hidden}
 .collect-zalgo-top,.collect-zalgo-bottom{left:0;right:0;height:var(--wanted-edge)}
 .collect-zalgo-top{top:0}.collect-zalgo-bottom{bottom:0}
@@ -157,6 +157,8 @@
 .collect-zalgo i::before{content:"";position:absolute;display:block;pointer-events:none}
 .collect-zalgo-top::before,.collect-zalgo-bottom::before{inset:0 -192px 0 0;background:url('./art/collect-zalgo-h.svg') repeat-x left center;background-size:192px 18px;animation:collect-zalgo-x 4.57s linear infinite}
 .collect-zalgo-left::before,.collect-zalgo-right::before{inset:0 0 -192px;background:url('./art/collect-zalgo-v.svg') repeat-y center top;background-size:18px 192px;animation:collect-zalgo-y 4.57s linear infinite}
+#entry-drawing-guide :is(.collect-zalgo-top,.collect-zalgo-bottom)::before{background-image:url('./art/entry-zalgo-h.png')}
+#entry-drawing-guide :is(.collect-zalgo-left,.collect-zalgo-right)::before{background-image:url('./art/entry-zalgo-v.png')}
 .collect-zalgo-top::before,.collect-zalgo-right::before{animation-direction:reverse}
 @keyframes collect-zalgo-x{from{transform:translateX(0)}to{transform:translateX(-192px)}}
 @keyframes collect-zalgo-y{from{transform:translateY(0)}to{transform:translateY(-192px)}}

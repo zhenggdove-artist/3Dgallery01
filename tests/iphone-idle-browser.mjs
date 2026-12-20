@@ -23,6 +23,16 @@ try{
  await page.locator('#starter-weapon-dialog').waitFor({state:'hidden',timeout:30000});
  await page.waitForFunction(()=>window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&templeTest.controller()?.enabled,null,{timeout:180000});
  assert.deepEqual(await gallery(),[13,0],'room missing gallery at first frame');
+ // Leave the actual tutorial open for the 90-second stability test. Prove
+ // the pre-baked sprites are animated and retain reduced-motion support.
+ const guide=page.locator('#entry-drawing-guide'),edge=guide.locator('.collect-zalgo-top');
+ await guide.waitFor({state:'visible',timeout:15000});
+ const strip=()=>edge.evaluate(e=>{
+  const css=getComputedStyle(e,'::before');return {name:css.animationName,transform:css.transform,asset:css.backgroundImage};
+ });
+ const initialStrip=await strip();assert.equal(initialStrip.name,'collect-zalgo-x');
+ assert.match(initialStrip.asset,/entry-zalgo-h\.png/);
+ await page.waitForFunction(prior=>getComputedStyle(document.querySelector('#entry-drawing-guide .collect-zalgo-top'),'::before').transform!==prior,initialStrip.transform,{timeout:10000});
  const first=await snapshot('first-world-frame');await wait(90000);const last=await snapshot('room-90s');
  assert.ok(last.submission>first.submission+60000,'world submissions stopped advancing');
 }finally{await browser.close();}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {NativeArtworkLoadQueue,STATIC_INSTALL_PRIORITY} from '../src/native-artwork-load-queue.js';
+import {NativeArtworkLoadQueue,STATIC_INSTALL_PRIORITY,VISIBLE_ARTWORK_PRIORITY} from '../src/native-artwork-load-queue.js';
 import {loadArtworkVideo} from '../src/artwork-surface.js';
 const tick=()=>new Promise(r=>setImmediate(r));
 test('V327 interrupted video releases native decoder before static work and resumes same job',async()=>{
@@ -45,4 +45,24 @@ test('V328 video completion winning abort race installs before urgent image allo
  const q=new NativeArtworkLoadQueue(),order=[];let release;
  const video=q.enqueue('video',async wait=>{await wait(signal=>new Promise(resolve=>{signal.addEventListener('abort',()=>resolve('first-frame-ready'),{once:true});}),{interruptible:true});order.push('video-install');await new Promise(r=>release=r);});
  await tick();const urgent=q.enqueue('visible',()=>order.push('visible-upload'),3);await tick();assert.deepEqual(order,['video-install']);release();await Promise.all([urgent,video]);assert.deepEqual(order,['video-install','visible-upload']);
+});
+test('V434 an encoded static image yields to a visible restore, not another static download',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let resolveBody,resolveRestore;
+ const image=q.enqueue('cold-image',async wait=>{
+  const actual=await wait(()=>new Promise(resolve=>{resolveBody=resolve;order.push('body-start');}),{transportOnly:true,allowStaticBypass:false});
+  assert.equal(actual,'encoded');order.push('decode');
+ },STATIC_INSTALL_PRIORITY,null,null,{staticInstall:true});
+ await tick();assert.equal(q.active,false);assert.equal(q.waiting?.transportOnly,true);
+ const restore=q.enqueue('camera-visible',()=>new Promise(resolve=>{resolveRestore=()=>{order.push('restore-end');resolve();};order.push('restore-start');}),VISIBLE_ARTWORK_PRIORITY);
+ const another=q.enqueue('queued-image',()=>order.push('other-static'),STATIC_INSTALL_PRIORITY,null,null,{staticInstall:true});
+ await tick();assert.deepEqual(order,['body-start','restore-start']);
+ resolveBody('encoded');await tick();assert.deepEqual(order,['body-start','restore-start']);
+ resolveRestore();await Promise.all([restore,image,another]);
+ assert.deepEqual(order,['body-start','restore-start','restore-end','decode','other-static']);
+ assert.equal(q.active,false);assert.equal(q.waiting,null);
+});
+test('V434 cancelled encoded static image does not strand the allocation lane',async()=>{
+ const q=new NativeArtworkLoadQueue(),error=Error('gone');let rejectBody;
+ const first=q.enqueue('removed',wait=>wait(()=>new Promise((_,reject)=>rejectBody=reject),{transportOnly:true,allowStaticBypass:false}),STATIC_INSTALL_PRIORITY,null,null,{staticInstall:true});
+ await tick();const other=q.enqueue('other',()=>42,STATIC_INSTALL_PRIORITY,null,null,{staticInstall:true});rejectBody(error);await assert.rejects(first,error);assert.equal(await other,42);assert.equal(q.waiting,null);assert.equal(q.active,false);
 });

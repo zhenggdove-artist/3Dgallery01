@@ -68,7 +68,7 @@ export function bindEntryDrawingGuide({profile,active,send}){
  note.id='entry-drawing-guide';note.hidden=true;note.tabIndex=-1;
  note.setAttribute('role','dialog');note.setAttribute('aria-label','首次登入教學');
  note.setAttribute('aria-describedby','entry-drawing-guide-copy');
- note.innerHTML='<p id="entry-drawing-guide-copy" data-i18n-ignore>點選綠色禮物盒繪製一隻怪物加入這場鬧劇吧！<br>點選紅色禮物盒替自己繪製一雙夢想ㄉ翅膀吧！</p>';
+ note.innerHTML='<div class="collect-zalgo" aria-hidden="true"><i class="collect-zalgo-top"></i><i class="collect-zalgo-right"></i><i class="collect-zalgo-bottom"></i><i class="collect-zalgo-left"></i></div><p id="entry-drawing-guide-copy" data-i18n-ignore>點選綠色禮物盒繪製一隻怪物加入這場鬧劇吧！<br>點選紅色禮物盒替自己繪製一雙夢想ㄉ翅膀吧！</p>';
  document.body.append(note);
  const gifts={wing:document.getElementById('wing-gift-button'),monster:document.getElementById('monster-gift-button')};
  const fields={dismiss:'dismissed',wing:'wingClicked',monster:'monsterClicked'};

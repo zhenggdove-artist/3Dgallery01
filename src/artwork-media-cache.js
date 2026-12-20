@@ -120,6 +120,8 @@ export function releaseNativeImageContent(source,destroy){
  lease.release();
 }
 export const immutableArtworkAssets=new ImmutableArtworkAssets();
+// An already decoded shared source does not need to redownload its encoded bytes.
+export const artworkAssetReady=key=>immutableArtworkAssets.entries.get(key)?.ready===true;
 const artworkAssetLeases=new WeakMap();
 export async function acquireArtworkAsset(root,key,create,signal,destroy=null){
  if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');
