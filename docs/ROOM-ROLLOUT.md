@@ -1,0 +1,59 @@
+# Lazy rooms: release boundaries
+
+The production gallery remains room 01 with the existing exact state. Do not
+change the Durable Object name or copy world_state to create a playable branch.
+Rooms 02–20 are logical IDs, not pre-created objects. Max 25 real admissions per
+room; the destination is reserved before moving a player. A specific full
+destination is a failure, never an implicit redirect away from friends.
+
+## Data ownership
+
+- **Canonical:** Google identity, guest continuity during existing session,
+  save codes, starter grants, profile progression, inventory, wallet, item
+  ownership, market/payment orders, GM permissions, account social archives,
+  global exhibit metadata and assets. No second data store acting as an owner.
+- **Room-local:** positions, combat snapshots and attachments, health/cooldowns
+  for transient actors, spawns, chat, structures and ruin archive, local world
+  deltas against a read-only exhibit manifest. Share asset URLs, not copies.
+- Never periodically overwrite complete profiles from a room. Normalize local
+  mutations into typed, validated canonical commands with idempotent receipts
+  and account epoch fencing. Account commands reject stale epochs before a write.
+  Cross-room market and payment updates never derive their truth from a room copy.
+- Do not make poses, socket acknowledgements, AI movement or public asset GETs
+  go through the account coordinator. Publish bounded presence summaries on a
+  committed membership change or piggybacked heartbeat; query one directory
+  on gear-open/user refresh, not every named address.
+- Empty rooms must not keep the existing one-second alarm alive because of
+  an unexpired 24-hour token. Keep only explicit short admission/reconnect
+  leases and deduplicated accepted WebSocket presence. Pause AI/contact
+  scheduling when no live fighters remain; persist only outstanding necessary
+  operations. Execute collectors/AI only in occupied rooms.
+
+## Handover
+
+1. Authenticate against the existing account/session, not a client-supplied
+   profile key. Reserve the requested room before revoking source.
+2. Quiesce and durably flush source receipts and guard state; atomically
+   fence the old session at canonical owner and activate the new epoch. Deny
+   old epoch on delayed writes, close source socket only after commit.
+3. Replay a lost switch acknowledgement idempotently. On a full/expired/
+   unavailable destination before commit, release tentative slot; source
+   remains playable. A committed transfer reconnects destination, not source.
+4. Reset network world-revision baseline, actors, new world deltas and
+   in-flight callbacks on client. Reuse the downloaded artwork/media, shared
+   render resources and account authentication. Discard previous socket events.
+
+## Production gates
+
+- No room capability or selection UI exposed until canonical route separation,
+  proper migrations, and end-to-end handover have passed in preview.
+- Concurrent 25/26th entry, duplicate sessions and lost reply, full/same room,
+  reconnect old socket, logout offline, guest reuse vs fresh guest, guard
+  parked/respawned, disabled feature on existing main, preserved existing world.
+- Confirm exactly-once currency, reward and item ownership with trade, market,
+  refund/payment callback and overlapping room transfers. No copying private
+  live profiles into preview. Verify room-local fight/chat/paint isolation.
+- Verify idle logical rooms create no DO/database/alarm; active rooms under
+  identical per-room pressure, mass join burst, and a hot room while a quiet
+  room is monitored. Keep original production router available for rollout
+  and rollback without reversing or replaying player transactions.
