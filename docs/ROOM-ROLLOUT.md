@@ -109,3 +109,12 @@ Capability is taken from the authenticated join response (currently absent).
 The game scene still needs to consume the room-changed event to remove old
 actors and local world deltas while preserving shared exhibit media and the
 renderer. No gear control or real switch endpoint is enabled by this module.
+
+The V440 base now feeds the staged guardian handoff. The source can park
+only the authenticated departure's own guardians using the existing game
+rules, and an accepted destination actor can resume only that profile.
+The real game-rule test verifies drawing, XP, learned skill and notice
+identity are retained, the defeated guardian keeps its cooldown, and
+another player's live guard is not moved. Server checkpoint persistence
+between actual room Workers and the canonical guard owner remains the
+next integration gate. The test hydrates a scoped synthetic fixture only.

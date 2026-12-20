@@ -736,13 +736,13 @@ function placeGuard(world,m,actor){
  groundDrawing(world,m);
 }
 // The room supplies only real fighters with a live socket and accepted pose.
-export function reconcileGuardPresence(world,actors,now=Date.now()){
+export function reconcileGuardPresence(world,actors,now=Date.now(),onlyOwner=null){
  const online=new Map();
- for(const actor of actors)if(actor.role==='fighter'&&!online.has(actor.key))online.set(actor.key,actor);
+ for(const actor of actors)if(actor.role==='fighter'&&(onlyOwner===null||actor.key===onlyOwner)&&!online.has(actor.key))online.set(actor.key,actor);
  let changed=false;
  for(const m of world.monsters||[]){
   const owner=m.paperBrain?.owner,profile=owner&&world.profiles[owner];
-  if(!m.active||!(m.hp>0)||!profile||online.has(owner))continue;
+  if((onlyOwner!==null&&owner!==onlyOwner)||!m.active||!(m.hp>0)||!profile||online.has(owner))continue;
   packGuard(world,profile,m,now,false).resumeOnReturn=true;
   profile.guardResumePending=true;
   changed=true;
