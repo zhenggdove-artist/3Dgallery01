@@ -237,6 +237,9 @@ export class IslandEnemies{
   // The beam never reads any of the other bones or meshes in this rig.
   const bones=root.userData.bones||{},head=bones.Head||bones.head||bones.HeadTopEnd;
   const mouth=head?head.getWorldPosition(new THREE.Vector3()):root.position.clone().add(new THREE.Vector3(0,ENEMY_HEIGHT*.84,0));
+  // The paper rig already has an explicit head socket updated by paperPose.
+  // The native 3D mouth offset does not apply to its two-dimensional joint.
+  if(root.paperPose&&head)return mouth;
   const facing=new THREE.Vector3(0,0,1).applyQuaternion(root.userData.pivot.getWorldQuaternion(new THREE.Quaternion()));
   facing.y=0;if(facing.lengthSq()<.001)facing.set(0,0,1);facing.normalize();
   mouth.addScaledVector(facing,.56).y-=.12;

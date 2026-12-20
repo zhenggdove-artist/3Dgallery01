@@ -50,7 +50,7 @@ export function estimateExternalArtworkBytes(scene,renderer,members){
   let counted=0;
   if(!native.has(t.source)){native.add(t.source);const size=staticTextureArchiveBytes(t.source)??(compressed?storage:w*h*4);nativeBytes+=size;counted+=size;}
   const handle=renderer.properties.get(t).__webglTexture;if(handle&&!handles.has(handle)){handles.add(handle);gpuBytes+=storage;counted+=storage;}
-  if(t.isVideoTexture||image?.videoWidth)videoBytes+=counted;
+  if(t.isVideoTexture||image?.videoWidth||t.userData?.templeArtworkVideo)videoBytes+=counted;
   if(compressed)compressedBytes+=counted;accountOwner(counted);
  };
  scene.traverse(o=>{

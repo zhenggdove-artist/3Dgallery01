@@ -69,3 +69,12 @@ dw/dk **不得**寫入 repository、AGENTS.md、workflow、Actions log、URL que
 
 ## V445 continuous monster brush
 - Completed strokes enter the same ordered compositor queue as in-progress strokes; a new stroke is accepted immediately without waiting for bitmap snapshots, outline fill or composite on pointerup. `paper-raster-delay` records elapsed raster drain time in milliseconds (>=50ms), not artwork content; compare with `paper-pointer-delay` on the same session.
+
+## V447 scene-pressure recovery
+- `scene-pressure-retired` records remaining queue size after bounded
+  reclamation at a freshly observed render boundary, only under pressure.
+- `art-model-gpu-retired` counts geometry and texture handles of an
+  independently parsed, cold custom artwork. Source pixels and animation
+  remain; next in-range render restores the identical resources.
+- The video subset in `external-resource-breakdown` includes native
+  video RGBA DataTextures as well as standard VideoTextures.

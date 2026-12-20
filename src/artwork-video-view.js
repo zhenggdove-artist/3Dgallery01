@@ -147,7 +147,7 @@ export async function createArtworkVideo(root,video,read=readPixels){
   if(state.disposed)throw Error('Video disposed');
   const texture=new THREE.DataTexture(pixels,state.width,state.height,THREE.RGBAFormat,THREE.UnsignedByteType);
   texture.colorSpace=THREE.SRGBColorSpace;texture.flipY=false;texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.needsUpdate=true;
-  state.texture=texture;state.copies=1;state.lastTime=video.currentTime;state.lastFrame=video.getVideoPlaybackQuality?.().totalVideoFrames??null;return texture;
+  texture.userData.templeArtworkVideo=true;state.texture=texture;state.copies=1;state.lastTime=video.currentTime;state.lastFrame=video.getVideoPlaybackQuality?.().totalVideoFrames??null;return texture;
  }catch(error){releaseArtworkVideo(root);throw error;}
 }
 function cancelFrame(s){if(s.request!==null){try{s.video.cancelVideoFrameCallback?.(s.request);}catch{}s.request=null;}}
@@ -299,12 +299,12 @@ export function retireOutgoingArtworkVideoTexture(s){
 }
 // Retire only redundant extraction scratch and invisible GPU allocations,
 // never the retained native pixels, decoder clock or visible GPU texture.
-export function retireArtworkVideoScratch(s,now,manager,textureFar=true){
+export function retireArtworkVideoScratch(s,now,manager,textureFar=true,coldMs=15000){
  if(!s||s.disposed||s.copyVisible){if(s)s.scratchFarSince=s.textureFarSince=null;return false;}
  if(s.scratchFarSince==null)s.scratchFarSince=now;
  if(textureFar){if(s.textureFarSince==null)s.textureFarSince=now;}
  else{s.textureFarSince=null;if(manager?.sceneRetirements?.get(s)?.kind==='videoTexture')manager.cancelSceneRetirement(s);}
- if(s.capture||now-s.scratchFarSince<15000)return false;
+ if(s.capture||now-s.scratchFarSince<coldMs)return false;
  if(s.canvas){
   if(manager?.deferSceneRetirement&&manager.renewSceneRetirement?.(s,'videoScratch'))return false;
   const retire=()=>{s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;};
@@ -314,7 +314,7 @@ export function retireArtworkVideoScratch(s,now,manager,textureFar=true){
  }
  // Identical to image residency: release only an invisible GPU allocation.
  // Keep native pixels and playback clock; the next visible draw reuploads.
- if(!textureFar||now-s.textureFarSince<15000||!s.texture||s.gpuDormant)return false;
+ if(!textureFar||now-s.textureFarSince<coldMs||!s.texture||s.gpuDormant)return false;
  if(manager?.deferSceneRetirement&&manager.renewSceneRetirement?.(s,'videoTexture'))return false;
  const retire=()=>{s.texture.dispose();s.gpuDormant=true;};
  if(manager?.deferSceneRetirement){manager.queueSceneRetirement(s,'videoTexture',retire,()=>!s.disposed&&!s.copyVisible&&!s.capture&&!s.gpuDormant&&s.textureFarSince!=null&&!!s.texture);return false;}

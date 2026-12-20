@@ -23,7 +23,7 @@ import {cityGroundHeight,cityBlocked,structureSignSpecs,signWorldPosition} from 
 import {DisplayPlatforms} from './display-platforms.js';
 import {artworkPosition,artworkLanding,artworkRenderFlight} from './shared/artwork-flight.js';
 import {artworkDefinitions,artworkPickupReach,ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
-import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,loadBuiltinNativeTexture,updateArtworkTitleVisibility,updateArtworkTitleResidency,disposeArtworkRoot,artworkImageResidency,prepareNativeMipGallery,prunePreparedNativeMips,hasPreparedNativeMip,preparedNativeMipStats,prepareBuiltinNativeMips,adoptPreparedMip} from './artwork-surface.js';
+import {createFlatArtworkMaterial,addArtworkDepth,applyArtworkAppearance,loadCustomArtwork,loadBuiltinNativeTexture,updateArtworkTitleVisibility,updateArtworkTitleResidency,updateArtworkModelResidency,disposeArtworkRoot,artworkImageResidency,prepareNativeMipGallery,prunePreparedNativeMips,hasPreparedNativeMip,preparedNativeMipStats,prepareBuiltinNativeMips,adoptPreparedMip} from './artwork-surface.js';
 import {retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,originalArtworkDimensions,LargeArtworkUploads,largeArtworkMember,ensureOriginalImageSource} from './artwork-image-residency.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
@@ -102,7 +102,7 @@ export function artworkDepthInRegion(root,depth,anchor,distance){
 }
 export class TempleArena{
   constructor(scene,renderer){
-    this.scene=scene;this.renderer=renderer;this.artworkRenderDistance=TERRAIN_DEFAULTS.artworkRenderDistance;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,overflowWorkingSetBytes:96*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members),verifiedSavings:()=>this.outerCity?.signPixelSavings()||0,verifiedBufferSavings:()=>(this.outerCity?.wallAttributeSavings()||0)+(this.islandEnemies?.immutableAttributeSavings()||0)}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
+    this.scene=scene;this.renderer=renderer;this.artworkRenderDistance=TERRAIN_DEFAULTS.artworkRenderDistance;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,strictScenePressure:true,overflowWorkingSetBytes:96*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members),verifiedSavings:()=>this.outerCity?.signPixelSavings()||0,verifiedBufferSavings:()=>(this.outerCity?.wallAttributeSavings()||0)+(this.islandEnemies?.immutableAttributeSavings()||0)}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
     this.heartDrops=new Map();this.artworks=new Map();
     // The first interactive frame and diagnostic probes can precede native decode.
     this.customLoads=new Map();this.localArtworkFlights=new Map();this.coinMesh=null;this.dropMesh=null;this.dropIds=[];this.dropCoinFlights=[];this.coinFlights=new Map();this.pickupPreviews=new PickupPreviewLedger(entry=>this.cancelPickupPreview(entry));this.structureGroup=new THREE.Group();this.structureGroup.name='Persistent structures';scene.add(this.structureGroup);this.plantGroup=new THREE.Group();this.plantGroup.name='Permanent message plants';scene.add(this.plantGroup);
@@ -793,7 +793,7 @@ export class TempleArena{
   syncMonster(){this.islandEnemies.cityDamage=this.world?.cityDamage||{};this.islandEnemies.sync(this.world?.monster,this.world?.monsters||[],this.world?.paperRigs);this.monster=this.islandEnemies.current;}
   update(dt,time,camera,playerRoots=new Map(),viewerRoot=null,vitalFor=null,animationDt=dt,mediaSuspended=false){
     this.presentation.beforeAnimation();const frameNow=performance.now(),wallNow=Date.now();for(const root of playerRoots.values())if(!root.userData.ambientOffscreen||root.userData.hitColors?.size)updateHitFlash(root,frameNow);
-    this.clock=time;this.displayPlatforms?.update(time);this.scene.userData.moonlitSky?.update(camera,time);this.grass?.update(time,playerRoots);this.outerCity?.syncDamage(this.world?.cityDamage||EMPTY_CITY_DAMAGE,this.world?.revision??-1);this.outerCity?.update(time,dt,camera,mediaSuspended);for(const mixer of this.mixers){if(mixer.templeAmbientRoot&&!mixer.templeAmbientRoot.visible)continue;if(mixer.templeCollectorRoot&&!mixer.templeCollectorRoot.visible){mixer.templeDeferredDt=(mixer.templeDeferredDt||0)+animationDt;continue;}const deferred=mixer.templeDeferredDt||0;if(deferred)mixer.templeDeferredDt=0;mixer.update(animationDt+deferred);
+    this.clock=time;this.displayPlatforms?.update(time);this.scene.userData.moonlitSky?.update(camera,time);this.grass?.update(time,playerRoots);this.outerCity?.syncDamage(this.world?.cityDamage||EMPTY_CITY_DAMAGE,this.world?.revision??-1);this.outerCity?.update(time,dt,camera,mediaSuspended,this.largeArtworkUploads?.scenePressure());for(const mixer of this.mixers){if(mixer.templeAmbientRoot&&!mixer.templeAmbientRoot.visible)continue;if(mixer.templeCollectorRoot&&!mixer.templeCollectorRoot.visible){mixer.templeDeferredDt=(mixer.templeDeferredDt||0)+animationDt;continue;}const deferred=mixer.templeDeferredDt||0;if(deferred)mixer.templeDeferredDt=0;mixer.update(animationDt+deferred);
       // Three computes the conservative sphere lazily after world matrices
       // reflect this pose. Equipment and name sprites keep their own bounds.
       if(mixer.templeSkins)for(const mesh of mixer.templeSkins)mesh.boundingSphere=null;
@@ -956,14 +956,15 @@ export class TempleArena{
    this.displayPlatforms?.sync();
   }
   updateImageResidency(view,now,manager=null){
-   let ready=true,regionalCandidates=null;const clipped=this.artworkClippedParts??=[];clipped.length=0;this.largeArtworkUploads?.beginGatePass();
+   let ready=true,regionalCandidates=null;const pressure=this.largeArtworkUploads?.scenePressure()===true;const clipped=this.artworkClippedParts??=[];clipped.length=0;this.largeArtworkUploads?.beginGatePass();
    let rangeCulled=0,frustumCulled=0,visibleSurfaces=0;
    for(const root of this.artworks.values()){
     const classification=artworkRenderClass(root,view,this.artworkRenderDistance),inRange=!!(classification&ART_RANGE),surface=!!(classification&ART_SURFACE);
     if(root.visible){if(!inRange){clipped.push(root);rangeCulled++;}else if(!(classification&(ART_SURFACE|ART_LABEL))){clipped.push(root);frustumCulled++;}else if(surface)visibleSurfaces++;}
     updateArtworkTitleResidency(root,now,manager);
+    if(pressure||root.userData.modelResidency)updateArtworkModelResidency(root,now,manager,!inRange,pressure);
     const gif=artworkGifOwners.get(root),d=root.userData,video=artworkVideoOwners.get(root);
-    if(video){const p=d.depthParts,eligible=root.visible&&inRange&&!document.hidden&&p;const visible=eligible&&surface;updateArtworkVideoFrame(video,!!visible,manager);retireArtworkVideoScratch(video,now,manager,!visible&&(!eligible||artworkDepthFar(root,p,view,true)));continue;}
+    if(video){const p=d.depthParts,eligible=root.visible&&inRange&&!document.hidden&&p;const visible=eligible&&surface;updateArtworkVideoFrame(video,!!visible,manager);retireArtworkVideoScratch(video,now,manager,!visible&&(!eligible||artworkDepthFar(root,p,view,true)||pressure&&!d.editing&&!artworkDepthVisible(root,p,view.artworkGuardFrustum||view.frustum)),pressure?5000:15000);continue;}
     if(gif){
      const p=d.depthParts,eligible=root.visible&&inRange&&p,visible=eligible&&surface;
      const far=!visible&&!d.editing&&(!eligible||artworkDepthFar(root,p,view,true));

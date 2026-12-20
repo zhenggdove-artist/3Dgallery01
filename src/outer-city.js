@@ -884,14 +884,16 @@ export class OuterCity{
  // One partial job at a time. A fixed camera does not scan a large
  // invisible backlog every frame. Live and visible ruins precede speculative
  // undamaged-house preparations, but all geometry uses the original builder.
- selectChunkJob(camera){
+ selectChunkJob(camera,pressure=false){
   if(!this.chunkBuildQueue.length)return null;
   if(!camera)return this.chunkBuildQueue.shift();
+  if(this.rubblePressure!==pressure){this.rubblePressure=pressure;this.rubbleEmptyView=null;}
   const view=residencyView(camera,Infinity,false);
   if(this.rubbleEmptyView?.equals(view.matrix))return null;
   const sphere=this.rubbleJobSphere??=new THREE.Sphere();let best=-1,score=Infinity;
   for(let i=0;i<this.chunkBuildQueue.length;i++){
    const job=this.chunkBuildQueue[i],lot=job.lot;
+   if(pressure&&!job.activate)continue;
    const distance=Math.hypot(lot.x-view.eye.x,lot.z-view.eye.z);
    sphere.center.set(lot.x,Math.max(1,lot.height*.09),lot.z);
    sphere.radius=Math.hypot(lot.width,lot.depth)*.85+Math.max(5,lot.height*.17);
@@ -905,10 +907,10 @@ export class OuterCity{
   if(best<0){(this.rubbleEmptyView??=new THREE.Matrix4()).copy(view.matrix);return null;}
   this.rubbleEmptyView=null;return this.chunkBuildQueue.splice(best,1)[0];
  }
- stepChunkPreparation(camera=null){
+ stepChunkPreparation(camera=null,pressure=false){
   let job=this.chunkBuildCurrent;
   if(!job||this.preparingChunks.get(job.lot.index)!==job){
-   job=this.selectChunkJob(camera);this.chunkBuildCurrent=job||null;
+   job=this.selectChunkJob(camera,pressure);this.chunkBuildCurrent=job||null;
   }
   if(!job)return;
   if(!job.root){
@@ -1191,7 +1193,7 @@ export class OuterCity{
   this.flashes=[];
  }
  blocked(x,z,y=0){return cityBlocked(x,z,y,this.damage);}
- update(time,dt=1/60,camera=null,suspendRubble=false){
+ update(time,dt=1/60,camera=null,suspendRubble=false,pressure=false){
   updateRooftopSignClock(time);
   const tmp=this.frameTransform??=new THREE.Object3D();
   // Camera-dependent cosmetic instances are submitted once, using the final
@@ -1270,7 +1272,7 @@ export class OuterCity{
   for(const batch of this.scrapBatches)if(batch.count){batch.instanceMatrix.clearUpdateRanges();batch.instanceMatrix.addUpdateRange(0,batch.count*16);batch.instanceMatrix.needsUpdate=true;}
   // One costly VFX geometry job per frame, including simultaneous AOE hits.
   // Structural tiers, collision, hit tint and smoke still react immediately.
-  if(!suspendRubble&&!this.processEjections())this.stepChunkPreparation(camera);
+  if(!suspendRubble&&!this.processEjections())this.stepChunkPreparation(camera,pressure);
   this.pruneDeformationBasis();
   // Ruined buildings are already grounded; the fragment pools handle all
   // falling motion without iterating through every destroyed house each frame.
@@ -1313,7 +1315,7 @@ export class OuterCity{
   }
   upload(this.rats,count);upload(this.tails,count);
  }
- prepareVisibility(camera,sharedView=null){
+ prepareVisibility(camera,sharedView=null,pressure=false){
   if(!this.visibilityBatches)return;
   let matrix=sharedView?.matrix,frustum=sharedView?.frustum;
   if(!matrix){
@@ -1325,14 +1327,14 @@ export class OuterCity{
   // Observe rubble in the same visibility epoch and with the final render
   // camera. Previously the gameplay update queued it in the OLD epoch,
   // so endVisibilityPass cancelled those retirement jobs before maintenance.
-  this.updateRubbleResidency(camera,frustum);
+  this.updateRubbleResidency(camera,frustum,sharedView?.guardFrustum,pressure);
   // Preserve V214's retained index stream during pauses. Keep the bounded
   // guard for the next turn instead of discarding and re-uploading it.
   if(this.cityLastView?.equals(matrix))return;
   (this.cityLastView??=new THREE.Matrix4()).copy(matrix);
   for(const batch of this.visibilityBatches)batch.prepare(frustum,sharedView?.guardFrustum);
  }
- updateRubbleResidency(camera,frustum=null){
+ updateRubbleResidency(camera,frustum=null,guardFrustum=null,pressure=false){
   if(!camera||!this.chunks.size)return;
   if(!frustum){
    camera.updateMatrixWorld(true);
@@ -1345,15 +1347,18 @@ export class OuterCity{
    if(!effect.staticRubble||!effect.worldBounds)continue;
    const visible=frustum.intersectsBox(effect.worldBounds);
    effect.root.visible=visible;
-   if(visible){effect.lastVisibleAt=now;if(effect.gpuReleased)this.memoryManager?.recordWake('rubble');effect.gpuReleased=false;continue;}
+   if(visible){this.memoryManager?.cancelSceneRetirement(effect);effect.lastVisibleAt=now;if(effect.gpuReleased)this.memoryManager?.recordWake('rubble');effect.gpuReleased=false;continue;}
    // Full original geometry remains in CPU memory; release only GPU buffers
    // of distant, off-camera static rubble. Three reuploads the identical
    // geometry automatically upon its next render. Never remove a ruin.
-   if(!effect.gpuReleased&&now-effect.lastVisibleAt>30000&&effect.worldBounds.distanceToPoint(camera.position)>75){
+   const distance=effect.worldBounds.distanceToPoint(camera.position);
+   const cold=now-effect.lastVisibleAt>30000&&distance>75;
+   const pressureCold=pressure&&guardFrustum&&!guardFrustum.intersectsBox(effect.worldBounds)&&now-effect.lastVisibleAt>5000&&distance>30;
+   if(!effect.gpuReleased&&(cold||pressureCold)){
     const retire=()=>{const geometries=new Set(),materials=new Set();
      effect.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])materials.add(m);});
      geometries.forEach(g=>g.dispose());materials.forEach(m=>{if(m!==this.rubbleMaterial)m.dispose();});effect.gpuReleased=true;
-    };if(this.memoryManager?.deferSceneRetirement)this.memoryManager.queueSceneRetirement(effect,'rubble',retire,()=>!!effect.root.parent&&!effect.root.visible&&!effect.gpuReleased);else if(this.memoryManager)this.memoryManager.retire('rubble',retire);else retire();
+    };if(this.memoryManager?.deferSceneRetirement){if(!this.memoryManager.renewSceneRetirement(effect,'rubble'))this.memoryManager.queueSceneRetirement(effect,'rubble',retire,()=>!!effect.root.parent&&!effect.root.visible&&!effect.gpuReleased);}else if(this.memoryManager)this.memoryManager.retire('rubble',retire);else retire();
    }
   }
  }
