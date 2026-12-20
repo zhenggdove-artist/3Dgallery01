@@ -11,6 +11,9 @@ test('wallet-only combat snapshots do not rebuild BAG; SHOP still updates afford
  assert.notEqual(signature(p,'shop'),signature({...p,wallet:900},'shop'));
  assert.notEqual(signature(p,'bag'),signature({...p,inventory:['b']},'bag'));
  assert.notEqual(signature(p,'bag'),signature({...p,equipment:{weapon:'b'}},'bag'));
+ const withGuard={...p,guards:[{id:'ink',name:'Ink',media:'a',level:7,xp:100,equipped:true}]};
+ assert.equal(signature(withGuard,'bag'),signature({...withGuard,guards:[{...withGuard.guards[0],xp:250}]},'bag'),'XP-only change does not rebuild BAG');
+ assert.notEqual(signature(withGuard,'bag'),signature({...withGuard,guards:[{...withGuard.guards[0],level:8}]},'bag'),'level change refreshes BAG');
  assert.match(ui,/inventoryPanelSignature\(world.profile,this.panelName\)/);
  assert.match(ui,/inventoryPanelSignature\(this.world\?\.profile,this.panelName\)/);
 });

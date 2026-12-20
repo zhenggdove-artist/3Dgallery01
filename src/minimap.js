@@ -1,7 +1,12 @@
 import {PLATFORMS,SAFE_ZONE} from './shared/arena.js';
+import {monsterScrollFaceAttributes,monsterScrollFacePath} from './monster-scroll-icon.js';
 
 const SVG_NS='http://www.w3.org/2000/svg';
 const VIEW_SPAN=132; // Follow the local player: the former 500m overview made every icon subpixel.
+const BOSS_WIDTH=21,BOSS_HEIGHT=27;
+// Keep the whole head inside the circular CSS clip, preserving true bearings.
+const BOSS_EDGE_RADIUS=VIEW_SPAN*.49-Math.hypot(BOSS_WIDTH/2,BOSS_HEIGHT/2);
+const GUARDIAN_COLOR='#0089ff',GUARDIAN_BORDER='#12395e';
 const PLAYER_COLORS=['#1785dc','#ffb332','#30a66d','#ec5799','#8056e9','#14a6aa','#bf4b38'];
 const svgElement=tag=>document.createElementNS(SVG_NS,tag);
 
@@ -26,12 +31,46 @@ function triangle(color,stroke){
  return element;
 }
 
+function guardianDot(){
+ // Blue diamond: distinguish an owned guard from a blue, white-rimmed
+ // player circle even at the 80px mobile minimap minimum.
+ const node=svgElement('path');node.setAttribute('d','M 0 -6 L 6 0 L 0 6 L -6 0 Z');
+ node.setAttribute('fill',GUARDIAN_COLOR);node.setAttribute('stroke',GUARDIAN_BORDER);
+ node.setAttribute('stroke-width','1.6');node.setAttribute('stroke-linejoin','round');
+ node.setAttribute('aria-label','Your summoned guardian');return node;
+}
+
+function bossHead(){
+ const marker=svgElement('svg');
+ for(const [key,value] of Object.entries(monsterScrollFaceAttributes))marker.setAttribute(key,value);
+ marker.setAttribute('width',BOSS_WIDTH);marker.setAttribute('height',BOSS_HEIGHT);
+ marker.setAttribute('role','img');marker.setAttribute('aria-label','BOSS');
+ marker.style.pointerEvents='none';
+ // At the 80px mobile minimum the original 21-unit pen is subpixel. A
+ // map-only red stroke and subtle pale keyline retain the exact head path
+ // and colour while remaining readable over the pasture and other dots.
+ const backing=svgElement('path');backing.setAttribute('d',monsterScrollFacePath);
+ backing.setAttribute('stroke','#fffdf5');backing.setAttribute('stroke-width','76');
+ const path=svgElement('path');path.setAttribute('d',monsterScrollFacePath);path.setAttribute('stroke-width','48');
+ marker.append(backing,path);
+ return marker;
+}
+function constrainBossPoint(p,origin){
+ if(!origin)return;
+ const dx=p.x-origin.x,dz=p.z-origin.z,d2=dx*dx+dz*dz;
+ if(d2>BOSS_EDGE_RADIUS*BOSS_EDGE_RADIUS){
+  const f=BOSS_EDGE_RADIUS/Math.sqrt(d2);
+  p.x=origin.x+dx*f;p.z=origin.z+dz*f;p.offscreen=true;
+ }
+}
+
 export class Minimap{
  constructor(){
   this.svg=document.getElementById('minimap');
   this.layer=document.getElementById('map-dynamic');
   this.nodes=new Map();
   this.playerColors=new Map();
+  this.equippedGuardIds=new Set();
   this.nextColor=0;
   this.next=0;
   const base=document.getElementById('map-static');
@@ -61,11 +100,28 @@ export class Minimap{
    points.push({id:'player:'+id,x:p.x,z:p.z,type:'player',team:!!teamKeys?.has(id),color:teamKeys?.has(id)&&teamColor?teamColor:this.playerColors.get(id)});
   }
   if(ambient)for(const [id,record] of ambient){const p=mapPosition(record.position);if(!p||record.player.profile.deadUntil>Date.now())continue;if(!this.playerColors.has(id))this.playerColors.set(id,PLAYER_COLORS[this.nextColor++%PLAYER_COLORS.length]);points.push({id:'player:'+id,x:p.x,z:p.z,type:'player',team:false,color:this.playerColors.get(id)});}
+  // Other players' public monster records intentionally do not disclose
+  // their owner. Match IDs against the current viewer's authoritative
+  // equipped-guard list; the reused Set changes only with profile snapshots.
+  const ownedGuards=selfKey&&world?.profile?.key===selfKey?world.profile.guards:null;
+  if(this.guardSource!==ownedGuards||this.guardOwner!==selfKey){
+   this.guardSource=ownedGuards;this.guardOwner=selfKey;this.equippedGuardIds.clear();
+   if(Array.isArray(ownedGuards))for(const guard of ownedGuards)
+    if(guard?.equipped===true&&typeof guard.id==='string')this.equippedGuardIds.add(guard.id);
+  }
   const boss=monster?.active?mapPosition(monster.position):null;
-  if(boss)points.push({id:'boss',x:boss.x,z:boss.z,type:'monster'});
+  if(boss){
+   const point={id:'boss',x:boss.x,z:boss.z,type:monster.boss===true?'boss':'monster'};
+   if(point.type==='boss')constrainBossPoint(point,origin);points.push(point);
+  }
   for(let index=0;index<(monsters?.length||0);index++){
    const mob=monsters[index],p=mob?.active?mapPosition(mob.position):null;
-   if(p)points.push({id:'monster:'+(mob.id??index),x:p.x,z:p.z,type:'monster'});
+   if(p){
+    const owned=mob.boss!==true&&mob.wild!==true&&this.equippedGuardIds.has(mob.id);
+    if(owned&&Number.isFinite(mob.hp)&&mob.hp<=0)continue;
+    const point={id:'monster:'+(mob.id??index),x:p.x,z:p.z,type:mob.boss===true?'boss':owned?'guardian':'monster'};
+    if(point.type==='boss')constrainBossPoint(point,origin);points.push(point);
+   }
   }
   const collectorPosition=collector?.active?mapPosition(collector.position):null;
   if(collectorPosition)
@@ -82,8 +138,14 @@ export class Minimap{
   for(const p of points){
    live.add(p.id);
    let node=this.nodes.get(p.id);
+   // In-place reuse across position updates; only spawn/despawn or an
+   // authoritative type transition creates/removes the SVG.
+   if(node&&((p.type==='boss')!==(node.tagName==='svg')||
+     p.type==='guardian'&&node.tagName!=='path'||p.type==='monster'&&node.tagName==='path')){node.remove();node=null;}
    if(!node){
-    if(p.type==='self')node=triangle('#fffdf2','#21343f');
+    if(p.type==='boss')node=bossHead();
+    else if(p.type==='guardian')node=guardianDot();
+    else if(p.type==='self')node=triangle('#fffdf2','#21343f');
     else if(p.type==='collector')node=triangle('#ac39e8','#fff');
     else if(p.type==='artwork')node=star();
     else if(p.type==='team-halo'){node=circle(0,0,10,'none');node.setAttribute('stroke-width','1.7');node.style.filter='drop-shadow(0 0 2px #fff)';}
@@ -95,8 +157,15 @@ export class Minimap{
     }
     node.setAttribute('data-map-kind',p.type);
     this.nodes.set(p.id,node);this.layer.append(node);
+    this.stackChanged=true;
    }
-   if(p.type==='artwork')attr(node,'transform','translate('+p.x+' '+p.z+')');
+   if(p.type==='boss'){
+    // The nested SVG's viewport centre tracks the true or edge-clamped
+    // position without a fresh SVG, image decode or texture allocation.
+    attr(node,'x',p.x-BOSS_WIDTH/2);attr(node,'y',p.z-BOSS_HEIGHT/2);
+    attr(node,'data-map-offscreen',p.offscreen===true);
+    attr(node,'aria-label',p.offscreen?'BOSS outside minimap; marker indicates its direction':'BOSS');
+   }else if(p.type==='artwork'||p.type==='guardian')attr(node,'transform','translate('+p.x+' '+p.z+')');
    else if(p.type==='self'||p.type==='collector')
     attr(node,'transform','translate('+p.x+' '+p.z+') rotate('+
      (p.type==='self'?-p.rotation*180/Math.PI:0)+')');
@@ -108,6 +177,13 @@ export class Minimap{
   }
   for(const [id,node] of this.nodes)if(!live.has(id)){
    node.remove();this.nodes.delete(id);
+  }
+  // Only restack when new marker nodes are inserted; keep the red head
+  // readable over overlapping normal dots while retaining the avatar on top.
+  if(this.stackChanged){
+   for(const node of this.nodes.values())if(node.getAttribute('data-map-kind')==='guardian')this.layer.append(node);
+   for(const node of this.nodes.values())if(node.getAttribute('data-map-kind')==='boss')this.layer.append(node);
+   this.stackChanged=false;
   }
   // The avatar must never be hidden beneath a monster or an overlapping player.
   const selfMarker=this.nodes.get('self');

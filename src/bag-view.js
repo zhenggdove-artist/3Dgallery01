@@ -1,3 +1,4 @@
+import {guardFace} from './monster-scroll-icon.js';
 import {equipmentStatRows,levelXpRequired} from './shared/player-stats.js';
 import {weaponManaQuote,weaponManaLabel,tunedEquipment} from './shared/equipment-tuning.js';
 import {equippedItem} from './shared/fusion-adapter.js';
@@ -50,7 +51,6 @@ function showConsumableSlotPicker(ui,item,profile){
 }
 // RELETTER refreshBag/bagCell/inspectBag; Temple's authoritative inventory adapter.
 const scrollFrame='<svg viewBox="0 0 100 64" width="100%" height="100%" aria-hidden="true"><rect x="3" y="4" width="94" height="56" rx="4" fill="#fff8dc" fill-opacity=".8" stroke="#927b55" stroke-width="1.4"/><rect x="7" y="8" width="86" height="48" rx="2" fill="none" stroke="#b8a66d" stroke-width=".7"/><path d="M8 8Q32 2 54 8T92 8Q98 30 92 56Q64 62 42 56T8 56Q1 30 8 8Z" fill="none" stroke="#507b55" stroke-width="1.1"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(10 8) rotate(-15)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(90 56) rotate(165)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(20 9.97089945997692) rotate(15)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(80 57.97089945997692) rotate(195)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(30 8.66997630031181) rotate(-15)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(70 56.66997630031181) rotate(165)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(40 6.2568484551728245) rotate(15)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(60 54.25684845517282) rotate(195)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(50 6.7374667242553565) rotate(-15)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(50 54.737466724255356) rotate(165)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(60 9.313973197437578) rotate(15)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(40 57.313973197437576) rotate(195)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(70 9.709197816176562) rotate(-15)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(30 57.70919781617656) rotate(165)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(80 7.267041741496146) rotate(15)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(20 55.26704174149614) rotate(195)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(90 6.041644541697365) rotate(-15)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(10 54.041644541697366) rotate(165)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(7 16) rotate(90)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(93 16) rotate(-90)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(7 26) rotate(90)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(93 26) rotate(-90)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(7 36) rotate(90)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(93 36) rotate(-90)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(7 46) rotate(90)" fill="#739967" stroke="#416e51" stroke-width=".5"/><path d="M0 0 Q-4 -6 -8 -3 Q-6 3 0 0 M0 0 Q5 1 6 -4 Q1 -5 0 0" transform="translate(93 46) rotate(-90)" fill="#739967" stroke="#416e51" stroke-width=".5"/>';
-const guardFace='<svg aria-label="Monster scroll" role="img" viewBox="155 130 710 900" x="29" y="9" width="42" height="46" style="vertical-align:middle;pointer-events:none;max-width:100%;max-height:100%" fill="none" stroke="#ff160b" stroke-width="21" stroke-linecap="round" stroke-linejoin="round"><path d="M325 445Q330 410 358 345T401 217V176L398 430Q400 435 414 435Q575 440 667 463Q695 468 697 452L750 236Q760 181 772 265Q785 360 779 486Q858 716 755 878Q677 995 517 984H441Q306 978 220 810Q163 675 272 526Q305 474 320 485M307 510L442 607M307 510L354 646Q389 681 428 580M465 527L484 581M606 533Q600 588 583 602M738 569Q677 611 617 629Q642 675 670 663L724 533M358 752Q544 772 715 752M337 713L382 854Q409 880 406 742L455 847Q477 866 471 742L518 855Q541 857 543 762L604 870Q622 875 627 741L704 856Q730 862 725 751"/></svg>';
 const wingCanvasArtwork=`${scrollFrame}<g transform="translate(8 7) scale(.9 .78)"><path d="M25 38 C14 31 19 20 29 16 C43 9 63 15 76 5 C85 -1 91 8 83 17 L78 23 C88 30 79 35 72 36 C75 43 65 47 59 46 C53 52 38 54 29 47 C17 41 19 28 29 26 C38 23 46 31 43 39 C41 45 31 46 29 39 C27 35 31 32 34 35" fill="#fffdf4" stroke="#8fc9de" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/></g><text x="50" y="54" font-size="5.5" text-anchor="middle" fill="#5c513a" font-family="serif" letter-spacing="1">WING CANVAS</text></svg>`;
 export const wingCanvasIcon=`<span class="wing-canvas-note" style="display:inline-block;width:54px;height:38px;vertical-align:middle;pointer-events:none">${wingCanvasArtwork}</span>`;
 export const monsterIcon=`<span class="wing-canvas-note monster-note" style="display:inline-block;width:54px;height:38px;vertical-align:middle;pointer-events:none">${scrollFrame}${guardFace}</svg></span>`;
@@ -62,23 +62,38 @@ function guardSlot(guards){
  const active=guards?.filter(g=>g.equipped);
  return `<div class="equip-position equipped-guards"><b>Monster</b><div>${active?.length?active.map(g=>`<div>${guardCell(g)}<span>${esc(g.name)}</span></div>`).join(''):`<button type="button" class="bag-cell" data-open-monsters aria-label="Choose monster">＋</button>`}</div></div>`;
 }
-function inspectGuard(ui,item,tab){
- const detail=ui.content.querySelector('#bag-detail');
+function inspectGuard(ui,item,tab,retry=false){
+ const detail=ui.content.querySelector('#bag-detail');if(!detail)return;
  const status=(item.price?'上架中 · '+item.price+' COINS · ':'')+(item.equipped?'雙擊收回':item.readyAt>Date.now()?'冷卻至 '+new Date(item.readyAt).toLocaleTimeString():'雙擊召喚');
- detail.innerHTML=`<strong>${esc(item.name)}</strong> · Lv ${item.level} · ${esc(status)}<div data-guard-stats></div><button type="button" data-guard-list>${item.price?'管理上架':'上架販售'}</button>`;
- showGuardStats(ui,detail.querySelector('[data-guard-stats]'),item);
- detail.querySelector('[data-guard-list]').onclick=()=>{
-  ui.artistListReturnCategory=tab;ui.artistListSelected=item.id;ui.bagCategory='artist-list';
-  renderOriginalBag(ui,ui.world.profile);
- };
- if(item.unnamed&&!item.price){
-  const button=document.createElement('button');button.type='button';button.textContent='補取名字';
-  button.onclick=()=>{
+ if(detail.dataset.guardInspection!==item.id||!detail.querySelector('[data-guard-stats]')){
+  detail.dataset.guardInspection=item.id;
+  detail.innerHTML='<strong data-guard-name></strong> · <span data-guard-status></span><div data-guard-stats></div><button type="button" data-guard-list></button><button type="button" data-guard-name-fix hidden>補取名字</button>';
+  detail.querySelector('[data-guard-list]').onclick=()=>{
+   delete detail.dataset.guardInspection;ui.artistListReturnCategory=ui.bagCategory||tab;ui.artistListSelected=item.id;ui.bagCategory='artist-list';
+   renderOriginalBag(ui,ui.world.profile);
+  };
+  detail.querySelector('[data-guard-name-fix]').onclick=()=>{
    const name=window.prompt('怪物名稱（1–32 字）')?.trim();
    if(name)ui.emit('server-action',{action:'guard-name',guardId:item.id,name});
   };
-  detail.append(button);
  }
+ const name=detail.querySelector('[data-guard-name]'),summary=detail.querySelector('[data-guard-status]');
+ if(name.textContent!==item.name)name.textContent=item.name;
+ const label='Lv '+item.level+' · '+status;if(summary.textContent!==label)summary.textContent=label;
+ showGuardStats(ui,detail.querySelector('[data-guard-stats]'),item,{retry});
+ const list=detail.querySelector('[data-guard-list]'),listLabel=item.price?'管理上架':'上架販售';
+ if(list.textContent!==listLabel)list.textContent=listLabel;
+ const fix=detail.querySelector('[data-guard-name-fix]'),hideFix=!(item.unnamed&&!item.price);if(fix.hidden!==hideFix)fix.hidden=hideFix;
+}
+export function refreshBagGuardInspection(ui,profile){
+ const detail=ui.content.querySelector('#bag-detail'),id=detail?.dataset.guardInspection;
+ if(!id)return;
+ const tab=ui.bagCategory||'all';
+ const item=profile?.guards?.find(g=>g.id===id);
+ if(!item||tab==='artist-list'){
+  delete detail.dataset.guardInspection;detail.textContent='Tap to inspect · Double tap to equip / remove';return;
+ }
+ inspectGuard(ui,item,tab);
 }
 export function renderOriginalBag(ui,profile){
  const scroll={content:ui.content.scrollTop,items:ui.content.querySelector('#bag-items')?.scrollTop||0,tabs:ui.content.querySelector('#bag-tabs')?.scrollLeft||0};
@@ -176,7 +191,7 @@ export function renderOriginalBag(ui,profile){
  }else if(keepGrid){
   const fresh=document.createElement('template');fresh.innerHTML=body;
   reconcileBagGrid(keepGrid,fresh.content);
-  if(!listing)ui.content.querySelector('#bag-detail').textContent='Tap to inspect · Double tap to equip / remove';
+  if(!listing&&!ui.content.querySelector('#bag-detail').dataset.guardInspection)ui.content.querySelector('#bag-detail').textContent='Tap to inspect · Double tap to equip / remove';
   ui.content.querySelector('#bag-sort').value=ui.bagSort||'recent';
  }else{
   ui.content.innerHTML=`<div class="original-bag">${bagStatus}<nav id="bag-tabs">${bagTabRows(tab).map(row=>`<div class="bag-tab-row">${row.map(([id,label])=>`<button type="button" ${id==='fusion'?'id="fusion-toggle"':id==='artist-list'?'id="artist-list-button" class="artist-market-glow"':''} data-category="${id}" aria-pressed="${id==='fusion'?!!ui.bagFusionMode:id===tab}">${id==='fusion'?'FUSION: '+(ui.bagFusionMode?'ON':'OFF'):label}</button>`).join('')}</div>`).join('')}</nav><div class="bag-toolbar" ${listing||tab==='monsters'?'hidden':''}><label class="bag-sort-control">SORT <select id="bag-sort"><option value="recent" ${!ui.bagSort||ui.bagSort==='recent'?'selected':''}>Newest first</option><option value="quality" ${ui.bagSort==='quality'?'selected':''}>Quality ↓</option><option value="manual" ${ui.bagSort==='manual'?'selected':''}>Manual order</option></select></label><button type="button" id="bag-sale-toggle" aria-expanded="${!!ui.bagSaleOpen}" aria-controls="bag-sale-tools">SELL</button></div>${bulkMarkup}<div id="bag-items" class="${tab==='equipment'?'equipment-view':''}">${body}</div><div id="bag-detail">Tap to inspect · Double tap to equip / remove</div><p id="bag-feedback">${!listing&&ui.bagFusionMode?'Drag same-category gear to fuse.':''}</p></div>`;
@@ -218,18 +233,18 @@ export function renderOriginalBag(ui,profile){
    const item=ui.world.profile.guards?.find(g=>g.id===guardId);
    if(!item)return;
    if(!(ui.guardTap?.id===guardId&&ui.guardTap.on===on&&now-ui.guardTap.time<500)){
-    ui.guardTap={id:guardId,time:now,on};inspectGuard(ui,item,tab);return;
+    ui.guardTap={id:guardId,time:now,on};inspectGuard(ui,item,tab,true);return;
    }
    ui.guardTap=null;
    ui.emit('server-action',{action:on?'guard-stow':'guard-equip',guardId});return;
   }
-  const canvas=e.target.closest('[data-wing-canvas]');if(canvas){const now=performance.now();if(ui.canvasTap&&now-ui.canvasTap<500){ui.canvasTap=0;ui.openPanel('wing-personal-painter');}else{ui.canvasTap=now;ui.content.querySelector('#bag-detail').textContent='WING CANVAS · Double tap to design your own wings';}return;}
+  const canvas=e.target.closest('[data-wing-canvas]');if(canvas){delete ui.content.querySelector('#bag-detail').dataset.guardInspection;const now=performance.now();if(ui.canvasTap&&now-ui.canvasTap<500){ui.canvasTap=0;ui.openPanel('wing-personal-painter');}else{ui.canvasTap=now;ui.content.querySelector('#bag-detail').textContent='WING CANVAS · Double tap to design your own wings';}return;}
   const target=e.target.closest('[data-quick-slot-target]');
   if(target){
    ui.selectedQuickSlot=Number(target.dataset.quickSlotTarget);
    renderOriginalBag(ui,ui.world.profile);return;
   }
-  const b=e.target.closest('[data-bag-item]');if(!b)return;const i=tieredItem(b.dataset.bagItem,Number(b.dataset.inventoryIndex??-1));if(!i)return;
+  const b=e.target.closest('[data-bag-item]');if(!b)return;delete ui.content.querySelector('#bag-detail').dataset.guardInspection;const i=tieredItem(b.dataset.bagItem,Number(b.dataset.inventoryIndex??-1));if(!i)return;
   // Acknowledgement occurs on explicit BAG inspection only, not on purchase,
   // drag, hover, tab changes or automatic equipment rendering.
   if(unseenIds.has(i.id)){
@@ -267,6 +282,7 @@ export function renderOriginalBag(ui,profile){
  // Every full preview is produced during startup; for a newly designed GM
  // wing, hydrate all pending DOM thumbnails together after its first render.
  if(listing)renderArtistListingDetail(ui,profile);
+ else refreshBagGuardInspection(ui,profile);
  void hydrateItemPreviews(ui.content);
  if(tab==='equipment')ui.emit('equipment-portrait');
 }

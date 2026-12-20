@@ -560,28 +560,84 @@ function wildSpawnSite(world,paper,rng){
  }
  return null;
 }
-function spawnWildDrawing(world,entry,now,rng){
+// Only a BOSS's first appearance is near the author. Later generations
+// retain the original wild perimeter placement and respawn rules.
+const BOSS_REVEAL_MS=8000,BOSS_INITIAL_MAX_DISTANCE=18;
+const bossSanctuaryStaging=m=>!!(m?.boss&&m.bossSanctuaryRevealUntil&&insideArtSanctuary(m.position));
+const bossFootprint=paper=>Math.max(.65,paper.sx*ENEMY_RADIUS*.8);
+function bossSpawnGround(world,x,z,y){
+ return Math.max(spellGroundHeight(world,x,z,y),cityGroundHeight(x,z,y,world.cityDamage||{}),houseFloor(world.structures,x,z,y));
+}
+function openBossGround(world,p,radius){
+ return insideArena(p,-radius-1)&&!cityBlocked(p[0],p[2],p[1],world.cityDamage||{},radius)&&
+  !(world.structures||[]).some(s=>s.hp!==0&&distance2d(p,s.position)<structureRadius(s)+radius+1);
+}
+function bossInitialSite(world,paper,author){
+ const origin=author?.position;if(!insideArena(origin))return null;
+ const radius=bossFootprint(paper),start=Math.max(6,radius+2);
+ const angle=Number.isFinite(author.rotation)?Math.PI/2-author.rotation:Math.atan2(origin[2],origin[0]);
+ const peers=(world.monsters||[]).filter(m=>m.active);
+ if(world.monster?.active)peers.push(world.monster);
+ const inside=insideArtSanctuary(origin);
+ // Search around the server-observed player position, beginning in front.
+ // Never substitute a random distant spawn if every nearby point is blocked.
+ for(let d=start;d<=BOSS_INITIAL_MAX_DISTANCE;d+=2)
+  for(const offset of [0,1,-1,2,-2,3,-3,4,-4,5,-5,6,-6,7,-7,8]){
+   const a=angle+offset*Math.PI/8,x=origin[0]+Math.cos(a)*d,z=origin[2]+Math.sin(a)*d;
+   const p=[x,bossSpawnGround(world,x,z,origin[1]+.5),z];
+   if(!inside&&insideArtSanctuary(p))continue;
+   if(Math.abs(p[1]-origin[1])>12||!openBossGround(world,p,radius)||
+      peers.some(m=>distance2d(p,m.position)<radius+(m.bodyRadius||ENEMY_RADIUS)+1))continue;
+   return p;
+  }
+ return null;
+}
+function bossSanctuaryExit(world,m,now){
+ // Stationary reveal; afterwards choose a bounded swept, outward-only
+ // stride. The boss remains harmless until it physically leaves the zone.
+ const previous=m.updatedAt??now;m.updatedAt=now;m.moving=false;m.patrolling=false;
+ m.lastPosition=[...m.position];m.skills.length=0;delete m.paperAim;
+ if(now<m.bossSanctuaryRevealUntil)return;
+ const distance=Math.min(.5,Math.max(0,(now-previous)/1000))*3.2;if(!distance)return;
+ const [x,y,z]=m.position,angle=Math.atan2(z,x),radius=bossFootprint(m.paper),before=Math.hypot(x,z);
+ for(const offset of [0,.45,-.45,.9,-.9,1.35,-1.35]){
+  const a=angle+offset;let p,safe=true;
+  const steps=Math.max(1,Math.ceil(distance/.4));
+  for(let n=1;n<=steps;n++){
+   const r=distance*n/steps,px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;
+   p=[px,bossSpawnGround(world,px,pz,y+.5),pz];
+   if(Math.hypot(px,pz)<=before||Math.abs(p[1]-y)>2||!openBossGround(world,p,radius)||!keepWildSpacing(world,m,p,7)){safe=false;break;}
+  }
+  if(safe){m.position=p;m.moving=true;break;}
+ }
+ if(!insideArtSanctuary(m.position)){delete m.bossSanctuaryRevealUntil;m.nextAttackAt=Math.max(m.nextAttackAt,now+1800);}
+}
+function spawnWildDrawing(world,entry,now,rng,author=null){
  if(!entry.enabled||(world.monsters||[]).some(m=>m.active&&m.wildSpawnId===entry.id))return null;
- const position=wildSpawnSite(world,entry.paper,rng);if(!position)return null;
+ const initialBoss=entry.boss&&!entry.generation&&entry.initialBossAuthor;
+ const position=initialBoss?(author?.key===entry.initialBossAuthor?bossInitialSite(world,entry.paper,author):null):wildSpawnSite(world,entry.paper,rng);
+ if(!position)return null;
  const model=ISLAND_ENEMIES[0],level=entry.level,maxHp=wildMaxHp(world,level,entry.boss);
  const monster={id:crypto.randomUUID(),wildSpawnId:entry.id,...(entry.boss?{boss:true}:{}),gmTest:true,active:true,name:entry.name,level,model,variant:model,position,hp:maxHp,maxHp,
   damage:(10+(level-1)/2)*WILD_COMBAT_SCALE,bodyHeight:ENEMY_HEIGHT*entry.paper.sy,bodyRadius:ENEMY_RADIUS*entry.paper.sx,
   attackRadius:4.5,skills:[],generation:(entry.generation||0)+1,spawnedAt:now,nextAttackAt:now+1800,attackStyles:true,
   paper:{...entry.paper},paperBrain:{...entry.paperBrain,skills:[...entry.paperBrain.skills],cursor:0}};
  (world.monsters??=[]).push(monster);
- entry.generation=monster.generation;entry.nextSpawnAt=0;return monster;
+ if(initialBoss&&insideArtSanctuary(position))monster.bossSanctuaryRevealUntil=now+BOSS_REVEAL_MS;
+ entry.generation=monster.generation;entry.nextSpawnAt=0;delete entry.initialBossAuthor;return monster;
 }
-function tickWildDrawingSpawns(world,now,rng){
+function tickWildDrawingSpawns(world,now,rng,actors=[]){
  let changed=false;
  for(const entry of wildSpawns(world)){
   if(!entry.enabled||!entry.nextSpawnAt||entry.nextSpawnAt>now)continue;
   // Bounded retries when building and close combat temporarily block all sites.
-  if(!spawnWildDrawing(world,entry,now,rng))entry.nextSpawnAt=now+5000;
+  const author=entry.initialBossAuthor&&actors.find(a=>a.key===entry.initialBossAuthor&&a.role==='fighter'&&world.profiles[a.key]?.hp>0);
+  if(!spawnWildDrawing(world,entry,now,rng,author))entry.nextSpawnAt=now+5000;
   changed=true;
  }
  return changed;
 }
-function updateWildDrawing(world,body,now,rng){
+function updateWildDrawing(world,body,now,rng,actors=[]){
  const entry=wildSpawns(world).find(e=>e.id===body.id);
  if(!entry){
   // A legacy unmanaged wild has no spawn schedule. Retain its complete
@@ -605,7 +661,8 @@ function updateWildDrawing(world,body,now,rng){
  }
  if(body.action==='gm-wild-monster-respawn'){
   if(!entry.enabled||active)return {error:'只能立刻復活已啟用且不在地圖上的野生怪物'};
-  const monster=spawnWildDrawing(world,entry,now,rng);
+  const author=entry.initialBossAuthor&&actors.find(a=>a.key===entry.initialBossAuthor&&a.role==='fighter'&&world.profiles[a.key]?.hp>0);
+  const monster=spawnWildDrawing(world,entry,now,rng,author);
   if(!monster)return {error:'暫無可用出生點，請稍後再試'};
   world.revision++;return {monsterId:monster.id,notice:'已復活「'+entry.name+'」'};
  }
@@ -967,7 +1024,7 @@ export function applyAction(world,actor,body,context={}){
   }
   if(body.action==='gm-wild-monster-settings'||body.action==='gm-wild-monster-respawn'||body.action==='gm-wild-monster-recall'){
    if(actor.admin!==true||starterProfile?.admin!==true)return {error:'GM only'};
-   return updateWildDrawing(world,body,context.now??Date.now(),context.rng??Math.random);
+   return updateWildDrawing(world,body,context.now??Date.now(),context.rng??Math.random,context.actors||[]);
   }
   if(body.action==='gm-staged-drawn-monster-return'){
    if(actor.admin!==true||starterProfile?.admin!==true)return {error:'GM only'};
@@ -1062,11 +1119,11 @@ export function applyAction(world,actor,body,context={}){
     const entries=world.wildMonsterSpawns??=[];
     if(wildMapSlots(world).size>=MAX_ENABLED_WILD||entries.length>=MAX_WILD_DESIGNS)
      return {error:'野生怪物已達安全上限，繪製卷未扣除'};
-    const entry={id:crypto.randomUUID(),...custom,enabled:true,respawnSeconds:WILD_DEFAULT_SECONDS,nextSpawnAt:0};
-    const monster=spawnWildDrawing(world,entry,now,rng);
+    const entry={id:crypto.randomUUID(),...custom,enabled:true,respawnSeconds:WILD_DEFAULT_SECONDS,nextSpawnAt:0,...(boss?{initialBossAuthor:actor.key}:{})};
+    const monster=spawnWildDrawing(world,entry,now,rng,boss?actor:null);
     if(!monster)entry.nextSpawnAt=now+5000;
     entries.push(entry);gm[scroll]--;world.revision++;
-    return {monsterId:monster?.id,wildSpawnId:entry.id,level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment,notice:monster?(boss?'BOSS 已在地圖上生成':'野生怪物已在地圖上生成'):(boss?'已登記 BOSS，找到空位後就會生成':'已登記野生怪物，找到空位後就會生成')};
+    return {monsterId:monster?.id,wildSpawnId:entry.id,level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment,notice:monster?(boss?'BOSS 已在你附近生成':'野生怪物已在地圖上生成'):(boss?'BOSS 已儲存，附近暫無安全空位；等你附近有空位時將在身旁生成':'已登記野生怪物，找到空位後就會生成')};
    }
    // The drawing scroll creates an owned record even when all three active
    // positions are occupied. It can be summoned later after stowing one.
@@ -2534,7 +2591,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
     if(touching)hitPlayer(target);
    }
    for(const mob of [world.monster,...(world.monsters||[])]){
-    if(!mob?.active||tracked('hitMonsters',mob.id))continue;
+    if(!mob?.active||bossSanctuaryStaging(mob)||tracked('hitMonsters',mob.id))continue;
     const centre=[mob.position[0],mob.position[1]+1.25,mob.position[2]];
     const monsterRadius=Math.max(.5,Number(mob.bodyRadius)||ENEMY_RADIUS);
     const monsterHeight=Math.max(1,Number(mob.bodyHeight)||ENEMY_HEIGHT);
@@ -2644,7 +2701,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
   for(const target of actors){const p=world.profiles[target.key];if(p&&artworkWorkDamageRatio(world,p,now)>0&&!(p.admin&&p.gmInvincible!==false)&&(p.spawnProtectedUntil||0)<=now&&p.hp>0)changed=tickStatus(p,now,(owner,amount,guardHit,drawnOwner)=>{if(!hubSource(owner))damagePlayer(world,world.profiles[owner],target,Math.min(amount,2),now,
     (owner==='monster'||world.monster?.id===owner||(world.monsters||[]).some(m=>m.id===owner))?'monster':'status',target.position,'normal',null,false,false,false,guardHit,owner,drawnOwner);})||changed;}
   if(world.groundDrops.some(drop=>!(drop.expiresAt>now)))world.groundDrops=world.groundDrops.filter(drop=>drop.expiresAt>now);if(world.groundDrops.length>ECONOMY.maxGroundDrops)world.groundDrops.splice(0,world.groundDrops.length-ECONOMY.maxGroundDrops);
-  if(activeFighters>0){changed=replenishHearts(world,now)||changed;changed=spawnMonsterPack(world,now,rng)||changed;changed=tickWildDrawingSpawns(world,now,rng)||changed;}
+  if(activeFighters>0){changed=replenishHearts(world,now)||changed;changed=spawnMonsterPack(world,now,rng)||changed;changed=tickWildDrawingSpawns(world,now,rng,actors)||changed;}
   if(activeFighters>0&&now>=world.nextGroundDropAt&&world.groundDrops.length<ECONOMY.maxGroundDrops){const point=GROUND_DROP_POINTS[Math.floor(rng()*GROUND_DROP_POINTS.length)],rolled=groundDropRoll(rng,world.delistedShopItems,world.relistedShopItems);world.groundDrops.push({id:id(),...rolled,position:[...point],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.nextGroundDropAt=now+ECONOMY.groundSpawnMinMs+rng()*(ECONOMY.groundSpawnMaxMs-ECONOMY.groundSpawnMinMs);world.activity.itemsSpawned++;changed=true;}
   if(activeFighters>0&&!world.monster.active&&now>=world.monster.nextSpawnAt){const spawn=MONSTER_SPAWNS[Math.floor(rng()*MONSTER_SPAWNS.length)],variant=['warden','drowned','signal'][Math.floor(rng()*3)],maxHp={warden:420,drowned:520,signal:360}[variant];world.monster={active:true,id:id(),variant,position:[...spawn],hp:maxHp,maxHp,generation:(world.monster.generation||0)+1,spawnedAt:now,nextAttackAt:now+2_000,nextSpawnAt:now+ECONOMY.monsterIntervalMs};changed=true;}
   // Only equipped guards enter the existing target list. Never register them as players.
@@ -2680,6 +2737,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
     const ownerKey=mob.paperBrain?.owner,peers=ownerKey&&guardGroups?.get(ownerKey);
     const formationSlot=peers?.length>1?peers.indexOf(mob):null;
     const inside=insideArtSanctuary(mob.position);
+    if(bossSanctuaryStaging(mob)){bossSanctuaryExit(world,mob,now);changed=true;continue;}
     if(!ownerKey&&inside){if(mob.wildSpawnId){const site=wildSpawnSite(world,mob.paper,rng);if(!site){mob.moving=false;continue;}mob.position=site;mob.patrolTarget=null;}else if(mob.gmTest){mob.moving=false;continue;}else mob.position=[...MONSTER_SPAWNS[(mob.slot||0)%MONSTER_SPAWNS.length]];}
     mob.bodyHeight=ENEMY_HEIGHT*(mob.paper?.sy??1);mob.bodyRadius=ENEMY_RADIUS*(mob.paper?.sx??1);
     // A companion can follow its owner in WRITE, but neither can start combat there.
@@ -2767,6 +2825,7 @@ function rayCylinderDistance(origin,direction,range,position,radius,height){
  return enter<=exit?enter:null;
 }
 function monsterRayDistance(origin,direction,range,monster,bulletRadius=0){
+ if(bossSanctuaryStaging(monster))return null;
  const r=(monster.bodyRadius||ENEMY_RADIUS)+bulletRadius+.24;
  let first=rayCylinderDistance(origin,direction,range,monster.position,r,monster.bodyHeight||ENEMY_HEIGHT);
  if(Array.isArray(monster.lastPosition)&&Math.hypot(monster.lastPosition[0]-monster.position[0],monster.lastPosition[2]-monster.position[2])<7){
@@ -3291,7 +3350,7 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random,so
   if(!params)continue; // A charged channel must emit its first authenticated pulse.
   const range=Math.max(2,Number(params.range)||12);
   const living=[...(caster.paperCaster&&!profile.guard?[]:world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
-    ...(caster.paperCaster&&!profile.guard?[]:world.monsters||[]).filter(m=>m.active&&m.hp>0&&(!profile.guard||!m.paperBrain?.owner||profile.guard.assist===m.id)).map(value=>({kind:'monster',value})),
+    ...(caster.paperCaster&&!profile.guard?[]:world.monsters||[]).filter(m=>m.active&&m.hp>0&&!bossSanctuaryStaging(m)&&(!profile.guard||!m.paperBrain?.owner||profile.guard.assist===m.id)).map(value=>({kind:'monster',value})),
     ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&(!profile.guard||profile.guard.rival===a.key)&&artworkWorkDamageRatio(world,world.profiles[a.key],now)>0&&!sameCombatTeam(world,caster.key,a.key)&&
      world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
      !insideSafeZone(a.position)&&!insideArtSanctuary(a.position))
@@ -3353,7 +3412,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random,so
  const active=new Set();
  const monsterTargets=[
   ...(world.monster?.active&&world.monster.hp>0?[{kind:'monster',value:world.monster}]:[]),
-  ...(world.monsters||[]).filter(m=>m.active&&m.hp>0).map(value=>({kind:'monster',value}))
+  ...(world.monsters||[]).filter(m=>m.active&&m.hp>0&&!bossSanctuaryStaging(m)).map(value=>({kind:'monster',value}))
  ];
  for(const {value} of monsterTargets){
   const push=value.tidePush;if(!push)continue;
@@ -3482,7 +3541,7 @@ function tickPersistentAttacks(world,actors,now,rng){
  if(!attacks.length)return false;
  let changed=false;
  const potentialTargets=[...(world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
-  ...(world.monsters||[]).filter(v=>v.active).map(value=>({kind:'monster',value})),
+  ...(world.monsters||[]).filter(v=>v.active&&!bossSanctuaryStaging(v)).map(value=>({kind:'monster',value})),
   ...actors.filter(v=>v.role==='fighter'&&artworkWorkDamageRatio(world,world.profiles[v.key],now)>0&&!insideSafeZone(v.position)).map(value=>({kind:'player',value}))];
  for(const fx of attacks){
   // The primary cast owns the endpoint; each borrowed skill retains its own
@@ -4091,7 +4150,7 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
   if(insideArtSanctuary(monster.position)||monster.paperBrain.owner===profile?.key||sameCombatTeam(world,monster.paperBrain.owner,profile?.key))return null;
   if(profile?.ambientNpc)profile=null;
  }
- if(!monster?.active||profile?.focusMode===true||profile?.ambientNpc===true)return null;
+ if(!monster?.active||bossSanctuaryStaging(monster)||profile?.focusMode===true||profile?.ambientNpc===true)return null;
  if(monster.paperBrain)amount/=levelAttributeScale(monster.level);
  amount*=1+(effectActive(monster,'expose',now)?.power||0);amount*=1+(effectActive(monster,'soaked',now)?.power||0);const hpLost=Math.min(monster.hp,amount);monster.hp=Math.max(0,monster.hp-hpLost);recordTempleDamage(world,{amount,kind,position:hitPosition||[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.6,monster.position[2]],owner:profile?.key,target:monster.id,guardHit},now);monster.lastHitAt=now;if(profile?.key){monster.aggroTarget=profile.key;monster.aggroUntil=now+26000;}if(monster.hp>0)return {monsterId:monster.id,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]],damage:+amount.toFixed(1),hp:monster.hp,defeated:false};
  const keeper=monster.paperBrain?.owner&&world.profiles[monster.paperBrain.owner];
