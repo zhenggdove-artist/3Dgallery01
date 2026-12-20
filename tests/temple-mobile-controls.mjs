@@ -282,11 +282,18 @@ try {
  // credentials; server permission and actual attacks are covered in node tests.
  const openDrawing=(redeem=false)=>page.evaluate(async redeem=>{
   const {openPaperEditor}=await import('/src/paper-editor.js');
-  openPaperEditor({redeem,ui:{self:{key:'paper-fixture'},world:{},closePanel(){}},network:{base:location.origin,token:'fixture'},
+  const ui=templeTest.ui;
+  const fixtureUi={self:{key:'paper-fixture'},world:{},closePanel(){},get paperEditorActive(){return ui.paperEditorActive;},set paperEditorActive(v){ui.paperEditorActive=v;},emit:(type,detail)=>ui.emit(type,detail)};
+  openPaperEditor({redeem,ui:fixtureUi,network:{base:location.origin,token:'fixture'},
    sendAction:async(action,data)=>{window.paperDrawn={action,data};return {monsterId:'fixture'};}});
  },redeem);
  const scrollEditor=page.locator('#paper-editor');
  await openDrawing(true);
+ const editorFrame=await page.evaluate(()=>templeTest.renderer.info.render.frame);
+ await page.waitForTimeout(400);
+ assert.equal(await page.evaluate(()=>templeTest.renderer.info.render.frame),editorFrame,'no background WebGL submissions while drawing');
+ assert.equal(await page.evaluate(()=>templeTest.controller()?.enabled),false,'modal locks player input');
+ assert.equal(await page.evaluate(()=>JSON.parse(render_game_to_text()).connected),true,'network stays connected');
  assert.equal(await scrollEditor.locator('[data-wild]').isChecked(),false);
  assert.match(await scrollEditor.locator('[data-save]').textContent(),/儲存並召喚/);
  await scrollEditor.locator('[data-name]').fill('Draft stays');
@@ -294,6 +301,7 @@ try {
  assert.match(await scrollEditor.locator('[data-save]').textContent(),/生成野生怪物/);
  await scrollEditor.locator('[data-close]').click();
  await scrollEditor.waitFor({state:'detached'});
+ await page.waitForFunction(frame=>!templeTest.ui.paperEditorActive&&templeTest.renderer.info.render.frame>frame,editorFrame);
  await openDrawing(true);
  assert.equal(await scrollEditor.locator('[data-name]').getAttribute('placeholder'),'怪物名稱');
  assert.equal(await scrollEditor.locator('[data-name]').evaluate(e=>e.value),'Draft stays');
@@ -330,6 +338,7 @@ try {
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(128,128,1,1).data[3]),255);
  await paper.locator('[data-tab="3"]').tap();
  await paper.locator('[data-color]').evaluate(el=>{el.value='#41bc5c';el.dispatchEvent(new Event('input'));});
+ await page.waitForFunction(()=>document.querySelector('#paper-editor [data-sheet]').getContext('2d').getImageData(128,128,1,1).data[1]===188);
  assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(38,128,1,1).data[3]),0);
  await paper.locator('[data-tab="1"]').tap();

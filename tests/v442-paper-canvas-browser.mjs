@@ -23,7 +23,9 @@ async function exercise(baseline=null){
  const result=await page.evaluate(async()=>{
   const dlg=document.querySelector('#paper-editor'),c=dlg.querySelector('[data-sheet]'),ctx=c.getContext('2d');
   const r=c.getBoundingClientRect(),realRect=c.getBoundingClientRect.bind(c),realCopy=ctx.drawImage.bind(ctx);
-  let reads=0,copies=0;const pending=[];
+  let reads=0,copies=0,brushWrites=0;
+  const nativeStroke=CanvasRenderingContext2D.prototype.stroke;
+  CanvasRenderingContext2D.prototype.stroke=function(...args){if(this.canvas.width===256&&this.canvas.height===256)brushWrites++;return nativeStroke.apply(this,args);};
   c.getBoundingClientRect=()=>{reads++;return realRect();};
   ctx.drawImage=(...args)=>{copies++;return realCopy(...args);};
   // Deterministic pointer bursts emulate coalesced stylus samples without
@@ -42,11 +44,15 @@ async function exercise(baseline=null){
   // Build an outline and make the actual layer compositor mask the strokes.
   dlg.querySelector('[data-no-line]').checked=true;
   fire('pointerdown',[24,24]);for(const p of [[232,24],[232,232],[24,232]])fire('pointermove',p);fire('pointerup',[24,24]);
-  click('[data-tab="1"]');
+  click('[data-tab="3"]');
+  const picker=dlg.querySelector('[data-color]');copies=0;
+  for(let i=0;i<16;i++){picker.value='#'+(0x11aa11+i*0x101).toString(16).padStart(6,'0');picker.dispatchEvent(new Event('input'));}
+  const colorBefore=copies;await new Promise(resolve=>requestAnimationFrame(resolve));const colorAfter=copies;
+  picker.dispatchEvent(new Event('change'));click('[data-tab="1"]');
   const initial=hash(),stats=[];
   let lastBefore=initial,lastAfter=initial;
   for(let s=0;s<24;s++){
-   const y=38+s*7;lastBefore=hash();reads=0;copies=0;
+   const y=38+s*7;lastBefore=hash();reads=0;copies=0;brushWrites=0;
    const start=performance.now();
    fire('pointerdown',[30,y]);
    // Most samples are intermediate coalesced points, not event endpoints.
@@ -54,12 +60,12 @@ async function exercise(baseline=null){
     const x=30+i*6;
     fire('pointermove',[x+5,y+2],[[x+1,y-2],[x+2,y+1],[x+3,y],[x+4,y+1]]);
    }
-   const before=copies,dispatchMs=performance.now()-start;
+   const before=copies,brushBefore=brushWrites,dispatchMs=performance.now()-start;
    await new Promise(resolve=>requestAnimationFrame(resolve));
    const after=copies,partial=hash();
    fire('pointerup',[209,y+2]);lastAfter=hash();
    assertSame(partial,lastAfter,'partial and complete raster must match exactly');
-   stats.push({before,after,reads,dispatchMs});
+   stats.push({before,after,reads,dispatchMs,brushBefore});
   }
   function assertSame(a,b,msg){if(a!==b)throw Error(msg+': '+a+' != '+b);}
   click('[data-undo]');assertSame(hash(),lastBefore,'undo');click('[data-redo]');assertSame(hash(),lastAfter,'redo');
@@ -71,7 +77,7 @@ async function exercise(baseline=null){
   const reopened=document.querySelector('#paper-editor [data-sheet]').getContext('2d'),reopenedData=reopened.getImageData(0,0,256,256).data;
   let reopenedHash=2166136261;for(const v of reopenedData)reopenedHash=Math.imul(reopenedHash^v,16777619);
   assertSame(reopenedHash>>>0,beforeClose,'draft round trip');
-  return {stats,initial,lastAfter,outside,inside};
+  return {stats,initial,lastAfter,outside,inside,colorBefore,colorAfter};
  });
  if(!baseline){
   await page.locator('#paper-editor [data-name]').fill('Latency fixture');
@@ -79,9 +85,9 @@ async function exercise(baseline=null){
   await page.locator('#paper-drawing-review').waitFor({state:'visible'});
   const data=await page.evaluate(()=>({submission:window.submission,review:document.querySelector('#paper-drawing-review').textContent}));
   const e=data.submission.data.paper.evaluation;
-  assert.equal(data.submission.action,'redeem-monster-scroll');assert.equal(e.version,1);
+  assert.equal(data.submission.action,'redeem-monster-scroll');assert.equal(e.version,2);
   assert.ok(e.trace.steps>3500&&e.trace.strokes>=24);assert.ok(e.pixels.coverage>.5&&e.pixels.grid>=12);
-  assert.match(data.review,/\/ 100/);assert.match(data.review,/Lv /);
+  assert.match(data.review,/AI artistic rating|AI 藝術性評分/);assert.match(data.review,/\/ 100/);assert.match(data.review,/Lv /);
   assert.ok(JSON.stringify(e).length<1000,'only compact counters and pixel stats are sent');
   await page.locator('#paper-drawing-review button').click();
   await page.locator('#paper-drawing-review').waitFor({state:'detached'});
@@ -92,7 +98,8 @@ try{
  const result=await exercise();
  assert.equal(result.outside[3],0);assert.equal(result.inside[3],255);
  assert.notEqual(result.initial,result.lastAfter);
- for(const x of result.stats){assert.equal(x.before,0,'no composition in input handler');assert.equal(x.after,1,'one display copy per RAF');assert.equal(x.reads,1,'one layout read per captured stroke');}
+ assert.equal(result.colorBefore,0);assert.equal(result.colorAfter,1);
+ for(const x of result.stats){assert.equal(x.brushBefore,0,'no SVG/canvas strokes in pointer event');assert.equal(x.before,0,'no composition in input handler');assert.equal(x.after,1,'one display copy per RAF');assert.equal(x.reads,1,'one layout read per captured stroke');}
  if(process.env.PAPER_BASELINE){
   const old=await exercise(await readFile(process.env.PAPER_BASELINE,'utf8'));
   assert.equal(result.lastAfter,old.lastAfter,'all composed pixels match the prior implementation');

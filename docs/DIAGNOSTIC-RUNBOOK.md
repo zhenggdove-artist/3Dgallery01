@@ -62,3 +62,7 @@ dw/dk **不得**寫入 repository、AGENTS.md、workflow、Actions log、URL que
 ## V433 (2026-12-20)
 - 本機 renderHealth 白名單新增 contextLosses、contextRestores、renderFaults、gpuFenceFailures。欄位缺少時代表沒有樣本，不能當作零。讀取時請核對版本及 sessionStartedAt。忙碌時完整樣本仍可能來自較早工作階段。
 - mobile-gpu-stall 和 desktop-gpu-stall 的兩個數字代表待完成幀數、最早等待時間（毫秒）。暫時塞車保留原本的繪圖環境，由瀏覽器送出的 main-context-lost 與 main-context-restored 另行記錄。紀錄中斷本身無法證實記憶體耗盡。
+
+## V444 monster drawing foreground
+- `paper-editor-open` records outstanding main GPU frames; `paper-editor-close` delimits the editor session. The world stays connected, controller/authoritative snapshots still advance; the obscured WebGL submission lane and artwork media are held until close. Limited presentation cleanup runs while the editor is open. Do not interpret the intentional gap in world submissions during this modal as GPU failure.
+- `paper-pointer-delay` and `paper-color-delay` record only input dispatch latency in ms (80–10000 ms) in diagnostic mode, rate-limited through the existing rare marker; no stroke positions, colour or art data are logged.
