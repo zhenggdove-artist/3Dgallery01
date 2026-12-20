@@ -150,24 +150,35 @@ export async function wingNotifyApi(room,request){
  if(fields.RtnCode!=='1'||fields.SimulatePaid==='1')return new Response('1|OK');
  if(!/^\d{6,20}$/.test(fields.TradeNo||''))return new Response('0|INVALID_TRADE',{status:400});
  if(row.status==='paid')return new Response('1|OK');
- room.ctx.storage.transactionSync(()=>{
-  const current=room.sql.exec('SELECT status FROM wing_design_orders WHERE merchant_trade_no=?',tradeNo).toArray()[0];
-  if(current?.status==='paid')return;
-  const world=room.world(),profile=world.profiles[row.profile_key];
-  if(!profile||!row.profile_key.startsWith('firebase:'))throw Error('Missing authenticated profile');
-  if(row.reward==='monster'){
-   profile.monsterScrolls=Math.max(0,Number(profile.monsterScrolls)||0)+row.design_credits;
-   profile.lastWingCanvasGrant={id:tradeNo,time:Date.now(),quantity:row.design_credits,source:'payment',reward:'monster'};
-  }else{
-  profile.wingDesignCredits=Math.max(0,Number(profile.wingDesignCredits)||0)+row.design_credits;
-  profile.lastWingCanvasGrant={id:tradeNo,time:Date.now(),quantity:row.design_credits,source:'payment'};
-  }
-  profile.updatedAt=Date.now();
-  world.revision=(world.revision||0)+1;
-  room.save(world);
-  room.sql.exec('UPDATE wing_design_orders SET status=?,provider_trade_no=?,paid_at=? WHERE merchant_trade_no=?',
-   'paid',fields.TradeNo,Date.now(),tradeNo);
- });
- room.broadcastWorld(room.world());
+ const settled=settleVerifiedCanvasOrder(room,row,fields.TradeNo);
+ if(settled==='changed')return new Response('0|ORDER_MISMATCH',{status:400});
+ if(settled==='paid')room.broadcastWorld(room.world());
  return new Response('1|OK',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
+}
+
+// Provider confirmation only; call after the existing notification checks.
+// The merchant order is a canonical, durable operation ID. Never use a
+// joining room, current session, or client ID to choose the account.
+export function settleVerifiedCanvasOrder(accountOwner,verified,providerTradeNo,now=Date.now()){
+ return accountOwner.ctx.storage.transactionSync(()=>{
+  const sql=accountOwner.sql,tradeNo=verified.merchant_trade_no;
+  const row=sql.exec('SELECT * FROM wing_design_orders WHERE merchant_trade_no=?',tradeNo).toArray()[0];
+  // Notification verification can yield. Re-read the exact business terms
+  // inside the transaction before fulfilling the one canonical entitlement.
+  if(!row||['profile_key','product','mode','amount','total_amount','design_credits','reward'].some(key=>row[key]!==verified[key]))
+   return 'changed';
+  if(row.status==='paid')return 'duplicate';
+  if(row.status!=='pending')return 'changed';
+  const world=accountOwner.world(),profile=world.profiles[row.profile_key];
+  if(!profile||!row.profile_key.startsWith('firebase:'))throw Error('Missing authenticated profile');
+  const monster=row.reward==='monster',field=monster?'monsterScrolls':'wingDesignCredits';
+  profile[field]=Math.max(0,Number(profile[field])||0)+row.design_credits;
+  profile.lastWingCanvasGrant={id:tradeNo,time:now,quantity:row.design_credits,source:'payment',...(monster?{reward:'monster'}:{})};
+  profile.updatedAt=now;
+  world.revision=(world.revision||0)+1;
+  accountOwner.save(world);
+  sql.exec('UPDATE wing_design_orders SET status=?,provider_trade_no=?,paid_at=? WHERE merchant_trade_no=?',
+   'paid',providerTradeNo,now,tradeNo);
+  return 'paid';
+ });
 }

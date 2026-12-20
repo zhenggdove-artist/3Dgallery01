@@ -78,3 +78,16 @@ business records, and move reward settlement out of the room snapshot (
 the combat tick and `wingNotifyApi` also mutate that persisted state). Preserve
 validation and idempotency from the current catalog, shop and payment paths.
 Do not route public endpoints to the fixture.
+
+## Canvas entitlement transaction
+
+The extracted `settleVerifiedCanvasOrder` is used by the existing provider
+callback after its unchanged validation. The original order ID and account
+row, not the room/session, key fulfillment. It rechecks order terms and grants
+the wing/monster canvas in the same transaction as the paid receipt. Keep the
+original provider callback and its SQLite ledger on the canonical owner after
+room cutover; secondary room providers must never fulfill the same checkout.
+Tests cover an offline account, both canvas kinds, same-order replay, and
+rollback after a failed account save. This does not migrate other economics:
+the market, admin gifts, pending combat rewards and Collect still need
+cross-room accounting for cutover.
