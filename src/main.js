@@ -56,7 +56,7 @@ import {chargedVisualData} from './shared/charged-visual-data.js';
 import {TempleUI} from './ui.js';
 import {PLAYER_SPAWNS,insideSafeZone} from './shared/arena.js';
 import {canPlaceBookstore,canPlaceStuff,canPlaceArtworkAt,previewImmediateBuildingDamage,houseVisualContact,previewActorContacts} from './shared/temple-rules.js';
-import {updateHitFlash} from './hit-flash.js';
+import {updateHitFlash,markMonsterVitalFlash} from './hit-flash.js';
 import {itemById,ITEMS,EQUIPPABLE_SLOTS,attackStats} from './shared/catalog.js';
 import {bindStarterWeaponWindow,bindEntryDrawingGuide} from './starter-weapon-window.js';
 import {warmItemPreviews,setOutfitPreviewCharacter,setRemovedPreviewAssets,previewMarkup,hydrateItemPreviews,releaseIdleItemPreviewRenderer} from './item-preview.js';
@@ -776,14 +776,14 @@ function showFastLocalHealth(){
  if(hp&&label){const max=fast.maxHp||100,value=fast.hp||0,text=Math.ceil(value)+'/'+fast.maxHp;if(hp.max!==max)hp.max=max;if(hp.value!==value)hp.value=value;if(label.textContent!==text)label.textContent=text;}
 }
 function receiveCombatDamage(packet){
- if(!joined||!packet)return;damageNumbers.receive(packet.events||[],Date.now(),visibleDamageEvent);damageNumbers.update(camera,viewWidth(),viewHeight());
+ if(!joined||!packet)return;const events=packet.events||[];damageNumbers.receive(events,Date.now(),visibleDamageEvent);damageNumbers.update(camera,viewWidth(),viewHeight());
  for(const value of packet.vitals||[]){
   if(!Number.isFinite(packet.revision)||packet.revision<=(world?.revision??-1)||packet.revision<(combatVitals.get(value.key)?.revision??-1))continue;
   combatVitals.set(value.key,{...value,revision:packet.revision});
   if(ambientKey(value.key)){const record=ambientRecords.get(value.key);if(record){const old=record.player.profile;record.player.profile={...old,hp:value.hp,maxHp:value.maxHp,hitReaction:value.hitReaction||old.hitReaction,...(Number.isFinite(value.deadUntil)?{deadUntil:value.deadUntil}:{})};record.dirty=true;ui.setAmbientPlayers(ambientPlayers);}continue;}
   if(value.player){const root=roots.get(value.key);if(root){if(root!==localRoot)setHealthBar(root,value.hp,value.maxHp);if(Number.isFinite(value.deadUntil))root.userData.deadUntil=value.deadUntil;applyShieldHit(root,value);applyHitReaction(root,value);}}
-  else if(arena.monster&&world?.monster?.id===value.key){setHealthBar(arena.monster,value.hp,value.maxHp,ENEMY_HEIGHT+.65);arena.monster.userData.hitFlashUntil=performance.now()+250;}
-  else for(const {root,state} of arena.islandEnemies.extraLive)if(state?.id===value.key){setHealthBar(root,value.hp,value.maxHp,(state.bodyHeight||ENEMY_HEIGHT)+.65);root.userData.hitFlashUntil=performance.now()+250;}
+  else if(arena.monster&&world?.monster?.id===value.key){setHealthBar(arena.monster,value.hp,value.maxHp,ENEMY_HEIGHT+.65);markMonsterVitalFlash(arena.monster,value.key,events,performance.now());}
+  else for(const {root,state} of arena.islandEnemies.extraLive)if(state?.id===value.key){setHealthBar(root,value.hp,value.maxHp,(state.bodyHeight||ENEMY_HEIGHT)+.65);markMonsterVitalFlash(root,value.key,events,performance.now());}
  }
  showFastLocalHealth();
 }

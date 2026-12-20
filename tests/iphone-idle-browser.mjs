@@ -21,9 +21,13 @@ try{
  await locale.click();
  await page.waitForFunction(()=>document.getElementById('entry').lang==='zh-Hant'&&document.querySelector('#guest-form h2').textContent==='以訪客身分遊玩');
  assert.equal(await page.evaluate(()=>localStorage.getItem('temple-ui-language-v1')),'zh-Hant');
+ assert.equal(await page.locator('.temple-entry-privacy [lang=zh-Hant]').isVisible(),true);
+ assert.equal(await page.locator('.temple-entry-privacy [lang=en]').isVisible(),false);
  await locale.click();
  await page.waitForFunction(()=>document.getElementById('entry').lang==='en'&&document.querySelector('#guest-form h2').textContent==='Play as Guest');
  assert.equal(await page.evaluate(()=>localStorage.getItem('temple-ui-language-v1')),'en');
+ assert.equal(await page.locator('.temple-entry-privacy [lang=en]').isVisible(),true);
+ assert.equal(await page.locator('.temple-entry-privacy [lang=zh-Hant]').isVisible(),false);
  const tutorialLocale=engine==='webkit'?'zh-Hant':'en';
  if(tutorialLocale==='zh-Hant')await locale.click();
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'IdleCI',color:'#43b59a',backendUrl:'http://127.0.0.1:8787'}));

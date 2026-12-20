@@ -1510,3 +1510,5 @@ body #panel .equip-position.equipped-guards .bag-cell{width:36px;height:36px;mar
 #entry-language-toggle[data-language="en"] [data-code="en"],#entry-language-toggle[data-language="zh-Hant"] [data-code="zh-Hant"]{color:white;background:#000080}
 #entry-language-toggle:focus-visible{outline:2px solid white;outline-offset:2px}
 @media(max-width:540px),(max-height:700px){#entry{padding-top:max(62px,calc(env(safe-area-inset-top) + 58px))!important}#entry .temple-entry-card{max-height:calc(100dvh - max(76px,calc(env(safe-area-inset-top) + 72px)))}}
+
+#entry [data-entry-locale]{display:none}#entry[lang="en"] [data-entry-locale][lang="en"],#entry[lang="zh-Hant"] [data-entry-locale][lang="zh-Hant"]{display:inline}
