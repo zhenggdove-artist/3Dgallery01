@@ -55,3 +55,27 @@ test('paint decision edits only selected frozen archive wall and persists a real
  assert.equal(copy.wallPaint[chosen.lotId][chosen.wall][0].owner,a.key);
  assert.equal(w.wallPaint[chosen.lotId],undefined);detachAmbientProfiles(copy);
 });
+
+test('NPCs build bounded uneven clusters and real roof stacks, even under quiet or combat-prone rolls',()=>{
+ for(const seed of [1,123,317,436,571,992]){
+  const w=createInitialWorld(now),r=rng(seed);prepareAmbientNpcs(w,true,now,[],r);attachAmbientProfiles(w);
+  const houses=()=>w.structures.filter(h=>h.kind==='house'&&h.hp>0&&isAmbientKey(h.owner));
+  let before=0;
+  for(let t=500;t<=300000;t+=500){
+   stepAmbientNpcs(w,ambientActors(w),now+t,r);
+   const count=houses().length;assert.ok(count-before<=1);assert.ok(count<=12);before=count;
+  }
+  const placed=houses();
+  assert.ok(placed.length>=8,`seed ${seed} only built ${placed.length}`);
+  assert.ok(placed.filter(h=>h.position[1]>0).length>=2,'some builds must actually be above ground');
+  assert.ok(placed.filter(a=>placed.some(b=>a!==b&&Math.hypot(a.position[0]-b.position[0],a.position[2]-b.position[2])<14)).length>=placed.length*.65,'houses should form clusters, not a uniform distribution');
+  for(const h of placed){
+   const [x,y,z]=h.position;if(y<=0)continue;
+   assert.ok(placed.some(base=>base!==h&&base.position[1]<y&&Math.hypot(x-base.position[0],z-base.position[2])<2),'roof must have nearby support');
+  }
+  w.structures=w.structures.filter(h=>!placed.slice(0,5).includes(h));const after=houses().length;
+  for(let t=300500;t<=369000;t+=500)stepAmbientNpcs(w,ambientActors(w),now+t,r);
+  assert.ok(houses().length>after,`seed ${seed} did not replace removed houses`);
+  detachAmbientProfiles(w);
+ }
+});

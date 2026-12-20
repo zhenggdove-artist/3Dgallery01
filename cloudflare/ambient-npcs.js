@@ -7,7 +7,7 @@ import {isChannelStaff} from '../src/shared/weapon-abilities.js';
 import {artworkPickupReach} from '../src/shared/artwork-library.js';
 import {refreshStats} from '../src/shared/player-stats.js';
 import {effectActive} from '../src/shared/combat-status.js';
-import {ARENA_RADIUS,insideArena,insideSafeZone,nearbySnapshotRows,gmHouseBlocked,PLATFORMS} from '../src/shared/arena.js';
+import {ARENA_RADIUS,insideArena,insideSafeZone,nearbySnapshotRows,gmHouseBlocked,houseBuildY,PLATFORMS} from '../src/shared/arena.js';
 import {CITY_LOTS,cityBlocked,cityWallPoint,paintPointInReach,cityStage,CITY_MAX_HP,cityCollisionCandidates} from '../src/shared/city-layout.js';
 
 export const AMBIENT_PREFIX='ambient-npc:';
@@ -316,6 +316,9 @@ function runArt(w,a,actor,actors,now,r,out){
 }
 function decide(w,a,actors,now,r){
  const target=nearbyTarget(w,a,actors,now),chance=r(),p=a.personality;
+ // Dedicated builders commit early. Other roles do not forfeit an art run,
+ // paint action or discretionary fight just because construction is available.
+ if((p===2||p===5)&&startNpcBuild(w,a,actors,now,r))return;
  if(target&&(p===0||p===3||p===4||chance<.08)){
   a.mode='fight';a.target=target.key;a.goal=null;a.nextThink=now+between(r,2600,5400);return;
  }
@@ -330,9 +333,7 @@ function decide(w,a,actors,now,r){
  if((p===1||chance<.12)&&now>=w.ambientNpcs.nextPaintAt){
   const paint=paintGoal(w,a,r);if(paint){a.mode='paint';a.paint=paint;a.goal=paint.goal;a.nextThink=now+45000;return;}
  }
- if((p===2||chance<.2)&&now>=w.ambientNpcs.nextBuildAt){
-  a.mode='build';a.goal=null;a.nextThink=now+2500;return;
- }
+ if((chance<.26||now-w.ambientNpcs.nextBuildAt>12000)&&startNpcBuild(w,a,actors,now,r))return;
  if(chance<.2){a.mode='idle';a.goal=null;a.animation='idle';a.nextThink=now+between(r,2500,6500);return;}
  const direction=between(r,-Math.PI,Math.PI),distance=between(r,9,30);
  const next=[a.position[0]+Math.cos(direction)*distance,0,a.position[2]+Math.sin(direction)*distance];
@@ -340,17 +341,90 @@ function decide(w,a,actors,now,r){
  a.mode='wander';a.goal=Math.hypot(next[0],next[2])<35?a.home.slice():next;
  a.nextThink=now+between(r,4000,10000);
 }
-function buildNpc(w,a,actors,now,r){
- w.ambientNpcs.nextBuildAt=now+between(r,60000,120000);
- if((w.structures||[]).filter(s=>isAmbientKey(s.owner)).length>=MAX_NPC_HOUSES)return false;
- for(let i=0;i<4;i++){
-  const angle=between(r,0,Math.PI*2),d=between(r,7,10),p=[round(a.position[0]+Math.cos(angle)*d),0,round(a.position[2]+Math.sin(angle)*d)],seed=Math.floor(r()*1000000000);
-  if(!freePosition(w,p)||actors.some(x=>dist2(x.position,p)<49)||nearbySnapshotRows(w.structures,p[0],p[2],64).some(s=>s.hp>0&&dist2(s.position,p)<64)||!canPlaceStuff(w,a.position,p,'house',actors,seed,angle))continue;
-  w.structures=[...w.structures];
-  const result=applyAction(w,actors.find(x=>x.key===a.key),{action:'build',kind:'house',stuff:true,position:p,rotation:angle,seed},{now,actors,rng:r});
-  if(result.structure)return true;
+
+const NPC_BUILD_REACH=12;
+const NPC_BUILD_SEARCH=42;
+const NPC_STACK_CEILING=22;
+const activeNpcHouses=w=>(w.structures||[]).filter(s=>s.kind==='house'&&s.hp>0&&isAmbientKey(s.owner));
+function nearestNpcHouse(houses,position,max=NPC_BUILD_SEARCH){
+ let best=null,d=max*max;
+ for(const h of houses){const next=dist2(position,h.position);if(next<d){best=h;d=next;}}
+ return best;
+}
+function startNpcBuild(w,a,actors,now,r){
+ const room=w.ambientNpcs;
+ if(now<room.nextBuildAt||room.builderKey&&room.builderKey!==a.key&&room.builderUntil>now)return false;
+ if(a.buildRetryAt>now)return false;
+ const houses=activeNpcHouses(w);
+ if(houses.length>=MAX_NPC_HOUSES){room.nextBuildAt=now+6000;return false;}
+ const overdue=now-room.nextBuildAt;let anchor=nearestNpcHouse(houses,a.position);
+ // Grow an existing accessible cluster first. A new pocket starts only if
+ // nobody is near one, or several local building sites proved unusable.
+ if(!anchor&&overdue<13000&&(room.buildMisses||0)<3&&houses.length&&room.agents.some(other=>other!==a&&other.profile.hp>0&&other.mode!=='fight'&&nearestNpcHouse(houses,other.position,35)))return false;
+ let goal=null;
+ if(anchor&&dist2(anchor.position,a.position)>100){
+  const [x,,z]=anchor.position,theta=Math.atan2(a.position[2]-z,a.position[0]-x);
+  for(const turn of [0,.65,-.65,1.25,-1.25]){
+   const p=[round(x+Math.cos(theta+turn)*8),0,round(z+Math.sin(theta+turn)*8)];
+   if(freePosition(w,p,a.position)&&!actors.some(v=>v.key!==a.key&&dist2(v.position,p)<4)){goal=p;break;}
+  }
+  if(!goal){if(overdue<13000)return false;anchor=null;}
  }
- return false;
+ room.builderKey=a.key;room.builderUntil=now+16000;
+ a.mode='build';a.goal=goal;a.buildAnchor=anchor?.id||null;a.nextThink=room.builderUntil;
+ return true;
+}
+function finishNpcBuild(room,a,now,r){
+ if(room.builderKey===a.key){room.builderKey=null;room.builderUntil=0;}
+ a.mode='idle';a.goal=null;a.buildAnchor=null;a.animation='idle';a.nextThink=now+between(r,2500,5500);
+}
+function buildNpc(w,a,actors,now,r){
+ const room=w.ambientNpcs,houses=activeNpcHouses(w);
+ if(houses.length>=MAX_NPC_HOUSES){room.nextBuildAt=now+6000;return false;}
+ const actor=actors.find(v=>v.key===a.key);if(!actor)return false;
+ const local=houses.filter(h=>dist2(a.position,h.position)<=NPC_BUILD_REACH*NPC_BUILD_REACH);
+ const anchor=local.find(h=>h.id===a.buildAnchor)||nearestNpcHouse(local,a.position);
+ const trySite=(x,z,rotation,roof)=>{
+  const p=[+x.toFixed(2),0,+z.toFixed(2)],seed=Math.floor(r()*1000000000);
+  if(!insideArena(p,-3)||insideSafeZone(p)||dist2(a.position,p)>NPC_BUILD_REACH*NPC_BUILD_REACH)return false;
+  // An elevated build must be supported by the existing construction rules.
+  // Only cluster on NPC roofs. Do not pile onto somebody else's building.
+  const nearby=nearbySnapshotRows(w.structures||[],p[0],p[2],9);
+  if(roof){
+   p[1]=houseBuildY(w,p[0],p[2]);
+   if(p[1]<=0||p[1]>NPC_STACK_CEILING||nearby.some(h=>h.kind==='house'&&h.hp>0&&!isAmbientKey(h.owner)&&dist2(p,h.position)<25))return false;
+  }else{
+   if(!freePosition(w,p)||nearby.some(h=>h.hp>0&&dist2(p,h.position)<36)||houseBuildY(w,p[0],p[2])!==0)return false;
+  }
+  if(actors.some(v=>v.role==='fighter'&&Math.abs(v.position[1]-p[1])<3&&dist2(v.position,p)<30.25)||!canPlaceStuff(w,a.position,p,'house',actors,seed,rotation))return false;
+  // The combat cache lends a frozen array. Copy only for a valid actual build.
+  const stored=w.structures;w.structures=[...stored];
+  const built=applyAction(w,actor,{action:'build',kind:'house',stuff:true,position:p,rotation,seed},{now,actors,rng:r});
+  if(!built.structure){w.structures=stored;return false;}
+  return true;
+ };
+ let built=false;
+ // Alternate building upward with extending the footprint. Slight offsets
+ // and varied rotations keep stacks and clusters irregular.
+ if(local.length&&(r()<.55||(room.buildMisses||0)>0)){
+  const top=local.filter(h=>h.position[1]<NPC_STACK_CEILING).sort((a,b)=>b.position[1]-a.position[1]).slice(0,4);
+  for(const h of top){if(trySite(h.position[0]+between(r,-.55,.55),h.position[2]+between(r,-.55,.55),between(r,-Math.PI,Math.PI),true)){built=true;break;}}
+ }
+ if(!built){
+  const [x,,z]=anchor?.position||a.position;
+  for(let i=0;i<10;i++){
+   const angle=between(r,-Math.PI,Math.PI),distance=anchor?between(r,6.3,12.3):between(r,7,11);
+   if(trySite(x+Math.cos(angle)*distance,z+Math.sin(angle)*distance,angle,false)){built=true;break;}
+  }
+ }
+ if(built){
+  room.buildMisses=0;
+  room.nextBuildAt=now+(houses.length<4?between(r,11000,17000):between(r,20000,33000));
+ }else{
+  room.buildMisses=Math.min(4,(room.buildMisses||0)+1);room.nextBuildAt=now+between(r,2800,5000);
+  a.buildRetryAt=now+7000;
+ }
+ return built;
 }
 function paintNpc(w,a,actors,now,r){
  const paint=a.paint,lot=CITY_LOTS.find(l=>l.id===paint?.lotId);if(!lot)return false;
@@ -385,6 +459,7 @@ export function stepAmbientNpcs(w,actors,now,r=Math.random){
   if(a.holding){runArt(w,a,actor,actors,now,r,out);a.moveAt=now;continue;}
   const counter=retaliation(w,a,actors,now);
   if(counter){
+   if(a.mode==='build')finishNpcBuild(room,a,now,r);
    if(a.mode!=='fight'||a.target!==counter.key){a.nextAttack=Math.min(a.nextAttack,now+180);a.goal=null;}
    a.mode='fight';a.target=counter.key;a.nextThink=now+1500;
   }else if(!a.cast&&now>=a.nextThink)decide(w,a,actors,now,r);
@@ -430,8 +505,13 @@ export function stepAmbientNpcs(w,actors,now,r=Math.random){
     }
    }
   }else if(a.mode==='build'){
-   if(now>=room.nextBuildAt)buildNpc(w,a,actors,now,r);
-   a.animation='idle';a.nextThink=now+between(r,1500,3500);a.mode='idle';
+   if(room.builderKey&&room.builderKey!==a.key&&room.builderUntil>now){finishNpcBuild(room,a,now,r);}
+   else if(a.goal&&dist2(a.position,a.goal)>6.25){
+    if(!walk(w,a,a.goal,now))finishNpcBuild(room,a,now,r);
+   }else{
+    if(now>=room.nextBuildAt)buildNpc(w,a,actors,now,r);
+    finishNpcBuild(room,a,now,r);
+   }
   }else if(a.mode==='paint'){
    if(now<room.nextPaintAt){a.nextThink=now;a.mode='idle';continue;}
    if(dist2(a.position,a.goal)>9)walk(w,a,a.goal,now);
