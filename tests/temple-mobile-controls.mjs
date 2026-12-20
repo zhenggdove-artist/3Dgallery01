@@ -492,3 +492,6 @@ try {
  assert.deepEqual(errors,[],errors.join('; '));
  console.log(JSON.stringify({mobileA:true,scope:true,dedicatedScopeFire:true,writingTreeAStaysCombat:true,eButtonHidden:true}));
 } finally {await browser.close();}
+
+// Keep the high-frequency canvas fixture in the actual mobile regression gate.
+await import("./v442-paper-canvas-browser.mjs");

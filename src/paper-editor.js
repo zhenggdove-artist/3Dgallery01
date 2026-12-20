@@ -8,7 +8,7 @@ const labels=['軀幹','頭','下顎','左臂／前腳','右臂／前腳','左�
 const colors=['#ffd33f','#67d6ff','#fe7891','#4ae384','#ac88ff','#ff8a36','#26ddd5','#eb64e5'];
 const hex=n=>Math.round(n).toString(16).padStart(2,'0');
 function layer(width=256,height=256){
- const c=document.createElement('canvas');c.width=width;c.height=height;return c.getContext('2d');
+ const c=document.createElement('canvas');c.width=width;c.height=height;return c.getContext('2d',{willReadFrequently:true});
 }
 // Bind once, never in the frame loop. Overlap the cut by two pixels to
 // keep neighbouring pieces joined, and crop empty space from each quad.
@@ -92,7 +92,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  <p data-skills>野生怪物 · 隨機 5 種武器技能 · 不會升級</p>
  <footer><button data-save>在目前位置生成${redeem?' · 消耗 1 卷':''}</button><strong data-status role=status></strong></footer></div>`;
  document.body.append(dlg);
- const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),view=canvas.getContext('2d'),layers=[layer(),layer()],flat=layer();
+ const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),view=canvas.getContext('2d',{willReadFrequently:true}),layers=[layer(),layer()],flat=layer();
  let mask=layer(),base=layer();
  const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
  const history=[],redo=[];
@@ -117,15 +117,39 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
   return [clip((e.clientX-r.left)*256/r.width),clip((e.clientY-r.top)*256/r.height)];
  };
  const handles=[[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]];
+ // The editor's small CPU-backed canvases must not queue GPU work behind
+ // the live 3D scene. Rasterize every pointer sample, but composite only
+ // once per presentation frame; no point, brush precision or layer is lost.
+ let paintFrame=0,dirtyRegion=null;
+ function cancelPaintFrame(){
+  if(paintFrame)cancelAnimationFrame(paintFrame);
+  paintFrame=0;dirtyRegion=null;
+ }
+ function queuePaint(left,top,right,bottom){
+  if(dirtyRegion){
+   dirtyRegion[0]=Math.min(dirtyRegion[0],left);
+   dirtyRegion[1]=Math.min(dirtyRegion[1],top);
+   dirtyRegion[2]=Math.max(dirtyRegion[2],right);
+   dirtyRegion[3]=Math.max(dirtyRegion[3],bottom);
+  }else dirtyRegion=[left,top,right,bottom];
+  if(!paintFrame)paintFrame=requestAnimationFrame(()=>{
+   const region=dirtyRegion;paintFrame=0;dirtyRegion=null;
+   if(region&&dlg.isConnected&&dlg.open)render([region[0],region[1],region[2]-region[0],region[3]-region[1]]);
+  });
+ }
  function render(region){
   if(region){
    flat.save();flat.beginPath();flat.rect(...region);flat.clip();
   }
-  flat.clearRect(0,0,256,256);flat.drawImage(mask.canvas,0,0);
-  flat.globalCompositeOperation='source-in';flat.fillStyle=pens[3][0];flat.fillRect(0,0,256,256);
-  flat.globalCompositeOperation='source-over';flat.drawImage(layers[0].canvas,0,0);
-  flat.globalCompositeOperation='source-atop';flat.drawImage(base.canvas,0,0);flat.drawImage(layers[1].canvas,0,0);
-  flat.globalCompositeOperation='source-over';flat.drawImage(layers[0].canvas,0,0);
+  // Clip and copy only the affected pixels, rather than submitting full
+  // layer surfaces to the compositor for every tiny pointer movement.
+  const area=region||[0,0,256,256];
+  const blit=ctx=>flat.drawImage(ctx.canvas,...area,...area);
+  flat.clearRect(...area);blit(mask);
+  flat.globalCompositeOperation='source-in';flat.fillStyle=pens[3][0];flat.fillRect(...area);
+  flat.globalCompositeOperation='source-over';blit(layers[0]);
+  flat.globalCompositeOperation='source-atop';blit(base);blit(layers[1]);
+  flat.globalCompositeOperation='source-over';blit(layers[0]);
   if(region){
    flat.restore();
    view.clearRect(...region);view.drawImage(flat.canvas,...region,...region);return;
@@ -229,7 +253,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  function stroke(e){
   if(!drag||drag.id!==e.pointerId)return;
   if(pens[tab]){
-   const samples=e.getCoalescedEvents?.(),r=canvas.getBoundingClientRect();
+   const samples=e.getCoalescedEvents?.(),r=drag.rect;
    let left=drag.x,right=left,top=drag.y,bottom=top,changed=false;
    const n=samples?.length||0;
    for(let i=0;i<=n;i++){
@@ -247,10 +271,10 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    if(!changed||drag.noLine)return;
    const pad=Math.ceil(pens[tab][1]/2)+2;
    left=Math.max(0,left-pad);top=Math.max(0,top-pad);
-   render([left,top,Math.min(256,right+pad)-left,Math.min(256,bottom+pad)-top]);
+   queuePaint(left,top,Math.min(256,right+pad),Math.min(256,bottom+pad));
    return;
   }
-  const [x,y]=point(e);
+  const [x,y]=point(e,drag.rect);
   if(tab===4){
    let a=drag.i?1+(x-drag.x)*drag.i/(56*drag.sx):1;
    let b=drag.j?1+(y-drag.y)*drag.j/(56*drag.sy):1;
@@ -265,7 +289,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  canvas.onpointerdown=e=>{
   if(drag||busy)return;
   picking=false;
-  const [x,y]=point(e);let i=0,j=0,best=20;
+  const rect=canvas.getBoundingClientRect(),[x,y]=point(e,rect);let i=0,j=0,best=20;
   if(sampling){
    const pixel=flat.getImageData(x,y,1,1).data;
    if(!pixel[3])return;
@@ -287,10 +311,17 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
    if(best===20)return;
    save({tab,data:structuredClone(bones)});
   }else save({tab,stroke:true});
-  drag={id:e.pointerId,x,y,i,j,sx,sy};
+  drag={id:e.pointerId,x,y,i,j,sx,sy,rect};
   if(tab===0&&!erase){drag.noLine=$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
   canvas.setPointerCapture(e.pointerId);stroke(e);
  };
+ // Layout is stable during a captured stroke. Refresh its bounds only when
+ // the dialog really scrolls or the viewport changes, not per input sample.
+ const layoutChanged=()=>{if(drag)drag.rect=canvas.getBoundingClientRect();};
+ const layoutEvents=new AbortController();
+ $('[data-scroll]').addEventListener('scroll',layoutChanged,{passive:true,signal:layoutEvents.signal});
+ window.addEventListener('resize',layoutChanged,{passive:true,signal:layoutEvents.signal});
+ window.visualViewport?.addEventListener('resize',layoutChanged,{passive:true,signal:layoutEvents.signal});
  canvas.onpointermove=stroke;
  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
   if(drag?.id!==e.pointerId)return;
@@ -301,7 +332,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
     if(!drag.noLine)layers[0].stroke(drag.path);
    }
   }
-  drag=null;render();
+  cancelPaintFrame();drag=null;render();
  };
  dlg.onclick=e=>{
   if(busy||drag)return;
@@ -321,7 +352,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false}){
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
  dlg.onclose=()=>{
-  stopWantedFrame(dlg);clear(history);clear(redo);
+  cancelPaintFrame();drag=null;layoutEvents.abort();stopWantedFrame(dlg);clear(history);clear(redo);
   if(!submitted&&dirty){
    const controls={};
    for(const id of ['name','lock','no-line','path']){
