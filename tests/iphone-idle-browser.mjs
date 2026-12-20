@@ -18,6 +18,11 @@ try{
  // Current boot contract: all 13 built-in artworks are prepared before READY.
  assert.deepEqual(await gallery(),[13,0],'READY missing prepared built-in gallery');
  const locale=page.locator('#entry-language-toggle');
+ assert.equal(await locale.evaluate(b=>{
+  const card=b.closest('#entry .entry-zalgo-window'),r=b.getBoundingClientRect(),outer=card.getBoundingClientRect();
+  const edge=parseFloat(getComputedStyle(card).getPropertyValue('--wanted-edge'))||18;
+  return b.parentElement.matches('.temple-win98-titlebar')&&r.height<=24&&r.top>=outer.top+edge-1&&r.right<=outer.right-edge+1;
+ }),true,'compact language selector must fit inside the frame, outside Zalgo bands');
  await locale.click();
  await page.waitForFunction(()=>document.getElementById('entry').lang==='zh-Hant'&&document.querySelector('#guest-form h2').textContent==='以訪客身分遊玩');
  assert.equal(await page.evaluate(()=>localStorage.getItem('temple-ui-language-v1')),'zh-Hant');
@@ -37,18 +42,17 @@ try{
  await page.waitForFunction(()=>window.templeRenderDiagnostics?.runtime().lastSuccessfulSubmissionAt>0&&templeTest.controller()?.enabled,null,{timeout:180000});
  assert.deepEqual(await gallery(),[13,0],'room missing gallery at first frame');
  // Leave the actual tutorial open for the 90-second stability test. Prove
- // the pre-baked sprites are animated and retain reduced-motion support.
- const guide=page.locator('#entry-drawing-guide'),edge=guide.locator('.collect-zalgo-top');
+ // the shared Wanted renderer advances while the world remains live.
+ const guide=page.locator('#entry-drawing-guide'),edge=guide.locator('canvas.wanted-perimeter');
  await guide.waitFor({state:'visible',timeout:15000});
  assert.equal(await guide.getAttribute('lang'),tutorialLocale);
  assert.match(await guide.locator('p').textContent(),tutorialLocale==='en'?/Tap the green gift box/:/點選綠色禮物盒/);
  assert.ok((await guide.locator('p').textContent()).includes('\n'));
- const strip=()=>edge.evaluate(e=>{
-  const css=getComputedStyle(e,'::before');return {name:css.animationName,transform:css.transform,asset:css.backgroundImage};
- });
- const initialStrip=await strip();assert.equal(initialStrip.name,'collect-zalgo-x');
- assert.match(initialStrip.asset,/entry-zalgo-h\.png/);
- await page.waitForFunction(prior=>getComputedStyle(document.querySelector('#entry-drawing-guide .collect-zalgo-top'),'::before').transform!==prior,initialStrip.transform,{timeout:10000});
+ const firstOffset=await edge.getAttribute('data-offset');
+ await page.waitForFunction(prior=>{const c=document.querySelector('#entry-drawing-guide canvas.wanted-perimeter');return Number(c?.dataset.offset)>0&&c.dataset.offset!==prior;},firstOffset,{timeout:10000});
  const first=await snapshot('first-world-frame');await wait(90000);const last=await snapshot('room-90s');
  assert.ok(last.submission>first.submission+60000,'world submissions stopped advancing');
+ await guide.press('Escape');
+ await guide.waitFor({state:'hidden'});
+ assert.deepEqual(await edge.evaluate(c=>[c.width,c.height]),[1,1],'dismissed guide retained its canvas backing store');
 }finally{await browser.close();}

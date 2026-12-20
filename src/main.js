@@ -782,8 +782,8 @@ function receiveCombatDamage(packet){
   combatVitals.set(value.key,{...value,revision:packet.revision});
   if(ambientKey(value.key)){const record=ambientRecords.get(value.key);if(record){const old=record.player.profile;record.player.profile={...old,hp:value.hp,maxHp:value.maxHp,hitReaction:value.hitReaction||old.hitReaction,...(Number.isFinite(value.deadUntil)?{deadUntil:value.deadUntil}:{})};record.dirty=true;ui.setAmbientPlayers(ambientPlayers);}continue;}
   if(value.player){const root=roots.get(value.key);if(root){if(root!==localRoot)setHealthBar(root,value.hp,value.maxHp);if(Number.isFinite(value.deadUntil))root.userData.deadUntil=value.deadUntil;applyShieldHit(root,value);applyHitReaction(root,value);}}
-  else if(arena.monster&&world?.monster?.id===value.key){setHealthBar(arena.monster,value.hp,value.maxHp,ENEMY_HEIGHT+.65);markMonsterVitalFlash(arena.monster,value.key,events,performance.now());}
-  else for(const {root,state} of arena.islandEnemies.extraLive)if(state?.id===value.key){setHealthBar(root,value.hp,value.maxHp,(state.bodyHeight||ENEMY_HEIGHT)+.65);markMonsterVitalFlash(root,value.key,events,performance.now());}
+  else if(arena.monster&&world?.monster?.id===value.key){setHealthBar(arena.monster,value.hp,value.maxHp,ENEMY_HEIGHT+.65);markMonsterVitalFlash(arena.monster,value.key,events,performance.now(),world?.guardHealFlashColor);}
+  else for(const {root,state} of arena.islandEnemies.extraLive)if(state?.id===value.key){setHealthBar(root,value.hp,value.maxHp,(state.bodyHeight||ENEMY_HEIGHT)+.65);markMonsterVitalFlash(root,value.key,events,performance.now(),world?.guardHealFlashColor);}
  }
  showFastLocalHealth();
 }

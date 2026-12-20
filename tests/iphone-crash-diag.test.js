@@ -19,7 +19,7 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V435-diag-r605');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V436-diag-r606');
  }
 });
 test('bounded current and prior record and privacy-safe numeric payload',()=>{
@@ -95,7 +95,7 @@ test('a native WebGL loss exposes recovery, and a failed optional atlas cannot t
   gpuFrames:{reset(){},restore(){restoreCalls++;}},
   renderDiagnostics:{contextLosses:0,contextRestores:0},
   showGpuRecovery:state=>{notice=state;},suspendGpuAuxiliary(){},localStorage:{setItem(){}},runtimeHealthKey:'fixture',
-  gameReleaseVersion:'V435',gpuRecoveryState:'idle',
+  gameReleaseVersion:'V436',gpuRecoveryState:'idle',
   renderer:{getContext(){contextReads++;return {};}},wallPainter:{space:{restoreSurfaceTextures(){}}},
   iphoneDiag:null,iphoneRecoveryFrame:false,performance:{now:()=>32},last:0,lastSuccessfulSubmissionAt:1,console,
  };

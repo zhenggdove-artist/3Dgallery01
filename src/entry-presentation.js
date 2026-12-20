@@ -40,7 +40,7 @@ export function renderGalleryGuideText(node,value,language='zh'){
  fragment.append(document.createTextNode(copy.slice(cursor)));node.replaceChildren(fragment);
 }
 // Both the player tutorial and the in-panel preview use this same shell and text renderer.
-export const drawingGuideStripMarkup='<div class="collect-zalgo" aria-hidden="true"><i class="collect-zalgo-top"></i><i class="collect-zalgo-right"></i><i class="collect-zalgo-bottom"></i><i class="collect-zalgo-left"></i></div>';
+export function mountEntryDrawingGuideFrame(node){mountWantedFrame(node,zalgo);}
 export function renderEntryDrawingGuideText(node,settings,language='zh'){
  const guide=normalizeDrawingGuide(settings),en=language==='en';
  node.style.setProperty('--drawing-guide-color',guide.color);
@@ -49,6 +49,8 @@ export function renderEntryDrawingGuideText(node,settings,language='zh'){
  node.querySelector('p').textContent=en?guide.en:guide.zh;
 }
 export function bindEntrySettings(ui,network){
+ let openDrawingPreview;
+ ui.addEventListener('panel',e=>{if(!e.detail.open||ui.panelName!=='entry-settings'){stopWantedFrame(openDrawingPreview);openDrawingPreview=null;}});
  ui.addEventListener('entry-settings-open',()=>{
   if(!ui.isGM())return;
   let draft=normalizeEntrySettings(ui.world?.entrySettings),device='desktop',busy=false;
@@ -67,15 +69,16 @@ export function bindEntrySettings(ui,network){
    <label>文字顏色 <input name="drawingGuideColor" type="color"></label>
    <label>文字大小 <output data-drawing-guide-size></output><input name="drawingGuideSize" type="range" min="${DRAWING_GUIDE_SIZE_MIN}" max="${DRAWING_GUIDE_SIZE_MAX}" step="1"></label>
    <label>預覽語言<select name="drawingGuidePreviewLanguage"><option value="zh">中文</option><option value="en">English</option></select></label>
-   <div class="entry-drawing-guide-preview-stage" data-drawing-guide-preview-stage><div class="entry-drawing-guide-window" data-drawing-guide-preview>${drawingGuideStripMarkup}<p data-i18n-ignore></p></div></div>
+   <div class="entry-drawing-guide-preview-stage" data-drawing-guide-preview-stage><div class="entry-drawing-guide-window" data-drawing-guide-preview><p data-i18n-ignore></p></div></div>
    <h3>右上燈泡操作說明</h3><label>中文（中）<textarea name="guide" lang="zh-Hant" rows="10" maxlength="4000" required></textarea></label><label>English (EN)<textarea name="guideEn" lang="en" rows="10" maxlength="4000" required></textarea></label><section data-guide-format-tools><h3>選取文字格式</h3><small>先在中文或英文欄位反白文字，再套用格式。</small><label>語言<select name="formatLanguage"><option value="guide">中文</option><option value="guideEn">English</option></select></label><label><input name="useColor" type="checkbox"> 字色 <input name="formatColor" type="color" value="#d00000"></label><label><input name="useBackground" type="checkbox"> 底色 <input name="formatBackground" type="color" value="#fff275"></label><label><input name="formatBold" type="checkbox"> 粗體</label><label><input name="formatItalic" type="checkbox"> 斜體</label><button type="button" data-apply-guide-format>套用至選取文字</button><button type="button" data-clear-guide-format>清除選取文字格式</button><p class="gallery-guide-copy" style="white-space:pre-wrap" data-guide-format-preview></p></section><button type="submit">儲存全服設定</button><small data-entry-status role="status"></small></form>`;
   const form=ui.content.querySelector('[data-entry-settings]'),f=form.elements,stage=form.querySelector('.entry-preview-stage'),sample=stage.querySelector('.loading-window'),login=form.querySelector('.entry-login-sample'),status=form.querySelector('[data-entry-status]'),backgrounds=form.querySelector('[data-entry-backgrounds]');
   f.guide.value=draft.guide;f.guideEn.value=draft.guideEn;f.loadingOpacity.value=draft.loadingOpacity;f.loginOpacity.value=draft.loginOpacity;
   const drawingPreview=form.querySelector('[data-drawing-guide-preview]'),drawingSize=form.querySelector('[data-drawing-guide-size]');
+  stopWantedFrame(openDrawingPreview);openDrawingPreview=drawingPreview;
   f.drawingGuideZh.value=draft.drawingGuide.zh;f.drawingGuideEn.value=draft.drawingGuide.en;
   f.drawingGuideColor.value=draft.drawingGuide.color;f.drawingGuideSize.value=draft.drawingGuide.size;
   const readDrawing=()=>{draft.drawingGuide={zh:f.drawingGuideZh.value,en:f.drawingGuideEn.value,color:f.drawingGuideColor.value,size:+f.drawingGuideSize.value};};
-  const previewDrawing=()=>{drawingSize.textContent=draft.drawingGuide.size+' px';renderEntryDrawingGuideText(drawingPreview,draft.drawingGuide,f.drawingGuidePreviewLanguage.value);};
+  const previewDrawing=()=>{drawingSize.textContent=draft.drawingGuide.size+' px';renderEntryDrawingGuideText(drawingPreview,draft.drawingGuide,f.drawingGuidePreviewLanguage.value);mountEntryDrawingGuideFrame(drawingPreview);};
   const setBusy=v=>{busy=v;for(const el of form.querySelectorAll('button,input,textarea,select'))if(!el.closest('.entry-login-sample'))el.disabled=v;};
   const previewGuide=()=>renderGalleryGuideText(form.querySelector('[data-guide-format-preview]'),draft,f.formatLanguage.value==='guideEn'?'en':'zh');
   const read=()=>{for(const key of ['guide','guideEn']){if(draft[key]!==f[key].value){draft.guideFormats[key]=adjustGuideFormats(draft.guideFormats[key],draft[key],f[key].value);draft[key]=f[key].value;}}draft.loadingOpacity=+f.loadingOpacity.value;draft.loginOpacity=+f.loginOpacity.value;};

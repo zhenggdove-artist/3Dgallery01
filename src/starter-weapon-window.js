@@ -4,7 +4,8 @@ import {tunedEquipment,weaponManaQuote,weaponManaLabel} from './shared/equipment
 import {explainWeapon} from './shared/weapon-info.js';
 import {itemPreviewUrl,itemPreview} from './item-preview.js';
 import {uiLanguage} from './ui-language.js';
-import {drawingGuideStripMarkup,renderEntryDrawingGuideText} from './entry-presentation.js';
+import {stopWantedFrame} from './wanted-list.js';
+import {mountEntryDrawingGuideFrame,renderEntryDrawingGuideText} from './entry-presentation.js';
 
 // Use only the same already-baked PNGs as BAG and SHOP. No render loop,
 // duplicate asset cache, auxiliary WebGL context or scene is created here.
@@ -70,7 +71,7 @@ export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefine
  note.id='entry-drawing-guide';note.className='entry-drawing-guide-window';note.hidden=true;note.tabIndex=-1;
  note.setAttribute('role','dialog');note.setAttribute('aria-label','首次登入教學');
  note.setAttribute('aria-describedby','entry-drawing-guide-copy');
- note.innerHTML=drawingGuideStripMarkup+'<p id="entry-drawing-guide-copy" data-i18n-ignore></p>';
+ note.innerHTML='<p id="entry-drawing-guide-copy" data-i18n-ignore></p>';
  document.body.append(note);
  const gifts={wing:document.getElementById('wing-gift-button'),monster:document.getElementById('monster-gift-button')};
  const fields={dismiss:'dismissed',wing:'wingClicked',monster:'monsterClicked'};
@@ -91,7 +92,8 @@ export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefine
   }
   if(note.hidden===visible){
    note.hidden=!visible;
-   if(visible)note.focus({preventScroll:true});
+   if(visible){mountEntryDrawingGuideFrame(note);note.focus({preventScroll:true});}
+   else stopWantedFrame(note);
   }
   const showArrows=enabled&&!visible&&!done('wing',state)&&!done('monster',state);
   for(const button of Object.values(gifts))

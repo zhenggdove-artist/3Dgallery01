@@ -105,9 +105,10 @@
 @media(max-width:640px){#hud.functions-open #dock #shop-button{top:160px!important}}
 
 /* Same Wanted perimeter renderer and edge dimensions on the login shell. */
-#entry .entry-zalgo-window{--wanted-edge:18px;position:relative;display:flex;flex-direction:column;overflow:hidden;background:#000080;padding:0 var(--wanted-edge) var(--wanted-edge)}
+#entry .entry-zalgo-window{--wanted-edge:18px;position:relative;display:flex;flex-direction:column;overflow:hidden;background:#000080;padding:var(--wanted-edge)}
 #entry .entry-zalgo-window .temple-win98-titlebar{position:relative;flex:none;min-height:34px;background:#000080;padding:2px 4px;overflow:hidden}
 #entry .entry-zalgo-window .temple-win98-titlebar>*{position:relative;z-index:4;background:#000080}
+#entry .entry-zalgo-window .temple-win98-titlebar>strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #entry .entry-zalgo-window .temple-win98-content{position:relative;min-height:0;overflow-y:auto;overscroll-behavior:contain;background:#c0c0c0;touch-action:pan-y}
 #entry .entry-zalgo-window .wanted-perimeter{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
 @media(max-width:640px){#entry .entry-zalgo-window{--wanted-edge:13px}}
@@ -148,7 +149,7 @@
 #hud.functions-open #dock #collect-button{--menu-row:4;right:136px;display:grid;place-items:center;color:#493350;font:13px sans-serif}
 
 #panel.collect-window .wanted-perimeter{display:none!important}
-#panel.collect-window .collect-zalgo,#starter-weapon-dialog .collect-zalgo,.entry-drawing-guide-window .collect-zalgo{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
+#panel.collect-window .collect-zalgo,#starter-weapon-dialog .collect-zalgo{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
 .collect-zalgo i{position:absolute;display:block;overflow:hidden}
 .collect-zalgo-top,.collect-zalgo-bottom{left:0;right:0;height:var(--wanted-edge)}
 .collect-zalgo-top{top:0}.collect-zalgo-bottom{bottom:0}
@@ -157,12 +158,10 @@
 .collect-zalgo i::before{content:"";position:absolute;display:block;pointer-events:none}
 .collect-zalgo-top::before,.collect-zalgo-bottom::before{inset:0 -192px 0 0;background:url('./art/collect-zalgo-h.svg') repeat-x left center;background-size:192px 18px;animation:collect-zalgo-x 4.57s linear infinite}
 .collect-zalgo-left::before,.collect-zalgo-right::before{inset:0 0 -192px;background:url('./art/collect-zalgo-v.svg') repeat-y center top;background-size:18px 192px;animation:collect-zalgo-y 4.57s linear infinite}
- .entry-drawing-guide-window :is(.collect-zalgo-top,.collect-zalgo-bottom)::before{background-image:url('./art/entry-zalgo-h.png')}
- .entry-drawing-guide-window :is(.collect-zalgo-left,.collect-zalgo-right)::before{background-image:url('./art/entry-zalgo-v.png')}
 .collect-zalgo-top::before,.collect-zalgo-right::before{animation-direction:reverse}
 @keyframes collect-zalgo-x{from{transform:translateX(0)}to{transform:translateX(-192px)}}
 @keyframes collect-zalgo-y{from{transform:translateY(0)}to{transform:translateY(-192px)}}
 @media(prefers-reduced-motion:reduce){.collect-zalgo i::before{animation:none!important}}
 .collect-media-type{position:absolute;right:2px;bottom:2px;z-index:1;padding:1px 3px;background:#000080;color:#fff;font:bold 9px Tahoma,Arial,sans-serif}
 
-[data-drawing-guide-preview] .collect-zalgo i::before{animation:none}
+.entry-drawing-guide-window .wanted-perimeter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;background:linear-gradient(#000080,#000080) top/100% var(--wanted-edge),linear-gradient(#000080,#000080) bottom/100% var(--wanted-edge),linear-gradient(#000080,#000080) left/var(--wanted-edge) 100%,linear-gradient(#000080,#000080) right/var(--wanted-edge) 100%;background-repeat:no-repeat}
