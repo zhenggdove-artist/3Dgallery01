@@ -57,3 +57,24 @@ destination is a failure, never an implicit redirect away from friends.
   identical per-room pressure, mass join burst, and a hot room while a quiet
   room is monitored. Keep original production router available for rollout
   and rollback without reversing or replaying player transactions.
+
+## Non-deployable integration fixture
+
+`node tests/v441-room-runtime-worker.mjs` starts a synthetic coordinator and
+room instances in Miniflare. It checks cross-instance RPC, exact reply-loss
+replay, competing last-seat requests, and full room without detaching the
+source. Its example wallet deliberately does not implement the existing shop.
+The canonical command gate has a bounded, transactional receipt per durable
+operation ID; no writes for pose traffic and no cross-room world broadcasts.
+Definitive debit receipts are replayed in the new room, but old room authority
+is rejected before it can apply another command.
+
+Production cutover must replace session-scoped receipts for durable account
+mutations, not replace receipts or add storage for every movement/attack.
+Before enabling a room: connect the same canonical account owner for starter
+grants, gifts and ownership, define stable IDs from the existing market/payment
+business records, and move reward settlement out of the room snapshot (
+`TempleRoom.action` currently commits whole-world mutations and session receipts;
+the combat tick and `wingNotifyApi` also mutate that persisted state). Preserve
+validation and idempotency from the current catalog, shop and payment paths.
+Do not route public endpoints to the fixture.
