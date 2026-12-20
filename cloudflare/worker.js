@@ -15,7 +15,7 @@ import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm}
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
 import {resetPlayerArtworks} from '../src/shared/art-bomb.js';
 import {DurableObject} from 'cloudflare:workers';
-import {guardDetails,applyAction,createInitialWorld,ensureProfile,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
+import {reconcileGuardPresence,guardDetails,applyAction,createInitialWorld,ensureProfile,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
 import {playerStats} from '../src/shared/player-stats.js';
@@ -223,7 +223,7 @@ export class TempleRoom extends DurableObject{
       if(path==='/api/chat'&&request.method==='GET')return withCors(request,json([]),this.env);
       if(path==='/api/gm/chat'&&request.method==='GET')return withCors(request,this.gmChatArchive(session,url),this.env);
       if(path==='/api/chat'&&request.method==='POST')return withCors(request,await this.chat(request,session),this.env);
-      if(path==='/api/disconnect'&&request.method==='POST'){this.disconnectSession(session.id);return withCors(request,json({ok:true}),this.env);}
+      if(path==='/api/disconnect'&&request.method==='POST'){this.disconnectSession(session.id);if(this.hasLiveOwnerGuard(session.profile_key))await this.tick();return withCors(request,json({ok:true}),this.env);}
       return withCors(request,json({error:'API not found'},404),this.env);
     }catch(error){console.error('TempleRoom',error?.stack||error);return withCors(request,json({error:'Request failed'},500),this.env);}
   }
@@ -429,11 +429,14 @@ export class TempleRoom extends DurableObject{
   webSocketClose(ws){this.releaseClosedSocket(ws);this.broadcastRoster();}
   webSocketError(ws){this.releaseClosedSocket(ws);try{ws.close(1011,'Socket error');}catch{}this.broadcastRoster();}
 
+  hasLiveOwnerGuard(key){return !!key&&!!this.readWorld().monsters?.some(m=>m?.active&&m.hp>0&&m.paperBrain?.owner===key);}
   releaseClosedSocket(ws){
     this.ambientCheckAt=0;
-    const meta=ws.deserializeAttachment();this.closed.add(ws);if(!meta?.sessionId)return;
+    const meta=ws.deserializeAttachment(),alreadyClosed=this.closed.has(ws);this.closed.add(ws);if(alreadyClosed||!meta?.sessionId)return;
     const replacement=this.ctx.getWebSockets(meta.sessionId).some(other=>other!==ws&&other.readyState===1&&!this.closed.has(other));
-    if(!replacement)this.sql.exec('UPDATE sessions SET expires=MIN(expires,?) WHERE id=?',Date.now()+45_000,meta.sessionId);
+    if(!replacement){this.sql.exec('UPDATE sessions SET expires=MIN(expires,?) WHERE id=?',Date.now()+45_000,meta.sessionId);
+     if(this.hasLiveOwnerGuard(meta.profileKey))void this.tick().catch(error=>console.error('Guard presence reconciliation failed',error));
+    }
   }
 
   async action(request,session,parsedBody=null){
@@ -449,7 +452,7 @@ export class TempleRoom extends DurableObject{
      const spectatorWrite=session.role==='spectator'&&body.action==='plant';
      // Public spectators do not transmit a player pose. Only WRITE is allowed
      // to use the fixed central plant position, never combat or BUILD actions.
-     const noPoseAction=['choose-starter','entry-drawing-guide','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-wild-monster-settings','gm-wild-monster-respawn','gm-drawn-monster-return','gm-wing-canvas','gm-monster-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode',...ARTIST_MARKET_ACTIONS].includes(body.action);
+     const noPoseAction=['choose-starter','entry-drawing-guide','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-guard-heal-flash-color','gm-wild-monster-settings','gm-wild-monster-respawn','gm-drawn-monster-return','gm-wing-canvas','gm-monster-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode',...ARTIST_MARKET_ACTIONS].includes(body.action);
      if(!state?.position&&!spectatorWrite&&!noPoseAction)return json({error:'Connect and enter the Temple first'},409);
      const artworkSave=body.action==='set-artwork-layout',compactArtworkSave=artworkSave&&body.artworkSaveV293===true;
      const paintMutation=['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface'].includes(body.action),deltaMutation=artworkSave||paintMutation||isRealtimeAction(body.action),world=deltaMutation?this.combatWorld():this.world(),actor={key:session.profile_key,name:session.name,color:session.color,role:session.role,admin:!!world.profiles[session.profile_key]?.admin,position:spectatorWrite||!state?.position?[0,0,0]:state.position},actors=this.actors();
@@ -828,6 +831,8 @@ export class TempleRoom extends DurableObject{
    const previousDamageSequence=world.damageSequence||0;
    this.lastTick=now;
    const realActors=this.actors();
+   const guardPresenceRelevant=world.monsters?.some(m=>m?.active&&m.paperBrain?.owner)||realActors.some(actor=>world.profiles[actor.key]?.guardResumePending);
+   const guardPresenceChanged=guardPresenceRelevant&&reconcileGuardPresence(world,realActors.filter(actor=>this.ctx.getWebSockets(actor.id).some(ws=>ws.readyState===1&&!this.closed.has(ws))),now);
    const ambientChanged=prepareAmbientNpcs(world,this.ambientInterest(now),now,realActors);
    attachAmbientProfiles(world);
    const actors=world.ambientNpcs?realActors.concat(ambientActors(world)):realActors;
@@ -838,7 +843,7 @@ export class TempleRoom extends DurableObject{
    let paperEvents;
    const worldChanged=tickWorld(world,{now:Date.now(),activeFighters:realActors.length,actors,alreadyMigrated:true,emitPaperAttack:event=>(paperEvents??=[]).push(event),collectorCommentCount:id=>artworkCreditCount(this.sql,id)});
    detachAmbientProfiles(world);
-   if(worldChanged||ambientChanged||ambientStep.changed){
+   if(worldChanged||ambientChanged||ambientStep.changed||guardPresenceChanged){
     // Artwork impacts are created by the authoritative time-stepped flight,
     // never by the initial throw action. Deliver shakes/collapse only now.
     const artworkVisualEvents=world.pendingArtworkVisualEvents?.splice(0)||[];

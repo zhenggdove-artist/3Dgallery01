@@ -36,7 +36,7 @@ import {pvpShotDamage,projectileFlightMs,sniperHitsHead,contactDamageIntervalMs,
 import {normalMeleeFootprint} from './melee-contact.js';
 import {rollWeaponAffixes,weaponAffixTotals} from './weapon-affixes.js';
 import {isChannelStaff,weaponQuality,channelVisualRadius,forwardCastRadius,channelReachMultiplier,ICE_FREEZE_INTERVAL_MS,GOLDFISH_SWIM_MS,GOLDFISH_SWIM_RADIUS,TIDE_PUSH_INTERVAL_MS,TIDE_PUSH_DURATION_MS,TIDE_PUSH_DISTANCE,TIDE_DAMAGE_TICK_MS,PRISM_DAMAGE_TICK_MS,WHIP_PULL_SPEED,whipPullDurationMs,sustainedSpellBalance,channelInterval,isBalancedStaff,staffBaseDamage,isNovaStaff,normalCastRadius,STAFF_ORB_SHELL_RADIUS,STAFF_ORB_SHELL_PULSE,staffOrbVisualScale} from './weapon-abilities.js';
-import {recordTempleDamage} from './damage-events.js';
+import {recordTempleDamage,DEFAULT_GUARD_HEAL_FLASH_COLOR,normalizeGuardHealFlashColor} from './damage-events.js';
 import {validPromptLayout} from './operation-prompt.js';
 import {advanceHomingVortex,vortexSpinPoint,VORTEX_FLIGHT_MS,VORTEX_DAMAGE_INTERVAL_MS,VORTEX_SPIN_MS,VORTEX_SPIN_LOCK_MS,vortexSegmentDistance} from './vortex-flight.js';
 import {directHitModifiers} from '../reletter/combat-hit-rules.js';
@@ -335,7 +335,7 @@ export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,
    }
   }
   const scene=value=>shareFrozenScene&&value&&typeof value==='object'&&Object.isFrozen(value)?value:clone(value);
-  return {version:world.version,revision:world.revision,serverTime:now,
+  return {version:world.version,revision:world.revision,serverTime:now,guardHealFlashColor:normalizeGuardHealFlashColor(world.guardHealFlashColor)||DEFAULT_GUARD_HEAL_FLASH_COLOR,
     coins:Object.fromEntries(PLATFORMS.map(p=>[p.id,{available:now>=(world.coins[p.id]?.availableAt||0),availableAt:world.coins[p.id]?.availableAt||0}])),
     environment:clone(world.environment||{skyBaseColor:'#101b36'}),removedArtworkIds:scene(world.removedArtworkIds||[]),artworks:clone(world.artworks),artworkLayout:scene(world.artworkLayout||{}),customArtworks:scene(world.customArtworks||[]),customWings:includeCustomWings?scene(world.customWings||[]):undefined,floatingPlatforms:scene(world.floatingPlatforms||[]),customPedestals:scene(world.customPedestals||[]),platformOverrides:scene(world.platformOverrides||{}),removedPlatformIds:scene(world.removedPlatformIds||[]),groundDrops:clone(world.groundDrops),structures:clone(world.structures),ruinCount:world.ruinCount||0,cityDamage:clone(world.cityDamage||{}),wallPaint:scene(world.wallPaint||{}),wallPaintRevision:world.wallPaintRevision||0,plants:scene(world.plants),monster:clone(world.monster),monsters:clone(monsters),paperRigs,audioSettings:clone(world.audioSettings||{}),musicVersion:world.musicVersion||0,
     prismLocks:Object.fromEntries(Object.entries(world.prismLocks||{}).map(([key,lock])=>[
@@ -695,6 +695,7 @@ function packGuard(world,profile,m,now,defeated){
  if(world.persistentAttacks)world.persistentAttacks=world.persistentAttacks.filter(f=>f.owner!==caster);
  if(world.prismLocks)delete world.prismLocks[caster];
  if(world.tidalLocks)delete world.tidalLocks[caster];
+ return guard;
 }
 // A drawing can be summoned during a jump or walk off an elevated surface.
 function groundDrawing(world,m){
@@ -710,6 +711,36 @@ function placeGuard(world,m,actor){
  moveMonster(world,m,[m.position[0]+1,0,m.position[2]],guardGap(m));
  groundDrawing(world,m);
 }
+// The room supplies only real fighters with a live socket and accepted pose.
+export function reconcileGuardPresence(world,actors,now=Date.now()){
+ const online=new Map();
+ for(const actor of actors)if(actor.role==='fighter'&&!online.has(actor.key))online.set(actor.key,actor);
+ let changed=false;
+ for(const m of world.monsters||[]){
+  const owner=m.paperBrain?.owner,profile=owner&&world.profiles[owner];
+  if(!m.active||!(m.hp>0)||!profile||online.has(owner))continue;
+  packGuard(world,profile,m,now,false).resumeOnReturn=true;
+  profile.guardResumePending=true;
+  changed=true;
+ }
+ for(const [key,actor] of online){
+  const profile=world.profiles[key];
+  if(!profile?.guardResumePending||!(profile.hp>0)||(profile.deadUntil||0)>now)continue;
+  const bag=profile.guardStorage||[];
+  for(let i=0;i<bag.length;){
+   const guard=bag[i];
+   if(!guard.resumeOnReturn||guardReadyAt(guard)>now){i++;continue;}
+   const result=spawnGmTestMonster(world,actor.position,now);
+   if(result.error)break;
+   const m=Object.assign(result.monster,guard);
+   bag.splice(i,1);delete m.resumeOnReturn;delete m.readyAt;
+   placeGuard(world,m,actor);changed=true;
+  }
+  if(!bag.some(guard=>guard.resumeOnReturn)){delete profile.guardResumePending;changed=true;}
+ }
+ if(changed)world.revision=(world.revision||0)+1;
+ return changed;
+}
 function guardAction(world,actor,profile,body,now){
  if(!profile||actor.role!=='fighter'||profile.hp<=0||profile.deadUntil>now)return {error:'請先進入遊戲'};
  const {guardId,action}=body,bag=profile.guardStorage;
@@ -720,7 +751,7 @@ function guardAction(world,actor,profile,body,now){
   if(readyAt>now)return {error:'冷卻中，剩餘 '+Math.ceil((readyAt-now)/1000)+' 秒'};
   const result=spawnGmTestMonster(world,actor.position,now);
   if(result.error)return result;
-  const m=Object.assign(result.monster,bag.splice(i,1)[0]);
+  const m=Object.assign(result.monster,bag.splice(i,1)[0]);delete m.resumeOnReturn;
   if(m.readyAt){m.hp=m.maxHp;delete m.readyAt;}
   placeGuard(world,m,actor);
  }else{
@@ -828,6 +859,13 @@ export function applyAction(world,actor,body,context={}){
   // New characters enter unarmed; existing characters keep all saved gear.
   // The persisted pending flag is the sole one-time selection authority.
   const starterProfile=world.profiles?.[actor.key];
+  if(body.action==='gm-guard-heal-flash-color'){
+   if(actor.admin!==true||starterProfile?.admin!==true)return {error:'GM only'};
+   const color=normalizeGuardHealFlashColor(body.color);
+   if(!color)return {error:'Invalid guard healing flash color'};
+   if(world.guardHealFlashColor!==color){world.guardHealFlashColor=color;world.revision++;}
+   return {guardHealFlashColor:color};
+  }
   if(body.action==='gm-wild-monster-settings'||body.action==='gm-wild-monster-respawn'){
    if(actor.admin!==true||starterProfile?.admin!==true)return {error:'GM only'};
    return updateWildDrawing(world,body,context.now??Date.now(),context.rng??Math.random);

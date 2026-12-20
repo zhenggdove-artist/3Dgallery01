@@ -80,5 +80,6 @@ test('GM preview and player tutorial use same plain text, styling and window she
  const setting=read('src/entry-presentation.js'),starter=read('src/starter-weapon-window.js');
  assert.match(setting,/renderEntryDrawingGuideText\(drawingPreview,draft\.drawingGuide/);
  assert.match(starter,/renderEntryDrawingGuideText\(note,value,language\)/);
- assert.match(starter,/drawingGuideStripMarkup/);
+ assert.match(starter,/mountEntryDrawingGuideFrame\(note\)/);
+ assert.match(setting,/mountEntryDrawingGuideFrame\(node\)\{mountWantedFrame\(node,zalgo\);\}/);
 });
