@@ -11,7 +11,7 @@ import {ARENA_RADIUS,insideArena,insideSafeZone,nearbySnapshotRows,gmHouseBlocke
 import {CITY_LOTS,cityBlocked,cityWallPoint,paintPointInReach,cityStage,CITY_MAX_HP,cityCollisionCandidates} from '../src/shared/city-layout.js';
 
 export const AMBIENT_PREFIX='ambient-npc:';
-export const MAX_AMBIENT_NPCS=10,MAX_NPC_HOUSES=12,MAX_NPC_STROKES=64;
+export const MAX_AMBIENT_NPCS=10,MAX_NPC_HOUSES=60,MAX_NPC_STROKES=64;
 const NAME_GROUPS=[
  ['阿宏','小孟','李沛','阿哲','郁婷','陳小安','王大仁','阿川','小美','家豪','筱庭','白先生'],
  ['nora','Mike','leo','Alex H','matt','Daniel','hana','Lina','Sophia','Milo','Jordan','Ivy','Frances','Tommy'],
