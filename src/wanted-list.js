@@ -54,7 +54,7 @@ function createFrame(panel){
  // Separate reusable points: the three glyph probes must not alias each other.
  const position={x:0,y:0,angle:0,corner:false,bend:0},leftPoint={...position},rightPoint={...position},stripPoint={...position};
  const sameAngle=(a,b)=>Math.abs(Math.sin((a-b)/2))<.001;
- const reduced=panel.hasAttribute('data-drawing-guide-preview')||typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const reduced=(drawingGuide&&panel.hasAttribute('data-drawing-guide-preview'))||typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
  function buildSprites(){
   const key=JSON.stringify([style.size,style.marks,style.color]);
   if(atlas?.key===key)return;
