@@ -30,6 +30,23 @@ Continue with Google|使用 Google 登入
 Choose Google Account|選擇 Google 帳號
 Preparing sign-in…|正在準備登入…
 Play as Guest|以訪客身分遊玩
+Google sign-in is used to save and restore character progress. Only the basic account information needed for sign-in is used; Gmail, Contacts, and Google Drive are not accessed.|Google 登入用於儲存及恢復角色進度；僅使用 Google 登入驗證所需的基本帳號資訊，不會讀取 Gmail、聯絡人或雲端硬碟內容。
+Guests can play without a Google account, but cannot restore character progress.|訪客無須 Google 帳號即可遊玩，但無法恢復角色進度。
+GGTEMPLE Sign In|GGTEMPLE 登入
+Google Account Sign In|Google 帳號登入
+Guest outfit color|訪客服裝顏色
+Retry connection|重新連線
+Choose an account to continue.|選擇帳號以繼續。
+Google sign-in is unavailable.|目前無法使用 Google 登入。
+Account verified. Enter your character.|帳號已驗證。請確認角色並進入遊戲。
+Account verified. Create your character.|帳號已驗證。請建立角色。
+Confirm Character|確認角色
+Enter Game|進入遊戲
+Connecting…|連線中…
+Verifying Google account…|正在驗證 Google 帳號…
+Account verified. Loading your character…|帳號已驗證，正在載入角色…
+Account verified. Connecting to room…|帳號已驗證，正在連線至房間…
+Account verified. Preparing room…|帳號已驗證，正在準備房間…
 Character Name|角色名稱
 Enter a name|輸入名稱
 Outfit Color|服裝顏色
@@ -882,5 +899,13 @@ function start(){
  bodyObserver=new MutationObserver(records=>{let removed=false;for(const r of records){if(r.removedNodes.length)removed=true;for(const n of r.addedNodes)if(n.nodeType===1&&n.matches(ROOTS))mount(n);}if(removed){let dirty=false;for(const root of roots)if(!root.isConnected){roots.delete(root);dirty=true;}if(dirty){observer.disconnect();for(const root of roots)observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:attrs});}}});
  bodyObserver.observe(document.body,{childList:true});
 }
-export function initUiLanguage(){if(typeof document==='undefined')return;document.documentElement.lang=language;start();}
-export function setUiLanguage(value,storage){const next=value==='zh-Hant'?'zh-Hant':'en';if(next===language)return language;stop();language=next;try{(storage??globalThis.localStorage).setItem(KEY,next);}catch{}if(typeof document!=='undefined'){document.documentElement.lang=next;start();document.dispatchEvent(new Event('temple-language-change'));}return language;}
+const entryLanguageBindings=new WeakSet();
+function syncEntryLanguage(){
+ const entry=document.getElementById?.('entry');if(!entry)return;
+ const button=document.getElementById('entry-language-toggle');if(!button)return;
+ entry.lang=language;button.dataset.language=language;
+ button.setAttribute('aria-label',language==='zh-Hant'?'切換成英文':'Switch to Traditional Chinese');
+ if(!entryLanguageBindings.has(button)){entryLanguageBindings.add(button);button.addEventListener('click',()=>setUiLanguage(language==='zh-Hant'?'en':'zh-Hant'));}
+}
+export function initUiLanguage(){if(typeof document==='undefined')return;document.documentElement.lang=language;syncEntryLanguage();start();}
+export function setUiLanguage(value,storage){const next=value==='zh-Hant'?'zh-Hant':'en';if(next===language)return language;stop();language=next;try{(storage??globalThis.localStorage).setItem(KEY,next);}catch{}if(typeof document!=='undefined'){document.documentElement.lang=next;syncEntryLanguage();start();document.dispatchEvent(new Event('temple-language-change'));}return language;}

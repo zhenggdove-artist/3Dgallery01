@@ -1,4 +1,4 @@
-import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat} from './shared/entry-settings.js';
+import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX,normalizeDrawingGuide,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat} from './shared/entry-settings.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {normalizeZalgo} from './shared/wanted-style.js';
 let current=normalizeEntrySettings(),zalgo=normalizeZalgo(),base='',signature='',observer=null;
@@ -39,6 +39,15 @@ export function renderGalleryGuideText(node,value,language='zh'){
  }
  fragment.append(document.createTextNode(copy.slice(cursor)));node.replaceChildren(fragment);
 }
+// Both the player tutorial and the in-panel preview use this same shell and text renderer.
+export const drawingGuideStripMarkup='<div class="collect-zalgo" aria-hidden="true"><i class="collect-zalgo-top"></i><i class="collect-zalgo-right"></i><i class="collect-zalgo-bottom"></i><i class="collect-zalgo-left"></i></div>';
+export function renderEntryDrawingGuideText(node,settings,language='zh'){
+ const guide=normalizeDrawingGuide(settings),en=language==='en';
+ node.style.setProperty('--drawing-guide-color',guide.color);
+ node.style.setProperty('--drawing-guide-size',guide.size+'px');
+ node.lang=en?'en':'zh-Hant';
+ node.querySelector('p').textContent=en?guide.en:guide.zh;
+}
 export function bindEntrySettings(ui,network){
  ui.addEventListener('entry-settings-open',()=>{
   if(!ui.isGM())return;
@@ -52,9 +61,21 @@ export function bindEntrySettings(ui,network){
    <button type="button" data-auto-height>恢復自動高度</button>
    <label>Loading 視窗不透明度 <output data-value="loadingOpacity"></output><input name="loadingOpacity" type="range" min="10" max="100" step="1"></label>
    <h3>登入視窗</h3><label>不透明度 <output data-value="loginOpacity"></output><input name="loginOpacity" type="range" min="10" max="100" step="1"></label><div class="entry-login-preview"><div class="entry-login-sample"><div>GGTEMPLE — Sign In</div><p>GGTEMPLE</p><button type="button" disabled>Choose Google Account</button></div></div><small>藍色亂碼邊帶同步使用 Wanted List 設定。</small>
+   <h3>首次進場小視窗</h3><p>新玩家選好武器後顯示。依玩家的語言設定選擇中文或英文，不會改動右上燈泡的操作說明。</p>
+   <label>中文<textarea name="drawingGuideZh" lang="zh-Hant" rows="4" maxlength="${DRAWING_GUIDE_MAX}" required></textarea></label>
+   <label>English<textarea name="drawingGuideEn" lang="en" rows="4" maxlength="${DRAWING_GUIDE_MAX}" required></textarea></label>
+   <label>文字顏色 <input name="drawingGuideColor" type="color"></label>
+   <label>文字大小 <output data-drawing-guide-size></output><input name="drawingGuideSize" type="range" min="${DRAWING_GUIDE_SIZE_MIN}" max="${DRAWING_GUIDE_SIZE_MAX}" step="1"></label>
+   <label>預覽語言<select name="drawingGuidePreviewLanguage"><option value="zh">中文</option><option value="en">English</option></select></label>
+   <div class="entry-drawing-guide-preview-stage" data-drawing-guide-preview-stage><div class="entry-drawing-guide-window" data-drawing-guide-preview>${drawingGuideStripMarkup}<p data-i18n-ignore></p></div></div>
    <h3>右上燈泡操作說明</h3><label>中文（中）<textarea name="guide" lang="zh-Hant" rows="10" maxlength="4000" required></textarea></label><label>English (EN)<textarea name="guideEn" lang="en" rows="10" maxlength="4000" required></textarea></label><section data-guide-format-tools><h3>選取文字格式</h3><small>先在中文或英文欄位反白文字，再套用格式。</small><label>語言<select name="formatLanguage"><option value="guide">中文</option><option value="guideEn">English</option></select></label><label><input name="useColor" type="checkbox"> 字色 <input name="formatColor" type="color" value="#d00000"></label><label><input name="useBackground" type="checkbox"> 底色 <input name="formatBackground" type="color" value="#fff275"></label><label><input name="formatBold" type="checkbox"> 粗體</label><label><input name="formatItalic" type="checkbox"> 斜體</label><button type="button" data-apply-guide-format>套用至選取文字</button><button type="button" data-clear-guide-format>清除選取文字格式</button><p class="gallery-guide-copy" style="white-space:pre-wrap" data-guide-format-preview></p></section><button type="submit">儲存全服設定</button><small data-entry-status role="status"></small></form>`;
   const form=ui.content.querySelector('[data-entry-settings]'),f=form.elements,stage=form.querySelector('.entry-preview-stage'),sample=stage.querySelector('.loading-window'),login=form.querySelector('.entry-login-sample'),status=form.querySelector('[data-entry-status]'),backgrounds=form.querySelector('[data-entry-backgrounds]');
   f.guide.value=draft.guide;f.guideEn.value=draft.guideEn;f.loadingOpacity.value=draft.loadingOpacity;f.loginOpacity.value=draft.loginOpacity;
+  const drawingPreview=form.querySelector('[data-drawing-guide-preview]'),drawingSize=form.querySelector('[data-drawing-guide-size]');
+  f.drawingGuideZh.value=draft.drawingGuide.zh;f.drawingGuideEn.value=draft.drawingGuide.en;
+  f.drawingGuideColor.value=draft.drawingGuide.color;f.drawingGuideSize.value=draft.drawingGuide.size;
+  const readDrawing=()=>{draft.drawingGuide={zh:f.drawingGuideZh.value,en:f.drawingGuideEn.value,color:f.drawingGuideColor.value,size:+f.drawingGuideSize.value};};
+  const previewDrawing=()=>{drawingSize.textContent=draft.drawingGuide.size+' px';renderEntryDrawingGuideText(drawingPreview,draft.drawingGuide,f.drawingGuidePreviewLanguage.value);};
   const setBusy=v=>{busy=v;for(const el of form.querySelectorAll('button,input,textarea,select'))if(!el.closest('.entry-login-sample'))el.disabled=v;};
   const previewGuide=()=>renderGalleryGuideText(form.querySelector('[data-guide-format-preview]'),draft,f.formatLanguage.value==='guideEn'?'en':'zh');
   const read=()=>{for(const key of ['guide','guideEn']){if(draft[key]!==f[key].value){draft.guideFormats[key]=adjustGuideFormats(draft.guideFormats[key],draft[key],f[key].value);draft[key]=f[key].value;}}draft.loadingOpacity=+f.loadingOpacity.value;draft.loginOpacity=+f.loginOpacity.value;};
@@ -68,18 +89,21 @@ export function bindEntrySettings(ui,network){
   form.querySelector('[data-apply-guide-format]').onclick=()=>formatSelection(false);
   form.querySelector('[data-clear-guide-format]').onclick=()=>formatSelection(true);
   f.formatLanguage.onchange=previewGuide;
+  f.drawingGuidePreviewLanguage.onchange=previewDrawing;
+  f.drawingGuideZh.onfocus=()=>{f.drawingGuidePreviewLanguage.value='zh';previewDrawing();};
+  f.drawingGuideEn.onfocus=()=>{f.drawingGuidePreviewLanguage.value='en';previewDrawing();};
   const logicalWidth=()=>device==='mobile'?375:1280;
   const paint=()=>{stage.dataset.device=device;const size=draft.loadingSize[device],scale=Math.min(1,stage.clientWidth/logicalWidth())||1;stage.style.backgroundImage=cssImage(imageUrl(network.base,draft.loadingBackground[device]));sample.style.width=Math.min(size.width,logicalWidth()-36)+'px';sample.style.height=size.height?Math.min(size.height,(device==='mobile'?628:720)-36)+'px':'auto';sample.style.transform='scale('+scale+')';sample.style.opacity=String(draft.loadingOpacity/100);login.parentElement.dataset.device=device;login.parentElement.style.backgroundImage=stage.style.backgroundImage;login.style.opacity=String(draft.loginOpacity/100);for(const key of ['width','height','loadingOpacity','loginOpacity'])form.querySelector('[data-value="'+key+'"]').textContent=key==='width'?size.width+' px':key==='height'?(size.height?size.height+' px':'Auto'):draft[key]+'%';};
   const loadSize=()=>{f.width.value=draft.loadingSize[device].width;f.height.value=draft.loadingSize[device].height||180;paint();};
   const renderBackgrounds=()=>{backgrounds.replaceChildren();for(const d of ENTRY_DEVICES){const row=document.createElement('div');row.className='entry-background-row';const title=document.createElement('strong');title.textContent=d==='desktop'?'電腦版 1920 × 1080':'手機版 1080 × 1920';const thumbnail=document.createElement('div');thumbnail.className='entry-background-thumb';thumbnail.style.backgroundImage=cssImage(imageUrl(network.base,draft.loadingBackground[d]));const input=document.createElement('input');input.type='file';input.accept='image/png,image/jpeg,image/webp';input.setAttribute('aria-label',title.textContent);const clear=document.createElement('button');clear.type='button';clear.textContent='恢復綠色背景';const upload=async file=>{if(busy)return;if(file&&(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>ENTRY_IMAGE_MAX)){status.textContent='僅接受 JPG / PNG / WebP，最大 5 MB';return;}setBusy(true);status.textContent='儲存背景…';try{const res=await fetch(network.base+'/api/gm/entry-background?device='+d+(file?'':'&clear=1'),{method:'POST',headers:{Authorization:'Bearer '+network.token,...(file?{'Content-Type':file.type}:{})},body:file||undefined});const data=await res.json();if(!res.ok)throw Error(data.error);draft.loadingBackground=normalizeEntrySettings(data).loadingBackground;applyEntryPresentation(data,network.base);if(active()){status.textContent='背景已更新';renderBackgrounds();paint();}}catch(error){if(active())status.textContent=error.message;}finally{if(active())setBusy(false);}};input.onchange=()=>{if(input.files[0])void upload(input.files[0]);};clear.onclick=()=>void upload(null);row.append(title,thumbnail,input,clear);backgrounds.append(row);}};
   f.device.onchange=()=>{device=f.device.value;loadSize();};
-  form.addEventListener('input',e=>{read();if(e.target===f.width||e.target===f.height)draft.loadingSize[device][e.target.name]=+e.target.value;if(e.target===f.guide||e.target===f.guideEn||e.target===f.formatLanguage)previewGuide();paint();});
+  form.addEventListener('input',e=>{read();if(e.target===f.width||e.target===f.height)draft.loadingSize[device][e.target.name]=+e.target.value;if(e.target===f.guide||e.target===f.guideEn||e.target===f.formatLanguage)previewGuide();if(e.target.name?.startsWith('drawingGuide')){readDrawing();previewDrawing();}paint();});
   form.querySelector('[data-auto-height]').onclick=()=>{draft.loadingSize[device].height=0;loadSize();};
   const handle=form.querySelector('[data-size-handle]');let drag=null;
   handle.onpointerdown=e=>{if(busy||e.button!==0)return;e.preventDefault();const r=sample.getBoundingClientRect();drag={id:e.pointerId,x:e.clientX,y:e.clientY,w:draft.loadingSize[device].width,h:draft.loadingSize[device].height||sample.offsetHeight,scale:r.width/Math.max(1,sample.offsetWidth)};handle.setPointerCapture(e.pointerId);};
   handle.onpointermove=e=>{if(!drag||drag.id!==e.pointerId)return;const s=Math.max(.01,drag.scale);draft.loadingSize[device]={width:Math.max(160,Math.min(1000,Math.round(drag.w+2*(e.clientX-drag.x)/s))),height:Math.max(100,Math.min(700,Math.round(drag.h+2*(e.clientY-drag.y)/s)))};loadSize();};
   handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=()=>{drag=null;};
-  form.onsubmit=async e=>{e.preventDefault();if(busy)return;read();setBusy(true);status.textContent='儲存中…';try{const data=await network.request('/api/gm/entry-settings',{method:'POST',body:{guide:draft.guide,guideEn:draft.guideEn,guideFormats:draft.guideFormats,loadingSize:draft.loadingSize,loadingOpacity:draft.loadingOpacity,loginOpacity:draft.loginOpacity},timeoutMs:15000});applyEntryPresentation(data,network.base);if(active()){draft=normalizeEntrySettings(data);status.textContent='已儲存全服設定';loadSize();}}catch(error){if(active())status.textContent=error.message;}finally{if(active())setBusy(false);}};
-  renderBackgrounds();loadSize();previewGuide();
+  form.onsubmit=async e=>{e.preventDefault();if(busy)return;read();readDrawing();setBusy(true);status.textContent='儲存中…';try{const data=await network.request('/api/gm/entry-settings',{method:'POST',body:{guide:draft.guide,guideEn:draft.guideEn,guideFormats:draft.guideFormats,drawingGuide:draft.drawingGuide,loadingSize:draft.loadingSize,loadingOpacity:draft.loadingOpacity,loginOpacity:draft.loginOpacity},timeoutMs:15000});applyEntryPresentation(data,network.base);if(active()){draft=normalizeEntrySettings(data);status.textContent='已儲存全服設定';loadSize();}}catch(error){if(active())status.textContent=error.message;}finally{if(active())setBusy(false);}};
+  renderBackgrounds();loadSize();previewGuide();previewDrawing();
  });
 }

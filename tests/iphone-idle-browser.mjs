@@ -17,6 +17,15 @@ try{
  const gallery=()=>page.evaluate(()=>[templeTest.arena.artworks.size,templeTest.arena.pendingEntryImages.length]);
  // Current boot contract: all 13 built-in artworks are prepared before READY.
  assert.deepEqual(await gallery(),[13,0],'READY missing prepared built-in gallery');
+ const locale=page.locator('#entry-language-toggle');
+ await locale.click();
+ await page.waitForFunction(()=>document.getElementById('entry').lang==='zh-Hant'&&document.querySelector('#guest-form h2').textContent==='以訪客身分遊玩');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('temple-ui-language-v1')),'zh-Hant');
+ await locale.click();
+ await page.waitForFunction(()=>document.getElementById('entry').lang==='en'&&document.querySelector('#guest-form h2').textContent==='Play as Guest');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('temple-ui-language-v1')),'en');
+ const tutorialLocale=engine==='webkit'?'zh-Hant':'en';
+ if(tutorialLocale==='zh-Hant')await locale.click();
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'IdleCI',color:'#43b59a',backendUrl:'http://127.0.0.1:8787'}));
  await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click({timeout:180000});
  await page.locator('#starter-weapon-confirm').click();
@@ -27,6 +36,9 @@ try{
  // the pre-baked sprites are animated and retain reduced-motion support.
  const guide=page.locator('#entry-drawing-guide'),edge=guide.locator('.collect-zalgo-top');
  await guide.waitFor({state:'visible',timeout:15000});
+ assert.equal(await guide.getAttribute('lang'),tutorialLocale);
+ assert.match(await guide.locator('p').textContent(),tutorialLocale==='en'?/Tap the green gift box/:/點選綠色禮物盒/);
+ assert.ok((await guide.locator('p').textContent()).includes('\n'));
  const strip=()=>edge.evaluate(e=>{
   const css=getComputedStyle(e,'::before');return {name:css.animationName,transform:css.transform,asset:css.backgroundImage};
  });

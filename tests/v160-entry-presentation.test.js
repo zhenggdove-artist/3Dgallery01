@@ -43,3 +43,42 @@ test('guide language toggle is scoped and safe; GM edits both text fields indepe
  assert.match(ui,/button\.textContent='中 \/ EN'/);assert.match(ui,/this\.galleryGuideLanguage=this\.galleryGuideLanguage==='en'\?'zh':'en'/);assert.match(ui,/renderGalleryGuideText\(p,this\.world\?\.entrySettings,this\.galleryGuideLanguage\)/);
  assert.match(entry,/language==='en'\?settings\.guideEn/);assert.match(entry,/textarea name="guide" lang="zh-Hant"/);assert.match(entry,/textarea name="guideEn" lang="en"/);assert.match(entry,/guide:draft\.guide,guideEn:draft\.guideEn/);assert.match(css,/#panel\.gallery-guide-floating button\.gallery-guide-language/);
 });
+
+test('first-entry welcome defaults are bilingual and old clients preserve independently saved GM styles',()=>{
+ const d=normalizeEntrySettings({guide:'舊操作說明',guideEn:'Legacy gallery guide'});
+ assert.match(d.drawingGuide.zh,/綠色禮物盒/);
+ assert.match(d.drawingGuide.en,/green gift box/);
+ assert.equal(d.drawingGuide.size,17);
+ const result=updateEntrySettings(d,{...d,drawingGuide:{zh:'歡迎\r\n<純文字>',en:'Welcome\r\nPick a gift',color:'#7F269C',size:23}});
+ assert.deepEqual(result.drawingGuide,{zh:'歡迎\n<純文字>',en:'Welcome\nPick a gift',color:'#7f269c',size:23});
+ const {drawingGuide,...oldClient}=result;
+ assert.deepEqual(updateEntrySettings(result,oldClient).drawingGuide,drawingGuide);
+ assert.equal(result.guide,'舊操作說明');assert.equal(result.guideEn,'Legacy gallery guide');
+ for(const invalid of [{zh:''},{en:'a'.repeat(241)},{color:'url(x)'},{size:35},{size:12.5}])
+  assert.throws(()=>updateEntrySettings(result,{...result,drawingGuide:{...drawingGuide,...invalid}}));
+});
+
+test('GM welcome style persists through actual settings endpoint and is broadcast, but player writes are refused',async()=>{
+ const world={entrySettings:normalizeEntrySettings(),profiles:{gm:{admin:true},guest:{admin:false}},revision:1};
+ let saved=0,broadcast=0;
+ const room={readWorld:()=>world,world:()=>world,consumeRate:()=>true,save:w=>{assert.equal(w,world);saved++;},broadcastWorld:w=>{assert.equal(w,world);broadcast++;}};
+ const base='https://fixture.invalid/api/gm/entry-settings',payload={...world.entrySettings,drawingGuide:{zh:'畫翅膀',en:'Draw wings',color:'#924118',size:20}};
+ const req=key=>entrySettingsApi(room,new Request(base,{method:'POST',body:JSON.stringify(payload)}),{profile_key:key},new URL(base));
+ assert.equal((await req('guest')).status,403);
+ const ok=await req('gm');assert.equal(ok.status,200);assert.deepEqual((await ok.json()).drawingGuide,payload.drawingGuide);
+ assert.equal(saved,1);assert.equal(broadcast,1);assert.deepEqual(publicEntrySettings(world).drawingGuide,payload.drawingGuide);
+});
+
+test('GM preview and player tutorial use same plain text, styling and window shell',async()=>{
+ const {renderEntryDrawingGuideText}=await import('../src/entry-presentation.js');
+ const p={};const styles=new Map(),node={style:{setProperty:(k,v)=>styles.set(k,v)},querySelector:s=>s==='p'?p:null};
+ const v={zh:'中文\n<不要執行>',en:'English\n<img src=x>',color:'#923166',size:24};
+ renderEntryDrawingGuideText(node,v,'en');
+ assert.equal(p.textContent,v.en);assert.equal(node.lang,'en');
+ assert.equal(styles.get('--drawing-guide-color'),v.color);assert.equal(styles.get('--drawing-guide-size'),'24px');
+ renderEntryDrawingGuideText(node,v,'zh-Hant');assert.equal(node.lang,'zh-Hant');assert.equal(p.textContent,v.zh);
+ const setting=read('src/entry-presentation.js'),starter=read('src/starter-weapon-window.js');
+ assert.match(setting,/renderEntryDrawingGuideText\(drawingPreview,draft\.drawingGuide/);
+ assert.match(starter,/renderEntryDrawingGuideText\(note,value,language\)/);
+ assert.match(starter,/drawingGuideStripMarkup/);
+});

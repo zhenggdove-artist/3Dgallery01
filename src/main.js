@@ -669,7 +669,7 @@ bindWantedList(ui,network,navigateArtwork,(action,data)=>sendAction(action,data,
 bindCollect(ui,network,arena);
 const starterWindow=bindStarterWeaponWindow({world:()=>world,choose:id=>sendAction('choose-starter',{itemId:id},{throwOnError:true}),lock:pending=>{if(controller)controller.setEnabled(!pending&&!ui.panelName&&!wasDead&&!artEditor.mode&&!writer.active&&!platformDelete.active);}});
 const entryDrawingGuide=bindEntryDrawingGuide({profile:()=>world?.profile,active:()=>joined&&roomSceneReady&&self?.role==='fighter'&&!world?.profile?.starterChoicePending&&!document.getElementById('starter-weapon-dialog').open,
- send:kind=>sendAction('entry-drawing-guide',{kind},{silent:true})});
+ send:kind=>sendAction('entry-drawing-guide',{kind},{silent:true}),settings:()=>world?.entrySettings?.drawingGuide});
 
 ui.addEventListener('join',async event=>{
    if(event.detail?.mode==='guest'&&ui.googleAuthenticated)
