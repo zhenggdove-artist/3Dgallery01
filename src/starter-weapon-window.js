@@ -1,7 +1,7 @@
 import {STARTER_WEAPON_CHOICES,itemById} from './shared/catalog.js';
 import {isDelisted} from './shared/shop-retirement.js';
 import {tunedEquipment,weaponManaQuote,weaponManaLabel} from './shared/equipment-tuning.js';
-import {explainWeapon} from './shared/weapon-info.js';
+import {explainWeapon,guardSkillSummary} from './shared/weapon-info.js';
 import {itemPreviewUrl,itemPreview} from './item-preview.js';
 import {uiLanguage} from './ui-language.js';
 import {stopWantedFrame} from './wanted-list.js';
@@ -123,4 +123,53 @@ export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefine
   event.preventDefault();event.stopPropagation();ack('dismiss');
  });
  return {sync};
+}
+
+export function bindGuardSkillNotice({profile,active}){
+ const storageKey='temple-guard-skill-notices-v1';
+ let stored=[];
+ try{stored=JSON.parse(localStorage.getItem(storageKey)||'[]');}catch{}
+ const seen=new Set(Array.isArray(stored)?stored.filter(id=>typeof id==='string').slice(-96):[]);
+ let modal,copy,shown='',showing=[];
+ function hide(){
+  if(!modal||modal.hidden)return;
+  modal.hidden=true;stopWantedFrame(modal);shown='';showing=[];
+  document.removeEventListener('click',dismiss,true);
+  document.removeEventListener('keydown',keyDismiss,true);
+ }
+ function dismiss(){
+  if(!modal||modal.hidden)return;
+  for(const n of showing)seen.add(n.id);
+  while(seen.size>96)seen.delete(seen.values().next().value);
+  try{localStorage.setItem(storageKey,JSON.stringify([...seen]));}catch{}
+  hide();
+ }
+ function keyDismiss(event){if(event.key==='Escape'){event.preventDefault();event.stopPropagation();dismiss();}}
+ function sync(){
+  const entries=active()&&profile()?.guardSkillNotices;
+  if(!entries?.length){hide();return;}
+  const pending=entries.filter(n=>!seen.has(n.id)&&itemById(n.skill)).slice(-32);
+  if(!pending.length){hide();return;}
+  const language=uiLanguage(),key=language+'/'+pending.map(n=>n.id).join('/');
+  if(key===shown)return;
+  if(!modal){
+   modal=document.createElement('aside');modal.id='guard-learning-notice';
+   modal.className='entry-drawing-guide-window';modal.hidden=true;
+   modal.setAttribute('role','status');modal.setAttribute('aria-live','polite');modal.setAttribute('data-i18n-ignore','');
+   copy=document.createElement('p');modal.append(copy);document.body.append(modal);
+  }
+  copy.textContent=pending.map(n=>{
+   const item=itemById(n.skill),name=n.guardName||(language==='en'?'Guardian':'守護怪物');
+   const title=language==='en'?name+' learned '+item.name+' at Lv. '+n.level+'.':name+' 在 '+n.level+' 級學會了「'+item.name+'」。';
+   return title+'\n'+guardSkillSummary(item,language);
+  }).join('\n\n');
+  shown=key;showing=pending;
+  if(modal.hidden){
+   modal.hidden=false;mountEntryDrawingGuideFrame(modal);
+   document.addEventListener('click',dismiss,true);
+   document.addEventListener('keydown',keyDismiss,true);
+  }
+ }
+ document.addEventListener('temple-language-change',sync);
+ return {sync,hide};
 }

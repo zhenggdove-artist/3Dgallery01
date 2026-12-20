@@ -110,3 +110,21 @@ export function explainEquipment(item,record=null){
  }
  return [item.description||item.family||item.slot,...bonuses].filter(Boolean).join(' · ')+fusionInfo;
 }
+
+const guardSkillZh={
+ water:'向前釋放潮汐衝擊。',ice:'在前方引爆冰陣，凍結命中的敵人。',fire:'維持火焰領域，使碰到的敵人著火。',
+ lightning:'以持續雷流鎖定並追蹤敵人。',beam:'集中光束照射同一個敵人，連續命中時傷害提高。',
+ petal:'生成帶有藤刺與花瓣的領域；持續施法時回血。',wave:'召喚追蹤敵人的渦流，對沿途敵人造成傷害。',
+ saber:'向前揮出一道劍氣裂痕。',whip:'甩鞭攻擊前方敵人並將其拉近。',swatter:'向前捲出大範圍旋風。',
+ pan:'引爆衝擊，擊退周圍敵人。',planter:'在目標區域灑下三波發光鎖鏈。',palm:'召喚持續傷害敵人的綠色雷火龍捲。',
+ accordion:'放出向前移動的音符龍捲。',giraffe:'投出會回返的長頸鹿迴力鏢，去程和回程都能命中。',
+ goldfish:'召喚向前游動的金魚群，碰到敵人時造成傷害。',clam:'向前發射旋轉的貝殼。',
+ 'white-cat':'以連續的彩虹彈幕攻擊。','black-cat':'以狙擊鏡瞄準後單發射擊，不蓄力。','calico-cat':'發射範圍更大、威力更強的霰彈。',
+ fan:'放出會移動的龍捲風，降低敵人移動速度。',telephone:'發出削弱敵人的聲波環。',jellybrella:'召喚旋轉的發光水母群，降低敵人移動速度。'
+};
+export function guardSkillSummary(item,language){
+ if(!item)return '';
+ if(language==='zh-Hant')return guardSkillZh[item.id]||guardSkillZh[item.family]||'守護怪物會在戰鬥中輪流使用已學會的技能。';
+ const copy=specials[item.id]||familySkills[item.family]||item.description||'The guardian rotates learned abilities in combat.';
+ return (copy.split('Ultimate: ')[1]||copy).replace(' {heal} HP',' HP');
+}

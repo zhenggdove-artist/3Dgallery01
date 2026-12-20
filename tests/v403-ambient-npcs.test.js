@@ -107,3 +107,29 @@ test('only sixty standing NPC houses use slots; ruin records and other structure
  assert.equal(pendingRuins(w).length,38,'refill must not delete the existing ruin archive');
  detachAmbientProfiles(w);
 });
+
+test('human seats retire NPCs without sacrificing held artworks or building records',()=>{
+ const w=createInitialWorld(now),r=rng(123);
+ prepareAmbientNpcs(w,true,now,[],r);attachAmbientProfiles(w);
+ const room=w.ambientNpcs,first=room.agents[0],build={id:'npc-existing-house',kind:'house',owner:first.key,hp:220,position:[44,0,44]};
+ const art='npc-seat-carry';
+ for(const a of room.agents){a.mode='fight';a.holding=true;}
+ first.artId=art;w.artworks[art]={holder:first.key};
+ room.builderKey=first.key;room.builderUntil=now+10000;
+ w.structures.push(build);
+ w.persistentAttacks=[{owner:first.key},{owner:'a-real-player'}];
+ assert.equal(prepareAmbientNpcs(w,true,now+500,[],r,23),true);
+ assert.equal(w.ambientNpcs.agents.length,2);
+ assert.equal(w.artworks[art].holder,null);
+ assert.equal(w.profiles[first.key],undefined);
+ assert.equal(w.ambientNpcs.builderKey,null);
+ assert.deepEqual(w.persistentAttacks,[{owner:'a-real-player'}]);
+ assert.ok(w.structures.includes(build));
+ assert.equal(prepareAmbientNpcs(w,true,now+1000,[],r,25),true);
+ assert.equal(w.ambientNpcs,undefined);
+ assert.equal(Object.keys(w.profiles).length,0);
+ assert.equal(prepareAmbientNpcs(w,true,now+1500,[],r,25),false);
+ assert.equal(prepareAmbientNpcs(w,true,now+2000,[],r,24),true);
+ assert.equal(w.ambientNpcs.agents.length,1);
+ assert.ok(w.structures.includes(build));
+});

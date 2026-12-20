@@ -165,3 +165,6 @@
 .collect-media-type{position:absolute;right:2px;bottom:2px;z-index:1;padding:1px 3px;background:#000080;color:#fff;font:bold 9px Tahoma,Arial,sans-serif}
 
 .entry-drawing-guide-window .wanted-perimeter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;background:linear-gradient(#000080,#000080) top/100% var(--wanted-edge),linear-gradient(#000080,#000080) bottom/100% var(--wanted-edge),linear-gradient(#000080,#000080) left/var(--wanted-edge) 100%,linear-gradient(#000080,#000080) right/var(--wanted-edge) 100%;background-repeat:no-repeat}
+
+#guard-learning-notice{position:fixed;inset:0;margin:auto;z-index:10490;width:min(440px,calc(100vw - 24px));height:max-content;max-height:calc(100dvh - 24px);overflow:hidden;font-size:14px}
+#guard-learning-notice p{max-height:45dvh;overflow:auto;pointer-events:auto;position:relative;z-index:2}

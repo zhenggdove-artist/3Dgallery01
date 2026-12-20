@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createInitialWorld,ensureProfile,awardGuardXp,worldView,guardDetails,reconcileGuardPresence} from '../src/shared/temple-rules.js';
+import {spawnGmTestMonster} from '../src/shared/monster-pack.js';
+import {SHOP_ITEMS,itemById} from '../src/shared/catalog.js';
+import {levelXpRequired} from '../src/shared/player-stats.js';
+import {guardSkillSummary} from '../src/shared/weapon-info.js';
+import {encodeCombatWorld,forkCombatWorld} from '../cloudflare/combat-world-cache.js';
+const at=1000000;
+const owner={key:'user:keeper',position:[45,0,45],role:'fighter'};
+function fixture(level=4){
+ const world=createInitialWorld(at);
+ const profile=ensureProfile(world,owner.key,'Keeper','#111111',at);
+ const other=ensureProfile(world,'user:other','Other','#ff2222',at);
+ const {monster:m}=spawnGmTestMonster(world,owner.position,at);
+ Object.assign(m,{name:'Ink',level,xp:0,hp:177,paper:{sx:1,sy:1,media:'test'},paperBrain:{owner:owner.key,drive:12,pace:.6,path:'direct',skills:['tide-1'],cursor:0}});
+ return {world,profile,other,m};
+}
+const advance=(level,to)=>Array.from({length:to-level},(_,i)=>levelXpRequired(level+i)).reduce((a,b)=>a+b,0);
+const ability=id=>{const item=itemById(id);return item.exotic?item.id:item.family;};
+test('unlock at each crossed multiple of five only; keep existing moves and make notices private',()=>{
+ const {world,profile,other,m}=fixture();
+ awardGuardXp(world,m,levelXpRequired(4)-1,at+1);
+ assert.equal(m.level,4);assert.deepEqual(m.paperBrain.skills,['tide-1']);assert.equal(profile.guardSkillNotices,undefined);
+ awardGuardXp(world,m,1+advance(5,16),at+2);
+ assert.equal(m.level,16);assert.equal(m.xp,0);
+ assert.equal(m.paperBrain.skills[0],'tide-1');
+ assert.equal(new Set(m.paperBrain.skills.map(ability)).size,4);
+ assert.deepEqual(profile.guardSkillNotices.map(n=>n.level),[5,10,15]);
+ assert.deepEqual(profile.guardSkillNotices.map(n=>n.skill),m.paperBrain.skills.slice(1));
+ const p=worldView(world,owner.key,at+3).profile;
+ assert.deepEqual(p.guardSkillNotices,profile.guardSkillNotices);
+ assert.equal(worldView(world,other.key,at+3).profile.guardSkillNotices,undefined);
+ assert.equal(guardDetails(world,other.key,m.id),null);
+ for(const note of p.guardSkillNotices)for(const lang of ['en','zh-Hant'])assert.ok(guardSkillSummary(itemById(note.skill),lang).length>=5);
+});
+test('skills and notice identities survive packing, reconnect, and durable persistence without replay awards',()=>{
+ const {world,m}=fixture(9);
+ awardGuardXp(world,m,levelXpRequired(9),at+1);
+ const learned=m.paperBrain.skills;
+ assert.equal(reconcileGuardPresence(world,[],at+2),true);
+ const packed=forkCombatWorld(encodeCombatWorld(world));
+ assert.equal(reconcileGuardPresence(packed,[owner],at+3),true);
+ const resumed=packed.monsters.find(v=>v.id===m.id);
+ assert.deepEqual(resumed.paperBrain.skills,learned);
+ awardGuardXp(packed,resumed,levelXpRequired(10),at+4);
+ assert.equal(resumed.level,11);
+ assert.deepEqual(resumed.paperBrain.skills,learned);
+ assert.deepEqual(worldView(packed,owner.key,at+5).profile.guardSkillNotices.map(n=>n.id),[m.id+':10']);
+});
+test('wild monsters do not learn guardian abilities; guardians stop learning when the catalog is exhausted',()=>{
+ const {world,profile,m}=fixture(24);
+ const wild=structuredClone(m);delete wild.paperBrain.owner;wild.id='wild';
+ awardGuardXp(world,wild,levelXpRequired(24),at+1);
+ assert.deepEqual(wild.paperBrain.skills,['tide-1']);assert.equal(profile.guardSkillNotices,undefined);
+ const reps=new Map();
+ for(const item of SHOP_ITEMS.filter(x=>x.slot==='weapon'))reps.set(ability(item.id),item.id);
+ m.paperBrain.skills=[...reps.values()];
+ awardGuardXp(world,m,levelXpRequired(24),at+2);
+ assert.equal(m.level,25);assert.equal(m.paperBrain.skills.length,reps.size);
+ assert.equal(profile.guardSkillNotices,undefined);
+});
