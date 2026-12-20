@@ -126,6 +126,19 @@ export class RenderMemoryManager{
    this.lastRetirementError={kind:job.kind,message:String(error?.message||error),at:Date.now()};
   }
  }return n;}
+ // An actively moving camera may never match the previous idle callback's
+ // matrix. Under measured memory pressure, retire one freshly certified
+ // cold owner at the actual submission boundary, not in an unrelated tick.
+ // The exact visibility epoch is still authoritative and the existing cost
+ // bounds apply. Normal frames pay no retirement work.
+ retireAtPressureBoundary(now,camera,pressure){
+  if(!pressure||!this.sceneRetirements.size||now<(this.nextPressureRetirementAt??0))return 0;
+  if(!this.retirementViewCurrent(camera))return 0;
+  this.nextPressureRetirementAt=now+250;
+  this.beginMaintenance();const retired=this.advanceSceneRetirement(1,camera);
+  if(retired)globalThis.templeIphoneDiag?.rare('scene-pressure-retired',this.sceneRetirements.size);
+  return retired;
+ }
  hasPendingMaintenance(){return this.sceneRetirements.size>0||this.retireCandidates.length>0||!!this.accounting||!!this.poolScan;}
  retire(kind,dispose){
   if(this.frameRetires>=this.retireLimit||this.frameMaintenanceMs>=this.maintenanceMs)return false;

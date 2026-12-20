@@ -395,6 +395,35 @@ export function updateArtworkTitleResidency(root,now,manager){
  const actions=state.actions??={retire:()=>{if(state.lazy&&hasLazyStaticTexture(texture)){texture.dispose();return;}state.lazy=false;const packed=packColdLabelPixels(texture.image.data);if(!packed){state.unpackedNever=true;return;}texture.dispose();state.packed=packed;texture.image.data=null;},wake:()=>wakeArtworkTitlePixels(plate),live:()=>root.userData.titlePlate===plate&&!plate.visible&&!root.userData.editing};
  updateResidency(state,true,now,actions.retire,actions.wake,true,manager,'artworkLabel',actions.live);
 }
+// Only independently parsed custom models are eligible. Retain every CPU
+// attribute, material, native image and animation; Three recreates the exact
+// GPU handles on the next in-range draw. The authored render distance is
+// already a hard clipping boundary, so no visible model is removed.
+export function updateArtworkModelResidency(root,now,manager,outside,pressure){
+ if(!root.userData.model||!root.userData.record?.mediaId||!manager)return;
+ const state=root.userData.modelResidency??={farSince:null,dormant:false};
+ const far=outside&&!root.userData.editing;
+ if(!far){manager.cancelSceneRetirement(state);state.farSince=null;if(state.dormant){state.dormant=false;manager.recordWake('artworkModel');}return;}
+ state.farSince??=now;
+ if(state.dormant||!pressure||now-state.farSince<5000)return;
+ const since=state.farSince;
+ const valid=()=>!!root.parent&&root.userData.modelResidency===state&&!root.userData.editing&&state.farSince===since&&!state.dormant;
+ const retire=()=>{
+  const geometries=new Set(),textures=new Set();
+  root.traverse(o=>{
+   if(!o.isMesh)return;
+   if(o.geometry)geometries.add(o.geometry);
+   for(const m of Array.isArray(o.material)?o.material:[o.material])if(m)for(const t of Object.values(m))if(t?.isTexture)textures.add(t);
+  });
+  // Do not dispose materials, skeletal state or CPU backing. Model
+  // resources belong to this GLTF parse (not shared gallery image sources).
+  for(const g of geometries)g.dispose();
+  for(const t of textures)t.dispose();
+  state.dormant=true;
+  globalThis.templeIphoneDiag?.rare('art-model-gpu-retired',geometries.size,textures.size);
+ };
+ if(!manager.renewSceneRetirement(state,'artworkModel'))manager.queueSceneRetirement(state,'artworkModel',retire,valid);
+}
 export function releaseArtworkTitlePixels(root){
  const plate=root?.userData?.titlePlate;if(!plate)return;
  coldTitleStates.delete(plate);

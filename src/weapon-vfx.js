@@ -32,6 +32,25 @@ import astral from '../vendor/00gamedevs/astral-convergence.js';
 import barrier from '../vendor/00gamedevs/magic-barrier.js';
 import burning from '../vendor/00gamedevs/burning-ground.js';
 
+// Drawn monsters have an authored animated head joint, not a held staff.
+export function paperHeadWorld(root,target=new THREE.Vector3()){
+ const head=root?.paperPose&&root.userData?.bones?.Head;
+ return head?head.getWorldPosition(target):null;
+}
+// Presentation only: leave the Worker hit event, footprint, timing and
+// damage untouched. Retarget the cosmetic emitter at the same aim point.
+export function paperHeadVisualEvent(data,item,root){
+ const head=paperHeadWorld(root);
+ if(!head||!Array.isArray(data.origin))return data;
+ const original=new THREE.Vector3(...data.origin);
+ const direction=new THREE.Vector3(...(data.direction||[0,0,1])).normalize();
+ const end=Array.isArray(data.aimPoint)?new THREE.Vector3(...data.aimPoint):
+  Array.isArray(data.impactPoint)?new THREE.Vector3(...data.impactPoint):original.clone().addScaledVector(direction,Math.max(1,data.range||4));
+ const aim=end.sub(head);if(aim.lengthSq()>.000001)direction.copy(aim.normalize());
+ const area=data.area||(data.ultimate?chargedArea(item,data.origin,data.direction,data):null);
+ return {...data,origin:head.toArray(),direction:direction.toArray(),...(area?{area}:{})};
+}
+
 const ACTIVE_NATIVE_LIMIT=24;
 const FROST_POOL='frost-segment';
 const FROST_OPTIONS=Object.freeze({color:'#a7e4ff',size:1,density:.65,quantity:9,speed:1});
@@ -167,6 +186,7 @@ export class WeaponVFX{
  // a fixed server event origin, this socket follows walking and hand poses.
  channelMuzzle(root,item,fallback=new THREE.Vector3()){
   if(!root)return fallback;
+  const head=paperHeadWorld(root,fallback);if(head)return head;
   const blade=root.userData?.blade;
   if(blade){
    const tip=item?.id==='clam'?new THREE.Vector3(0,.68,.28):new THREE.Vector3(0,Number(blade.userData.muzzleHeight)||1.18,0);
@@ -386,6 +406,7 @@ export class WeaponVFX{
   finally{renderer.setRenderTarget(previous);target.dispose();for(const entry of entries)this.releaseStaffOrb(entry);}
  }
  play(data,item,root){
+  if(root?.paperPose)data=paperHeadVisualEvent(data,item,root);
   // Sustained beams use only the authentic 00GameDevs #08 / #29 animations.
   // Short taps are orb projectiles; no independently fabricated ray.
   // Native ground healing ring is independent of #43's travelling blossom.

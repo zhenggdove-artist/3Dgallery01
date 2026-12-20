@@ -160,7 +160,7 @@ function visibleFenceOptions(visible){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,manageOriginals=useStablePaintPixels(),budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0}={}){this.manageOriginals=manageOriginals;this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.guardCapacity=Infinity;this.guardFullUntil=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();this.deferredTails=new Set();}
+ constructor(renderer,{wait,manageOriginals=useStablePaintPixels(),budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0,strictScenePressure=false}={}){this.strictScenePressure=strictScenePressure;this.manageOriginals=manageOriginals;this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.guardCapacity=Infinity;this.guardFullUntil=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();this.deferredTails=new Set();}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
@@ -301,7 +301,12 @@ export class LargeArtworkUploads{
  // conservative original-pixel demand AND one native staging allocation fit
  // the last verified admission envelope. The actual upload still rechecks
  // makeRoom; this bounded cache never grants memory or blocks visible demand.
+ // The estimated unmanaged scene is already above its own envelope.
+ // Normal admission still permits visible original art; optional prediction
+ // cannot spend headroom when the baseline itself is out of control.
+ scenePressure(){return this.strictScenePressure&&this.lastExternal+this.lastNative>=this.peakBudgetBytes;}
  regionalFits(){
+  if(this.scenePressure())return this.regionFit=false;
   // Only called when the native lane is idle; a time-only cache would reuse
   // the previous position or yaw's capacity decision after movement.
   this.regionFitUntil=0;
@@ -323,7 +328,7 @@ export class LargeArtworkUploads{
  // fitting speculative member. This precheck grants no allocation and the
  // serial upload must still run the complete makeRoom admission.
  regionalCandidate(queue,candidates=this.members){
-  if(this.lost||queue.active||queue.waiting||queue.pending.length||!this.lastLimit||candidates.length===0)return null;
+  if(this.lost||this.scenePressure()||queue.active||queue.waiting||queue.pending.length||!this.lastLimit||candidates.length===0)return null;
   const snapshot=this.budgetSnapshot();if(snapshot.bytes>=this.lastLimit)return null;
   const now=this.clock(),native=this.nativeBytes(),overflow=this.lastExternal+native>=this.peakBudgetBytes;
   const credit=overflow?Math.min(Math.floor(Math.max(0,Number(this.verifiedSavings())||0)/2),32*1024*1024):Infinity;
@@ -415,7 +420,7 @@ export class LargeArtworkUploads{
   globalThis.templeIphoneDiag?.mark('image-peak-admission',snapshot.bytes,external,native,reserve,decodeReserve,this.peakBudgetBytes,Number(speculative));
   // Prediction may spend only verified headroom and cannot evict a resident.
   // Charge BOTH decode and native staging against the fallback for speculative work.
-  if(baselineOverflow&&speculative&&(!credit||native+decodeReserve>credit||projected+native+decodeReserve>limit)){this.pressureDeferrals++;return false;}
+  if(baselineOverflow&&speculative&&(this.strictScenePressure||!credit||native+decodeReserve>credit||projected+native+decodeReserve>limit)){this.pressureDeferrals++;return false;}
   if(baselineOverflow&&credit)globalThis.templeIphoneDiag?.rare('image-verified-headroom',savings,credit,projected,native,decodeReserve,limit,bufferSavings,residentCredit);
   if(projected<=retentionLimit)return true;
   if(retentionLimit>limit)globalThis.templeIphoneDiag?.rare('image-budget-retention-floor',limit,retentionLimit,snapshot.bytes,reserve,decodeReserve);
