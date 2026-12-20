@@ -24,3 +24,20 @@ test('packing refuses incompatible transparent meshes without modifying source',
  const root=new T.Group();root.add(new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.92,transparent:true})),new T.Mesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.92})));
  const mat=packedRubbleMaterial();assert.equal(packStaticRubblePiece(root,mat),null);assert.equal(root.children.length,2);mat.dispose();root.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
 });
+test('hundreds of historical ruins retain at most one partial build, with near ruins completed first',()=>{
+ const city=Object.create(OuterCity.prototype);Object.assign(city,{chunks:new Map(),preparedChunks:new Map(),preparingChunks:new Map(),chunkBuildQueue:[],root:new T.Group(),mobile:true,rubbleMaterial:packedRubbleMaterial()});
+ const near={...CITY_LOTS[2],index:10000,x:0,z:-8};
+ for(let i=0;i<484;i++)city.createChunks({...CITY_LOTS[i%CITY_LOTS.length],index:10001+i,x:1000+i,z:1000},3,false);
+ city.createChunks(near,3,false);assert.equal(city.preparingChunks.size,485);
+ assert.ok([...city.preparingChunks.values()].every(j=>!j.root&&j.pieces.length===0));
+ const camera=new T.PerspectiveCamera(60,1,.1,250);camera.position.set(0,3,0);camera.lookAt(0,1,-8);camera.updateMatrixWorld();
+ city.stepChunkPreparation(camera);assert.equal(city.chunkBuildCurrent.lot.index,near.index);
+ for(let i=1;i<near.floors+5;i++){
+  assert.equal([...city.preparingChunks.values()].filter(j=>j.root).length,1);
+  city.stepChunkPreparation(camera);
+ }
+ assert.equal(city.chunks.size,1);assert.equal(city.chunkBuildCurrent,null);assert.equal(city.preparingChunks.size,484);
+ for(let i=0;i<20;i++)city.stepChunkPreparation(camera);
+ assert.ok([...city.preparingChunks.values()].every(j=>!j.root&&j.pieces.length===0));
+ city.disposePreparedChunks(city.chunks.get(near.index));city.rubbleMaterial.dispose();
+});

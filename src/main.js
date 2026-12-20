@@ -1526,7 +1526,7 @@ ui.addEventListener('paper-editor-focus',({detail:{open}})=>{
  if(open){
   lastPaperVisualAt=0;controller?.setEnabled(false);wallPainter.stop();ui.emit('attack-cancel');
   if(portraitRefreshFrame!==null){cancelAnimationFrame(portraitRefreshFrame);portraitRefreshFrame=null;}
-  try{portraitViewport.close();releaseIdleItemPreviewRenderer();arena.pauseArtworkVideos();}catch(error){console.warn('Paper editor media suspension',error);}
+  try{portraitViewport.close();releaseIdleItemPreviewRenderer();arena.releaseIdleModelDecoder();arena.pauseArtworkVideos();}catch(error){console.warn('Paper editor media suspension',error);}
   iphoneDiag?.mark('paper-editor-open',gpuFrames.pending.length);
  }else{
   lastPaperVisualAt=0;lastSuccessfulSubmissionAt=0;last=performance.now();fpsAt=last;fpsFrames=0;
@@ -1932,7 +1932,7 @@ const gpuFrames=new GPUFrameQueue(renderer.getContext(),true,2,()=>performance.n
  iphoneDiag?.mark(lowPeakGalleryEntry()?'mobile-gpu-stall':'desktop-gpu-stall',status.pending,status.oldestPendingMs);
  showGpuRecovery('stalled');
 }});
-iphoneDiag?.setProbe(()=>{geometryCapture?.sample();const city=arena.outerCity,s=city?.rubblePacking;if(s)iphoneDiag.mark('city-rubble-packing',s.pieces,s.sourceMeshes,s.triangles,s.sourceBytes,s.packedBytes,city.chunks.size,city.preparingChunks.size,city.chunkBuildQueue.length);if(arena.largeArtworkUploads)iphoneDiag.mark('artwork-gpu-budget',...arena.largeArtworkUploads.pressureSnapshot());const a=arena.originalImageDiagnostics(),j=a.largeJPEG;iphoneDiag.mark('artwork-native-residency',a.uniqueSources,a.estimatedDecodedBytes,j.sources,j.estimatedNativeBytes,j.gpuAndBlobOnly,j.blobBytes,j.estimatedResidentRGBA8Bytes,j.residentGPUHandles,j.decodeInFlight,j.failures);iphoneDiag.mark('gallery-lifecycle',...arena.galleryLifecycleDiagnostics());iphoneDiag.mark('gallery-mip-usage',...arena.galleryMipUsageDiagnostics());return [Number(joined),Number(roomSceneReady),renderer.info.memory.textures,renderer.info.memory.geometries,renderer.info.programs?.length||0,arena.customLoads.size,gpuFrames.pending.length,Number(contextLost),lastSuccessfulSubmissionAt?performance.now()-lastSuccessfulSubmissionAt:-1,renderer.info.render.calls];});
+iphoneDiag?.setProbe(()=>{geometryCapture?.sample();const city=arena.outerCity,s=city?.rubblePacking;if(s)iphoneDiag.mark('city-rubble-packing',s.pieces,s.sourceMeshes,s.triangles,s.sourceBytes,s.packedBytes,city.chunks.size,city.preparingChunks.size,city.chunkBuildQueue.length,Number(!!city.chunkBuildCurrent),city.chunkBuildCurrent?.pieces.length||0);if(arena.largeArtworkUploads)iphoneDiag.mark('artwork-gpu-budget',...arena.largeArtworkUploads.pressureSnapshot());const a=arena.originalImageDiagnostics(),j=a.largeJPEG;iphoneDiag.mark('artwork-native-residency',a.uniqueSources,a.estimatedDecodedBytes,j.sources,j.estimatedNativeBytes,j.gpuAndBlobOnly,j.blobBytes,j.estimatedResidentRGBA8Bytes,j.residentGPUHandles,j.decodeInFlight,j.failures);iphoneDiag.mark('gallery-lifecycle',...arena.galleryLifecycleDiagnostics());iphoneDiag.mark('gallery-mip-usage',...arena.galleryMipUsageDiagnostics());return [Number(joined),Number(roomSceneReady),renderer.info.memory.textures,renderer.info.memory.geometries,renderer.info.programs?.length||0,arena.customLoads.size,gpuFrames.pending.length,Number(contextLost),lastSuccessfulSubmissionAt?performance.now()-lastSuccessfulSubmissionAt:-1,renderer.info.render.calls];});
 let previousRuntimeHealth=null;try{previousRuntimeHealth=JSON.parse(localStorage.getItem(runtimeHealthKey)||localStorage.getItem('temple-render-health-v029')||localStorage.getItem('temple-render-health-v024')||localStorage.getItem('temple-render-health-v023')||'null');}catch{}
 const renderMemory=new RenderMemoryManager({mobile:coarse,deferSceneRetirement:true});
 const appleTouch=useStablePaintPixels();
@@ -1988,8 +1988,22 @@ function runRenderMaintenance(deadline){
  try{runRenderMaintenanceWork(deadline);}catch(error){console.warn('Render maintenance failed',error);}finally{recordCameraStage(10,started);}
 }
 function runRenderMaintenanceWork(deadline){
- if(!assetsReady||!joined||document.hidden||contextLost||gpuAuxSuspended||ui.paperEditorActive)return;
+ if(!assetsReady||!joined||document.hidden||contextLost||gpuAuxSuspended)return;
  const now=performance.now();
+ if(ui.paperEditorActive){
+  // The device capture showed 32 queued retirements frozen for the entire
+  // drawing window while the scene was already over its memory budget.
+  // Use only real idle time and the existing bounded retirement coordinator.
+  // Never render, allocate new visual assets, or scan a full scene here.
+  nextMaintenanceProbeAt=now+300;
+  if(deadline.didTimeout||deadline.timeRemaining()<4||gpuFrames.pending.length)return;
+  lastMaintenanceAt=now;renderMemory.beginMaintenance();
+  arena.largeArtworkUploads?.maintain(renderMemory,1);
+  if(!graphicsResizePending&&deadline.timeRemaining()>=2)renderMemory.advanceSceneRetirement(1,camera);
+  if(deadline.timeRemaining()>=2&&renderMemory.frameRetires===0)renderMemory.advancePoolRetirement(1,16);
+  if(now-lastNativeScratchAt>=5000&&deadline.timeRemaining()>=2){lastNativeScratchAt=now;arena.retireIdleMediaScratch(now,renderMemory);}
+  return;
+ }
  // A timeout may reclaim one cold resource and inspect a bounded pool slice.
  // Never scan/sort an entire pool or sample diagnostics on a forced deadline.
  const ample=!deadline.didTimeout&&deadline.timeRemaining()>=4;
@@ -2116,7 +2130,7 @@ function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=
  if(contextLost){if(now-fpsAt>1000){fps=0;fpsFrames=0;fpsAt=now;}return;}
  // Drain in-flight fences but submit no background 3D frames while the
  // editor owns the screen. The original quality and cadence resume on close.
- if(paperModal){if(gpuFrames.pending.length)gpuFrames.reapCompleted();return;}
+ if(paperModal){if(gpuFrames.pending.length)gpuFrames.reapCompleted();if(!gpuFrames.pending.length&&!gpuAuxSuspended)scheduleRenderMaintenance(now);return;}
  // The cap applies only to the render submission. Keep input, networking,
  // gameplay and elapsed-time animation updates on their original clock.
  if(!renderClock.due(now))return;
