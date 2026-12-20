@@ -22,3 +22,18 @@ test('residency cache preserves exact camera projection and distance changes',()
   const f=new T.Frustum().setFromProjectionMatrix(expected);for(let j=0;j<30;j++){const p=new T.Vector3(j*3-20,0,-30+j);assert.equal(v.frustum.containsPoint(p),f.containsPoint(p));}
  }
 });
+test('desktop native artwork guard follows camera turns without changing the infinite retirement range',()=>{
+ const camera=new T.PerspectiveCamera(50,1,.1,180);
+ camera.lookAt(0,0,-1);
+ const v=residencyView(camera,Infinity,true);
+ const back=new T.Vector3(5.5,0,-10),front=new T.Vector3(5.5,0,10);
+ assert.equal(v.frustum.containsPoint(back),false);
+ assert.equal(v.artworkGuardFrustum.containsPoint(back),true);
+ assert.equal(v.artworkGuardFrustum.containsPoint(front),false);
+ camera.lookAt(0,0,1);
+ const rotated=residencyView(camera,Infinity,true);
+ assert.equal(rotated.distance,camera.far);
+ assert.equal(rotated.frustum.containsPoint(front),false);
+ assert.equal(rotated.artworkGuardFrustum.containsPoint(front),true);
+ assert.equal(rotated.artworkGuardFrustum.containsPoint(back),false);
+});

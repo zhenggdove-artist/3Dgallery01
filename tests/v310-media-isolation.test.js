@@ -23,3 +23,7 @@ test('native video pixel and image allocations use the same lane, with explicit 
  assert.match(surface,/const v=await waitForMedia\(async interrupt=>\{[\s\S]*?loadArtworkVideo[\s\S]*?\},\{interruptible:true\}\);root\.userData\.video=v;[\s\S]*?texture=await createArtworkVideo\(root,v\)/);
  assert.doesNotMatch(arena,/backgroundVideoLane|videoAllocationQueue/);assert.doesNotMatch(upload,/compileArtworkRender\(/);
 });
+test('V434 unshared gallery images wait for encoded transport outside the pooled pixel lease',()=>{
+ const surface=readFileSync(new URL('../src/artwork-surface.js',import.meta.url),'utf8');
+ assert.match(surface,/const imageBytes=artworkAssetReady\(key\)\?null:await waitForMedia\(\(\)=>artworkResponse\(url,signal,'blob'\),\{transportOnly:true,allowStaticBypass:false\}\);[\s\S]*?const source=await acquireArtworkAsset\(root,key,async sharedSignal=>\{const blob=imageBytes\?\?await artworkResponse\(url,sharedSignal,'blob'\);return decodeNativeArtworkSource/);
+});

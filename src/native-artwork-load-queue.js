@@ -22,11 +22,11 @@ export class NativeArtworkLoadQueue {
   // frame wait. Resume the same job (not a second installation or retry).
   for(;;){try{return await this.suspendMedia(job,work,options);}catch(error){if(error!==PREEMPTED)throw error;}}
  }
- suspendMedia(job,work,{transportOnly=false,interruptible=false}={}){
+ suspendMedia(job,work,{transportOnly=false,interruptible=false,allowStaticBypass=true}={}){
   if(this.running!==job||this.waiting||job.priority>=VISIBLE_ARTWORK_PRIORITY)return Promise.resolve().then(work);
   return new Promise((resolve,reject)=>{
    const controller=interruptible?new AbortController():null;
-   const wait={job,ready:false,resume:null,transportOnly,controller,interrupted:false};this.waiting=wait;this.running=null;
+   const wait={job,ready:false,resume:null,transportOnly,allowStaticBypass,controller,interrupted:false};this.waiting=wait;this.running=null;
    globalThis.templeIphoneDiag?.mark('native-media-wait-begin',this.pending.length);
    Promise.resolve().then(()=>work(controller?.signal)).then(value=>{wait.interrupted=false;wait.resume=()=>resolve(value);},error=>{wait.resume=()=>reject(wait.interrupted&&controller.signal.reason===PREEMPTED?PREEMPTED:error);}).finally(()=>{wait.ready=true;this.drain();});
    this.drain();
@@ -41,7 +41,7 @@ export class NativeArtworkLoadQueue {
   if(priority>=VISIBLE_ARTWORK_PRIORITY)return true;
   // Transport cannot allocate native pixels. An interrupted video wait may
   // yield only after its cleanup promise settles, never during decode.
-  if(job.staticInstall&&priority>0&&(wait.transportOnly&&!wait.ready||wait.interrupted&&wait.ready))return true;
+  if(job.staticInstall&&priority>0&&(wait.transportOnly&&wait.allowStaticBypass&&!wait.ready||wait.interrupted&&wait.ready))return true;
   return !wait.ready&&wait.transportOnly&&priority>0&&!!job.canBypassMedia?.();
  }
  effectivePriority(job){try{return job.livePriority?Number(job.livePriority())||0:job.priority;}catch{return 0;}}
