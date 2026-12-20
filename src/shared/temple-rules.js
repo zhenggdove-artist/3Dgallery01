@@ -1,3 +1,4 @@
+import {evaluateDrawing,traitsForDrawing} from './monster-drawing-score.js';
 import {recordRuin} from './ruin-record.js';
 import {validControlLayout,CONTROL_DEVICES} from './control-layout.js';
 import {normalizeEntrySettings} from './entry-settings.js';
@@ -507,15 +508,14 @@ function readPaper(world,body,rng){
  const {sx=1,sy=1,path='direct'}=d;
  if(![sx,sy].every(v=>Number.isFinite(v)&&v>=.4&&v<=2)||
    !['direct','flank','weave'].includes(path))return null;
- const level=1+Math.min(19,Math.floor(rng()*20));
+ const {score,comment}=evaluateDrawing(d.evaluation),{level,pace,drive}=traitsForDrawing(score);
  const count=body.action==='redeem-monster-scroll'&&d.wild!==true?1:5;
  const skills=rollPaperWeapons(world,count,rng);
  if(skills.length<count)return null;
- // Roll both traits once; the saved brain is reused by storage and wild respawns.
- // Older clients may still send pace/drive; those fields never affect the result.
- const pace=(50+Math.min(100,Math.floor(rng()*101)))/100;
- const drive=Math.min(100,Math.floor(rng()*101));
- return {paper:{media:body.media.id,quad:d.quad,pivots:d.pivots,bounds:d.bounds,sx,sy},
+ // Combat traits are server-derived from the versioned evidence. Old or
+ // missing evidence receives the minimum, never an alternative random roll.
+ // Only a compact rating is persisted; paths and counters are not stored.
+ return {paper:{media:body.media.id,quad:d.quad,pivots:d.pivots,bounds:d.bounds,sx,sy,drawingScore:score,drawingComment:comment},
   paperBrain:{skills,cursor:0,pace:+(pace*levelAttributeScale(level)).toFixed(4),drive,path},name,level};
 }
 function publicMonster(m){
@@ -638,7 +638,7 @@ export function guardDetails(world,key,id,token){
   world.monsters?.find(g=>g.active&&g.id===id&&g.paperBrain?.owner===owner);
  if(!m)return null;
  const {skills,drive,path,pace}=m.paperBrain;
- return {level:m.level,xp:m.xp||0,xpRequired:levelXpRequired(m.level),hp:m.hp,maxHp:m.maxHp,damage:m.damage,defense:+((1-1/levelAttributeScale(m.level))*100).toFixed(1),skills,drive,path,pace};
+ return {level:m.level,xp:m.xp||0,xpRequired:levelXpRequired(m.level),hp:m.hp,maxHp:m.maxHp,damage:m.damage,defense:+((1-1/levelAttributeScale(m.level))*100).toFixed(1),skills,drive,path,pace,...(Number.isInteger(m.paper?.drawingScore)?{drawingScore:m.paper.drawingScore,drawingComment:m.paper.drawingComment}:{})};
 }
 function guardRecord(m,now){
  const {id,paper,name,level,xp,hp,maxHp,damage,paperBrain:b}=m;
@@ -990,7 +990,7 @@ export function applyAction(world,actor,body,context={}){
     const monster=spawnWildDrawing(world,entry,now,rng);
     if(!monster)entry.nextSpawnAt=now+5000;
     entries.push(entry);gm.monsterScrolls--;world.revision++;
-    return {monsterId:monster?.id,wildSpawnId:entry.id,notice:monster?'野生怪物已在地圖上生成':'已登記野生怪物，找到空位後就會生成'};
+    return {monsterId:monster?.id,wildSpawnId:entry.id,level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment,notice:monster?'野生怪物已在地圖上生成':'已登記野生怪物，找到空位後就會生成'};
    }
    const outside=custom&&!guard&&insideArtSanctuary(actor.position);
    const result=spawnGmTestMonster(world,outside?monsterPosition(context.rng,world.monsters):actor.position,context.now??Date.now());if(result.error)return result;
@@ -1002,8 +1002,8 @@ export function applyAction(world,actor,body,context={}){
     if(redeem)gm.monsterScrolls--;
     m.hp=m.maxHp=350+20*(m.level-1);m.damage=10+(m.level-1)/2;
    }
-   if(guard)return {monsterId:result.monster.id,guardSummoned:true,level:custom.level};
-   return {monsterId:result.monster.id,notice:outside?'野生怪物已在留言區外圍生成':custom?'Paper enemy spawned':'Test Art Master spawned'};
+   if(guard)return {monsterId:result.monster.id,guardSummoned:true,level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment};
+   return {monsterId:result.monster.id,...(custom?{level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment}:{}),notice:outside?'野生怪物已在留言區外圍生成':custom?'Paper enemy spawned':'Test Art Master spawned'};
   }
   if(SPACE_PAINT_ACTIONS.includes(body.action))return applySpacePaint(world,actor,body,context);
   if(body.allPlayers===true&&['gm-gift-item','gm-monster-scroll','gm-wing-canvas'].includes(body.action)){

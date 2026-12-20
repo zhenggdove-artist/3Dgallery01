@@ -2,6 +2,7 @@ import {itemById} from './shared/catalog.js';
 import {canListArtistWing,validArtistPrice} from './shared/artist-market.js';
 import {uiLanguage} from './ui-language.js';
 import {levelXpRequired} from './shared/player-stats.js';
+import {drawingComment} from './shared/monster-drawing-score.js';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const t=(en,zh)=>uiLanguage()==='zh-Hant'?zh:en;
@@ -40,6 +41,7 @@ export function showGuardStats(ui,node,guard){
   if(Number.isFinite(stats.level))renderDrawnMonsterProgress(progress,stats);
   const names=skills.map(s=>skillNames[s]||((itemById(s.replace(/^basic:/,''))?.name||s)+(s.startsWith('basic:')?'（普通）':'')));
   details.textContent='HP '+Math.ceil(hp)+' / '+maxHp+' · ATK '+damage+' · 減傷 '+(stats.defense||0)+'% · 移速 '+Math.round(100*pace)+'% · 積極度 '+drive+' · '+({direct:'直追',flank:'側翼包抄',weave:'蛇行'}[path]||path)+' · 技能 '+names.join('、');
+  if(Number.isInteger(stats.drawingScore)){const rating=document.createElement('p');rating.style.margin='5px 0';rating.textContent=t('Drawing effort: ','繪畫用心度：')+stats.drawingScore+'/100 · '+drawingComment(stats.drawingComment,uiLanguage()!=='zh-Hant');details.append(rating);}
  },reject:err=>{if(node.isConnected&&node.guardId===guard.id)details.textContent=err.message;}});
 }
 export function renderArtistListingDetail(ui,profile){
