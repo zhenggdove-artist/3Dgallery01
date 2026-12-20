@@ -28,6 +28,7 @@ import {combatRows,writeCombatDelta,restoreCombatOverlay} from './combat-persist
 import {SpacePaintArchiveStore,externalPaintCheckpoint} from './space-paint-archive.js';
 import {SPACE_PAINT_ACTIONS,suspendSpacePaint,canSpacePaint} from '../src/shared/space-paint.js';
 import {initializeLargeReceipts,readActionReceipt,writeActionReceipt} from './large-action-receipts.js';
+import {readLegacyGuardRecovery,legacyGuardRecoveryStatus} from './legacy-guard-recovery.js';
 import {initializeIphoneDiagnostic,iphoneDiagnosticApi} from './iphone-diagnostic.js';
 import {initializeIphoneCapture,iphoneCaptureApi} from './iphone-capture.js';
 import {isAmbientKey,ambientActors,ambientProfile,ambientSnapshot,attachAmbientProfiles,detachAmbientProfiles,prepareAmbientNpcs,stepAmbientNpcs} from './ambient-npcs.js';
@@ -452,7 +453,7 @@ export class TempleRoom extends DurableObject{
      const spectatorWrite=session.role==='spectator'&&body.action==='plant';
      // Public spectators do not transmit a player pose. Only WRITE is allowed
      // to use the fixed central plant position, never combat or BUILD actions.
-     const noPoseAction=['choose-starter','entry-drawing-guide','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-guard-heal-flash-color','gm-wild-monster-settings','gm-wild-monster-respawn','gm-drawn-monster-return','gm-wing-canvas','gm-monster-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode',...ARTIST_MARKET_ACTIONS].includes(body.action);
+     const noPoseAction=['choose-starter','entry-drawing-guide','delete-own-artwork','buy','equip','unequip','sell','sell-bulk','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-create-house','gm-update-house','gm-delete-house','gm-equipment-tuning','gm-chat-default','gm-control-layout','gm-artwork-prompt-position','gm-operation-prompt-layout','gm-player-level','gm-guard-heal-flash-color','gm-wild-monster-settings','gm-wild-monster-respawn','gm-drawn-monster-return','gm-staged-drawn-monster-return','gm-wing-canvas','gm-monster-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear','gm-terrain-style','gm-video-audio','focus-mode',...ARTIST_MARKET_ACTIONS].includes(body.action);
      if(!state?.position&&!spectatorWrite&&!noPoseAction)return json({error:'Connect and enter the Temple first'},409);
      const artworkSave=body.action==='set-artwork-layout',compactArtworkSave=artworkSave&&body.artworkSaveV293===true;
      const paintMutation=['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface'].includes(body.action),deltaMutation=artworkSave||paintMutation||isRealtimeAction(body.action),world=deltaMutation?this.combatWorld():this.world(),actor={key:session.profile_key,name:session.name,color:session.color,role:session.role,admin:!!world.profiles[session.profile_key]?.admin,position:spectatorWrite||!state?.position?[0,0,0]:state.position},actors=this.actors();
@@ -492,7 +493,7 @@ export class TempleRoom extends DurableObject{
     const previousRespawnAt=world.profiles[session.profile_key]?.lastRespawnAt||0;
     const previousDamageSequence=world.damageSequence||0;
     const surfaceAction=['paint-space-surface','gm-edit-3d','gm-erase-3d','gm-space-paint-clear'].includes(body.action),previousSurfaces=surfaceAction?world.spacePaintSurface:null;
-    const result=applyAction(world,actor,body,{now:body.action==='attack'?receivedAt:Date.now(),actors,seatIndex:session.seat,...(body.action==='gm-drawn-monster-return'?{paperAtlasOwner:mediaId=>this.sql.exec('SELECT owner FROM plant_media WHERE id=?',mediaId).toArray()[0]?.owner}:{}),...(actor.admin&&body.allPlayers===true&&['gm-gift-item','gm-wing-canvas','gm-monster-scroll'].includes(body.action)?
+    const result=applyAction(world,actor,body,{now:body.action==='attack'?receivedAt:Date.now(),actors,seatIndex:session.seat,...(actor.admin&&body.action==='gm-staged-drawn-monster-return'?{stagedLegacyGuard:id=>this.stagedLegacyGuard(world,id)}:{}),...(body.action==='gm-drawn-monster-return'?{paperAtlasOwner:mediaId=>this.sql.exec('SELECT owner FROM plant_media WHERE id=?',mediaId).toArray()[0]?.owner}:{}),...(actor.admin&&body.allPlayers===true&&['gm-gift-item','gm-wing-canvas','gm-monster-scroll'].includes(body.action)?
      {activeProfileKeys:new Set(this.sql.exec('SELECT profile_key FROM sessions WHERE expires>? UNION ALL SELECT profile_key FROM save_codes',Date.now()).toArray().map(row=>row.profile_key))}:
      ['gm-gift-item','gm-gift-coins'].includes(body.action)&&actor.admin?{activeProfileKeys:new Set(this.sql.exec('SELECT profile_key FROM sessions WHERE expires>?',Date.now()).toArray().map(row=>row.profile_key))}:{}),...(body.action==='gm-edit-3d'?{verifySurfaceCheckpoint:(strokeId,id)=>verifySpacePaintCheckpoint(this.sql,strokeId,id),surfaceCheckpointOwners:(strokeId,id)=>readSpacePaintCheckpointOwners(this.sql,strokeId,id)}:{})});if(result.error)return json({error:result.error},400);
     if(world.environment?.spacePaintSuspended===true&&result.profile)result.profile.spacePaintEnabled=false;
@@ -704,6 +705,11 @@ export class TempleRoom extends DurableObject{
     const messages=rows.slice(0,100),last=messages.at(-1);
     return json({messages,next:rows.length>100&&last?{time:last.time,id:last.id}:null});
   }
+  legacyGuardAtlasOwner(mediaId){return this.sql.exec("SELECT owner FROM plant_media WHERE id=? AND type IN ('image/webp','image/png')",mediaId).toArray()[0]?.owner;}
+  stagedLegacyGuard(world,id){
+    const entry=readLegacyGuardRecovery(this.env.TEMPLE_LEGACY_GUARD_RECOVERY_V1).find(r=>r.monster.id===id);
+    return entry?{entry,status:legacyGuardRecoveryStatus(world,entry,m=>this.legacyGuardAtlasOwner(m))}:null;
+  }
   gmPresence(session){
     // Authentication must be enforced on the server, not only by hiding the S button.
     if(this.world().profiles?.[session.profile_key]?.admin!==true)return json({error:'GM only'},403);
@@ -712,7 +718,11 @@ export class TempleRoom extends DurableObject{
     const online=this.roster().map(({key,name,role,profile})=>({key,name,role,level:profile?.level||1}));
     const activeKeys=new Set(online.map(p=>p.key));
     const knownPlayers=Object.values(this.world().profiles||{}).filter(p=>p?.key&&p?.name).map(p=>({key:p.key,name:p.name,level:p.level||1,online:activeKeys.has(p.key),persistent:!p.key.startsWith('guest:'),spacePaintEnabled:canSpacePaint(p,this.readWorld().environment?.spacePaintSuspended===true),lastSeen:p.updatedAt||p.createdAt||0})).sort((a,b)=>Number(b.online)-Number(a.online)||b.lastSeen-a.lastSeen);
-    return json({ok:true,online,events,knownPlayers});
+    const world=this.world(),legacyGuardRecovery=readLegacyGuardRecovery(this.env.TEMPLE_LEGACY_GUARD_RECOVERY_V1).map(entry=>({
+      id:entry.monster.id,name:entry.monster.name,level:entry.monster.level,ownerName:world.profiles?.[entry.ownerKey]?.name||'',
+      status:legacyGuardRecoveryStatus(world,entry,m=>this.legacyGuardAtlasOwner(m))
+    }));
+    return json({ok:true,online,events,knownPlayers,legacyGuardRecovery});
   }
   roster(){this.prune();const world=this.readWorld();return this.sql.exec('SELECT id,profile_key,name,color,role,seat,state FROM sessions WHERE expires>? ORDER BY seat',Date.now()).toArray().map(row=>({id:row.id,key:row.profile_key,name:row.name,color:row.color,role:row.role,seat:row.seat,state:row.state?JSON.parse(row.state):null,profile:world.profiles[row.profile_key]?publicProfile(world.profiles[row.profile_key],world.environment?.spacePaintSuspended===true):null}));}
   actors(){

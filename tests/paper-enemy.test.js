@@ -725,3 +725,26 @@ test('drawn monsters roll pace and aggression once and ignore legacy client sett
  const restored=lookup(a.id);assert.deepEqual([restored.paperBrain.pace,restored.paperBrain.drive,restored.paperBrain.path],stats);
  assert.equal(w.profiles[player.key].monsterScrolls,0);
 });
+
+test('GM returns a retained defeated legacy original without reconstructing an absent one',()=>{
+ const {w,gm,player,body,now}=setup(['swipe']);w.profiles[player.key].monsterScrolls=1;
+ const {monsterId:id}=applyAction(w,player,{...body,action:'redeem-monster-scroll'},{now,rng:()=>.5});
+ const dead=w.monsters.find(m=>m.id===id);delete dead.paperBrain.owner;
+ w.profiles[player.key].name='PN';
+ Object.assign(dead,{active:false,hp:0,defeatedAt:now+5,lastHitAt:now+5});
+ const input={action:'gm-drawn-monster-return',id,expectedMonsterName:dead.name,expectedOwnerName:w.profiles[player.key].name};
+ const context={now:now+15,paperAtlasOwner:media=>media===body.media.id?player.key:null};
+ assert.equal(applyAction(w,gm,{...input,id:crypto.randomUUID(),paper:dead.paper},context).error,'找不到可驗證的原始怪物資料，未補發複製品');
+ assert.ok(applyAction(w,gm,input,{...context,paperAtlasOwner:()=>gm.key}).error);
+ assert.equal(applyAction(w,gm,input,context).guardId,id);
+ assert.equal(w.monsters.some(m=>m.id===id),false);
+ const [stored]=w.profiles[player.key].guardStorage;
+ assert.deepEqual(stored.paper,dead.paper);
+ for(const k of ['id','name','level','hp','maxHp','damage'])assert.equal(stored[k],dead[k]);
+ for(const k of ['skills','pace','drive','path'])assert.deepEqual(stored.paperBrain[k],dead.paperBrain[k]);
+ assert.equal(stored.readyAt,now+60005);
+ assert.ok(applyAction(w,player,{action:'guard-equip',guardId:id},{now:now+60004}).error);
+ assert.equal(applyAction(w,player,{action:'guard-equip',guardId:id},{now:now+60005}).guardId,id);
+ const living=w.monsters.find(m=>m.id===id);assert.equal(living.hp,dead.maxHp);
+ assert.ok(applyAction(w,gm,{...input,expectedMonsterName:'fake'},context).error);
+});
