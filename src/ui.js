@@ -923,7 +923,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
        <div class="gm-presence-list" data-gm-wild-list></div>
        <small data-gm-wild-empty hidden>目前沒有手繪野生怪物。</small>
        <hr><h4>舊版手繪怪物歸還</h4>
-       <p>伺服器會核對原始畫布的創作者。新版野生怪物不在這份清單。</p>
+       <p>可歸還有完整原始資料的舊版怪物（含仍有紀錄的已倒下怪物）。伺服器會核對原始創作者；不會用同名怪物或重新生成的資料代替。</p>
        <label>舊版手繪怪物<select data-gm-return-monster></select></label>
        <label>原創作者的完整名稱<input data-gm-return-owner type="text" maxlength="64" autocomplete="off"></label>
        <button type="button" data-gm-return-monster-submit>歸還至創作者背包</button>
@@ -969,11 +969,11 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
   refreshGmWildMonsters(){
     if(!this.isGM())return;
     const controls=this.content.querySelector('[data-gm-wild-controls]');if(!controls?.open)return;
-    const legacy=(this.world?.monsters||[]).filter(m=>m.active&&m.drawn===true&&!m.wildSpawnId);
-    const select=controls.querySelector('[data-gm-return-monster]'),signature=JSON.stringify(legacy.map(m=>[m.id,m.name]));
+    const legacy=(this.world?.monsters||[]).filter(m=>(m.active&&m.hp>0||m.active===false&&m.hp<=0&&Number.isFinite(m.defeatedAt)&&m.defeatedAt>0)&&m.drawn===true&&!m.wildSpawnId);
+    const select=controls.querySelector('[data-gm-return-monster]'),signature=JSON.stringify(legacy.map(m=>[m.id,m.name,m.level,m.active]));
     if(select.dataset.signature!==signature){
      const before=select.value;
-     select.innerHTML='<option value="">選擇怪物</option>'+legacy.map(m=>`<option value="${escape(m.id)}">${escape(m.name||'未命名怪物')} · #${escape(String(m.id).slice(-8))}</option>`).join('');
+     select.innerHTML='<option value="">'+(legacy.length?'選擇原始怪物':'沒有可驗證的原始怪物資料')+'</option>'+legacy.map(m=>`<option value="${escape(m.id)}">${escape(m.name||'未命名怪物')} · Lv ${escape(m.level||1)} · ${m.active?'場上':'已倒下'} · #${escape(String(m.id).slice(-8))}</option>`).join('');
      if(legacy.some(m=>m.id===before))select.value=before;
      select.dataset.signature=signature;
     }
@@ -1375,7 +1375,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     if(button.hasAttribute('data-gm-return-monster-submit')){
      if(!this.isGM()||this.self.gmSpectatorPreview)return;
      const panel=button.closest('[data-gm-wild-controls]'),id=panel.querySelector('[data-gm-return-monster]').value,expectedOwnerName=panel.querySelector('[data-gm-return-owner]').value.trim();
-     const m=this.world?.monsters?.find(m=>m.id===id&&m.active&&m.drawn===true&&!m.wildSpawnId);
+     const m=this.world?.monsters?.find(m=>m.id===id&&(m.active&&m.hp>0||m.active===false&&m.hp<=0&&Number.isFinite(m.defeatedAt)&&m.defeatedAt>0)&&m.drawn===true&&!m.wildSpawnId);
      if(!m?.name||!expectedOwnerName)return this.toast('請選擇有名稱的怪物，並輸入原創作者的完整名稱');
      if(window.confirm('將「'+m.name+'」歸還至「'+expectedOwnerName+'」的背包？伺服器會再次核對原創作者。'))this.emit('server-action',{action:'gm-drawn-monster-return',id,expectedMonsterName:m.name,expectedOwnerName});
      return;

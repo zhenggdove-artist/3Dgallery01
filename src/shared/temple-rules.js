@@ -896,14 +896,18 @@ export function applyAction(world,actor,body,context={}){
   }
   if(body.action==='gm-drawn-monster-return'){
    if(actor.admin!==true||starterProfile?.admin!==true)return {error:'GM only'};
-   const m=typeof body.id==='string'&&world.monsters?.find(v=>v?.id===body.id&&v.active&&v.hp>0&&v.paperBrain&&v.paper?.media);
-   if(!m||m.wildSpawnId||m.name!==body.expectedMonsterName)return {error:'找不到符合名稱的原始怪物，請重新確認'};
+   const m=typeof body.id==='string'&&world.monsters?.find(v=>v?.id===body.id&&v.paperBrain&&v.paper?.media);
+   const defeated=m?.active===false&&m.hp<=0&&Number.isFinite(m.defeatedAt)&&m.defeatedAt>0;
+   if(!m||m.wildSpawnId||m.name!==body.expectedMonsterName||(!defeated&&!(m.active&&m.hp>0)))
+    return {error:'找不到可驗證的原始怪物資料，未補發複製品'};
    const creator=context.paperAtlasOwner?.(m.paper.media),owner=creator&&world.profiles?.[creator];
    if(!owner||owner.ambientNpc||owner.name!==body.expectedOwnerName||m.paperBrain.owner&&m.paperBrain.owner!==creator)
     return {error:'原始畫布的創作者與指定玩家不符，未移動怪物'};
    if(m.artistListing||world.guardOffers?.some(o=>o.id===m.id)||Object.values(world.profiles).some(p=>p.guardStorage?.some(g=>g.id===m.id)))
     return {error:'怪物已上架或已有背包副本，未移動怪物'};
-   packGuard(world,owner,m,context.now??Date.now(),false);
+   const packed=packGuard(world,owner,m,context.now??Date.now(),false);
+   // Dead legacy originals retain their death time; an expired recall heals on equip.
+   if(defeated)packed.readyAt=m.defeatedAt+GUARD_RECALL_COOLDOWN_MS;
    world.revision=(world.revision||0)+1;
    return {guardId:m.id,notice:'已將「'+m.name+'」收回原創作者的背包'};
   }
