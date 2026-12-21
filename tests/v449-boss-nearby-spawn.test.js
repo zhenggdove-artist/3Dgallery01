@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createInitialWorld,ensureProfile,applyAction,tickWorld,worldView} from '../src/shared/temple-rules.js';
+import {createInitialWorld,ensureProfile,applyAction,tickWorld,worldView,advanceCombatContacts} from '../src/shared/temple-rules.js';
 import {insideArtSanctuary,distance2d} from '../src/shared/arena.js';
 import {encodeCombatWorld,forkCombatWorld} from '../cloudflare/combat-world-cache.js';
 
@@ -33,25 +33,25 @@ test('initial outside sanctuary BOSS uses accepted author location nearby, subse
  const revived=w.monsters.find(m=>m.id===respawn.monsterId);assert.ok(distance2d(author.position,revived.position)>18);
  assert.equal(revived.bossSanctuaryRevealUntil,undefined);
 });
-test('central author sees BOSS in front, protected for reveal and actual outward walk; no teleport or combat in sanctuary',()=>{
+test('central author sees BOSS in front, it walks immediately and cannot fight until outside',()=>{
  const {w,author,now,grant,draw,tick}=fixture();
  grant();const result=draw();assert.ok(result.monsterId,result.error);
  const boss=w.monsters.find(m=>m.id===result.monsterId),initial=[...boss.position];
  assert.ok(distance2d(author.position,initial)<=18);
  assert.ok(initial[2]>0&&Math.abs(initial[0])<1e-8,'front-facing spawn');
- assert.equal(boss.bossSanctuaryRevealUntil,now+8000);
+ assert.equal(boss.bossSanctuaryRevealUntil,now);
  const view=worldView(w,author.key,now);
  assert.equal(view.monsters.find(m=>m.id===boss.id).active,true);
  assert.ok(view.paperRigs[boss.id]);
  const events=[];const emit=e=>events.push(e),hp=boss.hp;
  const step=(time)=>tick(time,w,[author],emit);
- for(let t=500;t<=7500;t+=500){step(t);assert.deepEqual(boss.position,initial);}
+ step(500);assert.ok(distance2d(initial,boss.position)>0,'moves on the first tick');
  // A pre-existing projectile from outside the protected center cannot touch
  // the still-visible staging boss; it must not generate damage/status.
- w.persistentAttacks.push({id:'outside-projectile',owner:author.key,weapon:'white-cat',kind:'projectile',origin:[boss.position[0],1.16,boss.position[2]],direction:[1,0,0],range:5,radius:3,charge:0,createdAt:now+7500,lastAt:now+7500,expiresAt:now+9500,flightMs:350,hitTimes:{},damage:10000});
- step(8000);assert.equal(boss.hp,hp);
+ w.persistentAttacks.push({id:'outside-projectile',owner:author.key,weapon:'white-cat',kind:'projectile',origin:[boss.position[0],1.16,boss.position[2]],direction:[1,0,0],range:5,radius:3,charge:0,createdAt:now+500,lastAt:now+500,expiresAt:now+2500,flightMs:350,hitTimes:{},damage:10000});
+ step(1000);assert.equal(boss.hp,hp);
  let previous=[...boss.position],exited=false;
- for(let t=8500;t<=35000;t+=500){
+ for(let t=1500;t<=35000;t+=500){
   step(t);
   assert.ok(distance2d(boss.position,previous)<=1.60001,'walk, never teleport');
   previous=[...boss.position];
@@ -78,4 +78,33 @@ test('obstructed initial BOSS preserves design and retries only near current aut
  author.position=[25,0,0];tick(10000,copy,[author]);
  const boss=copy.monsters.find(m=>m.wildSpawnId===entry.id);assert.ok(boss);
  assert.ok(distance2d(author.position,boss.position)<=18);assert.equal(copy.wildMonsterSpawns[0].initialBossAuthor,undefined);
+});
+
+test('staging BOSS backs out around a blocked outward corridor, then takes real damage',()=>{
+ const {w,author,now,grant,draw,tick}=fixture();
+ grant();const result=draw();assert.match(result.notice,/出區後即可攻擊/);
+ const boss=w.monsters.find(m=>m.id===result.monsterId),id=boss.id,initial=[...boss.position],hp=boss.hp;
+ // A U-shaped pocket with an inward opening. The old outward-only search
+ // cannot leave this pocket, even when the world keeps ticking.
+ w.structures=[[0,0,15],[-8,0,9],[8,0,9]].map((position,i)=>({id:'house'+i,kind:'house',gmHouse:true,hp:300,position,house:{width:6,depth:6,height:6}}));
+ let retreated=false,time=500;
+ for(;time<=45000&&insideArtSanctuary(boss.position);time+=500){
+  const before=[...boss.position];
+  tick(time);
+  assert.ok(distance2d(before,boss.position)<=1.60001,'no teleport or skipped wall');
+  retreated ||= boss.position[2]<initial[2]-1;
+  assert.equal(boss.hp,hp);
+ }
+ assert.ok(retreated,'found the inward opening');
+ assert.equal(boss.bossSanctuaryRevealUntil,undefined);
+ assert.equal(insideArtSanctuary(boss.position),false);
+ assert.equal(boss.id,id,'original design and live entity are preserved');
+ // Exercise the same ranged hit path used in combat, from outside the zone.
+ const yaw=Math.atan2(boss.position[2],boss.position[0]),dir=[-Math.cos(yaw),0,-Math.sin(yaw)];
+ author.position=[boss.position[0]-dir[0]*4,0,boss.position[2]-dir[2]*4];
+ const p=w.profiles[author.key];p.inventory.push('ember-1');p.equipment.weapon='ember-1';
+ const shot=applyAction(w,author,{action:'attack',direction:dir},{now:now+time,actors:[author],rng:()=>.45});
+ assert.ok(shot.attackEvent,shot.error);
+ for(let jt=0;jt<=800&&boss.hp===hp;jt+=100)advanceCombatContacts(w,[author],now+time+jt,()=>.45);
+ assert.ok(boss.hp<hp,'it can take server-authoritative damage once outside');
 });
