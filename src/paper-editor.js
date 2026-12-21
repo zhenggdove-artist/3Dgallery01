@@ -1,3 +1,4 @@
+import {drawingOutlineEndsMeet} from './shared/drawing-outline.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
@@ -104,7 +105,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  <div data-scroll><header><b>${boss?'BOSS 卷軸':redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
  <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>${uiLanguage()==='zh-Hant'?'AI 將評分怪物的藝術性':'AI will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
  <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button></nav>
- <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><label data-outline><input type=checkbox data-no-line>無輪廓線</label></div>
+ <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><label data-outline><input type=checkbox data-no-line>閉合後隱藏線條</label></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
  <div data-viewport><canvas data-sheet width=256 height=256></canvas></div><small data-zoom-status style="display:block;text-align:center">雙指縮放 · 100%</small><p data-help></p>
  <fieldset><legend>Art Master 行為</legend>
@@ -208,9 +209,15 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    }
    if(!job.ended)break;
    if(job.path){
-    if(job.complete){
-     job.path.closePath();mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(job.path);
-     if(!job.noLine)layers[0].stroke(job.path);
+    if(job.complete&&job.hasTravel){
+     if(drawingOutlineEndsMeet(job.x-job.startX,job.y-job.startY,job.width)){
+      // Canvas fill closes the interior mathematically; never stroke a
+      // manufactured edge. The visible border is the user's input only.
+      mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(job.path);
+     }else if(job.noLine){
+      // The hide option applies to closed shapes, not open ink.
+      configureBrush(layers[0],job,job.color);layers[0].stroke(job.path);
+     }
     }
     full=true;
    }
@@ -272,7 +279,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   $('[data-help]').innerHTML=tab===2?'拖曳圓點定位關節，方點對準末端。鄰近筆畫會跟著骨頭動。<br>'+labels.slice(0,quad?8:7).map((s,i)=>'<b style="background:'+colors[i]+'">'+s+'</b>').join(' '):
    tab===4?'拖曳角點或邊框調整大小。取消鎖定可分開調整寬高。':
    tab===3?'調色會變更整體底色。用筆局部上色，橡皮擦恢復原底色。':
-   tab===1?'紋理只顯示在輪廓內。':'一筆描出外框，放開自動封閉填色。可分別畫出四肢、下顎與尾巴。';
+   tab===1?'紋理只顯示在輪廓內。':'把線畫回起點才會填色。沒閉合就只保留你畫的線。';
   if(redraw){cancelPaintFrame();render();}
  }
  // Copy on-device, never synchronously read pixels while drawing.
@@ -370,7 +377,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
     changed=drag.drawn=true;cached=null;
     trace.move(x,y,sample.timeStamp??e.timeStamp);
     queueBrush(drag,drag.x,drag.y,x,y);
-    if(drag.path)drag.path.lineTo(x,y);
+    if(drag.path){drag.path.lineTo(x,y);if(x!==drag.x||y!==drag.y)drag.hasTravel=true;}
     left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
     drag.x=x;drag.y=y;
    }
@@ -428,7 +435,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    Object.assign(drag,{tab,erase,color:pens[tab][0],width:pens[tab][1],segments:[],region:null});
    if(touch)drag.traceBefore=trace.checkpoint();
    trace.begin(x,y,e.timeStamp,drag.color,drag.width,erase);
-   if(tab===0&&!erase){drag.noLine=$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
+   if(tab===0&&!erase){drag.noLine=$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);drag.startX=x;drag.startY=y;}
    pending.push(drag);if(!touch)dirty=true;buttons();
   }
   if(!touch)try{canvas.setPointerCapture(e.pointerId);}catch{}stroke(e);

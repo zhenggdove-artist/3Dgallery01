@@ -36,5 +36,6 @@ test('open outlines round trip and mirror without changing previously stored clo
  assert.deepEqual(normalizePaintedWing(JSON.parse(JSON.stringify(item)),'open').contours,[open,contours[1]]);
  assert.equal(reflectWingArtwork(item).contours[0].closed,false);
  assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.2,.8]],768,640,8),false);
- assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.202,.101]],768,640,8),true);
+ assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.2005,.101]],768,640,8),true);
+ assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.203,.101]],768,640,8),false);
 });

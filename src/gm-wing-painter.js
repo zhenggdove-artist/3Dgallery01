@@ -1,3 +1,4 @@
+import {drawingOutlineEndsMeet} from './shared/drawing-outline.js';
 import {viewScale,viewClientX,viewClientY,previewLocalRect} from './gm-mobile-preview.js';
 import {createWingEditorSurface} from './reletter/painted-wing-art.js';
 import {normalizePaintedWing,wingContours,MAX_WING_CONTOURS,MAX_WING_STROKE_POINTS} from './shared/custom-wings.js';
@@ -85,8 +86,7 @@ export function wingOverlapBoundary(tier,side='left'){
 export function isDrawnWingContourClosed(points,width,height,brushSize){
  if(points.length<3)return false;
  const [x,y]=points[0],[u,v]=points.at(-1);
- const tolerance=Math.min(4,brushSize);
- return Math.hypot((x-u)*width,(y-v)*height)<=tolerance;
+ return drawingOutlineEndsMeet((x-u)*width,(y-v)*height,brushSize);
 }
 export function mountWingPainter(ui,{personal=false,preview=false}={}){
  ui.disposeWingPainter?.();ui.disposeWingPainter=null;
