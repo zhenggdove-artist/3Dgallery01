@@ -1,8 +1,30 @@
-// Endpoints close the face when their round brush caps really touch.
-// Thin lines still require an accurate return; no visible bridge is drawn.
+// Legacy callers can still test overlap between two brush endpoints.
 export function drawingOutlineEndsMeet(dx,dy,brushWidth){
  const tolerance=Math.max(1,brushWidth);
  return dx*dx+dy*dy<=tolerance*tolerance;
+}
+// At release, find the closest contact with an earlier part of this stroke.
+// The authored border stays open; only the enclosed suffix becomes a face.
+export function drawingOutlineJoin(count,pointAt,brushWidth,scaleX=1,scaleY=1){
+ if(count<3)return null;
+ const last=pointAt(count-1),x=last[0]*scaleX,y=last[1]*scaleY;
+ const width=Math.max(1,brushWidth);
+ let [bx,by]=pointAt(count-2);bx=bx*scaleX-x;by=by*scaleY-y;
+ let length=Math.hypot(bx,by),area=0,best=null,bestDistance=width*width;
+ for(let i=count-3;i>=0;i--){
+  let [ax,ay]=pointAt(i);ax=ax*scaleX-x;ay=ay*scaleY-y;
+  const dx=bx-ax,dy=by-ay,sq=dx*dx+dy*dy,cross=ax*by-ay*bx;
+  if(sq){
+   const t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/sq));
+   const jx=ax+t*dx,jy=ay+t*dy,dist=jx*jx+jy*jy;
+   // Ignore the immediate trailing ink and straight retraces: they enclose no face.
+   if(dist<=bestDistance&&Math.abs(area+(1-t)*cross)>.5&&length+(1-t)*Math.sqrt(sq)>Math.max(2,width*2)){
+    bestDistance=dist;best={segment:i,x:(jx+x)/scaleX,y:(jy+y)/scaleY};
+   }
+  }
+  length+=Math.sqrt(sq);area+=cross;bx=ax;by=ay;
+ }
+ return best;
 }
 // Keep native keyboard/a11y behavior, but let touch and pen drag the whole
 // track even inside an editor with horizontal gesture handling.

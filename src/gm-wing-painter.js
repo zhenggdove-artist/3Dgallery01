@@ -1,4 +1,4 @@
-import {drawingOutlineEndsMeet,bindDrawingWidthSlider} from './shared/drawing-outline.js';
+import {drawingOutlineJoin,bindDrawingWidthSlider} from './shared/drawing-outline.js';
 import {viewScale,viewClientX,viewClientY,previewLocalRect} from './gm-mobile-preview.js';
 import {createWingEditorSurface} from './reletter/painted-wing-art.js';
 import {normalizePaintedWing,wingContours,MAX_WING_CONTOURS,MAX_WING_STROKE_POINTS} from './shared/custom-wings.js';
@@ -82,11 +82,19 @@ export function wingOverlapBoundary(tier,side='left'){
  const left=.5+(.70+(.09-.025*Math.sin(.11))/Math.cos(.11))/(1.7+.09*tier);
  return side==='right'?1-left:left;
 }
-// Only the player's own overlapping endpoints qualify as a closed face.
 export function isDrawnWingContourClosed(points,width,height,brushSize){
- if(points.length<3)return false;
- const [x,y]=points[0],[u,v]=points.at(-1);
- return drawingOutlineEndsMeet((x-u)*width,(y-v)*height,brushSize);
+ return !!drawingOutlineJoin(points.length,i=>points[i],brushSize,width,height);
+}
+function finalizeWingOutline(stroke,width,height){
+ const authored=stroke.points;
+ const join=stroke.fillClosed&&drawingOutlineJoin(authored.length,i=>authored[i],stroke.size,width,height);
+ if(!join)return {points:simplifyFreehandOutline(authored,96),closed:false};
+ const contact=[join.x,join.y],prefix=authored.slice(0,join.segment+1),loop=[contact,...authored.slice(join.segment+1)];
+ if(prefix.at(-1)[0]===contact[0]&&prefix.at(-1)[1]===contact[1])prefix.pop();
+ const budget=Math.min(prefix.length+1,Math.max(2,Math.min(32,Math.round(97*prefix.length/authored.length))));
+ const before=prefix.length?simplifyFreehandOutline([...prefix,contact],budget).slice(0,-1):[];
+ const face=simplifyFreehandOutline(loop,96-before.length);
+ return {points:[...before,...face],closed:true,...(before.length?{fillStart:before.length}:{})};
 }
 export function mountWingPainter(ui,{personal=false,preview=false}={}){
  ui.disposeWingPainter?.();ui.disposeWingPainter=null;
@@ -106,7 +114,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  ui.content.innerHTML=`<section class="wing-painter" aria-label="wing painting editor">
   <div class="wing-painter-tools">
    <label>翅膀名稱<input data-wing-field="name" value="${safe(design.name)}" maxlength="50" placeholder="請命名翅膀"></label>
-   <div class="wing-outline-note">只需繪製左翅，系統會自動鏡像生成右翅。紅色區域為可能重疊的位置。勾選填底色，再畫到兩端相接。未勾選或未閉合都只保留線條。</div>
+   <div class="wing-outline-note">只需繪製左翅，系統會自動鏡像生成右翅。紅色區域為可能重疊的位置。勾選填底色，收筆時碰到同一條線已畫過的位置即可填色。未勾選或未閉合都只保留線條。</div>
    <div class="wing-side-switch"><button type="button" data-wing-side="left" aria-pressed="${side==='left'}">左翅</button><button type="button" data-wing-side="right" aria-pressed="${side==='right'}">右翅</button></div>
    <div class="wing-view-tools"><button type="button" data-wing-zoom="out">−</button><button type="button" data-wing-zoom="reset">100%</button><button type="button" data-wing-zoom="in">＋</button></div>
    ${isGm?`<details class="wing-gm-options"><summary>GM 屬性設定</summary><div class="wing-gm-options-body"><label>品質<select data-wing-field="tier">${['White','Green','Blue','Purple · Epic','Gold'].map((s,i)=>`<option value="${i+1}" ${design.tier===i+1?'selected':''}>${s}</option>`).join('')}</select></label>
@@ -380,13 +388,14 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   if(active.tool==='scale'){Object.assign(design,wingScaleFromDrag(active.original,active.bounds,active.handle,active.start,viewPoint(e)));draw();return;}
   if(collectPoints(e))schedulePaint();
  };
- function collectPoints(e){
+ function collectPoints(e,final=false){
   const rect=canvas.getBoundingClientRect();
   const samples=e.getCoalescedEvents?.()||[];
   let changed=false;
   function collect(sample){
    const point=imagePoint(sample,rect),last=active.points.at(-1);
-   if(Math.hypot(point[0]-last[0],point[1]-last[1])<=.002)return;
+   const distance=Math.hypot(point[0]-last[0],point[1]-last[1]);
+   if(distance===0||(!final&&distance<=.002))return;
    if(active.tool==='outline'&&active.points.length>=2048)active.points=simplifyFreehandOutline(active.points,96);
    if(active.tool!=='outline'&&active.points.length>=strokePointBudget){
     if(!capacityReported){capacityReported=true;report('已達繪圖資料容量，請使用 Undo 減少筆畫');}
@@ -407,9 +416,8 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    if(paintedPoints<finished.points.length)presentPaint();remember(before);
   }else if(finished.tool==='outline'){
    if(!interrupted&&finished.points.length>=2){
-    const closed=finished.fillClosed&&isDrawnWingContourClosed(finished.points,canvas.width,canvas.height,finished.size);
-    const points=simplifyFreehandOutline(finished.points,96);
-    design.contours=[...design.contours,{points,color:finished.color,size:finished.size,closed}];
+    const contour=finalizeWingOutline(finished,canvas.width,canvas.height);
+    design.contours=[...design.contours,{...contour,color:finished.color,size:finished.size}];
     design.outline=design.contours[0].points;design.shape='freehand';remember(before);
     syncTools();report('已完成 '+design.contours.length+' 個輪廓；可繼續新增輪廓或切換紋路畫筆');
    }else if(!interrupted)report('輪廓過短，請按住並拖曳畫出完整外形');
@@ -422,7 +430,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  const stop=e=>{
   if(touches.has(e.pointerId)){touches.delete(e.pointerId);if(gestureConsumed){pinch=null;if(!touches.size)gestureConsumed=false;return;}}
   if(e.pointerId!==pointerId)return;
-  if(e.type==='pointerup'&&active&&['brush','eraser','outline'].includes(active.tool))collectPoints(e);
+  if(e.type==='pointerup'&&active&&['brush','eraser','outline'].includes(active.tool))collectPoints(e,active.tool==='outline');
   finishStroke(e.type!=='pointerup');
  };
  // Native TouchList is the authoritative stream on touch hardware, exactly

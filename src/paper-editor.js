@@ -1,4 +1,4 @@
-import {drawingOutlineEndsMeet,bindDrawingWidthSlider} from './shared/drawing-outline.js';
+import {drawingOutlineJoin,bindDrawingWidthSlider} from './shared/drawing-outline.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
@@ -212,10 +212,17 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    if(!job.ended)break;
    if(job.path){
     if(job.complete&&job.hasTravel){
-     if(job.fillClosed&&drawingOutlineEndsMeet(job.x-job.startX,job.y-job.startY,job.width)){
-      // Canvas fill closes the interior mathematically; never stroke a
-      // manufactured edge. The visible border is the user's input only.
-      mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(job.path);
+     const points=job.outlinePoints;
+     const join=points&&drawingOutlineJoin(points.length/2,i=>[points[i*2],points[i*2+1]],job.width);
+     if(join){
+      const face=new Path2D();face.moveTo(join.x,join.y);
+      for(let i=(join.segment+1)*2;i<points.length;i+=2)face.lineTo(points[i],points[i+1]);
+      mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(face);
+      if(job.noLine&&(join.segment||points[0]!==join.x||points[1]!==join.y)){
+       const tail=new Path2D();tail.moveTo(points[0],points[1]);
+       for(let i=2;i<=join.segment*2;i+=2)tail.lineTo(points[i],points[i+1]);
+       tail.lineTo(join.x,join.y);configureBrush(layers[0],job,job.color);layers[0].stroke(tail);
+      }
      }else if(job.noLine){
       // The hide option applies to closed shapes, not open ink.
       configureBrush(layers[0],job,job.color);layers[0].stroke(job.path);
@@ -294,7 +301,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   $('[data-help]').innerHTML=tab===2?'拖曳圓點定位關節，方點對準末端。鄰近筆畫會跟著骨頭動。<br>'+labels.slice(0,quad?8:7).map((s,i)=>'<b style="background:'+colors[i]+'">'+s+'</b>').join(' '):
    tab===4?'拖曳角點或邊框調整大小。取消鎖定可分開調整寬高。':
    tab===3?'調色會變更整體底色。用筆局部上色，橡皮擦恢復原底色。':
-   tab===1?'紋理只顯示在輪廓內。':'勾選填底色，再畫到兩端相接。未勾選或未閉合都只保留線條。';
+   tab===1?'紋理只顯示在輪廓內。':'勾選填底色，收筆時碰到同一條線已畫過的位置即可填色。未勾選或未閉合都只保留線條。';
   if(redraw){cancelPaintFrame();render();}
  }
  // Copy on-device, never synchronously read pixels while drawing.
@@ -412,7 +419,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
     changed=drag.drawn=true;cached=null;
     trace.move(x,y,sample.timeStamp??e.timeStamp);
     queueBrush(drag,drag.x,drag.y,x,y);
-    if(drag.path){drag.path.lineTo(x,y);if(x!==drag.x||y!==drag.y)drag.hasTravel=true;}
+    if(drag.path){drag.path.lineTo(x,y);if(x!==drag.x||y!==drag.y){drag.hasTravel=true;drag.outlinePoints?.push(x,y);}}
     left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
     drag.x=x;drag.y=y;
    }
@@ -470,7 +477,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    Object.assign(drag,{tab,erase,color:pens[tab][0],width:pens[tab][1],segments:[],region:null});
    if(touch)drag.traceBefore=trace.checkpoint();
    trace.begin(x,y,e.timeStamp,drag.color,drag.width,erase);
-   if(tab===0&&!erase){drag.fillClosed=$('[data-fill-closed]').checked;drag.noLine=drag.fillClosed&&$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);drag.startX=x;drag.startY=y;}
+   if(tab===0&&!erase){drag.fillClosed=$('[data-fill-closed]').checked;drag.noLine=drag.fillClosed&&$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);if(drag.fillClosed)drag.outlinePoints=[x,y];}
    pending.push(drag);if(!touch)dirty=true;buttons();
   }
   if(!touch)try{canvas.setPointerCapture(e.pointerId);}catch{}stroke(e);
