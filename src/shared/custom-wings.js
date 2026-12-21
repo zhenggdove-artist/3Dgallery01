@@ -43,10 +43,11 @@ export const MAX_WING_STROKE_POINTS=MAX_WING_STROKES*96;
   return p.map(n=>Math.round(n*10000)/10000);
  };
  const contours=wingContours(raw);
- if(!contours.length||contours.length>MAX_WING_CONTOURS)throw Error('Draw a closed wing outline (maximum 24 contours)');
+ if(!contours.length||contours.length>MAX_WING_CONTOURS)throw Error('Draw a wing outline (maximum 24 contours)');
  const cleanContours=contours.map(contour=>{
-  if(!Array.isArray(contour?.points)||contour.points.length<3||contour.points.length>96||!hex(contour.color)||!finite(Number(contour.size),1,90))throw Error('Invalid wing contour');
-  return {points:contour.points.map(normalizePoint),color:contour.color,size:Number(contour.size)};
+  if(!Array.isArray(contour?.points)||contour.points.length<(contour.closed===false?2:3)||contour.points.length>96||!hex(contour.color)||!finite(Number(contour.size),1,90))throw Error('Invalid wing contour');
+  return {points:contour.points.map(normalizePoint),color:contour.color,size:Number(contour.size),
+   ...(typeof contour.closed==='boolean'?{closed:contour.closed}:{})};
  });
  const strokes=raw.strokes||[];
  if(!Array.isArray(strokes)||strokes.length>MAX_WING_STROKES)throw Error('Maximum 90 brush strokes');

@@ -137,6 +137,24 @@ async function exercise(baseline=null){
    if(realRect().width>=base.width)throw Error('native pinch contraction did not zoom out');
    assertSame(hash(),beforePinch,'zoom out preserves every raster pixel');
    if(!dlg.querySelector('[data-zoom-status]').textContent.includes('%'))throw Error('missing pinch zoom status');
+   // Once the undo ring is warm, keep drawing real mobile batches without
+   // allocating a fresh 256px canvas for every tentative first-finger stroke.
+   let allocations=0;
+   const create=document.createElement;
+   document.createElement=function(tag,...args){if(tag==='canvas')allocations++;return create.call(this,tag,...args);};
+   const touchStroke=async i=>{
+    const r=realRect(),y=.25+(i%12)*.027;
+    const t=x=>({identifier:42,target:c,clientX:r.left+x*r.width,clientY:r.top+y*r.height});
+    let finger=t(.28);native('touchstart',[finger],[finger]);finger=t(.62);native('touchmove',[finger],[finger]);
+    await new Promise(resolve=>requestAnimationFrame(resolve));native('touchend',[finger],[]);
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+   };
+   try{
+    for(let i=0;i<16;i++)await touchStroke(i);
+    allocations=0;
+    for(let i=0;i<24;i++)await touchStroke(i);
+    assertSame(allocations,0,'warm touch history allocates no new canvas backing stores');
+   }finally{document.createElement=create;}
   }
   const beforeClose=hash(),outside=pixel(4,4),inside=pixel(125,125);
   click('[data-close]');await new Promise(resolve=>requestAnimationFrame(resolve));window.openDrawing();

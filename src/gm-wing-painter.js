@@ -81,6 +81,13 @@ export function wingOverlapBoundary(tier,side='left'){
  const left=.5+(.70+(.09-.025*Math.sin(.11))/Math.cos(.11))/(1.7+.09*tier);
  return side==='right'?1-left:left;
 }
+// Only the player's own overlapping endpoints qualify as a closed face.
+export function isDrawnWingContourClosed(points,width,height,brushSize){
+ if(points.length<3)return false;
+ const [x,y]=points[0],[u,v]=points.at(-1);
+ const tolerance=Math.min(4,brushSize);
+ return Math.hypot((x-u)*width,(y-v)*height)<=tolerance;
+}
 export function mountWingPainter(ui,{personal=false,preview=false}={}){
  ui.disposeWingPainter?.();ui.disposeWingPainter=null;
  const admin=ui.isGM();
@@ -99,7 +106,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  ui.content.innerHTML=`<section class="wing-painter" aria-label="wing painting editor">
   <div class="wing-painter-tools">
    <label>翅膀名稱<input data-wing-field="name" value="${safe(design.name)}" maxlength="50" placeholder="請命名翅膀"></label>
-   <div class="wing-outline-note">只需繪製左翅，系統會自動鏡像生成右翅。紅色區域為可能重疊的位置。</div>
+   <div class="wing-outline-note">只需繪製左翅，系統會自動鏡像生成右翅。紅色區域為可能重疊的位置。輪廓未閉合就只保留線條，不會填底色。</div>
    <div class="wing-side-switch"><button type="button" data-wing-side="left" aria-pressed="${side==='left'}">左翅</button><button type="button" data-wing-side="right" aria-pressed="${side==='right'}">右翅</button></div>
    <div class="wing-view-tools"><button type="button" data-wing-zoom="out">−</button><button type="button" data-wing-zoom="reset">100%</button><button type="button" data-wing-zoom="in">＋</button></div>
    ${isGm?`<details class="wing-gm-options"><summary>GM 屬性設定</summary><div class="wing-gm-options-body"><label>品質<select data-wing-field="tier">${['White','Green','Blue','Purple · Epic','Gold'].map((s,i)=>`<option value="${i+1}" ${design.tier===i+1?'selected':''}>${s}</option>`).join('')}</select></label>
@@ -170,9 +177,10 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   });
  }
  function cancelPaintFrame(){if(paintFrame){cancelAnimationFrame(paintFrame);paintFrame=0;}}
- function draw(){
+ function draw(rebuild=true){
+  if(colorFrame){rebuild=true;}
   if(colorFrame){cancelAnimationFrame(colorFrame);colorFrame=0;}
-  cancelPaintFrame();surface.rebuild(design);
+  cancelPaintFrame();if(rebuild)surface.rebuild(design);
   paintedPoints=active?.tool==='brush'||active?.tool==='eraser'?active.points.length:0;
   presentPaint();updateView();
   if(tool==='scale'&&hasContour()){
@@ -222,7 +230,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   if(b.dataset.wingZoom){cancelGesture();if(b.dataset.wingZoom==='reset'){zoom=1;pan=[0,0];}else zoom=clamp(zoom*(b.dataset.wingZoom==='in'?1.25:.8),.65,5);if(tool==='scale')draw();else updateView();return;}
   if(b.dataset.wingTool){cancelGesture();
    if(!hasContour()&&['brush','eraser','scale'].includes(b.dataset.wingTool)){hint();return;}
-   tool=b.dataset.wingTool;syncTools();draw();return;
+   tool=b.dataset.wingTool;syncTools();draw(false);return;
   }
   if(b.hasAttribute('data-wing-clear-outline')){cancelGesture();
    snapshot();design.outline=[];design.contours=[];design.strokes=[];design.shape='freehand';tool='outline';
@@ -394,9 +402,10 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    // Preserve genuine ink even on browser cancellation/capture loss.
    if(paintedPoints<finished.points.length)presentPaint();remember(before);
   }else if(finished.tool==='outline'){
-   if(!interrupted&&finished.points.length>=3){
+   if(!interrupted&&finished.points.length>=2){
+    const closed=isDrawnWingContourClosed(finished.points,canvas.width,canvas.height,finished.size);
     const points=simplifyFreehandOutline(finished.points,96);
-    design.contours=[...design.contours,{points,color:finished.color,size:finished.size}];
+    design.contours=[...design.contours,{points,color:finished.color,size:finished.size,closed}];
     design.outline=design.contours[0].points;design.shape='freehand';remember(before);
     syncTools();report('已完成 '+design.contours.length+' 個輪廓；可繼續新增輪廓或切換紋路畫筆');
    }else if(!interrupted)report('輪廓過短，請按住並拖曳畫出完整外形');

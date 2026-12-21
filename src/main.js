@@ -477,7 +477,7 @@ canvas.addEventListener('auxclick',e=>{if(e.button===1&&canEditMiddleOrbit())e.p
 
 const portraitViewport=new EquipmentPortraitViewport();
 function refreshEquipmentPortrait(){
- if(contextLost||gpuAuxSuspended||ui.paperEditorActive)return;
+ if(contextLost||gpuAuxSuspended||drawingEditorForeground())return;
  const own=ui.panelName==='bag'&&ui.bagCategory==='equipment';const inspected=own?null:playerSocial.portrait();let canvas=own?document.getElementById('bag-portrait'):inspected?.canvas;const root=own?localRoot:roots.get(inspected?.key);
  if(canvas?.dataset.portraitRetired){const replacement=canvas.cloneNode(false);delete replacement.dataset.portraitRetired;canvas.replaceWith(replacement);if(own)ui.bagPortraitCanvas=replacement;canvas=replacement;}
  if(!canvas?.isConnected||!root){if(portraitViewport.canvas)portraitViewport.close();return;}
@@ -1542,15 +1542,30 @@ async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(ac
 // A top-layer drawing dialog is the foreground application. Preserve the
 // last world image under it and keep authoritative gameplay/network updates;
 // do not fight Pencil input for WebGL submissions or media decoder time.
-let lastPaperVisualAt=0;
+let lastPaperVisualAt=0,wingDrawingForeground=false;
+function drawingEditorForeground(){return !!ui.paperEditorActive||wingDrawingForeground;}
+ui.addEventListener('panel',({detail:{open,name}})=>{
+ const active=!!(open&&ui.disposeWingPainter&&
+  (name==='wing-painter'||name==='wing-personal-painter'||name==='wing-player-preview'));
+ if(active===wingDrawingForeground)return;
+ wingDrawingForeground=active;lastPaperVisualAt=0;
+ if(active)pauseDrawingBackground();
+ else if(!ui.paperEditorActive)resumeDrawingBackground();
+});
+function pauseDrawingBackground(){
+ if(portraitRefreshFrame!==null){cancelAnimationFrame(portraitRefreshFrame);portraitRefreshFrame=null;}
+ try{portraitViewport.close();releaseIdleItemPreviewRenderer();arena.releaseIdleModelDecoder();arena.pauseArtworkVideos();}catch(error){console.warn('Drawing editor media suspension',error);}
+}
+function resumeDrawingBackground(){
+ lastSuccessfulSubmissionAt=0;last=performance.now();fpsAt=last;fpsFrames=0;
+}
 ui.addEventListener('paper-editor-focus',({detail:{open}})=>{
  if(open){
   lastPaperVisualAt=0;controller?.setEnabled(false);wallPainter.stop();ui.emit('attack-cancel');
-  if(portraitRefreshFrame!==null){cancelAnimationFrame(portraitRefreshFrame);portraitRefreshFrame=null;}
-  try{portraitViewport.close();releaseIdleItemPreviewRenderer();arena.releaseIdleModelDecoder();arena.pauseArtworkVideos();}catch(error){console.warn('Paper editor media suspension',error);}
+  pauseDrawingBackground();
   iphoneDiag?.mark('paper-editor-open',gpuFrames.pending.length);
  }else{
-  lastPaperVisualAt=0;lastSuccessfulSubmissionAt=0;last=performance.now();fpsAt=last;fpsFrames=0;
+  lastPaperVisualAt=0;resumeDrawingBackground();
   if(!ui.panelName&&!world?.profile?.starterChoicePending&&!wasDead&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active)controller?.setEnabled(true);
   if(ui.panelName)ui.renderPanel();iphoneDiag?.mark('paper-editor-close');
  }
@@ -2012,7 +2027,7 @@ function runRenderMaintenance(deadline){
 function runRenderMaintenanceWork(deadline){
  if(!assetsReady||!joined||document.hidden||contextLost||gpuAuxSuspended)return;
  const now=performance.now();
- if(ui.paperEditorActive){
+ if(drawingEditorForeground()){
   // The device capture showed 32 queued retirements frozen for the entire
   // drawing window while the scene was already over its memory budget.
   // Use only real idle time and the existing bounded retirement coordinator.
@@ -2133,7 +2148,7 @@ function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=
  runtimeStalls.frames++;runtimeStalls.lastFrameAt=now;runtimeStalls.maxGapMs=Math.max(runtimeStalls.maxGapMs,elapsed);if(elapsed>50)runtimeStalls.over50++;if(elapsed>250)runtimeStalls.over250++;renderMemory.beginFrame();if(arena.outerCity)arena.outerCity.memoryManager=renderMemory;
  // An unexpected model/animation exception cannot prevent the render pass.
  // Individual effects are also contained at source; this is a final guard.
- const paperModal=!!ui.paperEditorActive;
+ const paperModal=drawingEditorForeground();
  const paperVisualDt=paperModal&&(!lastPaperVisualAt||now-lastPaperVisualAt>=240)?Math.min(.24,lastPaperVisualAt?(now-lastPaperVisualAt)/1000:dt):0;
  if(paperVisualDt)lastPaperVisualAt=now;
  if(now>externalUntil)try{update(dt,now/1000,catchUpDt,catchUpDt,paperModal,paperVisualDt);if(wallPainter.mode3D&&!paperModal)wallPainter.updateGuide();}catch(error){

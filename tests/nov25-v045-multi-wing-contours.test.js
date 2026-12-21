@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {normalizePaintedWing,wingContours} from '../src/shared/custom-wings.js';
-import {wingBounds,reflectWingArtwork} from '../src/gm-wing-painter.js';
+import {wingBounds,reflectWingArtwork,isDrawnWingContourClosed} from '../src/gm-wing-painter.js';
 import {addEpicDust,animateEpicDust} from '../src/reletter/epic-specimens.js';
 const contours=[{points:[[.1,.1],[.25,.1],[.2,.25]],color:'#f00000',size:4},{points:[[.6,.6],[.9,.6],[.7,.9]],color:'#00f000',size:14},{points:[[.4,.1],[.5,.1],[.45,.2]],color:'#0000f0',size:7}];
 const raw={name:'Three contours',tier:3,color:'#ffffff',abilities:['sparkle'],shape:'freehand',contours,strokes:[],scaleX:1,scaleY:1,impulse:10,gravity:.58,flapMs:300,drawRatePct:0};
@@ -28,4 +28,13 @@ test('dust birth batches remain at original world position as player moves',()=>
  animateEpicDust(root,1.4,Math.PI);assert.equal(d.next,2);
  assert.deepEqual(d.left.value[0].toArray(),old.toArray());assert.ok(d.left.value[1].x>9);
  assert.equal(d.births.value[1],1.4);
+});
+
+test('open outlines round trip and mirror without changing previously stored closed contours',()=>{
+ const open={...contours[0],points:contours[0].points.slice(0,2),closed:false};
+ const item=normalizePaintedWing({...raw,contours:[open,contours[1]]},'open');
+ assert.deepEqual(normalizePaintedWing(JSON.parse(JSON.stringify(item)),'open').contours,[open,contours[1]]);
+ assert.equal(reflectWingArtwork(item).contours[0].closed,false);
+ assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.2,.8]],768,640,8),false);
+ assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.202,.101]],768,640,8),true);
 });
