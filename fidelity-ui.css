@@ -331,6 +331,8 @@ body.panel-open #panel{inset:16px auto 100px 16px;width:min(440px,calc(100vw - 3
 
 /* In the actual rifle scope, eliminate the chat HUD without removing the scope reticle or FIRE control. */
 body.sniper-scoped #chat-hud{visibility:hidden!important;pointer-events:none!important;}
+/* Local health/mana/wallet HUD must not overlay the optical aperture. */
+body.sniper-scoped #vitals{visibility:hidden!important;pointer-events:none!important;}
 
 /* 2026-11-19 chat size tri-state: the middle state exposes two chat lines.
    Position starts 30px lower; JS only lifts it when combat controls overlap. */

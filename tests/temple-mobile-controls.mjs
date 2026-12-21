@@ -213,11 +213,13 @@ try {
   document.querySelector('#gun-overlay').classList.contains('scoped')&&
   !document.querySelector('#gun-overlay').hidden,null,{timeout:15000});
  assert.equal(await page.evaluate(()=>window.mobileTestShots),0,'first A opens scope directly without firing');
+ assert.equal(await page.locator('#vitals').evaluate(el=>getComputedStyle(el).visibility),'hidden','local vitals do not overlay scope');
  await page.screenshot({path:output+'/mobile-sniper-scoped.png'});
  // 35vmin radius: the black region is an exit button on touch devices.
  await page.touchscreen.tap(8,422);
  await page.waitForFunction(()=>templeTest.gun.mode===0);
  assert.equal(await page.evaluate(()=>window.mobileTestShots),0,'black-region tap must not fire');
+ assert.notEqual(await page.locator('#vitals').evaluate(el=>getComputedStyle(el).visibility),'hidden','vitals return after scope exit');
  await button.tap();
  await page.waitForFunction(()=>templeTest.gun.mode===2);
  // Touching the transparent scope aims ONLY; it never shoots.
@@ -487,6 +489,22 @@ try {
   return [blue,reset];
  });
  assert.deepEqual(colors,['rgb(56, 155, 255)','rgb(255, 229, 52)']);
+ const labels=await page.evaluate(async()=>{
+  const {createDamageNumbers,outgoingDamageLabel}=await import('/src/reletter/damage-numbers.js');
+  const T=await import('three'),camera=new T.PerspectiveCamera(55,375/667,.1,100);
+  camera.position.set(0,2,8);camera.lookAt(0,2,0);camera.updateMatrixWorld();
+  const display=createDamageNumbers(T,{labelPlacement:e=>outgoingDamageLabel(e,'me',[],()=>({position:[0,0,0],height:14}))});
+  const now=Date.now();
+  display.receive([{id:111,time:now,kind:'normal',owner:'me',target:'boss',amount:123,position:[0,-10,0]},
+   {id:112,time:now,kind:'normal',owner:'other',target:'boss',amount:456,position:[0,-10,0]}]);
+  display.update(camera,375,667,performance.now()+100);
+  const own=display.layer.querySelector('[data-event-id="111"]'),other=display.layer.querySelector('[data-event-id="112"]');
+  const matrix=new DOMMatrix(getComputedStyle(own).transform);
+  const result=[own.hidden,other.hidden,own.textContent,matrix.m42>0&&matrix.m42<667,display.layer.querySelector('.hit-impact').hidden];
+  display.layer.remove();return result;
+ });
+ assert.deepEqual(labels,[false,true,'123',true,true]);
+
  const marks=await page.evaluate(async()=>{
   const {showAnger}=await import('/src/island-enemies.js');
   const {Group}=await import('three'),a=new Group(),b=new Group(),state={lastHitAt:1000,bodyHeight:4};

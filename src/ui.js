@@ -535,7 +535,7 @@ export class TempleUI extends EventTarget{
    if(!(boss?profile.bossScrolls>0:monster?profile.monsterScrolls>0:profile.wingDesignCredits>0))return;
    document.querySelector('.canvas-grant-celebration')?.remove();
    const el=document.createElement('div');el.className='canvas-grant-celebration';el.setAttribute('role','status');
-   el.innerHTML=`<strong>THANK YOU!</strong><span>${boss?'BOSS SCROLL':monster?monsterIcon:'WING CANVAS'} ×${Number(grant.quantity)||1}</span><small>${grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
+   el.innerHTML=`<strong>${grant.source==='boss-defeat'?'BOSS DEFEATED!':'THANK YOU!'}</strong><span>${boss?'BOSS SCROLL':monster?monsterIcon:'WING CANVAS'} ×${Number(grant.quantity)||1}</span><small>${grant.source==='boss-defeat'?'BOSS drawing scroll earned':grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
    document.body.append(el);setTimeout(()=>el.remove(),3600);
   }
   renderQuickBar(profile){

@@ -72,7 +72,7 @@ import {GunController} from './gun-controller.js';
 import {Minimap} from './minimap.js';
 import {CityWallPainter} from './city-wall-painter.js';
 import {rebaseRejectedPose,shouldIgnoreRejection,keepPredictedMoveOnLatencyReject,needsFreshMotionSample} from './shared/state-reconciliation.js';
-import {createDamageNumbers} from './reletter/damage-numbers.js';
+import {createDamageNumbers,isOwnOutgoingDamage,outgoingDamageLabel} from './reletter/damage-numbers.js';
 
 const canvas=document.getElementById('game'),coarse=matchMedia('(pointer:coarse)').matches,settings=loadEditorSettings();
 bindGameCanvasZoomGuard(canvas);
@@ -223,7 +223,7 @@ function ambientAttackVisible(event){
 function visibleDamageEvent(event){
  if(iphoneDiag&&((ambientKey(event.owner)&&event.target===self?.key)||(ambientKey(event.target)&&event.owner===self?.key)))
   iphoneDiag.rare('npc-hit',+(event.target===self?.key),arena.presentation.vfx.numberedEffects.active.length,statusVisuals.entries.size,renderer.info.memory.textures,renderer.info.memory.geometries);
- if(!ambientKey(event.owner)&&!ambientKey(event.target)||event.owner===self?.key||event.target===self?.key)return true;
+ if(!ambientKey(event.owner)&&!ambientKey(event.target)||event.owner===self?.key||event.target===self?.key||isOwnOutgoingDamage(event,self?.key,world?.profile?.guards))return true;
  if(!Array.isArray(event.position))return true;
  ambientCullSphere.center.fromArray(event.position);ambientCullSphere.radius=3;return residencyView(camera).guardFrustum.intersectsSphere(ambientCullSphere);
 }
@@ -273,7 +273,17 @@ const minimap=new Minimap();minimap.ambientRecords=ambientRecords;
 // Match the logical canvas size, including desktop portrait, without
 // forcing a layout read immediately after health and HUD writes.
 const overlaySize=new THREE.Vector2();
-const damageNumbers=createDamageNumbers(THREE),statusVisuals=new ElementalStatusVisuals();
+function damageLabelTarget(id){
+ if(!id)return null;
+ // Resolve once at hit receipt, not in the animation loop. The old live
+ // state is still available even when a fatal hit removes the next snapshot.
+ const m=world?.monster?.id===id?world.monster:world?.monsters?.find(v=>v.id===id)||
+  arena.islandEnemies.testModels.get(id)?.state||arena.islandEnemies.extraLive.find(v=>v.state?.id===id)?.state;
+ if(m?.position)return {position:m.position,height:(m.bodyHeight||ENEMY_HEIGHT)+.65};
+ const root=roots.get(id);
+ return root?{position:[root.position.x,root.position.y,root.position.z],height:2.15}:null;
+}
+const damageNumbers=createDamageNumbers(THREE,{labelPlacement:event=>outgoingDamageLabel(event,self?.key,world?.profile?.guards,damageLabelTarget)}),statusVisuals=new ElementalStatusVisuals();
 function attackRoot(owner){
  return owner?.startsWith?.('paper:')?arena.islandEnemies.testModels.get(owner.slice(6))?.root:roots.get(owner);
 }
@@ -1743,7 +1753,7 @@ function update(dt,time,movementDt=dt,animationDt=dt,paperModal=false,paperVisua
   logicStage=recordCameraStage(4,logicStage);
   for(const [key,value] of combatVitals)if(value.revision<=(world?.revision??-1))combatVitals.delete(key);
   showFastLocalHealth();const currentVitals=combatVital(self?.key,world?.profile);
-  if(!paperModal||paperVisualDt){renderer.getSize(overlaySize);damageNumbers.update(camera,overlaySize.x,overlaySize.y);if(!paperModal&&!contextLost&&!gpuAuxSuspended)vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);}
+  if(!paperModal||paperVisualDt){renderer.getSize(overlaySize);damageNumbers.update(camera,overlaySize.x,overlaySize.y);if(!paperModal&&!contextLost&&!gpuAuxSuspended&&gun.mode!==2)vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);}
   if(joined&&(!paperModal||paperVisualDt))minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector,ui.teamKeys,ui.teamColor,arena.artworks,world);
   logicStage=recordCameraStage(5,logicStage);
   if(joined&&controller){

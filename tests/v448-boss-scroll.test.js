@@ -160,3 +160,64 @@ test('direct drawn monster hit uses full authored name; unrelated Art Master and
  assert.equal(kill(null,'collector'),'COLLECTOR');
  assert.equal(kill(w.profiles[gm.key],'pvp'),'GM');
 });
+
+for(const [level,roll,tier,layer,coins] of [[1,0,2,1,9999],[6,.99,3,1,49600],[11,.1,4,2,13999],[20,.999999,5,1,50000],[20,.1,5,2,13999]]){
+ test('BOSS loot: Lv'+level+' rng '+roll+' awards exactly one scroll, grade '+tier+' and +'+layer,()=>{
+  const {w,gm,player,body,now,act}=fixture();
+  act(gm,'gm-boss-scroll',{targetKey:player.key});
+  const r=act(player,'redeem-boss-scroll',body),m=w.monsters.find(x=>x.id===r.monsterId);
+  assert.ok(m);m.level=level;m.hp=1;
+  player.position=[...m.position];const p=w.profiles[player.key],before=p.bossScrolls;
+  m.effects={burn:{owner:player.key,power:10,next:now,until:now+1000}};
+  const initialDrops=new Set(w.groundDrops.map(d=>d.id));
+  tickWorld(w,{now,actors:[player],activeFighters:0,rng:()=>roll});
+  const added=w.groundDrops.filter(d=>!initialDrops.has(d.id));
+  assert.equal(added.length,2);assert.equal(added.find(d=>d.kind==='coin').amount,coins);
+  const gear=added.find(d=>d.kind==='equipment');assert.equal(itemById(gear.itemId).tier,tier);
+  assert.equal(gear.materials.length,layer);assert.ok(gear.materials.every(id=>itemById(id).tier===tier));
+  assert.equal(p.bossScrolls,before+1);assert.equal(p.lastWingCanvasGrant.source,'boss-defeat');assert.equal(p.lastWingCanvasGrant.reward,'boss');
+  assert.ok(!w.monsters.includes(m));
+  tickWorld(w,{now:now+100,actors:[player],activeFighters:0,rng:()=>roll});assert.equal(p.bossScrolls,before+1);
+  const copy=forkCombatWorld(encodeCombatWorld(w));assert.equal(copy.profiles[player.key].bossScrolls,before+1);
+  assert.ok(!act(player,'pickup-drop',{dropId:gear.id},now+200,copy).error);
+  const cp=copy.profiles[player.key],uid=cp.inventoryInstances.at(-1).uid;
+  assert.equal(cp.fusionByInstance[uid].layer,layer);
+  assert.ok(act(player,'pickup-drop',{dropId:gear.id},now+210,copy).error);
+  const amount=cp.wallet;assert.ok(!act(player,'pickup-drop',{dropId:added.find(d=>d.kind==='coin').id},now+220,copy).error);
+  assert.equal(cp.wallet,amount+coins);
+ });
+}
+test('BOSS guardian burn credits the player even after guardian is packed; recall never grants rewards',()=>{
+ const {w,gm,player,body,now,act}=fixture();act(gm,'gm-boss-scroll',{targetKey:player.key});
+ const r=act(player,'redeem-boss-scroll',body),m=w.monsters.find(x=>x.id===r.monsterId);
+ const p=w.profiles[player.key],before=p.bossScrolls;
+ assert.ok(!act(gm,'gm-wild-monster-settings',{id:m.wildSpawnId,enabled:true,respawnSeconds:10}).error);
+ m.level=1;m.hp=1;player.position=[...m.position];
+ m.effects={burn:{owner:'paper:packed-guardian',drawnOwner:player.key,guardHit:true,power:10,next:now,until:now+1000}};
+ tickWorld(w,{now,actors:[player],activeFighters:0,rng:()=>.2});assert.equal(p.bossScrolls,before+1);
+ const respawn=act(gm,'gm-wild-monster-respawn',{id:m.wildSpawnId},now+10000);assert.ok(respawn.monsterId,respawn.error);
+ assert.ok(!act(gm,'gm-wild-monster-recall',{id:m.wildSpawnId},now+10001).error);
+ assert.equal(p.bossScrolls,before+1);
+});
+test('boss loot respects delisted weapons and does not alter ordinary wild drops',()=>{
+ const {w,gm,player,body,now,act}=fixture();
+ act(gm,'gm-boss-scroll',{targetKey:player.key});
+ const r=act(player,'redeem-boss-scroll',body),m=w.monsters.find(x=>x.id===r.monsterId);
+ m.level=1;m.hp=1;player.position=[...m.position];
+ // Delist the first green weapon; the drop must select another green one.
+ w.delistedShopItems['tide-2']=now;
+ m.effects={burn:{owner:player.key,power:10,next:now,until:now+1000}};
+ tickWorld(w,{now,actors:[player],activeFighters:0,rng:()=>0});
+ const gear=w.groundDrops.find(d=>d.materials);
+ assert.equal(itemById(gear.itemId).tier,2);
+ assert.notEqual(gear.itemId,'tide-2');assert.ok(!gear.materials.includes('tide-2'));
+ const p=w.profiles[player.key],before=p.bossScrolls;
+ p.monsterScrolls=1;const wild=act(player,'redeem-monster-scroll',{...body,paper:{...body.paper,wild:true}},now+50);
+ assert.ok(wild.monsterId,wild.error);
+ const mob=w.monsters.find(x=>x.id===wild.monsterId);mob.hp=1;player.position=[...mob.position];
+ mob.effects={burn:{owner:player.key,power:10,next:now+100,until:now+1000}};
+ tickWorld(w,{now:now+100,actors:[player],activeFighters:0,rng:()=>.85});
+ const ordinary=w.groundDrops.filter(d=>d.createdAt===now+100);
+ assert.equal(ordinary.find(d=>d.materials).materials.length,3);
+ assert.ok(ordinary.find(d=>d.kind==='coin').amount<9999);assert.equal(p.bossScrolls,before);
+});
