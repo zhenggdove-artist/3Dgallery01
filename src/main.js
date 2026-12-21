@@ -777,7 +777,7 @@ network.addEventListener('state',event=>{const data=event.detail;if(!joined||dat
 network.addEventListener('chat',event=>{if(!joined)return;ui.addChat(event.detail);showPlayerSpeech(event.detail);});
 network.addEventListener('chat-reset',()=>{ui.clearChat();for(const entry of speechBubbles.values())entry.element.remove();speechBubbles.clear();});
 network.addEventListener('artwork-throw',event=>showThrowPulse(event.detail));
-network.addEventListener('artwork-impact',event=>artworkThrow.impact(event.detail));
+network.addEventListener('artwork-impact',event=>artworkThrow.impact(event.detail,{live:true}));
 network.addEventListener('attack',event=>showAttack(event.detail));
 // Authoritative damage events bypass the heavyweight/coalesced world snapshot.
 const combatVitals=new Map();

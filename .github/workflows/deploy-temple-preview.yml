@@ -34,6 +34,7 @@ jobs:
       - run: node tests/v172-social-worker.mjs
       - run: node tests/v174-player-social-worker.mjs
       - run: node tests/v451-gm-boss-worker.mjs
+      - run: node tests/v457-artwork-worker.mjs
       # Hosted runner Chrome is already used successfully by the V176 browser fixtures.
       - run: google-chrome --version
       - name: Test actual Social windows, character tap and updated menu layout

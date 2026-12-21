@@ -57,7 +57,7 @@ export class ArtworkThrow{
   this.seen.add(event.id);if(this.seen.size>128)this.seen.delete(this.seen.values().next().value);
   const local=this.localBursts.get(event.platformId);
   if(event.authoritativeImpact){
-   if(local&&local.event.owner===event.owner){this.pending.delete(local.event.id);this.localBursts.delete(event.platformId);}
+   if(local&&local.event.owner===event.owner){local.serverId=event.id;this.pending.delete(local.event.id);this.localBursts.delete(event.platformId);}
    return;
   }
   if(local&&local.event.owner===event.owner){
@@ -68,20 +68,26 @@ export class ArtworkThrow{
   }
   this.pending.set(event.id,{event,landing:artworkLanding(event,(x,z,y)=>this.arena.groundHeight(x,z,y))});
  }
- impact(receipt){
+ impact(receipt,{live=false}={}){
   if(!receipt?.id||!Array.isArray(receipt.position)||this.seenImpacts.has(receipt.id))return;
+  const local=this.arena.localArtworkFlights?.get(receipt.platformId);
+  // Arrival is authoritative for a live socket receipt, not the client's
+  // wall clock or the earlier swept contact timestamp. For recovery from
+  // snapshots only, require a known in-flight throw or a fresh resolution.
+  const matches=local?.event.owner===receipt.owner&&(local.serverId?local.serverId===receipt.id:(live||receipt.launchTime>=local.event.time-4000));
+  const age=Date.now()-(receipt.resolvedAt??receipt.time),recent=age>=-1500&&age<1500;
+  const witnessed=live||matches||this.seen.has(receipt.id)||recent;
+  if(!witnessed)return; // A historical snapshot must not swallow a later live receipt.
   this.seenImpacts.add(receipt.id);if(this.seenImpacts.size>128)this.seenImpacts.delete(this.seenImpacts.values().next().value);
   this.pending.delete(receipt.id);
-  const local=this.arena.localArtworkFlights?.get(receipt.platformId);
-  const matches=local?.event.owner===receipt.owner&&receipt.launchTime>=local.event.time-4000;
   if(matches){this.pending.delete(local.event.id);this.arena.localArtworkFlights.delete(receipt.platformId);this.localBursts.delete(receipt.platformId);}
   const state=this.arena.world?.artworks?.[receipt.platformId],event=state?.throwEvent;
-  if(state&&(event&&(event.id===receipt.id||matches)||!event&&state.holder===receipt.owner&&Date.now()-receipt.time<1500)){
+  if(state&&(event&&(event.id===receipt.id||matches)||!event&&state.holder===receipt.owner&&witnessed)){
    state.holder=null;
    state.throwEvent={...event,id:receipt.id,platformId:receipt.platformId,owner:receipt.owner,time:receipt.launchTime,impact:receipt};state.availableAt=Math.max(state.availableAt||0,receipt.launchTime+30000);
    const root=this.arena.artworks?.get(receipt.platformId);if(root)root.visible=false;
   }
-  if(Date.now()-receipt.time<1500){this.bursts.play(receipt.position,receipt.id);this.audio.play('explosion');}
+  if(witnessed){this.bursts.play(receipt.position,receipt.id);this.audio.play('explosion');}
  }
  update(){if(this.started!==null&&performance.now()-this.lastPreviewAt>=65){this.lastPreviewAt=performance.now();const event=this.trajectory(),landing=artworkLanding(event,(x,z,y)=>this.arena.groundHeight(x,z,y));this.marker.position.fromArray(landing.position);this.marker.position.y+=.22;
   this.marker.rotation.y=0;this.marker.scale.setScalar(ARTWORK_BLAST_RADIUS/2.12);

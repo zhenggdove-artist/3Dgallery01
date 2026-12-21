@@ -5,6 +5,7 @@ import {createInitialWorld,ensureProfile,applyAction,tickArtworkFlights} from '.
 import {collectorOffer,tickCollector} from '../src/shared/collector.js';
 import {artworkRenderFlight} from '../src/shared/artwork-flight.js';
 import {ArtworkThrow} from '../src/artwork-throw.js';
+import {GoldenBursts} from '../src/golden-burst.js';
 import {ARTWORK_BLAST_RADIUS} from '../src/shared/art-bomb.js';
 
 const now=25000000;
@@ -72,4 +73,36 @@ test('authoritative early hit cancels predicted visual, hides artwork and plays 
  assert.equal(root.visible,false);assert.equal(arena.localArtworkFlights.size,0);
  assert.equal(artworkRenderFlight(state,local,clock).waiting,true);
  clock=e.time+5000;thrower.update();assert.equal(bursts.length,1);
+});
+
+test('late live server collision restores original burst and audio despite clock skew, then ignores replay', async t=>{
+ const state={holder:'p',availableAt:0,throwEvent:null},root={visible:true};
+ const arena={world:{artworks:{art1:state}},groundHeight:()=>0,artworks:new Map([['art1',root]])};
+ const effects=[],sounds=[];let resolve;
+ const thrower=new ArtworkThrow({scene:new THREE.Scene(),arena,holderKey:()=> 'p',controller:()=>({root:{position:new THREE.Vector3()},aimDirection:()=>[1,0,0]}),send:()=>new Promise(r=>{resolve=r;}),bursts:{play:(position,id)=>effects.push({position,id})},audio:{play:id=>sounds.push(id)},serverImpact:true});
+ thrower.begin();const sent=thrower.release(),local=arena.localArtworkFlights.get('art1');
+ // Server and phone clocks differ, and the server receipt arrives late.
+ const actual={...local.event,id:'actual-skew',time:local.event.time-10000,authoritativeImpact:true};
+ thrower.queue(actual);resolve({throwEvent:actual});await sent;
+ const receipt={id:actual.id,platformId:actual.platformId,owner:actual.owner,launchTime:actual.time,time:actual.time+150,resolvedAt:actual.time+180,position:[5,2,0]};
+ t.mock.method(Date,'now',()=>local.event.time+2500);
+ thrower.impact(receipt,{live:true});
+ thrower.impact(receipt);thrower.queue(actual);thrower.update();
+ assert.deepEqual(effects,[{position:receipt.position,id:actual.id}]);assert.deepEqual(sounds,['explosion']);
+ assert.equal(root.visible,false);assert.equal(arena.localArtworkFlights.size,0);assert.equal(thrower.pending.size,0);
+});
+test('a historical snapshot on join cannot replay a long-expired explosion',t=>{
+ const thrower=new ArtworkThrow({scene:new THREE.Scene(),arena:{world:{artworks:{}}},controller:()=>null,send:()=>null,bursts:{play:()=>assert.fail('old burst')},audio:{play:()=>assert.fail('old sound')},serverImpact:true});
+ t.mock.method(Date,'now',()=>100000);
+ thrower.impact({id:'old',platformId:'old-art',owner:'other',launchTime:80000,time:80500,resolvedAt:80510,position:[0,0,0]});
+ assert.equal(thrower.seenImpacts.size,0);
+});
+
+test('live impact creates the original 22,000-point GPU effect at the exact contact location',()=>{
+ const scene=new THREE.Scene(),bursts=new GoldenBursts(scene),audio=[];
+ const thrower=new ArtworkThrow({scene,arena:{world:{artworks:{}}},controller:()=>null,send:()=>null,bursts,audio:{play:s=>audio.push(s)},serverImpact:true});
+ const receipt={id:'contact-particles',platformId:'art',owner:'p',launchTime:1,time:2,position:[3,4,5]};
+ thrower.impact(receipt,{live:true});thrower.impact(receipt,{live:true});
+ assert.equal(bursts.active.length,1);assert.equal(bursts.active[0].mesh.geometry.attributes.position.count,22000);assert.deepEqual(bursts.active[0].mesh.position.toArray(),receipt.position);assert.deepEqual(audio,['explosion']);
+ bursts.update(.1,720);assert.equal(bursts.active[0].mesh.material.uniforms.age.value,.1);bursts.update(6,720);assert.equal(bursts.active.length,0);bursts.geometry.dispose();
 });
