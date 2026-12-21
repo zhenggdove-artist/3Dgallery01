@@ -1514,3 +1514,10 @@ body #panel .equip-position.equipped-guards .bag-cell{width:36px;height:36px;mar
 /* Expanded monster inspection only: do not clip the skill list/XP bar
    to the short generic equipment summary on compact screens. */
 #panel #bag-detail[data-guard-inspection]{max-height:min(34dvh,240px)!important;min-height:0;overflow-y:auto}
+
+/* The GM panel must show the result even when the global toast is hidden. */
+#panel [data-gm-wild-action-status]{display:block;padding:6px 0;overflow-wrap:anywhere;color:#30583c}
+#panel [data-gm-wild-action-status][hidden]{display:none}
+#panel [data-gm-wild-action-status].gm-wild-error{color:#9c1535}
+#panel [data-gm-wild-id] button:disabled,#panel [data-gm-boss-hp-save]:disabled{opacity:.45;cursor:default}
+#panel [data-gm-wild-hint]{grid-column:1/-1;line-height:1.3}
