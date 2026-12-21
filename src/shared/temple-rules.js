@@ -2699,7 +2699,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
   if(impact){
    // Direct hit plus one existing radial blast; no hits beyond this point.
    check(impact.position);check(impact.position,true);
-   const receipt={id:event.id,platformId:event.platformId,owner:event.owner,launchTime:event.time,time:event.time+impact.time*1000,position:[...impact.position],saleValue:event.saleValue};
+   const receipt={id:event.id,platformId:event.platformId,owner:event.owner,launchTime:event.time,time:event.time+impact.time*1000,resolvedAt:now,position:[...impact.position],saleValue:event.saleValue};
    const art=world.artworks?.[event.platformId];
    if(art&&event.id&&art.throwEvent?.id===event.id)art.throwEvent={...event,impact:receipt};
    if(event.id&&event.platformId)world.pendingArtworkVisualEvents.push({kind:'artwork-impact',event:receipt});
