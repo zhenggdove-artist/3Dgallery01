@@ -536,7 +536,7 @@ function wildMapSlots(world){
  for(const m of world.monsters||[])if(m.active&&m.wildSpawnId)occupied.add(m.wildSpawnId);
  return occupied;
 }
-function wildMonsterAdminView(world){
+export function wildMonsterAdminView(world){
  const live=new Set((world.monsters||[]).filter(m=>m.active&&m.wildSpawnId).map(m=>m.wildSpawnId));
  return wildSpawns(world).map(({id,name,respawnSeconds,enabled,nextSpawnAt,boss})=>({id,name,respawnSeconds,enabled,nextSpawnAt,active:live.has(id),...(boss?{boss:true}:{})}));
 }

@@ -48,6 +48,7 @@ jobs:
       - run: node tests/v442-paper-canvas-browser.mjs
       - run: node tests/v449-minimap-browser.mjs
       - run: node tests/v450-guard-bag-browser.mjs
+      - run: node tests/v451-gm-boss-browser.mjs
       - run: node tests/v393-notification-stack-browser.mjs
       - run: node tests/electric-ocean-chat-browser.mjs
       - run: node tests/v387-house-facade-browser.mjs
