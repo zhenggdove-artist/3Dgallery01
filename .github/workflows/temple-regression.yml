@@ -228,6 +228,8 @@ jobs:
         run: PAPER_ENGINE=webkit node tests/v442-paper-canvas-browser.mjs
       - name: GM BOSS touch controls
         run: GM_ENGINE=webkit node tests/v451-gm-boss-browser.mjs
+      - name: Verify complete guardian inspection fits real mobile and desktop panel layouts
+        run: GUARD_BAG_ENGINE=webkit node tests/v450-guard-bag-browser.mjs
       - name: Verify actual Safari/WebKit module graph and 0% startup
         run: node tests/temple-safari-startup.mjs
       - if: always()

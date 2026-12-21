@@ -7,7 +7,7 @@ const browser=safari?await webkit.launch({headless:true}):await chromium.launch(
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- const html=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fidelity-ui.css"><body class="panel-open"><aside id="panel"><main id="panel-content"></main></aside><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><script type="module">
+ const html=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">${['styles.css','src/reletter/fonts.css','reletter-theme.css','gun.css','sketch-hud.css','fidelity-ui.css','wing-atelier.css','wall-paint.css','wanted-list.css'].map(f=>'<link rel="stylesheet" href="/'+f+'">').join('')}<body class="panel-open"><aside id="panel" class="glass-card"><header><div data-gm-panel-drag><small id="panel-kicker">GGTEMPLE</small><h2 id="panel-title">BAG</h2></div><button id="panel-close">×</button></header><div id="panel-content"></div></aside><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><script type="module">
  import {renderOriginalBag,refreshBagGuardInspection} from '/src/bag-view.js';
  const profile={inventory:[],inventoryInstances:[],equipment:{},guards:[{id:'ink',name:'Ink',media:'ink-a',level:7,xp:100,equipped:true,price:0},{id:'cat',name:'Cat',media:'cat-a',level:4,xp:50,equipped:false,price:0}]};
  window.requests=[];window.actions=[];
@@ -18,14 +18,15 @@ try{
  window.statPayload=(level,xp,skills)=>({level,xp,hp:115,maxHp:470,damage:13,defense:12,skills,drive:50,path:'direct',pace:1,drawingScore:84,drawingComment:'detail'});
  render();window.ready=true;
  </script>`;
- await page.route('http://bag.test/**',async route=>{
+ const configure=async target=>target.route('http://bag.test/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/')return route.fulfill({contentType:'text/html',body:html});
   if(path==='/src/item-preview.js')return route.fulfill({contentType:'application/javascript',body:'export const guardThumbnail=()=>"<span></span>",previewMarkup=()=>"",hydrateItemPreviews=async()=>{};'});
-  if(path==='/fidelity-ui.css')return route.fulfill({contentType:'text/css',body:await readFile(new URL(path.slice(1),root),'utf8')});
+  if(path.endsWith('.css'))return route.fulfill({contentType:'text/css',body:await readFile(new URL(path.slice(1),root),'utf8')});
   if(!path.startsWith('/src/')&&!path.startsWith('/vendor/three/'))return route.abort();
   return route.fulfill({contentType:'application/javascript',body:await readFile(new URL(path.slice(1),root),'utf8')});
  });
+ await configure(page);
  await page.goto('http://bag.test/');await page.waitForFunction(()=>window.ready===true);
  const ink=page.locator('[data-guard-item=ink]'),details=page.locator('#bag-detail'),bar=details.locator('progress');
  await ink.tap();assert.equal(await bar.evaluate(n=>n.value),100);
@@ -36,6 +37,11 @@ try{
  await page.evaluate(()=>stats(0,statPayload(7,100,['stomp'])));
  assert.match(await details.innerText(),/HP 100 \/ 470 · ATK 13/);
  assert.match(await details.innerText(),/技能 震地/);
+ assert.ok(await details.evaluate(n=>{
+  const b=n.querySelector('progress').getBoundingClientRect(),s=n.querySelector('[data-guard-stats]').getBoundingClientRect();
+  const limit=Math.min(innerHeight,n.getBoundingClientRect().bottom,document.querySelector('#panel-content').getBoundingClientRect().bottom);
+  return b.height>0&&b.bottom<=limit+1&&s.bottom<=limit+1;
+ }),'mobile full details must be physically visible, not merely present in DOM');
  assert.ok(await details.evaluate(n=>parseFloat(getComputedStyle(n).maxHeight)>150),'monster panel has enough space for detailed information');
  assert.equal(await bar.evaluate(n=>n.value),350,'stale detail response must not roll back XP');
  await page.evaluate(()=>{const p=structuredClone(ui.world.profile);p.guards[0].xp=375;ui.world.monsters[0].hp=88;update(p);});
@@ -53,6 +59,38 @@ try{
  await page.locator('[data-guard-item=cat]').evaluate(el=>{el.click();el.click();});
  assert.ok(await page.evaluate(()=>actions.some(a=>a.action==='guard-equip'&&a.guardId==='cat')));
  await page.locator('[data-category=comfort]').tap();assert.equal(await details.locator('progress').count(),0);
+
+ // Reproduce the reported desktop screenshot: real CSS cascade + full
+ // window chrome + 932 inventory entries + Lv15 equipped guardian.
+ const desktop=await browser.newPage({viewport:{width:1366,height:768},isMobile:false,hasTouch:false});
+ desktop.on('pageerror',e=>errors.push(e.message));await configure(desktop);
+ await desktop.goto('http://bag.test/');await desktop.waitForFunction(()=>window.ready===true);
+ await desktop.evaluate(()=>{
+  const p=structuredClone(ui.world.profile);p.inventory=Array(932).fill('saber-2');
+  p.inventoryInstances=p.inventory.map((itemId,i)=>({uid:'fixture-'+i,itemId,viewed:true,origin:'ground'}));
+  p.guards[0]={...p.guards[0],name:'mom',level:15,xp:750};
+  update(p,true);
+ });
+ await desktop.locator('[data-guard-item=ink]').click();
+ await desktop.evaluate(()=>stats(0,statPayload(15,750,['stomp','beam','venom','freeze'])));
+ const assertVisibleDetails=async(label)=>{
+  const result=await desktop.evaluate(()=>{
+   const rect=e=>{const r=e.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height};};
+   const panel=document.querySelector('#panel'),content=document.querySelector('#panel-content'),detail=document.querySelector('#bag-detail'),grid=document.querySelector('#bag-items'),progress=detail.querySelector('progress'),stats=detail.querySelector('[data-guard-stats]');
+   const bounds=[rect(panel),rect(content),rect(detail)],limit=Math.min(innerHeight,...bounds.map(x=>x.bottom));
+   return {bounds,limit,progress:rect(progress),stats:rect(stats),grid:rect(grid),details:detail.innerText,inner:innerHeight,detailScroll:detail.scrollHeight,client:detail.clientHeight};
+  });
+  assert.match(result.details,/mom/);assert.match(result.details,/HP 100 \/ 470 · ATK 13/);
+  assert.match(result.details,/技能 震地、光束、毒液、冰凍/);
+  assert.ok(result.progress.height>0&&result.progress.bottom<=result.limit+1,JSON.stringify({label,...result}));
+  assert.ok(result.stats.bottom<=result.limit+1,JSON.stringify({label,...result}));
+  assert.ok(result.grid.height>=100,'the inventory grid must still show at least one full row: '+JSON.stringify({label,...result}));
+ };
+ await assertVisibleDetails('desktop 1366×768');
+ if(process.env.GUARD_BAG_SCREENSHOT)await desktop.locator('#panel').screenshot({path:process.env.GUARD_BAG_SCREENSHOT});
+ await desktop.setViewportSize({width:1024,height:650});await assertVisibleDetails('desktop 1024×650');
+ await desktop.setViewportSize({width:1920,height:1080});await assertVisibleDetails('desktop 1920×1080');
+ await desktop.close();
  assert.deepEqual(errors,[]);
  console.log('GUARD_BAG_PERSISTENT_DETAIL_OK');
 }finally{await browser.close();}
