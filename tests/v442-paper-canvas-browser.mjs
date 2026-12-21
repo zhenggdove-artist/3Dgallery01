@@ -50,6 +50,21 @@ async function exercise(baseline=null){
   const pixel=(x,y)=>[...ctx.getImageData(x,y,1,1).data];
   const hash=()=>{let n=2166136261;for(const v of ctx.getImageData(0,0,256,256).data)n=Math.imul(n^v,16777619);return n>>>0;};
   const click=sel=>dlg.querySelector(sel).click();
+  if(!isBaseline){
+   // Open on release: keep the authored pixels, never draw the diagonal
+   // between the endpoints or fill its triangle. Undo/redo preserves that.
+   for(const hide of [false,true]){
+    dlg.querySelector('[data-no-line]').checked=hide;
+    const pristine=hash();
+    fire('pointerdown',[20,20]);fire('pointermove',[190,20]);fire('pointerup',[190,190]);
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    const opened=hash();
+    if(pixel(95,20)[3]===0||pixel(100,100)[3]!==0||pixel(155,65)[3]!==0)throw Error('open outline was lost or auto-bridged/filled');
+    click('[data-undo]');assertSame(hash(),pristine,'undo open outline');
+    click('[data-redo]');assertSame(hash(),opened,'redo open outline');
+    click('[data-undo]');
+   }
+  }
   // Build an outline and make the actual layer compositor mask the strokes.
   dlg.querySelector('[data-no-line]').checked=true;
   fire('pointerdown',[24,24]);for(const p of [[232,24],[232,232],[24,232]])fire('pointermove',p);fire('pointerup',[24,24]);
@@ -89,7 +104,7 @@ async function exercise(baseline=null){
   for(let i=0;i<8;i++){
    const x=4+i*29;
    fire('pointerdown',[x,2]);fire('pointermove',[x+12,2]);
-   fire('pointermove',[x+12,15]);fire('pointerup',[x,15]);
+   fire('pointermove',[x+12,15]);fire('pointermove',[x,15]);fire('pointerup',[x,2]);
   }
   const rapidInput={brushWrites,fullWrites,copies};
   await new Promise(resolve=>requestAnimationFrame(resolve));const rapidHash=hash();

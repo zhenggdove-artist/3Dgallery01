@@ -334,6 +334,10 @@ try {
  await paper.locator('[data-name]').fill('Ink');
  await paper.locator('[data-no-line]').check();
  await drawLine([[40,40],[210,40],[210,210],[40,210]]);
+ await page.waitForFunction(()=>document.querySelector('#paper-editor [data-sheet]').getContext('2d').getImageData(125,40,1,1).data[3]===255);
+ assert.deepEqual(await sheet.evaluate(c=>[c.getContext('2d').getImageData(128,128,1,1).data[3],c.getContext('2d').getImageData(40,128,1,1).data[3]]),[0,0],'open outline has neither fill nor a closing edge');
+ await paper.locator('[data-undo]').tap();
+ await drawLine([[40,40],[210,40],[210,210],[40,210],[40,40]]);
  await paper.locator('[data-undo]').tap();
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(128,128,1,1).data[3]),0);
  await paper.locator('[data-redo]').tap();
@@ -482,13 +486,13 @@ try {
   const display=createDamageNumbers(await import('three'));
   const emit=(id,guardHit)=>display.receive([{id,guardHit,kind:'normal',amount:5,time:Date.now(),position:[0,0,0]}]);
   emit(1,true);
-  const first=display.layer.querySelector('.damage-number'),blue=getComputedStyle(first).color;
+  const first=display.layer.querySelector('.damage-number'),orange=getComputedStyle(first).color;
   for(let i=2;i<=49;i++)emit(i,false);
   const reset=getComputedStyle(first).color;
   display.layer.remove();
-  return [blue,reset];
+  return [orange,reset];
  });
- assert.deepEqual(colors,['rgb(56, 155, 255)','rgb(255, 229, 52)']);
+ assert.deepEqual(colors,['rgb(255, 138, 40)','rgb(255, 229, 52)']);
  const labels=await page.evaluate(async()=>{
   const {createDamageNumbers,outgoingDamageLabel}=await import('/src/reletter/damage-numbers.js');
   const T=await import('three'),camera=new T.PerspectiveCamera(55,375/667,.1,100);
