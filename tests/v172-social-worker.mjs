@@ -42,16 +42,25 @@ try{
  const act=(action,data={})=>checked(call('/api/action',{action,requestId:crypto.randomUUID(),...data},a.token));
  const draw=await act('redeem-monster-scroll',{paper:{name:'Reviewable guardian',quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),sx:1,sy:1,path:'direct'},media});
  assert.equal(draw.guardSummoned,true);
- const monsterPath='/api/monster-comments?id='+draw.monsterId,details='/api/guard-detail?id='+draw.monsterId,hp=(await checked(call(details,undefined,a.token))).maxHp;
+ const monsterPath='/api/monster-comments?id='+draw.monsterId,details='/api/guard-detail?id='+draw.monsterId;
+ const verifyDetail=async()=>{
+  const d=await checked(call(details,undefined,a.token));
+  for(const field of ['level','xp','xpRequired','hp','maxHp','damage','defense','drive','pace'])assert.ok(Number.isFinite(d[field]),field);
+  assert.ok(d.xpRequired>0&&d.maxHp>0&&Array.isArray(d.skills)&&d.skills.length>=1&&typeof d.path==='string');
+  return d;
+ };
+ const hp=(await verifyDetail()).maxHp;
+ assert.equal((await call(details,undefined,b.token)).status,404);
+ assert.equal((await call(details)).status,401);
  assert.equal((await call(monsterPath)).status,401);
  assert.equal((await call(monsterPath,{text:'self',requestId:crypto.randomUUID()},a.token)).status,404);
  const review={text:'<em>Interesting guardian</em>',requestId:crypto.randomUUID()};
  const result=await checked(call(monsterPath,review,b.token));assert.equal(result.maxHp,hp+10);assert.equal(result.count,1);
  const retry=await checked(call(monsterPath,review,b.token));assert.equal(retry.replayed,true);assert.equal(retry.count,1);
- assert.equal((await checked(call(details,undefined,a.token))).maxHp,hp+10);
+ assert.equal((await verifyDetail()).maxHp,hp+10);
  const readReviews=await checked(call(monsterPath,undefined,b.token));assert.equal(readReviews.comments[0].text,review.text);assert.equal(readReviews.comments[0].author,'Commenter B');
- await act('guard-stow',{guardId:draw.monsterId});assert.equal((await checked(call(details,undefined,a.token))).maxHp,hp+10);
- await act('guard-equip',{guardId:draw.monsterId});assert.equal((await checked(call(details,undefined,a.token))).maxHp,hp+10);
+ await act('guard-stow',{guardId:draw.monsterId});assert.equal((await verifyDetail()).maxHp,hp+10);
+ await act('guard-equip',{guardId:draw.monsterId});assert.equal((await verifyDetail()).maxHp,hp+10);
  console.log('V445 guardian review Worker verified: real socket, drawing, authorized commentary, idempotent +10 HP, stored/resummoned vitality.');
  console.log('V172 social Worker verified: isolated preview, GM key, authenticated plain-text comments, validation and cross-player persistence.');
 }finally{ownerSocket?.close();await mf.dispose();}
