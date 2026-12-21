@@ -17,6 +17,8 @@ try{
   const vhs=createVHS(renderer),camera=new T.PerspectiveCamera(55,1,.1,400);
   const setup=(Grass,lod)=>{const scene=new T.Scene();scene.background=new T.Color('#191939');return {scene,grass:new Grass(scene,{mobile:true,lod})};};
   const old=setup(Old,false),exact=setup(New,true),fresh=setup(New,true),actor={visible:true,position:new T.Vector3()},players=new Map([['p',actor]]);
+  // Keep the previous exact-pixel contract under an identical visual configuration.
+  for(const f of [old,exact,fresh])f.grass.setTerrainStyle({terrain:{grassNearOpacity:1,flowerNearOpacity:1}});
   const rows=[],times={baseline:[],exact:[],lod:[]};let image=null,exactWorst=0,lodWorst=0,exactChanged=0,lodChanged=0;
   function render(field,height,label,time,compare=false){
    field.grass.update(time,players);const start=performance.now();field.grass.prepareVisibility(camera,residencyView(camera),height);
