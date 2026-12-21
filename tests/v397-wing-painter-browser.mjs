@@ -11,11 +11,36 @@ try{
   assert.equal(await page.locator('[data-wing-field=color]').inputValue(),'#ffff00');
   const canvas=page.locator('canvas'),guide=page.locator('[data-wing-overlap]');
   // Actual freehand input, not a pre-seeded draft.
+  const slider=page.locator('[data-wing-size]');
+  await slider.scrollIntoViewIfNeeded();
+  const bounds=await slider.boundingBox(),y=bounds.y+bounds.height/2;
+  if(viewport.width<500){
+   const cdp=await page.context().newCDPSession(page);
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:bounds.x+bounds.width-1,y}]});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:bounds.x+bounds.width*.45,y}]});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:bounds.x+1,y}]});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   await cdp.detach();
+  }else{
+   await page.mouse.move(bounds.x+bounds.width-1,y);await page.mouse.down();
+   await page.mouse.move(bounds.x+1,y,{steps:8});await page.mouse.up();
+  }
+  assert.equal(await slider.inputValue(),'1');
+  await slider.fill('8');
   let r=await canvas.boundingBox();const point=(x,y)=>({x:r.x+r.width*x,y:r.y+r.height*y});
-  const corners=[[.2,.2],[.7,.2],[.7,.75],[.2,.75],[.2,.2]];
-  await page.mouse.move(point(...corners[0]).x,point(...corners[0]).y);await page.mouse.down();
-  for(const q of corners.slice(1))await page.mouse.move(point(...q).x,point(...q).y,{steps:4});
-  await page.mouse.up();
+  const corners=[[.2,.2],[.7,.2],[.7,.75],[.2,.75],[.205,.2]];
+  const drawFace=async()=>{
+   await page.mouse.move(point(...corners[0]).x,point(...corners[0]).y);await page.mouse.down();
+   for(const q of corners.slice(1))await page.mouse.move(point(...q).x,point(...q).y,{steps:4});
+   await page.mouse.up();
+  };
+  const choice=page.locator('[data-wing-fill-closed]');
+  assert.equal(await choice.isChecked(),false);
+  await drawFace();
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.contours[0].closed),false);
+  assert.equal(await canvas.evaluate(c=>c.getContext('2d').getImageData(300,300,1,1).data[3]),0);
+  await page.locator('[data-wing-undo]').click();await choice.check();
+  r=await canvas.boundingBox();await drawFace();
   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.contours.length),1);
   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.contours[0].closed),true);
   // New open contours remain line-only in both the editor and saved texture.

@@ -51,6 +51,15 @@ async function exercise(baseline=null){
   const hash=()=>{let n=2166136261;for(const v of ctx.getImageData(0,0,256,256).data)n=Math.imul(n^v,16777619);return n>>>0;};
   const click=sel=>dlg.querySelector(sel).click();
   if(!isBaseline){
+   const fill=dlg.querySelector('[data-fill-closed]');
+   if(fill.checked)throw Error('auto fill should be opt in');
+   const drawFace=()=>{fire('pointerdown',[24,24]);for(const p of [[232,24],[232,232],[24,232]])fire('pointermove',p);fire('pointerup',[27,24]);};
+   drawFace();await new Promise(resolve=>requestAnimationFrame(resolve));
+   if(pixel(125,125)[3]||!pixel(24,120)[3])throw Error('unchecked fill changed the face or removed its ink');
+   click('[data-undo]');click('[data-fill-closed]');
+   drawFace();await new Promise(resolve=>requestAnimationFrame(resolve));
+   if(!pixel(125,125)[3])throw Error('touching endpoints did not fill with the option checked');
+   click('[data-undo]');
    // Open on release: keep the authored pixels, never draw the diagonal
    // between the endpoints or fill its triangle. Undo/redo preserves that.
    for(const hide of [false,true]){
@@ -203,6 +212,14 @@ async function exercise(baseline=null){
   await page.waitForFunction(old=>document.querySelector('[data-sheet]').toDataURL()!==old,before);
   await page.locator('#paper-editor [data-undo]').click();assert.notEqual(await c.evaluate(el=>el.toDataURL()),before,'one of two strokes is still present after first undo');
   await page.locator('#paper-editor [data-undo]').click();assert.equal(await c.evaluate(el=>el.toDataURL()),before,'both strokes independently undo');
+  const slider=page.locator('#paper-editor [data-size]');
+  await slider.scrollIntoViewIfNeeded();
+  const width=await slider.boundingBox(),y=width.y+width.height/2;
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:width.x+width.width-1,y}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:width.x+width.width*.45,y}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:width.x+1,y}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  assert.equal(await slider.inputValue(),'1','touch drag reaches leftmost 1px');
   await cdp.detach();
  }
  if(!baseline){

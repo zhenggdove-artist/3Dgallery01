@@ -1,4 +1,4 @@
-import {drawingOutlineEndsMeet} from './shared/drawing-outline.js';
+import {drawingOutlineEndsMeet,bindDrawingWidthSlider} from './shared/drawing-outline.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
@@ -94,7 +94,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  #paper-editor button:disabled{color:#888}
  #paper-editor input[data-name]{width:9em;color:#111;background:white;border:2px inset #ddd;font-size:16px;padding:5px}
  #paper-editor [hidden]{display:none}
- #paper-editor input[data-size]{width:min(130px,30vw)}
+ #paper-editor input[data-size]{width:min(150px,44vw);height:30px;direction:ltr}
  #paper-editor::backdrop{background:#15172d99}
  #paper-editor header,#paper-editor footer,#paper-editor nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
  #paper-editor button,#paper-editor select{color:#111;background:#eee;padding:5px;border:2px outset #ddd;font:inherit}
@@ -107,7 +107,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  <div data-scroll><header><b>${boss?'BOSS 卷軸':redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
  <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>${uiLanguage()==='zh-Hant'?'AI 將評分怪物的藝術性':'AI will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
  <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button><button type="button" data-flip="x">${english?'Flip left/right':'左右翻轉'}</button><button type="button" data-flip="y">${english?'Flip up/down':'上下翻轉'}</button></nav>
- <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><label data-outline><input type=checkbox data-no-line>閉合後隱藏線條</label></div>
+ <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><span data-outline><label><input type=checkbox data-fill-closed>${english?'Fill closed outlines':'線條閉合後填上底色'}</label><label><input type=checkbox data-no-line disabled>${english?'Hide filled outline':'填色後隱藏線條'}</label></span></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
  <small data-head-guide aria-live="polite" hidden></small><div data-viewport><canvas data-sheet width=256 height=256></canvas></div><small data-zoom-status style="display:block;text-align:center">雙指縮放 · 100%</small><p data-help></p>
  <fieldset><legend>Art Master 行為</legend>
@@ -212,7 +212,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    if(!job.ended)break;
    if(job.path){
     if(job.complete&&job.hasTravel){
-     if(drawingOutlineEndsMeet(job.x-job.startX,job.y-job.startY,job.width)){
+     if(job.fillClosed&&drawingOutlineEndsMeet(job.x-job.startX,job.y-job.startY,job.width)){
       // Canvas fill closes the interior mathematically; never stroke a
       // manufactured edge. The visible border is the user's input only.
       mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(job.path);
@@ -285,6 +285,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   for(const b of dlg.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',+b.dataset.tab===tab);
   $('[data-pick]').setAttribute('aria-pressed',sampling);
   $('[data-outline]').hidden=tab!==0;
+  $('[data-no-line]').disabled=!$('[data-fill-closed]').checked;
   $('[data-erase]').setAttribute('aria-pressed',erase);
   $('[data-pens]').hidden=!pens[tab];$('[data-frame]').hidden=tab!==4;
   if(pens[tab]){
@@ -293,7 +294,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   $('[data-help]').innerHTML=tab===2?'拖曳圓點定位關節，方點對準末端。鄰近筆畫會跟著骨頭動。<br>'+labels.slice(0,quad?8:7).map((s,i)=>'<b style="background:'+colors[i]+'">'+s+'</b>').join(' '):
    tab===4?'拖曳角點或邊框調整大小。取消鎖定可分開調整寬高。':
    tab===3?'調色會變更整體底色。用筆局部上色，橡皮擦恢復原底色。':
-   tab===1?'紋理只顯示在輪廓內。':'把線畫回起點才會填色。沒閉合就只保留你畫的線。';
+   tab===1?'紋理只顯示在輪廓內。':'勾選填底色，再畫到兩端相接。未勾選或未閉合都只保留線條。';
   if(redraw){cancelPaintFrame();render();}
  }
  // Copy on-device, never synchronously read pixels while drawing.
@@ -393,6 +394,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   }
   if(e.type==='change')picking=false;
  };
+ bindDrawingWidthSlider($('[data-size]'));
+ $('[data-fill-closed]').onchange=()=>{$('[data-no-line]').disabled=!$('[data-fill-closed]').checked;};
  $('[data-size]').oninput=e=>{
   if(pens[tab])pens[tab][1]=+e.target.value;
   $('[data-width]').textContent=e.target.value+' px';
@@ -467,7 +470,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    Object.assign(drag,{tab,erase,color:pens[tab][0],width:pens[tab][1],segments:[],region:null});
    if(touch)drag.traceBefore=trace.checkpoint();
    trace.begin(x,y,e.timeStamp,drag.color,drag.width,erase);
-   if(tab===0&&!erase){drag.noLine=$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);drag.startX=x;drag.startY=y;}
+   if(tab===0&&!erase){drag.fillClosed=$('[data-fill-closed]').checked;drag.noLine=drag.fillClosed&&$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);drag.startX=x;drag.startY=y;}
    pending.push(drag);if(!touch)dirty=true;buttons();
   }
   if(!touch)try{canvas.setPointerCapture(e.pointerId);}catch{}stroke(e);
@@ -585,7 +588,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   snapshotPool.length=0;
   if(!submitted&&dirty){
    const controls={};
-   for(const id of ['name','lock','no-line','path']){
+   for(const id of ['name','lock','fill-closed','no-line','path']){
     const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
    }
    drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),

@@ -332,6 +332,7 @@ try {
   await page.mouse.up();
  };
  await paper.locator('[data-name]').fill('Ink');
+ await paper.locator('[data-fill-closed]').check();
  await paper.locator('[data-no-line]').check();
  await drawLine([[40,40],[210,40],[210,210],[40,210]]);
  await page.waitForFunction(()=>document.querySelector('#paper-editor [data-sheet]').getContext('2d').getImageData(125,40,1,1).data[3]===255);
