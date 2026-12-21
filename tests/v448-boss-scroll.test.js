@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createInitialWorld,ensureProfile,applyAction,tickWorld,worldView} from '../src/shared/temple-rules.js';
+import {createInitialWorld,ensureProfile,applyAction,tickWorld,worldView,damagePlayer} from '../src/shared/temple-rules.js';
 import {ENEMY_HEIGHT,ENEMY_RADIUS} from '../src/shared/island-combat.js';
 import {isChannelStaff} from '../src/shared/weapon-abilities.js';
 import {itemById} from '../src/shared/catalog.js';
+import {applyElementalHit} from '../src/shared/combat-status.js';
 import {encodeCombatWorld,forkCombatWorld} from '../cloudflare/combat-world-cache.js';
 import {Texture} from 'three';
 import {createPaperModel} from '../src/paper-model.js';
@@ -109,4 +110,53 @@ test('GM can safely recall unmanaged legacy wild only and preserve recovery orig
  assert.ok(m.hp>0);assert.equal(m.paperBrain.owner,undefined);
  tickWorld(w,{now:now+100000,activeFighters:1,actors:[player],rng:()=>.7});
  assert.equal(m.active,false);assert.ok(w.monsters.includes(m));
+});
+
+test('named BOSS fatal spell reaches the actual death payload and kill feed (not Paper)',()=>{
+ const {w,gm,player,body,now,act}=fixture();
+ body.paper.name='小勞贖';
+ act(gm,'gm-boss-scroll',{targetKey:player.key});
+ const r=act(player,'redeem-boss-scroll',body),m=w.monsters.find(x=>x.id===r.monsterId);
+ assert.ok(m);m.paperBrain.skills=['giraffe','goldfish','saber-1'];
+ player.position=[m.position[0]+3.1,m.position[1],m.position[2]];
+ const p=w.profiles[player.key];p.hp=1;p.spawnProtectedUntil=0;
+ for(const other of [w.monster,...w.monsters])if(other!==m){other.position=[-77,0,-10];other.nextAttackAt=now+99999;}
+ const events=[],tick=t=>tickWorld(w,{now:now+t,actors:[player],activeFighters:1,rng:()=>.7,emitPaperAttack:e=>events.push(e)});
+ tick(2000);
+ const castAt=m.nextAttackAt-now;
+ for(let t=castAt+5;t<=castAt+4000&&p.hp>0;t+=20)tick(t);
+ assert.ok(events.some(e=>e.owner==='paper:'+m.id));
+ assert.equal(p.hp,0);
+ assert.equal(worldView(w,player.key,now+castAt+4000).profile.lastKilledBy.name,'小勞贖');
+ assert.equal(w.killEvents.at(-1).killerName,'小勞贖');
+ assert.equal(w.killEvents.at(-1).killerKey,'paper:'+m.id);
+});
+
+test('BOSS burn retains its name even after GM recall and world persistence',()=>{
+ const {w,gm,player,body,now,act}=fixture();
+ body.paper.name='小勞贖';act(gm,'gm-boss-scroll',{targetKey:player.key});
+ const r=act(player,'redeem-boss-scroll',body),m=w.monsters.find(x=>x.id===r.monsterId);
+ const p=w.profiles[player.key];p.hp=1;p.spawnProtectedUntil=0;
+ // Elemental application is the same routine used by projectile contacts.
+ applyElementalHit(p,{key:'paper:'+m.id,name:m.name},{family:'fire'},now);
+ assert.equal(p.effects.burn.drawnName,'小勞贖');
+ assert.ok(!act(gm,'gm-wild-monster-recall',{id:m.wildSpawnId},now+10).error);
+ const copy=forkCombatWorld(encodeCombatWorld(w));
+ tickWorld(copy,{now:now+1000,actors:[player],activeFighters:0,rng:()=>.7});
+ assert.equal(worldView(copy,player.key,now+1000).profile.lastKilledBy.name,'小勞贖');
+ assert.equal(copy.killEvents.at(-1).killerName,'小勞贖');
+});
+
+test('direct drawn monster hit uses full authored name; unrelated Art Master and player labels remain unchanged',()=>{
+ const {w,gm,player,now}=fixture();
+ const name='長名字'.repeat(10);
+ const kill=(source,cause,drawn=null)=>{
+  const p=w.profiles[player.key];p.hp=1;p.deadUntil=0;p.spawnProtectedUntil=0;
+  assert.ok(damagePlayer(w,source,player,100,now,cause,player.position,'normal',null,false,false,true,false,drawn)?.defeated);
+  return p.lastKilledBy.name;
+ };
+ assert.equal(kill(null,'monster',{name,paperBrain:{}}),name);
+ assert.equal(kill(null,'monster'),'Art Master');
+ assert.equal(kill(null,'collector'),'COLLECTOR');
+ assert.equal(kill(w.profiles[gm.key],'pvp'),'GM');
 });
