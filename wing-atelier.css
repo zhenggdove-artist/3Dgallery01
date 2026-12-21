@@ -727,6 +727,7 @@ body.panel-wing-painter .wing-painter-tools>label{display:grid;grid-template-col
 body.panel-wing-painter .wing-painter-tools>label input{width:100%!important;max-width:none!important;min-height:0!important;height:22px;box-sizing:border-box;padding:1px}
 body.panel-wing-painter .wing-painter-tools>label input[type=color]{height:23px}
 body.panel-wing-painter .wing-painter-tools>label input[type=range]{height:16px}
+body.panel-wing-painter .wing-painter-tools>label input[data-wing-size]{height:30px;direction:ltr}
 body.panel-wing-painter .wing-outline-note{padding:3px;font-size:10px;line-height:1.2}
 .wing-side-switch,.wing-view-tools{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px}
 .wing-side-switch button,.wing-view-tools button{min-width:0;padding:3px;font:11px Tahoma,sans-serif;border:1px solid #999;color:#222;background:#eee}

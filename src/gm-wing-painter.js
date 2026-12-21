@@ -1,4 +1,4 @@
-import {drawingOutlineEndsMeet} from './shared/drawing-outline.js';
+import {drawingOutlineEndsMeet,bindDrawingWidthSlider} from './shared/drawing-outline.js';
 import {viewScale,viewClientX,viewClientY,previewLocalRect} from './gm-mobile-preview.js';
 import {createWingEditorSurface} from './reletter/painted-wing-art.js';
 import {normalizePaintedWing,wingContours,MAX_WING_CONTOURS,MAX_WING_STROKE_POINTS} from './shared/custom-wings.js';
@@ -106,7 +106,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  ui.content.innerHTML=`<section class="wing-painter" aria-label="wing painting editor">
   <div class="wing-painter-tools">
    <label>翅膀名稱<input data-wing-field="name" value="${safe(design.name)}" maxlength="50" placeholder="請命名翅膀"></label>
-   <div class="wing-outline-note">只需繪製左翅，系統會自動鏡像生成右翅。紅色區域為可能重疊的位置。輪廓未閉合就只保留線條，不會填底色。</div>
+   <div class="wing-outline-note">只需繪製左翅，系統會自動鏡像生成右翅。紅色區域為可能重疊的位置。勾選填底色，再畫到兩端相接。未勾選或未閉合都只保留線條。</div>
    <div class="wing-side-switch"><button type="button" data-wing-side="left" aria-pressed="${side==='left'}">左翅</button><button type="button" data-wing-side="right" aria-pressed="${side==='right'}">右翅</button></div>
    <div class="wing-view-tools"><button type="button" data-wing-zoom="out">−</button><button type="button" data-wing-zoom="reset">100%</button><button type="button" data-wing-zoom="in">＋</button></div>
    ${isGm?`<details class="wing-gm-options"><summary>GM 屬性設定</summary><div class="wing-gm-options-body"><label>品質<select data-wing-field="tier">${['White','Green','Blue','Purple · Epic','Gold'].map((s,i)=>`<option value="${i+1}" ${design.tier===i+1?'selected':''}>${s}</option>`).join('')}</select></label>
@@ -129,6 +129,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    <label><span data-wing-color-label>${tool==='outline'?'外框線顏色':'紋路顏色'}</span><input data-wing-pen type="color" value="${tool==='outline'?outlinePen:pen}"></label>
    <label><span data-wing-width-label>${tool==='outline'?'外框線粗細':'畫筆尺寸'}</span><input data-wing-size type="range" min="1" max="90" value="${tool==='outline'?outlineSize:size}"><output data-wing-size-label>${tool==='outline'?outlineSize:size}px</output></label>
    <label>不透明度<input data-wing-opacity type="range" min=".1" max="1" step=".05" value="1"></label>
+   <label><span>線條閉合後填上底色</span><input type="checkbox" data-wing-fill-closed ${ui[draftKey+'FillClosed']?'checked':''}></label>
    <label>基底色<input data-wing-field="color" type="color" value="${design.color}"></label>
     <button type="button" class="panel-button" data-wing-publish>${isGm?(design.id?'儲存修改並重新上架':'儲存、上架並自動裝備'):'儲存至 BAG'}</button>
 
@@ -140,6 +141,9 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   </div><small data-wing-status>畫布 768 × 640 · 操作記錄上限 60 步</small></div>
  </section>`;
  const root=ui.content.querySelector('.wing-painter'),canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d');
+ bindDrawingWidthSlider(root.querySelector('[data-wing-size]'));
+ const fillClosed=root.querySelector('[data-wing-fill-closed]');
+ fillClosed.onchange=()=>{ui[draftKey+'FillClosed']=fillClosed.checked;};
  let publishing=false;
  const surface=createWingEditorSurface(canvas);
  // Completed contours/strokes are immutable. Share their references between
@@ -334,7 +338,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    if(tool!=='outline'&&strokePointBudget<=0){report('已達繪圖資料容量，請使用 Undo 減少筆畫');return;}
    strokeBefore=artState();capacityReported=false;
    const point=imagePoint(e);paintedPoints=0;
-   if(tool==='outline')active={tool,points:[point],color:outlinePen,size:outlineSize};
+   if(tool==='outline')active={tool,points:[point],color:outlinePen,size:outlineSize,fillClosed:fillClosed.checked};
    else {active={tool,color:pen,size,opacity,material:'ink',points:[point]};design.strokes=[...design.strokes,active];}
   }
   pointerId=e.pointerId;try{checker.setPointerCapture(e.pointerId);}catch{}
@@ -403,7 +407,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    if(paintedPoints<finished.points.length)presentPaint();remember(before);
   }else if(finished.tool==='outline'){
    if(!interrupted&&finished.points.length>=2){
-    const closed=isDrawnWingContourClosed(finished.points,canvas.width,canvas.height,finished.size);
+    const closed=finished.fillClosed&&isDrawnWingContourClosed(finished.points,canvas.width,canvas.height,finished.size);
     const points=simplifyFreehandOutline(finished.points,96);
     design.contours=[...design.contours,{points,color:finished.color,size:finished.size,closed}];
     design.outline=design.contours[0].points;design.shape='freehand';remember(before);
