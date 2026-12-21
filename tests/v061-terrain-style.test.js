@@ -121,3 +121,23 @@ test('GM sight opacity is independently validated and uses existing grass unifor
   assert.equal(field.mesh.material.transparent,false);
  }finally{field.dispose();}
 });
+
+test('GM near settings default to 10%, independent of historic occluders; vegetation uses distinct near opacity',()=>{
+ const w={environment:{terrain:{artworkOccluderOpacity:.22,grassOccluderOpacity:.3}},revision:1};
+ assert.equal(terrainStyle(w.environment).artworkNearOpacity,.1);
+ assert.equal(terrainStyle(w.environment).grassNearOpacity,.1);
+ assert.equal(terrainStyle(w.environment).flowerNearOpacity,.1);
+ assert.equal(terrainStyle(w.environment).artworkNearDistance,1);
+ assert.ok(setTerrainStyle(w,false,{artworkNearOpacity:.4}).error);
+ assert.ok(setTerrainStyle(w,true,{artworkNearDistance:-1}).error);
+ assert.ok(setTerrainStyle(w,true,{flowerNearOpacity:1.1}).error);
+ assert.equal(w.revision,1);
+ const result=setTerrainStyle(w,true,{artworkNearDistance:2.5,artworkNearOpacity:.15,flowerNearOpacity:.2,grassNearOpacity:.25});
+ assert.equal(result.environment.terrain.artworkOccluderOpacity,.22);assert.equal(result.environment.terrain.grassOccluderOpacity,.3);
+ const f=new GrassField(new THREE.Scene(),{mobile:true,count:20});
+ try{f.setTerrainStyle(result.environment);const grass=f.mesh.material.uniforms.uNearPlantFade,flowers=f.flowerMesh.material.uniforms.uNearPlantFade;
+ assert.notEqual(grass,flowers);assert.deepEqual(grass.value.toArray(),[1,.25]);assert.deepEqual(flowers.value.toArray(),[1,.2]);
+ f.setSightPlayer(null);assert.deepEqual(grass.value.toArray(),[1,.25]);assert.deepEqual(flowers.value.toArray(),[1,.2]);
+ f.setTerrainStyle({});assert.equal(grass.value.y,.1);assert.equal(flowers.value.y,.1);
+ }finally{f.dispose();}
+});

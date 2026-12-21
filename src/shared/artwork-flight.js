@@ -6,6 +6,10 @@ export function artworkLanding(event,ground=()=>0){let previous=artworkPosition(
 // replaces the optimistic flight. The server remains authoritative for damage.
 export function artworkRenderFlight(state,local,now=Date.now()){
  const remote=state?.throwEvent||null;
+ // Server impact ends the flight for every client, even if a locally
+ // predicted trajectory would otherwise continue past the collider.
+ if(remote?.impact&&(!local||remote.owner===local.event?.owner&&remote.time>=local.event.time-4000))
+  return {event:null,local:false,waiting:now<(state?.availableAt||0)};
  if(!local)return {event:remote,local:false,waiting:false};
  const predicted=local.event;
  if(!predicted||state?.holder&&state.holder!==predicted.owner||

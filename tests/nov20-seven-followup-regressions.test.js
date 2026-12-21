@@ -77,7 +77,8 @@ test('artwork does not damage fighters or collapse buildings until actual ballis
  assert.equal(world.structures[0].hp,120,'house must not collapse before contact');
  tickWorld(world,{now:T+5000,actors:[caster,victim],activeFighters:0,rng:()=>.8});
  assert.ok(to.hp<initialVictimHp,'fighter damage begins after actual flight crosses target');
- assert.ok(world.structures[0].hp<120,'building damage begins at impact, not launch');
+ assert.ok(!world.structures.length||world.structures[0].hp<120,'building damage begins at impact, not launch');
+ if(!world.structures.length)assert.ok(world.pendingArtworkVisualEvents.some(e=>e.kind==='structure-destroyed'));
  assert.ok(world.pendingArtworkVisualEvents.some(e=>e.kind==='structure-hit'));
 });
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {artworkPosition,artworkLanding} from './shared/artwork-flight.js';
 import {ARTWORK_BLAST_RADIUS} from './shared/art-bomb.js';
 export class ArtworkThrow{
- constructor({scene,controller,holderKey=()=>null,arena,send,bursts,audio}){Object.assign(this,{scene,controller,holderKey,arena,send,bursts,audio});this.started=null;this.pending=new Map();this.seen=new Set();this.localBursts=new Map();this.lastPreviewAt=0;this.marker=new THREE.Group();this.marker.name='Large red artwork landing marker';
+ constructor({scene,controller,holderKey=()=>null,arena,send,bursts,audio,serverImpact=false}){Object.assign(this,{scene,controller,holderKey,arena,send,bursts,audio,serverImpact});this.seenImpacts=new Set();this.started=null;this.pending=new Map();this.seen=new Set();this.localBursts=new Map();this.lastPreviewAt=0;this.marker=new THREE.Group();this.marker.name='Large red artwork landing marker';
   const red=new THREE.MeshBasicMaterial({color:'#ff2038',transparent:true,opacity:.94,depthTest:false,depthWrite:false,side:THREE.DoubleSide});
   const glow=new THREE.MeshBasicMaterial({color:'#ff334d',transparent:true,opacity:.27,depthTest:false,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending});
   for(const [inner,outer,material] of [[1.55,1.85,red],[1.08,1.23,red],[1.87,2.12,glow]]){const ring=new THREE.Mesh(new THREE.RingGeometry(inner,outer,96),material);ring.rotation.x=-Math.PI/2;ring.renderOrder=110;this.marker.add(ring);}
@@ -34,10 +34,10 @@ export class ArtworkThrow{
    this.arena.localArtworkFlights??=new Map();
    const local={event:predicted,landing:artworkLanding(predicted,(x,z,y)=>this.arena.groundHeight(x,z,y))};
    this.arena.localArtworkFlights.set(platformId,local);
-   // The cosmetic explosion must use the exact same flight clock as the
-   // visible artwork, not the later HTTP/WebSocket acknowledgement.
+   // Launch remains immediate. New servers provide the collision receipt;
+   // old servers retain their original locally timed landing burst.
    this.localBursts.set(platformId,local);
-   this.pending.set(predicted.id,local);
+   if(!this.serverImpact)this.pending.set(predicted.id,local);
    rollback=()=>{if(this.localBursts.get(platformId)===local){
      this.localBursts.delete(platformId);this.pending.delete(predicted.id);
     }
@@ -53,15 +53,35 @@ export class ArtworkThrow{
   }catch(error){rollback?.();throw error;}
  }
  queue(event){
-  if(this.seen.has(event.id))return;
+  if(this.seen.has(event.id)||this.seenImpacts.has(event.id))return;
   this.seen.add(event.id);if(this.seen.size>128)this.seen.delete(this.seen.values().next().value);
   const local=this.localBursts.get(event.platformId);
+  if(event.authoritativeImpact){
+   if(local&&local.event.owner===event.owner){this.pending.delete(local.event.id);this.localBursts.delete(event.platformId);}
+   return;
+  }
   if(local&&local.event.owner===event.owner){
    // Acknowledgement may precede or follow the local burst. In either case
    // it confirms the same throw and must never schedule a second explosion.
+   if(this.serverImpact)this.pending.set(local.event.id,local);
    this.localBursts.delete(event.platformId);return;
   }
   this.pending.set(event.id,{event,landing:artworkLanding(event,(x,z,y)=>this.arena.groundHeight(x,z,y))});
+ }
+ impact(receipt){
+  if(!receipt?.id||!Array.isArray(receipt.position)||this.seenImpacts.has(receipt.id))return;
+  this.seenImpacts.add(receipt.id);if(this.seenImpacts.size>128)this.seenImpacts.delete(this.seenImpacts.values().next().value);
+  this.pending.delete(receipt.id);
+  const local=this.arena.localArtworkFlights?.get(receipt.platformId);
+  const matches=local?.event.owner===receipt.owner&&receipt.launchTime>=local.event.time-4000;
+  if(matches){this.pending.delete(local.event.id);this.arena.localArtworkFlights.delete(receipt.platformId);this.localBursts.delete(receipt.platformId);}
+  const state=this.arena.world?.artworks?.[receipt.platformId],event=state?.throwEvent;
+  if(state&&(event&&(event.id===receipt.id||matches)||!event&&state.holder===receipt.owner&&Date.now()-receipt.time<1500)){
+   state.holder=null;
+   state.throwEvent={...event,id:receipt.id,platformId:receipt.platformId,owner:receipt.owner,time:receipt.launchTime,impact:receipt};state.availableAt=Math.max(state.availableAt||0,receipt.launchTime+30000);
+   const root=this.arena.artworks?.get(receipt.platformId);if(root)root.visible=false;
+  }
+  if(Date.now()-receipt.time<1500){this.bursts.play(receipt.position,receipt.id);this.audio.play('explosion');}
  }
  update(){if(this.started!==null&&performance.now()-this.lastPreviewAt>=65){this.lastPreviewAt=performance.now();const event=this.trajectory(),landing=artworkLanding(event,(x,z,y)=>this.arena.groundHeight(x,z,y));this.marker.position.fromArray(landing.position);this.marker.position.y+=.22;
   this.marker.rotation.y=0;this.marker.scale.setScalar(ARTWORK_BLAST_RADIUS/2.12);

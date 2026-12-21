@@ -102,17 +102,17 @@ uniform vec4 uPlayerBounds;
 uniform vec4 uGrassSight;
 uniform vec4 uGrassSightDirection;
 uniform vec4 uGrassSightBounds;
-varying float vSightOpacity;
+
 #endif
+uniform vec2 uNearPlantFade;
+varying float vSightOpacity;
 varying float vHeight;
 varying float vShade;
 varying float vWind;
 varying float vLeafEdge;
 varying float vFogDepth;
 void main(){
-#ifdef GRASS_SIGHT
  vSightOpacity=1.;
-#endif
  float t=position.y;
  vec2 fromEye=aOffset-cameraPosition.xz;
  float distanceSquared=dot(fromEye,fromEye);
@@ -161,16 +161,21 @@ void main(){
    p.y=mix(.014,p.y,retention);
   }
  }
+ // Independent near-camera fade applies to all plants, including flowers.
+ if(uNearPlantFade.y<1.&&distanceSquared<uNearPlantFade.x*uNearPlantFade.x){
+  float nearY=max(0.,max(.014-cameraPosition.y,cameraPosition.y-(.014+aHeight*uGrassLength)));
+  if(distanceSquared+nearY*nearY<uNearPlantFade.x*uNearPlantFade.x)vSightOpacity=uNearPlantFade.y;
+ }
 #ifdef GRASS_SIGHT
  if(uGrassSight.w<1.&&all(greaterThanEqual(p.xz,uGrassSightBounds.xy))&&all(lessThanEqual(p.xz,uGrassSightBounds.zw))){
   vec3 delta=p-cameraPosition;
   float along=dot(delta,uGrassSightDirection.xyz);
   // Fade entire tufts intersecting the near plane, including their bases
   // behind the eye. Otherwise opaque vertices interpolate across the clip.
-  if(distanceSquared<1.0||dot(delta,delta)<1.0)vSightOpacity=uGrassSight.w;
+  if(distanceSquared<1.0||dot(delta,delta)<1.0)vSightOpacity=min(vSightOpacity,uGrassSight.w);
   else if(along>0.&&along<uGrassSightDirection.w){
    vec3 lateral=delta-along*uGrassSightDirection.xyz;
-   if(dot(lateral,lateral)<1.)vSightOpacity=uGrassSight.w;
+   if(dot(lateral,lateral)<1.)vSightOpacity=min(vSightOpacity,uGrassSight.w);
   }
  }
 #endif
@@ -208,6 +213,7 @@ void main(){
 }`;
 const flowerFragment=`
 precision mediump float;
+varying float vSightOpacity;
 varying float vHeight;
 varying float vShade;
 varying float vLeafEdge;
@@ -220,6 +226,7 @@ uniform vec3 uDistanceFogColor;
 uniform float uDistanceFogDensity;
 vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return mix(rgb,uDistanceFogColor,1.-exp(-d*d));}
 void main(){
+ if(vSightOpacity<1.){vec2 pixel=mod(floor(gl_FragCoord.xy),4.);if(mod(pixel.x*5.+pixel.y*12.,16.)/16.>=vSightOpacity)discard;}
  vec3 tone;
  if(vLeafEdge<.5){tone=mix(vec3(.09,.24,.08),vec3(.34,.53,.17),vHeight)+uGrassDelta;}
  else if(vLeafEdge<1.5){tone=vShade<.3333?uFlowerYellow:(vShade<.6667?uFlowerPurple:uFlowerBlue);tone*=.8+.2*vHeight;}
@@ -541,7 +548,7 @@ export class GrassField{
   this.innerVisibility=new GrassVisibility(geo,seed,this.count,lod,stable||stableInner,groupedMeadow,innerTile);
   const positions=Array.from({length:6},()=>new THREE.Vector3(10000,0,10000));
   const material=new THREE.ShaderMaterial({defines:{GRASS_SIGHT:1},vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,depthWrite:true,
-   uniforms:{uTime:{value:0},uPlayers:{value:positions},uPlayerCount:{value:0},uPlayerBounds:{value:new THREE.Vector4()},uGrassSight:{value:new THREE.Vector4(0,0,0,1)},uGrassSightDirection:{value:new THREE.Vector4()},uGrassSightBounds:{value:new THREE.Vector4()},uDistanceFogColor:{value:new THREE.Color()},uDistanceFogDensity:{value:0},uGrassLength:{value:1},uPlantWidth:{value:1},uNearCoverage:{value:1},uWindSpeed:{value:1},uWindStrength:{value:1},uPushRadius:{value:2.4},uPushStrength:{value:1},uGrassDelta:{value:new THREE.Vector3()}}});
+   uniforms:{uTime:{value:0},uPlayers:{value:positions},uPlayerCount:{value:0},uPlayerBounds:{value:new THREE.Vector4()},uGrassSight:{value:new THREE.Vector4(0,0,0,1)},uGrassSightDirection:{value:new THREE.Vector4()},uGrassSightBounds:{value:new THREE.Vector4()},uNearPlantFade:{value:new THREE.Vector2(1,TERRAIN_DEFAULTS.grassNearOpacity)},uDistanceFogColor:{value:new THREE.Color()},uDistanceFogDensity:{value:0},uGrassLength:{value:1},uPlantWidth:{value:1},uNearCoverage:{value:1},uWindSpeed:{value:1},uWindStrength:{value:1},uPushRadius:{value:2.4},uPushStrength:{value:1},uGrassDelta:{value:new THREE.Vector3()}}});
   material.uniforms.uMeadowFade=this.meadowFade;
   this.mesh=new THREE.Mesh(geo,material);this.mesh.name='JS procedural wind and footsteps grass';this.mesh.frustumCulled=false;
   scene.add(this.mesh);
@@ -557,7 +564,7 @@ export class GrassField{
   this.outerMesh.frustumCulled=false;scene.add(this.outerMesh);
   // Flowers use two additional batched draws, not individual meshes. They share
   // exactly the same wind and player uniforms as the grass.
-  const flowerUniforms={...material.uniforms,uGrassLength:{value:1},uPlantWidth:{value:1},uNearCoverage:{value:1},
+  const flowerUniforms={...material.uniforms,uGrassLength:{value:1},uPlantWidth:{value:1},uNearCoverage:{value:1},uNearPlantFade:{value:new THREE.Vector2(1,TERRAIN_DEFAULTS.flowerNearOpacity)},
    uFlowerYellow:{value:new THREE.Vector3()},uFlowerPurple:{value:new THREE.Vector3()},uFlowerBlue:{value:new THREE.Vector3()}};
   const flowerMaterial=new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:flowerFragment,side:THREE.DoubleSide,depthWrite:true,uniforms:flowerUniforms});
   const addFlowers=(count,seed,inner,outer)=>{
@@ -676,6 +683,7 @@ vec3 distanceFog(vec3 rgb){float d=max(0.,vFogDepth)*uDistanceFogDensity;return 
   const grass=this.mesh.material.uniforms,canopy=this.canopy.material.uniforms;
   grass.uGrassLength.value=s.grassLength;grass.uPlantWidth.value=s.grassWidth;grass.uNearCoverage.value=s.grassCoverage;
   grass.uWindSpeed.value=s.windSpeed;grass.uWindStrength.value=s.windStrength;grass.uPushRadius.value=s.grassPushRadius;grass.uPushStrength.value=s.grassPushStrength;
+  grass.uNearPlantFade.value.y=s.grassNearOpacity;this.flowerMesh.material.uniforms.uNearPlantFade.value.y=s.flowerNearOpacity;
   this.grassDensity=s.grassDensity;this.grassOccluderOpacity=s.grassOccluderOpacity;
   if(this.distantMeadow){const detail=Math.max(1,s.grassLength,s.flowerSize);this.meadowFade.value.set(72*detail,105*detail);}
   this.innerVisibility.setDensity(s.grassDensity);this.outerVisibility.setDensity(s.grassDensity);

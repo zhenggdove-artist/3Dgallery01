@@ -16,7 +16,7 @@ try{
   renderer.setSize(390,220,false);
   const lightScene=()=>{const scene=new T.Scene();scene.background=new T.Color('#12284d');scene.fog=new T.FogExp2('#12284d',Math.sqrt(Math.log(1000))/180);scene.add(new T.HemisphereLight(0xffffff,0x454545,2));return scene;};
   const a=lightScene(),b=lightScene(),old=new Old(a,{mobile:true,lod:true}),fresh=new New(b,{mobile:true,lod:true,stable:true});
-  for(const g of [old,fresh])g.setDistanceFog(a.fog);
+  for(const g of [old,fresh]){g.setTerrainStyle({terrain:{grassNearOpacity:1,flowerNearOpacity:1}});g.setDistanceFog(a.fog);}
   const staging=lightScene(),city=new OuterCity(staging,{mobile:true,renderer});
   const oldCity=[],newCity=[];
   for(const mesh of [city.walls,city.signs,city.graffiti]){

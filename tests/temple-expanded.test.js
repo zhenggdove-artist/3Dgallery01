@@ -44,11 +44,11 @@ test('players own their uploaded artworks; ownership and size are enforced witho
  for(let i=0;i<3;i++)assert.ok(applyAction(world,owner,original,{now:2100+i}).artwork);
  assert.ok(applyAction(world,owner,original,{now:3000}).artwork);
 });
-test('artwork splash has a 50% instant elimination roll and Epic pan radius',()=>{
- assert.equal(artBombDamage(100,()=>0),100);
- assert.equal(artBombDamage(100,()=>.4999),100);
- assert.equal(artBombDamage(100,()=>.5),50);
- assert.equal(artBombDamage(100,()=>1),50);
+test('artwork splash uses 10% of Collector value and retains Epic pan radius',()=>{
+ assert.equal(artBombDamage(100),10);
+ assert.equal(artBombDamage(15000),1500);
+ assert.equal(artBombDamage(9999),999.9);
+ assert.equal(artBombDamage(1),.1);
  assert.ok(ARTWORK_BLAST_RADIUS>2);
  assert.equal(artworkBlastHits([0,0,0],[ARTWORK_BLAST_RADIUS-.2,1,0]),true);
  assert.equal(artworkBlastHits([0,0,0],[ARTWORK_BLAST_RADIUS+3,1,0]),false);

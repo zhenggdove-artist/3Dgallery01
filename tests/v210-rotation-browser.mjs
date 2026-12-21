@@ -17,6 +17,8 @@ try{
    const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(256,192);
    const scene=new T.Scene();scene.background=new T.Color('#191939');
    const camera=new T.PerspectiveCamera(55,4/3,.1,400),grass=new Grass(scene,{mobile:true}),vhs=createVHS(renderer);
+   // Compare historical renderer with the new optional near-camera fade disabled.
+   grass.setTerrainStyle({terrain:{grassNearOpacity:1,flowerNearOpacity:1}});
    const actor={visible:true,position:new T.Vector3()},players=new Map([['player',actor]]);
    let instances=0,prepareMs=0;const frames=[];
    for(let i=0;i<180;i++){

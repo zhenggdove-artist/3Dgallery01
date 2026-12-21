@@ -30,7 +30,7 @@ try{
    const frames=[],triangles=[],instances=[];
    for(let i=0;i<steps.length;i++){
     const s=steps[i],time=10+i*.45;camera.position.fromArray(s.eye);camera.lookAt(...s.aim);
-    g.setTerrainStyle({terrain:{grassLength:s.length,grassDensity:s.density,flowerDensity:s.density===1?.8:s.density,grassPushRadius:4,grassPushStrength:1.5,windStrength:2,grassWidth:1.5,flowerSize:1.5}});
+    g.setTerrainStyle({terrain:{grassNearOpacity:1,flowerNearOpacity:1,grassLength:s.length,grassDensity:s.density,flowerDensity:s.density===1?.8:s.density,grassPushRadius:4,grassPushStrength:1.5,windStrength:2,grassWidth:1.5,flowerSize:1.5}});
     g.update(time,new Map(s.players.map((p,k)=>[k,{visible:true,position:new T.Vector3(...p)}])));
     g.prepareVisibility(camera);vhs.render(scene,camera,time);
     frames.push(renderer.domElement.toDataURL());triangles.push(renderer.info.render.triangles);

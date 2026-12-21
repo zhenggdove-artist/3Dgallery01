@@ -152,7 +152,7 @@ export function installNativeMipMaterial(material,gradient){
   const map=original.replace('texture2D( map, vMapUv )','( artNativeMipGradient.z > 0.5 ? textureGrad( map, vMapUv, dFdx( vMapUv ) * artNativeMipGradient.xy, dFdy( vMapUv ) * artNativeMipGradient.xy ) : texture2D( map, vMapUv ) )');
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',map);
  };
- material.customProgramCacheKey=()=> 'temple-art-adjust-v1-mip-tail';
+ material.customProgramCacheKey=()=> 'temple-art-adjust-v2-near-mip-tail';
  material.needsUpdate=true;
 }
 
