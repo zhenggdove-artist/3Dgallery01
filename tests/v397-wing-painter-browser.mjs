@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const base=process.env.TEMPLE_SITE||'http://127.0.0.1:8000';
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{})});
 try{
  for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
   const page=await browser.newPage({viewport,hasTouch:viewport.width<500,isMobile:viewport.width<500});
@@ -17,6 +17,21 @@ try{
   for(const q of corners.slice(1))await page.mouse.move(point(...q).x,point(...q).y,{steps:4});
   await page.mouse.up();
   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.contours.length),1);
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.contours[0].closed),true);
+  // New open contours remain line-only in both the editor and saved texture.
+  const open=[[.78,.22],[.92,.22],[.92,.55]];
+  await page.mouse.move(point(...open[0]).x,point(...open[0]).y);await page.mouse.down();
+  for(const q of open.slice(1))await page.mouse.move(point(...q).x,point(...q).y,{steps:4});
+  await page.mouse.up();
+  assert.deepEqual(await page.evaluate(async()=>{
+   const {normalizePaintedWing}=await import('/src/shared/custom-wings.js');
+   const {paintedWingCanvas}=await import('/src/reletter/painted-wing-art.js');
+   const art=normalizePaintedWing({...ui.wingPersonalDraft,name:'open contour'},'open');
+   const a=document.querySelector('canvas'),b=paintedWingCanvas(art);
+   const alpha=(c,x,y)=>c.getContext('2d').getImageData(Math.round(x*c.width),Math.round(y*c.height),1,1).data[3];
+   return [art.contours[1].closed,...[a,b].map(c=>[alpha(c,.86,.22)>0,alpha(c,.89,.30),alpha(c,.85,.385),alpha(c,.45,.44)])];
+  }),[false,[true,0,0,255],[true,0,0,255]]);
+  await page.locator('[data-wing-undo]').click();
   await page.locator('[data-wing-tool=brush]').click();
   const pen=page.locator('[data-wing-pen]'),fill=page.locator('[data-wing-field=color]');
   // Native color events, including the commit-only path. No canvas input.
@@ -68,6 +83,10 @@ try{
   await page.mouse.move(point(.4,.4).x,point(.4,.4).y);await page.mouse.down();
   await page.mouse.move(point(.41,.41).x,point(.41,.41).y);await page.mouse.up();
   const arcs=await page.evaluate(()=>window.wingArcs);
+  await page.evaluate(()=>{window.wingArcs=0;});
+  await page.locator('[data-wing-tool=eraser]').click();
+  await page.locator('[data-wing-tool=brush]').click();
+  assert.equal(await page.evaluate(()=>window.wingArcs),0,'Tool switches must not replay historical ink');
   assert.ok(arcs>0&&arcs<100,'New segment must not replay historical ink: '+arcs);
   await page.locator('[data-wing-undo]').click();
   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);

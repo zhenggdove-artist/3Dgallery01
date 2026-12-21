@@ -118,7 +118,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),viewport=$('[data-viewport]'),view=canvas.getContext('2d',{willReadFrequently:true}),layers=[layer(),layer()],flat=layer();
  let mask=layer(),base=layer();
  const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
- const history=[],redo=[];
+ const history=[],redo=[],snapshotPool=[];
  let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,cached=null,busy=false,sx=1,sy=1;
  const slot=boss?'boss':redeem?'scroll':'gm',owner=ui.self?.key??ui.world?.profile?.key;
  const draft=drafts.get(slot);
@@ -277,13 +277,18 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  }
  // Copy on-device, never synchronously read pixels while drawing.
  function snapshot(c,reuse){
-  const copy=reuse||layer();
+  const copy=reuse||snapshotPool.pop()||layer();
   copy.globalCompositeOperation='copy';copy.drawImage(c.canvas,0,0);
   copy.globalCompositeOperation='source-over';return copy;
  }
- function release(h){
-  for(const ctx of [h?.data,h?.mask])if(ctx?.canvas)ctx.canvas.width=ctx.canvas.height=0;
+ function recycle(ctx){
+  if(!ctx?.canvas)return;
+  // A full history plus one tentative touch needs at most two spare
+  // buffers: one paint layer and one mask. Reuse their backing stores.
+  if(snapshotPool.length<2)snapshotPool.push(ctx);
+  else ctx.canvas.width=ctx.canvas.height=0;
  }
+ function release(h){recycle(h?.data);recycle(h?.mask);}
  function clear(stack){for(const h of stack)release(h);stack.length=0;}
  const paintLayer=()=>tab===3?base:layers[tab];
  function buttons(){
@@ -313,8 +318,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   else{
    const old=h.tab===3?base:layers[h.tab];
    if(h.tab===3)base=h.data;else layers[h.tab]=h.data;
-   old.canvas.width=old.canvas.height=0;
-   if(h.mask){mask.canvas.width=mask.canvas.height=0;mask=h.mask;}
+   recycle(old);
+   if(h.mask){const previous=mask;mask=h.mask;recycle(previous);}
   }
   job.undoSnapshot=null;cached=null;
  }
@@ -536,6 +541,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   if(drag&&pens[tab]){drag.ended=true;drag.complete=false;}
   else if(drag)commitSnapshot(drag);
   trace.finish();drag=null;flushQueuedPaint();cancelPaintFrame();layoutEvents.abort();stopWantedFrame(dlg);clear(history);clear(redo);
+  for(const ctx of snapshotPool)ctx.canvas.width=ctx.canvas.height=0;
+  snapshotPool.length=0;
   if(!submitted&&dirty){
    const controls={};
    for(const id of ['name','lock','no-line','path']){
