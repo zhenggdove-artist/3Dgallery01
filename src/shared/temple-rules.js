@@ -542,7 +542,7 @@ function readPaper(world,body,rng){
 }
 function publicMonster(m){
  if(!m?.paperBrain)return m;
- const {paperBrain,paper,artistListing,...visible}=m;visible.drawn=true;visible.wild=!paperBrain.owner;if(visible.wild)delete visible.xp;if(visible.effects)visible.effects=visibleCombatEffects(visible.effects);return visible;
+ const {paperBrain,paper,artistListing,bossExitRoute,bossExitRetryAt,...visible}=m;visible.drawn=true;visible.wild=!paperBrain.owner;if(visible.wild)delete visible.xp;if(visible.effects)visible.effects=visibleCombatEffects(visible.effects);return visible;
 }
 const paperProfiles=new WeakMap();
 const WILD_DEFAULT_SECONDS=300,WILD_MIN_SECONDS=10,WILD_MAX_SECONDS=86400;
@@ -582,7 +582,7 @@ function wildSpawnSite(world,paper,rng){
 }
 // Only a BOSS's first appearance is near the author. Later generations
 // retain the original wild perimeter placement and respawn rules.
-const BOSS_REVEAL_MS=8000,BOSS_INITIAL_MAX_DISTANCE=18;
+const BOSS_INITIAL_MAX_DISTANCE=18;
 const bossSanctuaryStaging=m=>!!(m?.boss&&m.bossSanctuaryRevealUntil&&insideArtSanctuary(m.position));
 const bossFootprint=paper=>Math.max(.65,paper.sx*ENEMY_RADIUS*.8);
 function bossSpawnGround(world,x,z,y){
@@ -612,25 +612,80 @@ function bossInitialSite(world,paper,author){
   }
  return null;
 }
-function bossSanctuaryExit(world,m,now){
- // Stationary reveal; afterwards choose a bounded swept, outward-only
- // stride. The boss remains harmless until it physically leaves the zone.
- const previous=m.updatedAt??now;m.updatedAt=now;m.moving=false;m.patrolling=false;
- m.lastPosition=[...m.position];m.skills.length=0;delete m.paperAim;
- if(now<m.bossSanctuaryRevealUntil)return;
- const distance=Math.min(.5,Math.max(0,(now-previous)/1000))*3.2;if(!distance)return;
- const [x,y,z]=m.position,angle=Math.atan2(z,x),radius=bossFootprint(m.paper),before=Math.hypot(x,z);
- for(const offset of [0,.45,-.45,.9,-.9,1.35,-1.35]){
-  const a=angle+offset;let p,safe=true;
-  const steps=Math.max(1,Math.ceil(distance/.4));
-  for(let n=1;n<=steps;n++){
-   const r=distance*n/steps,px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;
-   p=[px,bossSpawnGround(world,px,pz,y+.5),pz];
-   if(Math.hypot(px,pz)<=before||Math.abs(p[1]-y)>2||!openBossGround(world,p,radius)||!keepWildSpacing(world,m,p,7)){safe=false;break;}
-  }
-  if(safe){m.position=p;m.moving=true;break;}
+function sweptBossExit(world,m,from,x,z,radius,spacing=true){
+ const [sx,y,sz]=from,steps=Math.max(1,Math.ceil(Math.hypot(x-sx,z-sz)/.4));
+ let p=from;
+ for(let j=1;j<=steps;j++){
+  const px=sx+(x-sx)*j/steps,pz=sz+(z-sz)*j/steps;
+  const next=[px,bossSpawnGround(world,px,pz,p[1]+.5),pz];
+  if(Math.abs(next[1]-p[1])>2||!openBossGround(world,next,radius)||
+     (spacing&&!keepWildSpacing(world,m,next,7)))return null;
+  p=next;
  }
- if(!insideArtSanctuary(m.position)){delete m.bossSanctuaryRevealUntil;m.nextAttackAt=Math.max(m.nextAttackAt,now+1800);}
+ return p;
+}
+function findBossExitDetour(world,m,radius){
+ // Only blocked staging bosses search. Prefer outward paths, but allow
+ // turning around a wall instead of waiting forever for an outward stride.
+ const start=m.position,before=Math.hypot(start[0],start[2]),goal=Math.min(60,before+7);
+ const root={x:0,z:0,p:start,cost:0,rank:goal-before,prev:null};
+ const open=[root],seen=new Map([['0,0',0]]);
+ for(let expanded=0;open.length&&expanded<160;expanded++){
+  let best=0;
+  for(let i=1;i<open.length;i++)if(open[i].rank<open[best].rank)best=i;
+  const n=open.splice(best,1)[0];
+  if(n!==root&&Math.hypot(n.p[0],n.p[2])>=goal){
+   const path=[];
+   for(let v=n;v.prev;v=v.prev)path.push(v.p);
+   return path.reverse();
+  }
+  for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){
+   const x=n.x+dx,z=n.z+dz;
+   if(Math.abs(x)>12||Math.abs(z)>12)continue;
+   const key=x+','+z,cost=n.cost+(dx&&dz?2.83:2);
+   if((seen.get(key)??Infinity)<=cost)continue;
+   const p=sweptBossExit(world,m,n.p,start[0]+x*2,start[2]+z*2,radius,false);
+   if(!p)continue;
+   seen.set(key,cost);
+   open.push({x,z,p,cost,rank:cost+1.6*Math.max(0,goal-Math.hypot(p[0],p[2])),prev:n});
+  }
+ }
+ return null;
+}
+function bossSanctuaryExit(world,m,now){
+ // Keep the first spawn near its author, but start the exit immediately.
+ // The old persisted reveal timestamp remains a staging marker, not a timer.
+ const previous=m.updatedAt??now-500;m.updatedAt=now;m.moving=false;m.patrolling=false;
+ m.lastPosition=[...m.position];m.skills.length=0;delete m.paperAim;
+ const distance=Math.min(.5,Math.max(0,(now-previous)/1000))*3.2;if(!distance)return;
+ const [x,,z]=m.position,radius=bossFootprint(m.paper),before=Math.hypot(x,z),angle=Math.atan2(z,x);
+ let step;
+ if(m.bossExitRoute?.length){
+  const [tx,,tz]=m.bossExitRoute[0],remaining=Math.hypot(tx-x,tz-z),ratio=Math.min(1,distance/(remaining||1));
+  step=sweptBossExit(world,m,m.position,x+(tx-x)*ratio,z+(tz-z)*ratio,radius);
+  if(!step)delete m.bossExitRoute;
+  else if(remaining<=distance)m.bossExitRoute.shift();
+ }
+ if(!step)for(const offset of [0,.45,-.45,.9,-.9,1.35,-1.35]){
+  const a=angle+offset,tx=x+Math.cos(a)*distance,tz=z+Math.sin(a)*distance;
+  if(Math.hypot(tx,tz)<=before)continue;
+  step=sweptBossExit(world,m,m.position,tx,tz,radius);
+  if(step)break;
+ }
+ if(!step&&now>=(m.bossExitRetryAt||0)){
+  m.bossExitRetryAt=now+1500;
+  m.bossExitRoute=findBossExitDetour(world,m,radius);
+  if(m.bossExitRoute?.length){
+   const [tx,,tz]=m.bossExitRoute[0],ratio=Math.min(1,distance/Math.hypot(tx-x,tz-z));
+   step=sweptBossExit(world,m,m.position,x+(tx-x)*ratio,z+(tz-z)*ratio,radius);
+   if(step&&ratio===1)m.bossExitRoute.shift();
+  }
+ }
+ if(step){m.position=step;m.moving=true;}
+ if(!insideArtSanctuary(m.position)){
+  delete m.bossSanctuaryRevealUntil;delete m.bossExitRoute;delete m.bossExitRetryAt;
+  m.nextAttackAt=Math.max(m.nextAttackAt,now+1800);
+ }
 }
 function spawnWildDrawing(world,entry,now,rng,author=null){
  if(!entry.enabled||(world.monsters||[]).some(m=>m.active&&m.wildSpawnId===entry.id))return null;
@@ -643,7 +698,7 @@ function spawnWildDrawing(world,entry,now,rng,author=null){
   attackRadius:4.5,skills:[],generation:(entry.generation||0)+1,spawnedAt:now,nextAttackAt:now+1800,attackStyles:true,
   paper:{...entry.paper},paperBrain:{...entry.paperBrain,skills:[...entry.paperBrain.skills],cursor:0}};
  (world.monsters??=[]).push(monster);
- if(initialBoss&&insideArtSanctuary(position))monster.bossSanctuaryRevealUntil=now+BOSS_REVEAL_MS;
+ if(initialBoss&&insideArtSanctuary(position))monster.bossSanctuaryRevealUntil=now||1;
  entry.generation=monster.generation;entry.nextSpawnAt=0;delete entry.initialBossAuthor;return monster;
 }
 function tickWildDrawingSpawns(world,now,rng,actors=[]){
@@ -1145,7 +1200,7 @@ export function applyAction(world,actor,body,context={}){
     const monster=spawnWildDrawing(world,entry,now,rng,boss?actor:null);
     if(!monster)entry.nextSpawnAt=now+5000;
     entries.push(entry);gm[scroll]--;world.revision++;
-    return {monsterId:monster?.id,wildSpawnId:entry.id,level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment,notice:monster?(boss?'BOSS 已在你附近生成':'野生怪物已在地圖上生成'):(boss?'BOSS 已儲存，附近暫無安全空位；等你附近有空位時將在身旁生成':'已登記野生怪物，找到空位後就會生成')};
+    return {monsterId:monster?.id,wildSpawnId:entry.id,level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment,notice:monster?(boss?(bossSanctuaryStaging(monster)?'BOSS 正離開藝術區，出區後即可攻擊':'BOSS 已在你附近生成'):'野生怪物已在地圖上生成'):(boss?'BOSS 已儲存，附近暫無安全空位；等你附近有空位時將在身旁生成':'已登記野生怪物，找到空位後就會生成')};
    }
    // The drawing scroll creates an owned record even when all three active
    // positions are occupied. It can be summoned later after stowing one.

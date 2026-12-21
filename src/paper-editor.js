@@ -618,6 +618,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
     ui.toast(name+' · Lv '+result.level+' 已召喚。可在背包 → 怪物找到，雙擊收回或召喚。');
     document.getElementById('toast')?.classList.add('guard-created');
    }
+   if(boss&&result.notice)ui.toast(result.notice);
    showDrawingReview(result);
   }catch(error){status.textContent=error.message;}
   finally{busy=false;dlg.inert=false;}
