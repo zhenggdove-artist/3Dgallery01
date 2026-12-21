@@ -16,7 +16,12 @@ export function shouldDismissScopePointer(pointerType,x,y,width,height){
  return pointerType==='touch'&&outsideScopeCircle(x,y,width,height);
 }
 
-// RELETTER gun-additions: shoulder / sniper scope, original sensitivity and FOV.
+// Scope mouse look is 150% of its previous gain. Touch and shoulder gain
+// stay at their previous values; no changes to aim rays or FOV.
+export function gunLookSensitivity(mode,pointerType){
+ return .002*(mode===2?(pointerType==='mouse'? .9*1.5:.9):1);
+}
+// RELETTER gun-additions: shoulder / sniper scope.
 export class GunController {
   constructor({canvas,camera,controller,weapon,ui,attack}) {
     Object.assign(this,{canvas,camera,controller,weapon,ui,attack});this.mode=0;this.held=false;this.nextShot=0;this.recoilOffset=0;this.recoilAmount=0;this.lastKick=-Infinity;
@@ -35,7 +40,7 @@ export class GunController {
     addEventListener('contextmenu',e=>{if(weapon()?.firstPerson&&controller()?.enabled&&!e.target.closest?.('input,textarea,[contenteditable="true"]'))e.preventDefault();},true);
     addEventListener('pointerdown',e=>{if(ui.photoMode||e.button!==2||!weapon()?.firstPerson||!controller()?.enabled||controller()?.holdingArt||ui.panelName||e.target.closest?.('button,input,textarea,select,a,[contenteditable="true"],#panel,#entry,#chat-hud'))return;e.preventDefault();e.stopImmediatePropagation();this.cycle();},true);
     addEventListener('keydown',e=>{if(ui.photoMode||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName)||ui.panelName)return;if(e.code==='KeyV'&&weapon()?.firstPerson&&!e.repeat){e.preventDefault();e.stopImmediatePropagation();this.cycle();}if(e.code==='Escape'&&this.mode){this.end();}},true);
-    addEventListener('pointermove',e=>{if(!this.mode||controller()?.status?.freeze||(e.target!==canvas&&document.pointerLockElement!==canvas))return;e.stopImmediatePropagation();const c=controller(),s=.002*(this.mode===2?.9:1);const previous=this.lookPointer?.id===e.pointerId?this.lookPointer:null,dx=e.pointerType==='touch'?(previous?e.clientX-previous.x:0):e.movementX,dy=e.pointerType==='touch'?(previous?e.clientY-previous.y:0):e.movementY;if(e.pointerType==='touch')this.lookPointer={id:e.pointerId,x:e.clientX,y:e.clientY};c.yaw-=dx*s/viewScale();c.pitch=THREE.MathUtils.clamp(c.pitch+dy*s/viewScale(),-1.1,1.2);},true);
+    addEventListener('pointermove',e=>{if(!this.mode||controller()?.status?.freeze||(e.target!==canvas&&document.pointerLockElement!==canvas))return;e.stopImmediatePropagation();const c=controller(),s=gunLookSensitivity(this.mode,e.pointerType);const previous=this.lookPointer?.id===e.pointerId?this.lookPointer:null,dx=e.pointerType==='touch'?(previous?e.clientX-previous.x:0):e.movementX,dy=e.pointerType==='touch'?(previous?e.clientY-previous.y:0):e.movementY;if(e.pointerType==='touch')this.lookPointer={id:e.pointerId,x:e.clientX,y:e.clientY};c.yaw-=dx*s/viewScale();c.pitch=THREE.MathUtils.clamp(c.pitch+dy*s/viewScale(),-1.1,1.2);},true);
     for(const type of ['pointerdown','pointerup','pointercancel'])addEventListener(type,e=>{
       const button=e.target.closest?.('#attack-button');if(!weapon()?.firstPerson||!controller()?.enabled||controller()?.holdingArt)return;
       // A/Q cycles CAMERA only. Direct canvas taps shoot while aiming;

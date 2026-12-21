@@ -489,6 +489,26 @@ function wildWeaponDrop(world,rng){
  while(materials.length<layer)materials.push(itemId);
  return {kind:'equipment',itemId,materials};
 }
+// BOSS loot uses the same authoritative weapon instance & fusion pipeline.
+// Level bands follow the existing shop colours: green, blue, gold, purple.
+function bossWeaponDrop(world,level,rng){
+ const rank=2+Math.min(3,Math.floor((Math.max(1,level)-1)/5));
+ const pool=SHOP_ITEMS.filter(w=>w.slot==='weapon'&&w.id!=='black-cat'&&!isDelisted(world,w.id));
+ if(!pool.length)return null;
+ // Honour GM delisting; use the closest available grade only if this band
+ // has no eligible weapons. Prefer the lower grade in a tie.
+ const eligibleRank=pool.reduce((best,w)=>Math.abs(w.tier-rank)<Math.abs(best-rank)||
+  Math.abs(w.tier-rank)===Math.abs(best-rank)&&w.tier<best?w.tier:best,pool[0].tier);
+ const available=pool.filter(w=>w.tier===eligibleRank);
+ const select=items=>items[Math.min(items.length-1,Math.floor(rng()*items.length))].id;
+ const itemId=select(available),layer=level>1&&rng()<Math.min(.85,(level-1)*.045)?2:1;
+ const materials=[];
+ for(let i=0;i<layer;i++){
+  const remaining=available.filter(w=>w.id!==itemId&&!materials.includes(w.id));
+  materials.push(select(remaining.length?remaining:available));
+ }
+ return {kind:'equipment',itemId,materials};
+}
 function upgradeWildDrop(world,profile,drop){
  const uid=profile.inventoryInstances.at(-1).uid,target=itemById(drop.itemId);
  let record=profile.fusionByInstance[uid];
@@ -1748,8 +1768,8 @@ function throwArtwork(world,profile,actor,body,context,now){
 }
 
 // Reuse the authoritative catalog, unique inventory instances and bag limits.
-// Only a persisted authenticated GM may grant assets.
-function grantDrawing(target,action,now){
+// Callers authorize GM gifts or a verified server-side BOSS defeat.
+function grantDrawing(target,action,now,source='gm'){
  const monster=action==='gm-monster-scroll',boss=action==='gm-boss-scroll';
  if(boss)target.bossScrolls=(target.bossScrolls||0)+1;
  else if(monster)target.monsterScrolls=(target.monsterScrolls||0)+1;
@@ -1757,7 +1777,7 @@ function grantDrawing(target,action,now){
   target.wingDesignCredits=(Number(target.wingDesignCredits)||0)+1;
   if(target.key.startsWith('guest:'))target.gmGuestWingCredits=(Number(target.gmGuestWingCredits)||0)+1;
  }
- target.lastWingCanvasGrant={id:id(),time:now,quantity:1,source:'gm',...(boss?{reward:'boss'}:monster?{reward:'monster'}:{})};
+ target.lastWingCanvasGrant={id:id(),time:now,quantity:1,source,...(boss?{reward:'boss'}:monster?{reward:'monster'}:{})};
 }
 function giftItem(world,body){
  const base=SHOP_ITEMS.find(item=>item.id===body.itemId&&!isDelisted(world,item.id));
@@ -4165,10 +4185,24 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
  if(monster.paperBrain)amount/=levelAttributeScale(monster.level);
  amount*=1+(effectActive(monster,'expose',now)?.power||0);amount*=1+(effectActive(monster,'soaked',now)?.power||0);const hpLost=Math.min(monster.hp,amount);monster.hp=Math.max(0,monster.hp-hpLost);recordTempleDamage(world,{amount,kind,position:hitPosition||[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.6,monster.position[2]],owner:profile?.key,target:monster.id,guardHit},now);monster.lastHitAt=now;if(profile?.key){monster.aggroTarget=profile.key;monster.aggroUntil=now+26000;}if(monster.hp>0)return {monsterId:monster.id,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]],damage:+amount.toFixed(1),hp:monster.hp,defeated:false};
  const keeper=monster.paperBrain?.owner&&world.profiles[monster.paperBrain.owner];
- const coin=Math.floor(ECONOMY.monsterCoinMin+rng()*(ECONOMY.monsterCoinMax-ECONOMY.monsterCoinMin+1)),gear=(monster.paperBrain&&!keeper?wildWeaponDrop(world,rng):null)??monsterDropRoll(rng,world.delistedShopItems,world.relistedShopItems);world.groundDrops.push({id:id(),kind:'coin',amount:coin,position:[monster.position[0]-1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs},{id:id(),...gear,position:[monster.position[0]+1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});monster.active=false;monster.defeatedAt=now;
+ const boss=monster.boss===true&&!keeper;
+ const coin=boss?9999+Math.min(40001,Math.floor(rng()*40002)):
+  Math.floor(ECONOMY.monsterCoinMin+rng()*(ECONOMY.monsterCoinMax-ECONOMY.monsterCoinMin+1));
+ const gear=boss?bossWeaponDrop(world,monster.level,rng):
+  (monster.paperBrain&&!keeper?wildWeaponDrop(world,rng):null)??monsterDropRoll(rng,world.delistedShopItems,world.relistedShopItems);
+ world.groundDrops.push({id:id(),kind:'coin',amount:coin,position:[monster.position[0]-1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
+ if(gear)world.groundDrops.push({id:id(),...gear,position:[monster.position[0]+1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
+ // Drawing scroll is a persistent entitlement, not a catalog item. Grant
+ // it once to the real victorious player (also when their guardian lands
+ // the fatal status hit); the normal coin/weapon loot still drops in-world.
+ if(boss){
+  const victor=profile&&!profile.ambientNpc?profile:drawnOwner&&world.profiles[drawnOwner];
+  if(victor&&!victor.ambientNpc)grantDrawing(victor,'gm-boss-scroll',now,'boss-defeat');
+ }
+ monster.active=false;monster.defeatedAt=now;
  if(keeper)packGuard(world,keeper,monster,now,true);
  else if(monster.wildSpawnId)wildDrawingDefeated(world,monster,now);
- else if(monster.gmTest){world.monsters=world.monsters.filter(m=>m!==monster);}else monster.nextSpawnAt=now+ECONOMY.monsterIntervalMs;world.activity.itemsSpawned+=2;
+ else if(monster.gmTest){world.monsters=world.monsters.filter(m=>m!==monster);}else monster.nextSpawnAt=now+ECONOMY.monsterIntervalMs;world.activity.itemsSpawned+=gear?2:1;
  world.monsterDeathEvents??=[];
  world.monsterDeathEvents.push({id:id(),monsterId:monster.id,time:now,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]]});
  if(world.monsterDeathEvents.length>48)world.monsterDeathEvents.splice(0,world.monsterDeathEvents.length-48);
