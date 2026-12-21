@@ -78,10 +78,8 @@ export function projectileHitsActor(event,target,landingTime,size=1){
  }
  return false;
 }
-export function artBombDamage(maxHp,rng=Math.random){
- const chance=Math.max(0,Math.min(1,Number(rng())||0));
- // Independent 50% instant-elimination roll on each affected target.
- return Math.max(1,(Number(maxHp)||100)*(chance<.5?1:.5));
+export function artBombDamage(saleValue){
+ return Math.max(0,Number(saleValue)||0)/10;
 }
 
 // GM-only: remove ALL non-GM uploaded works, but never touch original gallery

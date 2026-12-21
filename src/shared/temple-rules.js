@@ -45,7 +45,7 @@ import {insideArtSanctuary} from './arena.js';
 import {replenishHearts} from './heart-pickups.js';
 import {cleanLegacyScene} from './scene-cleanup.js';
 import {samplePanBlastPosition,PAN_BLAST_DETONATION_ADVANCE_MS} from './pan-blast-flight.js';
-import {initialCollector,tickCollectors} from './collector.js';
+import {initialCollector,tickCollectors,collectorOffer} from './collector.js';
 import {drawGmWing,drawWing,FREE_WING_TRIAL_LIMIT} from './wing-shop.js';
 import {MAX_PAINTED_WINGS,normalizePaintedWing,validWingDrawRate,totalCustomWingRates} from './custom-wings.js';
 import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMarket,isOfficialShopItem} from './artist-market.js';
@@ -1649,7 +1649,7 @@ export function applyAction(world,actor,body,context={}){
     case 'publish-art-bomb':if(profile.wanted?.name&&body.artwork&&!String(body.artwork.author||'').trim())body.artwork.author=profile.wanted.name;if(!canPlaceArtworkAt(world,actor.position,body.artwork?.position))return {error:'Move outside the central WRITE zone and place artwork within 12 metres'};result=publishArtBomb(world,profile,actor,body,now);break;
     case 'resize-art-bomb':result=resizeArtBomb(world,actor,body,now);break;
     case 'update-art-bomb-appearance':result=updateArtBombAppearance(world,actor,body,now);break;
-    case 'pickup-artwork':result=pickupArtwork(world,actor,body,now);break;
+    case 'pickup-artwork':result=pickupArtwork(world,actor,body,now,rng);break;
     case 'throw-artwork':result=throwArtwork(world,profile,actor,body,context,now);break;
     case 'buy':result=buy(world,profile,body);break;
     case 'artist-list':case 'artist-buy':case 'artist-claim':result=artistMarketAction(world,profile,body,now,guardRecord);break;
@@ -1728,7 +1728,7 @@ function pickupDrop(world,profile,actor,body,now){
   if(drop.itemId){profile.itemOrigins??={};profile.itemOrigins[drop.itemId]='monster';}world.pickupReceipts??=[];world.pickupReceipts.push({id:drop.id,time:now});if(world.pickupReceipts.length>64)world.pickupReceipts.shift();world.activity.itemsClaimed++;return wasFullHeart?{}:{notice:drop.kind==='coin'?`+${drop.amount} coins`:drop.kind==='heart'?'Health restored':`Picked up ${itemById(drop.itemId)?.name}${drop.materials?.length?' +'+drop.materials.length:''}`};
 }
 
-function pickupArtwork(world,actor,body,now){
+function pickupArtwork(world,actor,body,now,rng=Math.random){
   const platform=artworkDefinitions(world).find(p=>p.id===body.platformId);
   if(!platform)return {error:'Unknown artwork'};
   // An imported GM artwork can exist without the old pickup-state entry.
@@ -1740,14 +1740,18 @@ function pickupArtwork(world,actor,body,now){
      Math.abs((actor.position?.[1]||0)-position[1])>reach.vertical)
     return {error:'Move closer to the artwork'};
   for(const other of Object.values(world.artworks))if(other.holder===actor.key)other.holder=null;
-  art.holder=actor.key;art.throwEvent=null;return {notice:'Artwork ready to throw'};
+  art.holder=actor.key;art.throwEvent=null;art.saleSample=rng();return {notice:'Artwork ready to throw'};
 }
 
 function throwArtwork(world,profile,actor,body,context,now){
   const entry=Object.entries(world.artworks).find(([,art])=>art.holder===actor.key);if(!entry)return {error:'Pick up an artwork first'};
   const direction=normalDirection(body.direction);if(!direction)return {error:'Invalid throw direction'};
   const [platformId,art]=entry,record=(world.customArtworks||[]).find(a=>a.id===platformId),bomb=!!record?.bomb;
-  const origin=[actor.position[0],actor.position[1]+1.4,actor.position[2]],event={id:id(),platformId,origin,direction,time:now,power:clamp(Number(body.power)||1,.4,1.4),owner:actor.key,bomb};
+  // Lock the same base Collector roll for this carried artwork, and use
+  // current authoritative review credits for its value at release.
+  const saleValue=collectorOffer(Number.isFinite(art.saleSample)?art.saleSample:(context.rng??Math.random)(),profile.ambientNpc?0:context.collectorCommentCount?.(platformId)??0);
+  const origin=[actor.position[0],actor.position[1]+1.4,actor.position[2]],event={id:id(),platformId,origin,direction,time:now,power:clamp(Number(body.power)||1,.4,1.4),owner:actor.key,bomb,saleValue,authoritativeImpact:true};
+  delete art.saleSample;
   art.holder=null;art.availableAt=now+ARTWORK_RESPAWN_MS;art.throwEvent=event;
   const ground=(x,z,y)=>{let h=discGroundHeight(x,z,y);for(const p of world.floatingPlatforms||[])if(y>=p.position[1]-.5&&Math.hypot(x-p.position[0],z-p.position[2])<p.radius*2)h=Math.max(h,p.position[1]);return h;};
   // Both original models and user-uploaded artwork explode on the shared
@@ -2347,7 +2351,7 @@ export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dr
   // The frying pan's self-damage is exactly 15 HP, not armour/shield
   // adjusted; it remains a genuine self-inflicted hazard even for the GM.
   let damage=amount<=0?0:fixedDamage?Math.max(0,+Number(amount).toFixed(1)):
-    Math.max(1,+((amount)*(forceKill?1:1-reduction)*(forceKill?1:stats.defense)*(1+(effectActive(target,'soaked',now)?.power||0))).toFixed(1));
+    Math.max(cause==='artwork'||cause==='art-bomb'?0:1,+((amount)*(forceKill?1:1-reduction)*(forceKill?1:stats.defense)*(1+(effectActive(target,'soaked',now)?.power||0))).toFixed(1));
   if(forceKill)damage=Math.max(damage,target.hp); // A verified sniper headshot ignores armour and shields.
   if(shotgunPellet){const scale=typeof shotgunPellet==='object'?shotgunPellet.scale:typeof shotgunPellet==='number'?shotgunPellet:1;damage=+(Math.min(20,damage)*scale).toFixed(1);} // Per pellet after armour; shields still absorb.
    if(workRatio!==1)damage=+(damage*workRatio).toFixed(3);
@@ -2562,6 +2566,10 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
   const until=Math.min(landing.time,elapsed);
   const from=Math.min(until,Math.max(0,((flight.lastAt||event.time)-event.time)/1000));
   const owner=world.profiles?.[event.owner]||null,bomb=!!event.bomb;
+  // Old in-flight records receive one server roll, not a different roll
+  // for every target; all new throws already carry their verified value.
+  if(!Number.isFinite(event.saleValue))event.saleValue=collectorOffer(rng(),0);
+  const damage=artBombDamage(event.saleValue);
   const hubProtected=flight.hubCast||actors.some(a=>a.key===event.owner&&insideSafeZone(a.position));
   const size=Math.max(1,Math.min(3,Number(flight.bombSize)||1));
   // A sphere fitted to the thrown art meets real upright player/monster
@@ -2573,15 +2581,12 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
   const hitPlayer=(target)=>{
    if(tracked('hitActors',target.key)||target.key===event.owner||sameCombatTeam(world,event.owner,target.key)||
       target.role!=='fighter'||artworkWorkDamageRatio(world,world.profiles[target.key],now)===0||insideSafeZone(target.position))return;
-   const maxHp=world.profiles?.[target.key]?.maxHp||100;
-   const damage=artBombDamage(maxHp,rng);
    const hit=damagePlayer(world,owner,target,damage,now,bomb?'art-bomb':'artwork',
-    event.origin,'art-explosion',[target.position[0],target.position[1]+1,target.position[2]],damage>=maxHp);
+    event.origin,'art-explosion',[target.position[0],target.position[1]+1,target.position[2]]);
    mark('hitActors',target.key);if(hit)changed=true;
   };
   const hitMonster=(mob)=>{
    if(!mob?.active||tracked('hitMonsters',mob.id))return;
-   const damage=rng()<.5?mob.hp:68*event.power;
    const hit=damageMonster(world,owner,damage,now,rng,'artwork',mob);
    mark('hitMonsters',mob.id);if(hit)changed=true;
   };
@@ -2589,7 +2594,6 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
    if(structure.house?.bookstore||structure.owner==='temple'||tracked('hitStructures',structure.id))return;
    mark('hitStructures',structure.id);
    structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;
-   const damage=Math.round(70*event.power);
    setStructureHealth(world,structure,Math.max(0,structure.hp-damage));
    const hit={id:id(),structureId:structure.id,kind:structure.kind,
     position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage,time:now};
@@ -2601,17 +2605,36 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
   const hitCity=(lot,point)=>{
    if(tracked('hitCity',lot.id)||(world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0)return;
    mark('hitCity',lot.id);
-   const result=damageCityLot(world,lot,'masonry',Math.round(70*event.power),now,point);
+   const result=damageCityLot(world,lot,'masonry',damage,now,point);
    if(!result)return;
    world.pendingArtworkVisualEvents.push({kind:'structure-hit',event:result.event});
    if(result.destroyed)world.pendingArtworkVisualEvents.push({kind:'structure-destroyed',event:result.destroyed});
    changed=true;
   };
-  const check=(p,blast=false)=>{
-   if(flight.focusHarmless||hubProtected||owner?.focusMode===true)return;
+  const harmless=flight.focusHarmless||hubProtected||owner?.focusMode===true;
+  // Preselect fixed artwork colliders once per swept interval, not per
+  // sample; scenery is never destroyed by the collision.
+  const a=artworkPosition(event,from),b=artworkPosition(event,until);
+  const nearSegment=(p,r)=>p&&p[0]+r>=Math.min(a[0],b[0])&&p[0]-r<=Math.max(a[0],b[0])&&
+   p[2]+r>=Math.min(a[2],b[2])&&p[2]-r<=Math.max(a[2],b[2]);
+  const broad=ARTWORK_BLAST_RADIUS+artRadius;
+  const playerCandidates=actors.filter(v=>nearSegment(v.position,broad+1.02));
+  const mobCandidates=[world.monster,...(world.monsters||[])].filter(v=>v?.active&&nearSegment(v.position,broad+Math.max(1,Number(v.bodyRadius)||ENEMY_RADIUS)));
+  const structureCandidates=(world.structures||[]).filter(v=>nearSegment(v.position,broad+structureRadius(v)));
+  const artBounds=artworkDefinitions(world).flatMap(def=>{
+   const state=world.artworks?.[def.id],layout=world.artworkLayout?.[def.id];
+   if(def.id===event.platformId||!state||state.holder||state.availableAt>now)return [];
+   const pos=layout?.position||def.artPosition,scale=layout?.scale||[1,1,1];
+   const rx=Math.max(.4,.8*Math.abs(scale[0]||1)),rz=Math.max(.4,.8*Math.abs(scale[2]||1)),ry=Math.max(.4,.8*Math.abs(scale[1]||1));
+   if(pos[0]+rx+artRadius<Math.min(a[0],b[0])||pos[0]-rx-artRadius>Math.max(a[0],b[0])||
+      pos[2]+rz+artRadius<Math.min(a[2],b[2])||pos[2]-rz-artRadius>Math.max(a[2],b[2]))return [];
+   return [{pos,rx,ry,rz}];
+  });
+  const check=(p,blast=false,detectOnly=false)=>{
+   if(harmless&&!detectOnly)return false;
    const point=Array.isArray(p)?p:[...p];
-   for(const target of actors){
-    if(tracked('hitActors',target.key)||target.key===event.owner||sameCombatTeam(world,event.owner,target.key)||target.role!=='fighter')continue;
+   for(const target of playerCandidates){
+    if(tracked('hitActors',target.key)||target.key===event.owner||sameCombatTeam(world,event.owner,target.key)||target.role!=='fighter'||!world.profiles[target.key]||world.profiles[target.key].hp<=0||artworkWorkDamageRatio(world,world.profiles[target.key],now)===0||insideSafeZone(target.position))continue;
     const centre=[target.position[0],target.position[1]+1,target.position[2]];
     const horizontal=Math.max(0,Math.hypot(point[0]-target.position[0],
       point[2]-target.position[2])-1.02);
@@ -2619,9 +2642,9 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
       point[1]-(target.position[1]+2.35));
     const touching=blast?artworkBlastHits(point,centre):
      Math.hypot(horizontal,vertical)<=artRadius;
-    if(touching)hitPlayer(target);
+    if(touching){if(detectOnly)return true;hitPlayer(target);}
    }
-   for(const mob of [world.monster,...(world.monsters||[])]){
+   for(const mob of mobCandidates){
     if(!mob?.active||bossSanctuaryStaging(mob)||tracked('hitMonsters',mob.id))continue;
     const centre=[mob.position[0],mob.position[1]+1.25,mob.position[2]];
     const monsterRadius=Math.max(.5,Number(mob.bodyRadius)||ENEMY_RADIUS);
@@ -2632,16 +2655,16 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
       point[1]-(mob.position[1]+monsterHeight));
     const touching=blast?artworkBlastHits(point,centre):
      Math.hypot(horizontal,vertical)<=artRadius;
-    if(touching)hitMonster(mob);
+    if(touching){if(detectOnly)return true;hitMonster(mob);}
    }
-   for(const structure of [...(world.structures||[])]){
-    if(structure.house?.bookstore||structure.owner==='temple'||tracked('hitStructures',structure.id))continue;
+   for(const structure of structureCandidates){
+    if(tracked('hitStructures',structure.id)||(!detectOnly&&(structure.house?.bookstore||structure.owner==='temple')))continue;
     const vertical=point[1]>=structure.position[1]-artRadius&&
      point[1]<=structure.position[1]+structureHeight(structure)+artRadius;
     const touching=blast?artworkBlastHits(point,structure.position,ARTWORK_BLAST_RADIUS,structureRadius(structure)):
      vertical&&Math.hypot(point[0]-structure.position[0],point[2]-structure.position[2])<=
        structureRadius(structure)+artRadius;
-    if(touching)hitStructure(structure);
+    if(touching){if(detectOnly)return true;hitStructure(structure);}
    }
    const lots=blast?CITY_LOTS:cityCollisionCandidates(point[0],point[2],artRadius);
    for(const lot of lots){
@@ -2652,16 +2675,34 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
       [lot.x,Math.min(1.5,lot.height/3),lot.z],ARTWORK_BLAST_RADIUS,Math.max(lot.width,lot.depth)*.5):
       Math.abs(u)<=lot.width*.5+artRadius&&Math.abs(v)<=lot.depth*.5+artRadius&&
       point[1]>=-artRadius&&point[1]<=roof+artRadius;
-    if(touching)hitCity(lot,[point[0],Math.max(.1,Math.min(roof,point[1])),point[2]]);
+    if(touching){if(detectOnly)return true;hitCity(lot,[point[0],Math.max(.1,Math.min(roof,point[1])),point[2]]);}
    }
+   if(detectOnly&&!blast)for(const {pos,rx,ry,rz} of artBounds){
+    if(Math.hypot(Math.max(0,Math.abs(point[0]-pos[0])-rx),Math.max(0,Math.abs(point[1]-pos[1])-ry),Math.max(0,Math.abs(point[2]-pos[2])-rz))<=artRadius)return true;
+   }
+   return false;
   };
-  // Catch up through the interval if the DO alarm or a WebGL client stalls.
+  // Stop on the earliest swept contact, refining the short contact interval
+  // rather than dealing damage at every point along the rest of the arc.
+  let impact=null;
   if(until>from){
-   const steps=Math.max(1,Math.ceil((until-from)/.045));
-   for(let i=1;i<=steps;i++)check(artworkPosition(event,from+(until-from)*i/steps));
+   const steps=Math.max(1,Math.ceil((until-from)/.0125));
+   for(let i=0;i<=steps;i++){
+    const t=from+(until-from)*i/steps,point=artworkPosition(event,t);
+    if(!check(point,false,true))continue;
+    let lo=from+(until-from)*Math.max(0,i-1)/steps,hi=t;
+    for(let j=0;j<8;j++){const mid=(lo+hi)/2;if(check(artworkPosition(event,mid),false,true))hi=mid;else lo=mid;}
+    impact={time:hi,position:artworkPosition(event,hi)};break;
+   }
   }
-  if(elapsed>=landing.time){
-   check(landing.position,true); // blast begins only AFTER visible landing
+  if(!impact&&elapsed>=landing.time)impact=landing;
+  if(impact){
+   // Direct hit plus one existing radial blast; no hits beyond this point.
+   check(impact.position);check(impact.position,true);
+   const receipt={id:event.id,platformId:event.platformId,owner:event.owner,launchTime:event.time,time:event.time+impact.time*1000,position:[...impact.position],saleValue:event.saleValue};
+   const art=world.artworks?.[event.platformId];
+   if(art&&event.id&&art.throwEvent?.id===event.id)art.throwEvent={...event,impact:receipt};
+   if(event.id&&event.platformId)world.pendingArtworkVisualEvents.push({kind:'artwork-impact',event:receipt});
    flights.splice(flights.indexOf(flight),1);changed=true;
   }else{
    flight.lastAt=event.time+until*1000;

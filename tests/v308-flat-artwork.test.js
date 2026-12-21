@@ -14,7 +14,8 @@ test('flat artwork retains GM color adjustment and excludes unrelated basic mate
  root.add(new THREE.Mesh(new THREE.PlaneGeometry(),art),new THREE.Mesh(new THREE.PlaneGeometry(),unrelated));
  applyArtworkAppearance(root,{brightness:1.2,contrast:.8,saturation:.9,blackPoint:.1,tint:'#abcdef'});
  assert.ok(art.userData.artAdjust);assert.equal(unrelated.userData.artAdjust,undefined);
- const shader={uniforms:{},fragmentShader:'#include <opaque_fragment>'};art.onBeforeCompile(shader);
+ const shader={uniforms:{},vertexShader:THREE.ShaderLib.basic.vertexShader,fragmentShader:THREE.ShaderLib.basic.fragmentShader};art.onBeforeCompile(shader);
+ assert.ok(shader.vertexShader.includes('vArtworkViewPosition=mvPosition.xyz'));assert.ok(shader.fragmentShader.includes('dot(vArtworkViewPosition,vArtworkViewPosition)'));assert.deepEqual(shader.uniforms.artworkNearFade.value.toArray(),[1,.1]);
  assert.ok(shader.fragmentShader.includes('outgoingLight'));assert.equal(shader.uniforms.artGain.value.x,1.2);
  assert.equal(shader.uniforms.artGain.value.w,.1);
 });

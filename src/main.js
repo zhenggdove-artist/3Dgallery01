@@ -64,7 +64,7 @@ import {GPUFrameQueue} from './gpu-frame-queue.js';
 import {auxiliaryRendererDiagnostics} from './auxiliary-renderer.js';
 import {ArtworkEditor} from './artwork-editor.js';
 import {ARTWORK_MAX_SCALE} from './shared/artwork-library.js';
-import {applyArtworkAppearance} from './artwork-surface.js';
+import {applyArtworkAppearance,setArtworkNearFade} from './artwork-surface.js';
 import {PlatformDeleteEditor} from './platform-delete-editor.js';
 import {uploadMedia} from './media-ui.js';
 
@@ -108,7 +108,7 @@ const vhs=createVHS(renderer),audio=new GameAudio(),bursts=new GoldenBursts(scen
 arena.prepareArtworkShaders=root=>vhs.prepareWorld(root,camera,scene);
 const levelUp=new LevelUpEffect(scene);
 function syncLevel(root,profile){if(observeLevel(root,profile?.level)&&root.visible&&profile.hp>0){levelUp.play(root);audio.play('level-up',root===localRoot?1:.38);}}
-const artworkThrow=new ArtworkThrow({scene,arena,controller:()=>controller,holderKey:()=>self?.key,send:sendAction,bursts,audio});
+const artworkThrow=new ArtworkThrow({scene,arena,controller:()=>controller,holderKey:()=>self?.key,send:sendAction,bursts,audio,serverImpact:true});
 const collectorView=new CollectorView(scene,arena,()=>audio.play('shot',.9));
 const extraCollectorViews=Array.from({length:2},()=>new CollectorView(scene,arena,()=>audio.play('shot',.9)));
 arena.artFloat=settings.artFloat??.17;
@@ -777,6 +777,7 @@ network.addEventListener('state',event=>{const data=event.detail;if(!joined||dat
 network.addEventListener('chat',event=>{if(!joined)return;ui.addChat(event.detail);showPlayerSpeech(event.detail);});
 network.addEventListener('chat-reset',()=>{ui.clearChat();for(const entry of speechBubbles.values())entry.element.remove();speechBubbles.clear();});
 network.addEventListener('artwork-throw',event=>showThrowPulse(event.detail));
+network.addEventListener('artwork-impact',event=>artworkThrow.impact(event.detail));
 network.addEventListener('attack',event=>showAttack(event.detail));
 // Authoritative damage events bypass the heavyweight/coalesced world snapshot.
 const combatVitals=new Map();
@@ -1353,6 +1354,7 @@ function applyDistanceFog(distance,color=activeFogColor){
 }
 const savedTerrain=()=>terrainStyle(world?.environment);
 function applyTerrain(style){
+ setArtworkNearFade(style.artworkNearDistance,style.artworkNearOpacity);
  arena.artworkRenderDistance=style.artworkRenderDistance;
  if(wantedOcclusionOpacity!==style.artworkOccluderOpacity){wantedOcclusionOpacity=style.artworkOccluderOpacity;if(wantedOcclusionView)setArtworkOcclusion(wantedOcclusionRoots,wantedOcclusionOpacity,wantedOcclusionOriginals);}
  if(!arena.grass)return;const key=JSON.stringify(style);if(key===appliedTerrainKey)return;appliedTerrainKey=key;
@@ -1484,6 +1486,7 @@ function syncWorld(){gmCursor.sync();if(!world)return;
   arena.loadCustomArtworks(world.customArtworks,network.base,{background:true,layouts:world.artworkLayout}).catch(error=>ui.toast(error.message));
  if(!previous||world.damageEvents!==previous.damageEvents)damageNumbers.receive(world.damageEvents,Date.now(),visibleDamageEvent);
  arena.sync(world,players);
+ if(!previous||world.artworks!==previous.artworks)for(const state of Object.values(world.artworks||{}))if(state.throwEvent?.impact)artworkThrow.impact(state.throwEvent.impact);
  wallPainter.sync3D(world);
  if(!previous||world.collector!==previous.collector)collectorView.sync(world.collector);
  if(!previous||world.collectorExtras!==previous.collectorExtras)for(let i=0;i<extraCollectorViews.length;i++)extraCollectorViews[i].sync(world.collectorExtras?.[i]);

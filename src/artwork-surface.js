@@ -12,6 +12,24 @@ import {createArtworkVideo,releaseArtworkVideo} from './artwork-video-view.js';
 import * as THREE from 'three';
 import {registerRenderOwner,renderOwnerKind,releaseWearable} from './shared-render-resources.js';
 import {artworkAppearanceDefaults,LABEL_STYLE_DEFAULTS} from './shared/artwork-library.js';
+import {TERRAIN_DEFAULTS} from './shared/terrain-style.js';
+// One shared uniform pair; the GPU evaluates camera-space *surface* distance,
+ // so even a huge artwork whose center is far away cannot cover the near plane.
+ // Screen-door fading preserves opaque ordering, depth/alpha masks, native mip
+ // selection and texture ownership. No per-frame traversal or material swaps.
+ const artworkNearFade={value:new THREE.Vector2(TERRAIN_DEFAULTS.artworkNearDistance,TERRAIN_DEFAULTS.artworkNearOpacity)};
+ export function setArtworkNearFade(distance,opacity){artworkNearFade.value.set(distance,opacity);}
+ export function installArtworkNearFade(shader){
+  shader.uniforms.artworkNearFade=artworkNearFade;
+  shader.vertexShader='varying vec3 vArtworkViewPosition;\n'+shader.vertexShader;
+  shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nvArtworkViewPosition=mvPosition.xyz;');
+  shader.fragmentShader='uniform vec2 artworkNearFade; varying vec3 vArtworkViewPosition;\n'+shader.fragmentShader;
+  shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
+   if(artworkNearFade.x>0. && artworkNearFade.y<1. && dot(vArtworkViewPosition,vArtworkViewPosition)<artworkNearFade.x*artworkNearFade.x){
+    vec2 pixel=mod(floor(gl_FragCoord.xy),4.);
+    if(mod(pixel.x*5.+pixel.y*12.,16.)/16.>=artworkNearFade.y)discard;
+   }`);
+ }
 const artworkAnimations=new WeakMap(),coldTitleStates=new WeakMap();
 export const artworkImageResidency=new WeakMap();
 export function releaseArtworkAnimation(root){const record=artworkAnimations.get(root);if(!record)return;const {arena,mixer,model}=record;mixer.stopAllAction();mixer.uncacheRoot(model);const i=arena.mixers.indexOf(mixer);if(i>=0)arena.mixers.splice(i,1);artworkAnimations.delete(root);}
@@ -53,7 +71,7 @@ export function addArtworkDepth(root,texture,width,height,maskSource=texture.ima
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.computeVertexNormals();const side=new THREE.Mesh(geo,createFlatArtworkMaterial(texture,{side:THREE.DoubleSide}));root.add(side);root.userData.depthParts={front,back,side};
 }
 export function applyArtworkAppearance(root,value){const appearance={...artworkAppearanceDefaults(root.userData.record),...value,...root.userData.previewAppearance},signature=JSON.stringify(appearance);const title=root.userData.editTitleDraft??root.userData.titleOverride??(root.userData.record?.mediaId?root.userData.record.title:'');if(title||root.userData.titlePlate)addArtworkTitlePlate(root,title,appearance.labelBackground,appearance);if(root.userData.appearanceSignature===signature)return;root.userData.appearanceSignature=signature;root.userData.appearance=appearance;const p=root.userData.depthParts;if(p){p.back.visible=appearance.depth>0;const side=appearance.depth>0?THREE.FrontSide:THREE.DoubleSide;if(p.front.material.side!==side){p.front.material.side=side;p.front.material.needsUpdate=true;}p.front.position.z=appearance.depth/2;p.back.position.z=-appearance.depth/2;p.side.scale.z=Math.max(.00001,appearance.depth);p.side.visible=appearance.depth>0;}
- root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(!m.isMeshStandardMaterial&&!m.isMeshPhongMaterial&&!(m.isMeshBasicMaterial&&m.userData.flatArtwork))continue;let state=m.userData.artAdjust;if(!state){state=m.userData.artAdjust={gain:{value:new THREE.Vector4()},tint:{value:new THREE.Color()}};const old=m.onBeforeCompile;m.onBeforeCompile=shader=>{old?.(shader);shader.uniforms.artGain=state.gain;shader.uniforms.artTint=state.tint;shader.fragmentShader='uniform vec4 artGain;uniform vec3 artTint;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec3 adjusted=max(vec3(0.),(outgoingLight-vec3(artGain.w))/max(.05,1.-artGain.w));adjusted=(adjusted-.5)*artGain.y+.5;float gray=dot(adjusted,vec3(.2126,.7152,.0722));outgoingLight=max(vec3(0.),mix(vec3(gray),adjusted,artGain.z)*artGain.x*artTint);\n#include <opaque_fragment>`);};m.customProgramCacheKey=()=> m.userData.nativeMipGradient?'temple-art-adjust-v1-mip-tail':'temple-art-adjust-v1';m.needsUpdate=true;}state.gain.value.set(appearance.brightness,appearance.contrast,appearance.saturation,appearance.blackPoint);state.tint.value.set(appearance.tint);}});
+ root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(!m.isMeshStandardMaterial&&!m.isMeshPhongMaterial&&!(m.isMeshBasicMaterial&&m.userData.flatArtwork)){if(root.userData.model&&m.isMeshBasicMaterial&&!m.userData.artNearFade){m.userData.artNearFade=true;const previous=m.onBeforeCompile,key=m.customProgramCacheKey.bind(m);m.onBeforeCompile=function(shader,...args){previous?.call(this,shader,...args);installArtworkNearFade(shader);};const priorKey=key();m.customProgramCacheKey=()=>priorKey+'-temple-art-near';m.needsUpdate=true;}continue;}let state=m.userData.artAdjust;if(!state){state=m.userData.artAdjust={gain:{value:new THREE.Vector4()},tint:{value:new THREE.Color()}};const old=m.onBeforeCompile;m.onBeforeCompile=shader=>{old?.(shader);installArtworkNearFade(shader);shader.uniforms.artGain=state.gain;shader.uniforms.artTint=state.tint;shader.fragmentShader='uniform vec4 artGain;uniform vec3 artTint;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec3 adjusted=max(vec3(0.),(outgoingLight-vec3(artGain.w))/max(.05,1.-artGain.w));adjusted=(adjusted-.5)*artGain.y+.5;float gray=dot(adjusted,vec3(.2126,.7152,.0722));outgoingLight=max(vec3(0.),mix(vec3(gray),adjusted,artGain.z)*artGain.x*artTint);\n#include <opaque_fragment>`);};m.customProgramCacheKey=()=> m.userData.nativeMipGradient?'temple-art-adjust-v2-near-mip-tail':'temple-art-adjust-v2-near';m.needsUpdate=true;}state.gain.value.set(appearance.brightness,appearance.contrast,appearance.saturation,appearance.blackPoint);state.tint.value.set(appearance.tint);}});
 }
 // Proximity fade operates on existing SpriteMaterial opacity; unlike texture
 // regeneration it is safe to evaluate on every render frame.
