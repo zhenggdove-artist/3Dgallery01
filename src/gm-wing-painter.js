@@ -85,7 +85,7 @@ export function wingOverlapBoundary(tier,side='left'){
 export function isDrawnWingContourClosed(points,width,height,brushSize){
  return !!drawingOutlineJoin(points.length,i=>points[i],brushSize,width,height);
 }
-function finalizeWingOutline(stroke,width,height){
+export function finalizeWingOutline(stroke,width,height){
  const authored=stroke.points;
  const join=stroke.fillClosed&&drawingOutlineJoin(authored.length,i=>authored[i],stroke.size,width,height);
  if(!join)return {points:simplifyFreehandOutline(authored,96),closed:false};
