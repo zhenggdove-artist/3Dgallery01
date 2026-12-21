@@ -206,12 +206,49 @@ async function exercise(baseline=null){
   await cdp.detach();
  }
  if(!baseline){
+  await page.locator('#paper-editor [data-type]').selectOption({index:1});
+  const guide=page.locator('#paper-editor [data-head-guide]');
+  assert.match(await guide.innerText(),/右側|right →/);
+  const image=()=>page.locator('#paper-editor [data-sheet]').evaluate(el=>{
+   const data=el.getContext('2d').getImageData(0,0,256,256).data;
+   function hash(x,y){
+    let n=2166136261;
+    for(let i=0;i<256;i++)for(let j=0;j<256;j++){
+     const k=4*((y?255-i:i)*256+(x?255-j:j));
+     for(let c=0;c<4;c++)n=Math.imul(n^data[k+c],16777619);
+    }
+    return n>>>0;
+   }
+   return [hash(0,0),hash(1,0),hash(1,1)];
+  });
+  const [normal,mirrored,mixed]=await image();
+  assert.notEqual(normal,mirrored,'fixture is asymmetric');
+  await page.locator('[data-flip="x"]').click();
+  assert.match(await guide.innerText(),/左側|← left/);
+  assert.equal((await image())[0],mirrored,'left/right flip reflects the complete raster');
+  await page.locator('[data-flip="y"]').click();
+  assert.equal((await image())[0],mixed,'up/down flip reflects the complete raster');
+  await page.locator('#paper-editor [data-undo]').click();
+  assert.equal((await image())[0],mirrored,'undo vertical flip');
+  await page.locator('#paper-editor [data-undo]').click();
+  assert.equal((await image())[0],normal,'undo horizontal flip');
+  assert.match(await guide.innerText(),/右側|right →/);
+  await page.locator('#paper-editor [data-redo]').click();
+  await page.locator('#paper-editor [data-redo]').click();
+  assert.equal((await image())[0],mixed,'redo both flips');
+  await page.locator('#paper-editor [data-close]').click();
+  await page.locator('#paper-editor').waitFor({state:'detached'});
+  await page.evaluate(()=>window.openDrawing());
+  assert.equal((await image())[0],mixed,'draft retains the reflection');
+  assert.match(await guide.innerText(),/左側|← left/);
   await page.locator('#paper-editor [data-name]').fill('Latency fixture');
   await page.locator('#paper-editor [data-save]').click();
   await page.locator('#paper-drawing-review').waitFor({state:'visible'});
   const data=await page.evaluate(()=>({submission:window.submission,review:document.querySelector('#paper-drawing-review').textContent}));
   const e=data.submission.data.paper.evaluation;
   assert.equal(data.submission.action,'redeem-monster-scroll');assert.equal(e.version,2);
+  assert.equal(data.submission.data.paper.quad,true);
+  assert.equal(data.submission.data.paper.pivots.slice(4,8),'49a6','baked head pivot reflects on both axes');
   assert.ok(e.trace.steps>3500&&e.trace.strokes>=24);assert.ok(e.pixels.coverage>.5&&e.pixels.grid>=12);
   assert.match(data.review,/AI artistic rating|AI 藝術性評分/);assert.match(data.review,/\/ 100/);assert.match(data.review,/Lv /);
   assert.ok(JSON.stringify(e).length<1000,'only compact counters and pixel stats are sent');

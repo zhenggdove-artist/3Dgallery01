@@ -82,6 +82,7 @@ function showDrawingReview(result){
 }
 export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false}){
  if(document.getElementById('paper-editor'))return;
+ const english=uiLanguage()!=='zh-Hant';
  const dlg=document.createElement('dialog');dlg.id='paper-editor';dlg.className='wanted-window';
  dlg.innerHTML=`<style>
  #paper-editor{width:min(660px,94vw);max-height:90dvh;padding:18px;background:#ccc;color:#111;font:14px system-ui;overflow:hidden}
@@ -98,16 +99,17 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  #paper-editor header,#paper-editor footer,#paper-editor nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
  #paper-editor button,#paper-editor select{color:#111;background:#eee;padding:5px;border:2px outset #ddd;font:inherit}
  #paper-editor [aria-pressed=true],#paper-editor [data-save]{background:#122a84;color:white}
+ #paper-editor [data-head-guide]{display:block;text-align:center;margin:4px 0 6px;color:#122a84;font-weight:bold}
  #paper-editor [data-viewport]{width:min(100%,44dvh);margin:auto;aspect-ratio:1;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:#dedede}
  #paper-editor [data-sheet]{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transform-origin:center;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
  <div data-scroll><header><b>${boss?'BOSS 卷軸':redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
  <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>${uiLanguage()==='zh-Hant'?'AI 將評分怪物的藝術性':'AI will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
- <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button></nav>
+ <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button><button type="button" data-flip="x">${english?'Flip left/right':'左右翻轉'}</button><button type="button" data-flip="y">${english?'Flip up/down':'上下翻轉'}</button></nav>
  <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><label data-outline><input type=checkbox data-no-line>閉合後隱藏線條</label></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
- <div data-viewport><canvas data-sheet width=256 height=256></canvas></div><small data-zoom-status style="display:block;text-align:center">雙指縮放 · 100%</small><p data-help></p>
+ <small data-head-guide aria-live="polite" hidden></small><div data-viewport><canvas data-sheet width=256 height=256></canvas></div><small data-zoom-status style="display:block;text-align:center">雙指縮放 · 100%</small><p data-help></p>
  <fieldset><legend>Art Master 行為</legend>
  ${redeem&&!boss?'<label><input type="checkbox" data-wild>製造野生怪物（在地圖巡邏並重生，不進背包）</label>':''}
  <label>路線 <select data-path><option value="direct">直追</option><option value="flank">側翼包抄</option><option value="weave">蛇行</option></select></label>
@@ -232,6 +234,17 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  function queuePaint(job,left,top,right,bottom){
   job.region=mergeRegion(job.region,[left,top,right,bottom]);schedulePaint();
  }
+ const headGuide=$('[data-head-guide]');
+ function updateHeadGuide(){
+  headGuide.hidden=!quad;
+  if(!quad)return;
+  const torso=bones[0],jaw=bones[2],dx=jaw[2]-(torso[0]+torso[2])/2;
+  const dy=jaw[3]-(torso[1]+torso[3])/2;
+  const position=Math.abs(dx)>=8?(dx<0?0:1):(dy<0?2:3);
+  const side=(english?['← left','right →','↑ top','↓ bottom']:['← 左側','右側 →','↑ 上方','↓ 下方'])[position];
+  const text=english?'Quadruped head: '+side+'. Draw the head here, with the tail on the opposite side.':'四足怪物的頭在畫布'+side+'，尾巴畫在另一側。';
+  if(headGuide.textContent!==text)headGuide.textContent=text;
+ }
  function render(region){
   if(region){
    flat.save();flat.beginPath();flat.rect(...region);flat.clip();
@@ -268,6 +281,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   });
  }
  function tools(redraw=true){
+  updateHeadGuide();
   for(const b of dlg.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',+b.dataset.tab===tab);
   $('[data-pick]').setAttribute('aria-pressed',sampling);
   $('[data-outline]').hidden=tab!==0;
@@ -330,9 +344,27 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   }
   job.undoSnapshot=null;cached=null;
  }
+ // Reflection is its own inverse. Reuse one existing scratch surface for
+ // all layers, and transform the rig in the same source coordinates.
+ function flipDrawing(axis){
+  const horizontal=axis==='x';
+  for(const ctx of [mask,base,...layers]){
+   const source=snapshot(ctx);
+   ctx.save();
+   ctx.setTransform(horizontal?-1:1,0,0,horizontal?1:-1,horizontal?256:0,horizontal?0:256);
+   ctx.globalCompositeOperation='copy';
+   ctx.imageSmoothingEnabled=false;
+   ctx.drawImage(source.canvas,0,0);
+   ctx.restore();
+   recycle(source);
+  }
+  bones=bones.map((bone,i)=>quad||i<7?bone.map((v,k)=>(k%2===0)===horizontal?255-v:v):bone);
+  cached=null;
+ }
  // Swap the affected layer only. Both stacks share the same twelve slots.
  function swap(from,to){
   const h=from.pop();if(!h)return;
+  if(h.flip){flipDrawing(h.flip);to.push(h);buttons();return;}
   if(from===history)trace.undo();
   tab=h.tab;cached=null;
   if(h.color)[pens[tab][0],h.color]=[h.color,pens[tab][0]];
@@ -396,7 +428,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
     a=b=scale;
    }
    sx=Math.min(2,Math.max(.4,drag.sx*a));sy=Math.min(2,Math.max(.4,drag.sy*b));
-  }else if(tab===2){cached=null;bones[drag.i][drag.j]=x;bones[drag.i][drag.j+1]=y;}
+  }else if(tab===2){cached=null;bones[drag.i][drag.j]=x;bones[drag.i][drag.j+1]=y;updateHeadGuide();}
   render();
  }
  function startPointer(e){
@@ -453,7 +485,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    const job=drag;drag=null;
    if(pens[tab]){
     trace.restore(job.traceBefore);job.cancelled=job.ended=true;queueFullPaint();
-   }else{discardSnapshot(job);render();buttons();}
+   }else{discardSnapshot(job);updateHeadGuide();render();buttons();}
    return;
   }
  }
@@ -529,10 +561,11 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  dlg.onclick=e=>{
   if(busy||drag||gestureConsumed)return;
   const b=e.target.dataset;
-  if(b.tab||'undo'in b||'redo'in b)flushQueuedPaint();
+  if(b.tab||b.flip||'undo'in b||'redo'in b)flushQueuedPaint();
   if('pick'in b){flushQueuedPaint();sampling=!sampling;erase=false;tools(false);return;}
   if(b.tab){tab=+b.tab;erase=false;}
   else if('erase'in b){flushQueuedPaint();erase=!erase;sampling=picking=false;tools(false);return;}
+  else if(b.flip){flipDrawing(b.flip);pushHistory({flip:b.flip});buttons();}
   else if('undo'in b)swap(history,redo);
   else if('redo'in b)swap(redo,history);
   else return;
