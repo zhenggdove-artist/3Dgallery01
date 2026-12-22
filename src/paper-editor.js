@@ -231,7 +231,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
        // ink adjacent to the filled faces, never previously drawn ink.
        boundary.clearRect(0,0,256,256);configureBrush(boundary,job,job.color);boundary.stroke(job.path);
        if(count){
-        const pixels=boundary.getImageData(0,0,256,256),radius=Math.ceil(job.width/2)+1;
+        const pixels=boundary.getImageData(0,0,256,256),radius=Math.ceil(job.width)+2;
         const near=outlineNearMask(inside,256,256,radius);
         for(let i=0;i<near.length;i++)if(near[i])pixels.data[4*i+3]=0;
         boundary.putImageData(pixels,0,0);

@@ -110,7 +110,22 @@ async function exercise(baseline=null,boss=false){
    click('[data-undo]');click('[data-erase]');
    widthControl.value=5;widthControl.dispatchEvent(new Event('input'));
   }
-  // Build an outline and make the actual layer compositor mask the strokes.
+  if(!isBaseline){
+   // The hidden-line option must remove the complete brush footprint,
+   // not only its interior half. Reproduce the real mobile HUD assertion
+   // at both ordinary and thick widths, while preserving an open lead-in.
+   const widthControl=dlg.querySelector('[data-size]');
+   dlg.querySelector('[data-no-line]').checked=true;
+   for(const width of [5,20]){
+    widthControl.value=width;widthControl.dispatchEvent(new Event('input'));
+    fire('pointerdown',[40,12]);for(const p of [[40,40],[210,40],[210,210],[40,210],[40,40]])fire('pointermove',p);fire('pointerup',[40,40]);
+    await new Promise(requestAnimationFrame);
+    if(pixel(128,128)[3]!==255||pixel(40-Math.floor(width/2),128)[3]!==0||pixel(40,128)[3]!==0||!pixel(40,14)[3])throw Error('hidden outline retained outer brush pixels or lost open lead-in at width '+width);
+    click('[data-undo]');
+   }
+   widthControl.value=5;widthControl.dispatchEvent(new Event('input'));
+  }
+
   dlg.querySelector('[data-no-line]').checked=true;
   fire('pointerdown',[24,24]);for(const p of [[232,24],[232,232],[24,232]])fire('pointermove',p);fire('pointerup',[24,24]);
   click('[data-tab="3"]');
