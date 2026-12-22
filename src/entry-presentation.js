@@ -2,7 +2,17 @@ import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAW
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {normalizeZalgo} from './shared/wanted-style.js';
 let current=normalizeEntrySettings(),zalgo=normalizeZalgo(),base='',signature='',observer=null;
-const imageUrl=(base,id)=>id?base+'/api/entry-background/'+encodeURIComponent(id):'';
+// Replace the two published December backgrounds without touching the saved GM
+// settings. A subsequent GM upload has a new ID and takes precedence; clear
+// still restores the green background. Both login and Loading use this path.
+const exhibitionBackgrounds=Object.freeze({
+ '72b70c79-909f-48be-9459-11d94c2cf592':'savage-debris-loading-desktop-20270301.jpg',
+ 'e6dbe66d-cede-4c13-80ec-8b24a99e09af':'savage-debris-loading-mobile-20270301.jpg'
+});
+export const imageUrl=(base,id)=>{
+ const local=id&&exhibitionBackgrounds[id];
+ return local?new URL('../assets/'+local,import.meta.url).href:id?base+'/api/entry-background/'+encodeURIComponent(id):'';
+};
 const cssImage=url=>url?'url('+JSON.stringify(url)+')':'none';
 function syncLoginFrame(){
  const entry=document.getElementById('entry'),card=entry?.querySelector('.temple-entry-card');if(!card)return;

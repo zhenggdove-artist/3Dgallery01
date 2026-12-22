@@ -83,3 +83,17 @@ test('GM preview and player tutorial use same plain text, styling and window she
  assert.match(starter,/mountEntryDrawingGuideFrame\(note\)/);
  assert.match(setting,/mountEntryDrawingGuideFrame\(node\)\{mountWantedFrame\(node,zalgo\);\}/);
 });
+
+
+test('published Loading artwork follows the March poster, preserving the GM upload and clear paths',async()=>{
+ const {imageUrl}=await import('../src/entry-presentation.js');
+ const base='https://fixture.invalid';
+ const desktop='72b70c79-909f-48be-9459-11d94c2cf592',mobile='e6dbe66d-cede-4c13-80ec-8b24a99e09af';
+ for(const [device,id] of [['desktop',desktop],['mobile',mobile]]){
+  const url=new URL(imageUrl(base,id));assert.ok(url.pathname.endsWith('/assets/savage-debris-loading-'+device+'-20270301.jpg'));
+  const bytes=readFileSync(url);assert.equal(bytes.readUInt16BE(0),0xffd8);
+ }
+ const later='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+ assert.equal(imageUrl(base,later),base+'/api/entry-background/'+later);
+ assert.equal(imageUrl(base,null),'');
+});
