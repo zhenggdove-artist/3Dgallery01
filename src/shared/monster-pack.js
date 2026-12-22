@@ -5,10 +5,12 @@ export const MONSTER_PACK_SIZE=10;
 export const MONSTER_SCALE=6;
 // These live test entities have no spawn slots or respawn schedule.
 export const MAX_GM_TEST_MONSTERS=10;
-export function spawnGmTestMonster(world,position,now=Date.now()){
+export function spawnGmTestMonster(world,position,now=Date.now(),{guardian=false}={}){
  if(!insideArena(position))return {error:'Invalid GM position'};
  const mobs=world.monsters??=[];
- if(mobs.filter(m=>m?.gmTest===true&&!m.wildSpawnId&&m.active).length>=MAX_GM_TEST_MONSTERS)return {error:'GM test Art Master limit reached'};
+ // Guard callers already enforce the per-owner cap. The unrelated GM test
+ // budget must not deny someone their own guardian because others summoned.
+ if(!guardian&&mobs.filter(m=>m?.gmTest===true&&!m.wildSpawnId&&!m.paperBrain?.owner&&m.active).length>=MAX_GM_TEST_MONSTERS)return {error:'GM test Art Master limit reached'};
  const model=ISLAND_ENEMIES[0],maxHp=350;
  const monster={id:crypto.randomUUID(),gmTest:true,active:true,model,variant:model,position:[...position],hp:maxHp,maxHp,skills:[],generation:1,spawnedAt:now,nextAttackAt:now+1800,attackStyles:true,level:1,bodyHeight:ENEMY_HEIGHT,bodyRadius:ENEMY_RADIUS,attackRadius:4.5,damage:10};
  mobs.push(monster);return {monster};

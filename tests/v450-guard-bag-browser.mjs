@@ -74,6 +74,21 @@ try{
  assert.match(await details.innerText(),/技能 毒液/);
  await page.locator('[data-guard-item=cat]').evaluate(el=>{el.click();el.click();});
  assert.ok(await page.evaluate(()=>actions.some(a=>a.action==='guard-equip'&&a.guardId==='cat')));
+ assert.equal(await page.locator('[data-guard-item=cat]').getAttribute('aria-busy'),'true');
+ await page.evaluate(()=>{window.originalCat=document.querySelector('[data-guard-item=cat]');window.originalOrder=[...document.querySelectorAll('[data-guard-item]')].map(n=>n.dataset.guardItem);for(let i=0;i<4;i++)originalCat.click();});
+ assert.equal(await page.evaluate(()=>actions.filter(a=>a.action==='guard-equip'&&a.guardId==='cat').length),1);
+ // Authoritative update may arrive during the pending receipt. No DOM move,
+ // duplicate action or simulated equip state is allowed before the receipt.
+ await page.evaluate(()=>{const p=structuredClone(ui.world.profile);p.guards[1].equipped=true;update(p,true);actions.find(a=>a.action==='guard-equip'&&a.guardId==='cat').complete(null);});
+ assert.equal(await page.locator('[data-guard-item=cat]').getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('[data-guard-item=cat]').getAttribute('aria-busy'),null);
+ assert.ok(await page.evaluate(()=>originalCat===document.querySelector('[data-guard-item=cat]')&&JSON.stringify(originalOrder)===JSON.stringify([...document.querySelectorAll('[data-guard-item]')].map(n=>n.dataset.guardItem))));
+ await page.locator('[data-guard-item=cat]').evaluate(el=>{el.click();el.click();});
+ assert.equal(await page.evaluate(()=>actions.filter(a=>a.action==='guard-stow'&&a.guardId==='cat').length),1);
+ await page.evaluate(()=>actions.find(a=>a.action==='guard-stow'&&a.guardId==='cat').complete('Test server rejection'));
+ assert.match(await details.innerText(),/Test server rejection/);
+ assert.equal(await page.locator('[data-guard-item=cat]').getAttribute('aria-busy'),null);
+
  await page.locator('[data-category=comfort]').tap();assert.equal(await details.locator('progress').count(),0);
 
  // Reproduce the reported desktop screenshot: real CSS cascade + full

@@ -6,7 +6,7 @@ import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persist
 import {getCollectThumbnail,uploadCollectThumbnail} from './collect-thumbnail.js';
 import {initializeArtworkComments,artworkCommentsApi,initializeMonsterComments,monsterCommentsApi,removeArtworkComments,artworkCreditCount} from './artwork-comments.js';
 import {GIF_MAX_BYTES,GIF_MAX_EDGE,GIF_MAX_FRAMES,GIF_MAX_PIXELS} from '../src/shared/artwork-gif.js';
-import {initializeEntryMedia,publicEntrySettings,entryBackgroundResponse,entrySettingsApi} from './entry-settings.js';
+import {initializeEntryMedia,publicEntrySettings,entryBackgroundResponse,entrySettingsApi,monsterDrawingReviewsApi} from './entry-settings.js';
 import {initializeWanted,wantedApi,wantedMedia} from './wanted-api.js';
 import {initializeSpacePaintCheckpoints,readSpacePaintCheckpoint,readSpacePaintCheckpointOwners,verifySpacePaintCheckpoint,prepareSpacePaintCheckpoints,commitSpacePaintCheckpoints} from './space-paint-checkpoints.js';
 import {initializeArtMedia,uploadArtMedia,getArtMedia,deleteArtMedia,artMediaHealth,artworkRenderInfo,getArtworkRender,uploadArtworkRender} from './art-media.js';
@@ -197,6 +197,7 @@ export class TempleRoom extends DurableObject{
       if(path.startsWith('/api/collect-thumb/')&&request.method==='POST')return withCors(request,await uploadCollectThumbnail(this,request,session,path.slice(19)),this.env);
       if(path==='/api/artwork-comments'&&['GET','POST'].includes(request.method))return withCors(request,await artworkCommentsApi(this,request,session,url),this.env);
       if(path==='/api/monster-comments'&&['GET','POST'].includes(request.method))return withCors(request,await monsterCommentsApi(this,request,session,url),this.env);
+      if(path==='/api/gm/monster-drawing-reviews'&&['GET','POST'].includes(request.method))return withCors(request,await monsterDrawingReviewsApi(this,request,session),this.env);
       if((path==='/api/gm/entry-settings'||path==='/api/gm/entry-background')&&request.method==='POST')return withCors(request,await entrySettingsApi(this,request,session,url),this.env);
       if((path==='/api/wanted'||path==='/api/wanted/media')&&['GET','POST'].includes(request.method))return withCors(request,await wantedApi(this,request,session,url),this.env);
       if(path==='/api/wing-pay/status'&&request.method==='GET'){
@@ -347,7 +348,7 @@ export class TempleRoom extends DurableObject{
     for(const ws of this.ctx.getWebSockets(session.id)){this.closed.add(ws);try{ws.close(1000,'Reconnected');}catch{}}
     const [client,server]=Object.values(new WebSocketPair()),protocol=new URL(request.url).searchParams.get('patch'),compact=protocol==='2',patch=compact||protocol==='1';this.ctx.acceptWebSocket(server,[session.id]);server.serializeAttachment({sessionId:session.id,profileKey:session.profile_key,role:session.role,seat:session.seat,lastStateAt:0,patch,compact,surfaceDelta:new URL(request.url).searchParams.get('surfaceDelta')==='1',paintDelta:new URL(request.url).searchParams.get('paintDelta')==='1',ambientSupport:new URL(request.url).searchParams.get('ambientNpcs')==='1'});this.ambientCheckAt=0;
     const view=worldView(this.readWorld(),session.profile_key);if(patch)this.worldBaselines.set(server,view);
-    server.send(JSON.stringify({type:'welcome',data:{paintOwnershipV115:true,paintArchiveV118:true,self:this.self(session),players:this.roster(),world:view,compactCombat:compact,combatSocketActions:compact,fastActionsV087:compact,fastCastV089:compact,contactFastV093:compact,artworkFastV457:compact}}));this.broadcastRoster();this.armAlarm();
+    server.send(JSON.stringify({type:'welcome',data:{paintOwnershipV115:true,paintArchiveV118:true,self:this.self(session),players:this.roster(),world:view,compactCombat:compact,combatSocketActions:compact,fastActionsV087:compact,fastCastV089:compact,contactFastV093:compact,artworkFastV457:compact,guardFastV474:compact}}));this.broadcastRoster();this.armAlarm();
     return new Response(null,{status:101,webSocket:client});
   }
 

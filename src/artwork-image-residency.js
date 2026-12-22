@@ -477,7 +477,24 @@ export class LargeArtworkUploads{
  async beforeDecode(width=0,height=0){const known=Number.isSafeInteger(width)&&Number.isSafeInteger(height)&&width>0&&height>0&&Number.isSafeInteger(width*height*4);if(known)this.makeRoom(null,0,false,width*height*4);else this.makeRoom(null,48*1024*1024,false);return this.waitForRetirements();}
  pressureSnapshot(){return [this.budgetSnapshot().bytes,this.budgetBytes,this.pressureEvictions,this.pressureBytes,this.pressureDeferrals,this.pressureOverages,this.recentEvictions,this.retirementFences,Math.round(this.retirementWaitMs),this.restoreHits,this.restoreMisses];}
  end(){this.observing=false;}
- invalidate(lost){this.deferredTails.clear();clearNativeMipCopyProbe(this.renderer);for(const m of this.members){if(m.lod&&m.nativeMipTail){m.nativeMipTail.confirmed=false;m.lodFullGeneration=-1;this.selectMip(m,true);}else this.dropMipTail(m);m.nativeMipFailed=false;m.nativeMipPromotionFailed=false;m.finerMipRequested=false;}this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.guardCapacity=Infinity;this.guardFullUntil=0;this.generation++;this.lost=lost;this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;}
+ invalidate(lost){
+  // Invalidate the old GL generation first, before touching optional mip
+  // owners. A failed disposal must not let old fences certify new context
+  // resources or stop the next member from invalidating its handle.
+  this.generation++;this.lost=true;this.deferredTails.clear();this.pending.clear();this.confirmed.clear();this.flight=null;this.observing=false;this.retirementSerial=this.retirementConfirmed=0;this.retirementFlight=null;
+  this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.guardCapacity=Infinity;this.guardFullUntil=0;
+  try{
+   clearNativeMipCopyProbe(this.renderer);
+   for(const m of this.members){
+    try{
+     if(m.lod&&m.nativeMipTail){m.nativeMipTail.confirmed=false;m.lodFullGeneration=-1;this.selectMip(m,true);}else this.dropMipTail(m);
+    }catch(error){
+     if(m.nativeMipTail)m.nativeMipTail.confirmed=false;
+     console.warn('Artwork mip context invalidation failed',error);globalThis.templeIphoneDiag?.rare('image-context-invalidate-failed');
+    }finally{m.nativeMipFailed=false;m.nativeMipPromotionFailed=false;m.finerMipRequested=false;}
+   }
+  }finally{this.lost=lost;}
+ }
  async upload(member,{speculative=false,stillNeeded=null,allowOptionalTail=()=>true}={}){
   if(!largeArtworkMember(member)||member.removed||stillNeeded&&!stillNeeded())return false;
   const visible=!speculative&&!member.lod&&!!stillNeeded;

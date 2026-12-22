@@ -58,17 +58,18 @@ const scrollFrame='<svg viewBox="0 0 100 64" width="100%" height="100%" aria-hid
 const wingCanvasArtwork=`${scrollFrame}<g transform="translate(8 7) scale(.9 .78)"><path d="M25 38 C14 31 19 20 29 16 C43 9 63 15 76 5 C85 -1 91 8 83 17 L78 23 C88 30 79 35 72 36 C75 43 65 47 59 46 C53 52 38 54 29 47 C17 41 19 28 29 26 C38 23 46 31 43 39 C41 45 31 46 29 39 C27 35 31 32 34 35" fill="#fffdf4" stroke="#8fc9de" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/></g><text x="50" y="54" font-size="5.5" text-anchor="middle" fill="#5c513a" font-family="serif" letter-spacing="1">WING CANVAS</text></svg>`;
 export const wingCanvasIcon=`<span class="wing-canvas-note" style="display:inline-block;width:54px;height:38px;vertical-align:middle;pointer-events:none">${wingCanvasArtwork}</span>`;
 export const monsterIcon=`<span class="wing-canvas-note monster-note" style="display:inline-block;width:54px;height:38px;vertical-align:middle;pointer-events:none">${scrollFrame}${guardFace}</svg></span>`;
-function guardCell(g,listing=false){
+function guardCell(g,listing=false,pending=false){
  const attr=listing?'data-artist-list-select':'data-guard-item';
- return `<button type="button" data-bag-key="guard-${esc(g.id)}" ${attr}="${esc(g.id)}" aria-label="${esc(g.name)}" aria-pressed="${!listing&&g.equipped}" class="bag-cell guard-item ${!listing&&g.equipped?'equipped':''}">${guardThumbnail(g.media)}</button>`;
+ return `<button type="button" data-bag-key="guard-${esc(g.id)}" ${attr}="${esc(g.id)}" aria-label="${esc(g.name)}" aria-pressed="${!listing&&g.equipped}" ${pending&&!listing?'aria-busy="true"':''} class="bag-cell guard-item ${!listing&&g.equipped?'equipped':''}">${guardThumbnail(g.media)}</button>`;
 }
-function guardSlot(guards){
+function guardSlot(ui,guards){
  const active=guards?.filter(g=>g.equipped);
- return `<div class="equip-position equipped-guards"><b>Monster</b><div>${active?.length?active.map(g=>`<div>${guardCell(g)}<span>${esc(g.name)}</span></div>`).join(''):`<button type="button" class="bag-cell" data-open-monsters aria-label="Choose monster">＋</button>`}</div></div>`;
+ return `<div class="equip-position equipped-guards"><b>Monster</b><div>${active?.length?active.map(g=>`<div>${guardCell(g,false,ui.guardTogglePending?.has(g.id))}<span>${esc(g.name)}</span></div>`).join(''):`<button type="button" class="bag-cell" data-open-monsters aria-label="Choose monster">＋</button>`}</div></div>`;
 }
 function inspectGuard(ui,item,tab,retry=false){
  const detail=ui.content.querySelector('#bag-detail');if(!detail)return;
- const status=(item.price?'上架中 · '+item.price+' COINS · ':'')+(item.equipped?'雙擊收回':item.readyAt>Date.now()?'冷卻至 '+new Date(item.readyAt).toLocaleTimeString():'雙擊召喚');
+ const pending=ui.guardTogglePending?.get(item.id);
+ const status=(item.price?'上架中 · '+item.price+' COINS · ':'')+(pending?(uiLanguage()==='zh-Hant'?(pending.on?'正在收回…':'正在召喚…'):(pending.on?'Stowing…':'Summoning…')):item.equipped?'雙擊收回':item.readyAt>Date.now()?'冷卻至 '+new Date(item.readyAt).toLocaleTimeString():'雙擊召喚');
  if(detail.dataset.guardInspection!==item.id||!detail.querySelector('[data-guard-stats]')){
   detail.dataset.guardInspection=item.id;
   detail.innerHTML='<strong data-guard-name></strong> · <span data-guard-status></span><div data-guard-stats></div><button type="button" data-guard-list></button><button type="button" data-guard-name-fix hidden>補取名字</button>';
@@ -126,7 +127,7 @@ export function renderOriginalBag(ui,profile){
  const unseenIds=new Set((profile.inventoryInstances||[]).filter(row=>row.viewed===false).map(row=>row.itemId));
  const cell=(item,index=null,count=1)=>{const f=weaponPresentation(item,recordAt(item,index));return `<button class="bag-cell ${equipped(item,index)?'equipped':''} ${listing&&ui.artistListSelected===item.id?'selected':''}" ${listing?`data-artist-list-select="${esc(item.id)}" aria-pressed="${ui.artistListSelected===item.id}"`:`data-bag-item="${item.id}"`} data-bag-key="${esc(profile.inventoryInstances?.[index]?.uid||item.id+':'+String(index))}" ${!listing&&Number.isInteger(index)?`data-inventory-index="${index}"`:``} data-rarity="${item.rarity}" style="--rarity:${RARITIES.find(r=>r.id===item.rarity)?.color||'#eadcf4'}" draggable="${!listing}" title="${esc(f.title)}" aria-label="${esc(f.title)}${count>1?' ×'+count:''}">${previewMarkup(item,{defer:tab!=='equipment'})}${item.slot==='weapon'?`<small class="range-mark">${({near:'C',mid:'M',far:'L'})[weaponClass(item)]||''}</small>`:''}${f.level?`<small class="fusion-level">+${f.level}</small>`:''}${count>1?`<span class="bag-stack-count" aria-hidden="true">×${count}</span>`:''}${unseenIds.has(item.id)?'<small class="bag-new-mark" aria-label="New item">NEW</small>':''}</button>`;};
  ui.bagReorderGroups=null;
- let body='';if(tab==='equipment'){const slot=s=>{const base=itemById(profile.equipment?.[s]),index=profile.inventoryInstances?.findIndex(v=>v.uid===profile.equippedInstanceIds?.[s]&&v.itemId===base?.id)??-1,i=tieredItem(base?.id,index);return `<div class="equip-position"><b>${s.toUpperCase()}${i?.slot==='weapon'?' · '+({near:'Close Range',mid:'Mid Range',far:'Long Range'}[weaponClass(i)]||''):''}</b>${i?cell(i,index>=0?index:null):'<div class="bag-cell"></div>'}<span>${esc(i?weaponPresentation(i,recordAt(i,index>=0?index:null)).title:'Empty')}</span></div>`;};body=`<div class="equipment-layout"><div class="equip-column">${['head','outfit','weapon'].map(slot).join('')}</div><div id="bag-portrait-frame"><canvas id="bag-portrait" role="img" aria-label="Front-facing full 3D character wearing current equipment"></canvas></div><div class="equip-column">${['wings','shield'].map(slot).join('')}${guardSlot(profile.guards)}</div></div>`;}else{const filter={weapons:['weapon'],head:['head'],outfit:['outfit'],wings:['wings'],shields:['shield'],comfort:['consumable']}[tab];const list=items.filter(({item:i})=>listing?eligible.has(i.id):!filter||filter.includes(i.slot));
+ let body='';if(tab==='equipment'){const slot=s=>{const base=itemById(profile.equipment?.[s]),index=profile.inventoryInstances?.findIndex(v=>v.uid===profile.equippedInstanceIds?.[s]&&v.itemId===base?.id)??-1,i=tieredItem(base?.id,index);return `<div class="equip-position"><b>${s.toUpperCase()}${i?.slot==='weapon'?' · '+({near:'Close Range',mid:'Mid Range',far:'Long Range'}[weaponClass(i)]||''):''}</b>${i?cell(i,index>=0?index:null):'<div class="bag-cell"></div>'}<span>${esc(i?weaponPresentation(i,recordAt(i,index>=0?index:null)).title:'Empty')}</span></div>`;};body=`<div class="equipment-layout"><div class="equip-column">${['head','outfit','weapon'].map(slot).join('')}</div><div id="bag-portrait-frame"><canvas id="bag-portrait" role="img" aria-label="Front-facing full 3D character wearing current equipment"></canvas></div><div class="equip-column">${['wings','shield'].map(slot).join('')}${guardSlot(ui,profile.guards)}</div></div>`;}else{const filter={weapons:['weapon'],head:['head'],outfit:['outfit'],wings:['wings'],shields:['shield'],comfort:['consumable']}[tab];const list=items.filter(({item:i})=>listing?eligible.has(i.id):!filter||filter.includes(i.slot));
  const grouped=groupInventoryStacks(list,recordAt);
  if(ui.bagSort!=='manual'){
   // Cache the exact sort keys once per stack, not for each comparator call.
@@ -140,7 +141,7 @@ export function renderOriginalBag(ui,profile){
  }
  // Use the same visible stack order for mouse and touch reordering.
  if(!listing)ui.bagReorderGroups=grouped;
- body=(tab==='monsters'?guildBookCell():'')+(listing||tab==='monsters'?(profile.guards||[]).map(g=>guardCell(g,listing)).join(''):'')+
+ body=(tab==='monsters'?guildBookCell():'')+(listing||tab==='monsters'?(profile.guards||[]).map(g=>guardCell(g,listing,ui.guardTogglePending?.has(g.id))).join(''):'')+
  (!listing&&['all','monsters'].includes(tab)&&profile.bossScrolls>0?`<button type="button" class="bag-cell wing-canvas-note monster-note" aria-label="BOSS scroll" title="BOSS scroll" data-boss-scroll>${scrollFrame}${guardFace}</svg><small style="position:absolute;top:2px;left:3px;color:#82182f;font-weight:bold">BOSS</small><b>×${profile.bossScrolls}</b></button>`:'')+
  (!listing&&tab==='all'&&profile.monsterScrolls>0?`<button type="button" class="bag-cell wing-canvas-note monster-note" aria-label="Monster scroll" data-monster-scroll>${scrollFrame}${guardFace}</svg><b>×${profile.monsterScrolls}</b></button>`:'')+
  (['all','wings'].includes(tab)&&profile.wingDesignCredits>0?`<button class="bag-cell wing-canvas-note" data-wing-canvas title="Double tap to draw wings">${wingCanvasArtwork}<b>×${profile.wingDesignCredits}</b></button>`:'')+grouped.map(({item,index,count})=>cell(item,index,count)).join('')+
@@ -241,15 +242,33 @@ export function renderOriginalBag(ui,profile){
   if(e.target.closest('[data-open-monsters]'))return ui.content.querySelector('[data-category=monsters]').click();
   const guard=e.target.closest('[data-guard-item]');
   if(guard){
-   const guardId=guard.dataset.guardItem,now=performance.now(),on=guard.getAttribute('aria-pressed')==='true';
+   const guardId=guard.dataset.guardItem,now=Number.isFinite(e.timeStamp)?e.timeStamp:performance.now();
    const item=ui.world.profile.guards?.find(g=>g.id===guardId);
    if(!item)return;
-   if(!(ui.guardTap?.id===guardId&&ui.guardTap.on===on&&now-ui.guardTap.time<500)){
+   const on=item.equipped===true;
+   if(ui.guardTogglePending?.has(guardId))return;
+   const elapsed=now-ui.guardTap?.time;
+   if(!(ui.guardTap?.id===guardId&&ui.guardTap.on===on&&elapsed>=0&&(elapsed<650||e.detail===2))){
     ui.guardTap={id:guardId,time:now,on};inspectGuard(ui,item,tab,true);return;
    }
    ui.guardTap=null;
-   ui.emit('server-action',{action:on?'guard-stow':'guard-equip',guardId});return;
+   const pending={on};
+   (ui.guardTogglePending??=new Map()).set(guardId,pending);
+   guard.setAttribute('aria-busy','true');inspectGuard(ui,item,tab);
+   // No locally manufactured equip state. Acknowledge the server mutation,
+   // then resume input; meanwhile rapid repeated taps cannot flip it twice.
+   ui.emit('server-action',{action:on?'guard-stow':'guard-equip',guardId,complete:(error)=>{
+    if(ui.guardTogglePending?.get(guardId)!==pending)return;
+    ui.guardTogglePending.delete(guardId);
+    for(const cell of ui.content.querySelectorAll('[data-guard-item]'))
+     if(cell.dataset.guardItem===guardId)cell.removeAttribute('aria-busy');
+    if(ui.content.querySelector('#bag-detail')?.dataset.guardInspection!==guardId)return;
+    const current=ui.world.profile?.guards?.find(g=>g.id===guardId);
+    if(current)inspectGuard(ui,current,ui.bagCategory||tab);
+    if(error){const label=ui.content.querySelector('[data-guard-status]');if(label)label.textContent=String(error);}
+   }});return;
   }
+  ui.guardTap=null;
   const canvas=e.target.closest('[data-wing-canvas]');if(canvas){delete ui.content.querySelector('#bag-detail').dataset.guardInspection;const now=performance.now();if(ui.canvasTap&&now-ui.canvasTap<500){ui.canvasTap=0;ui.openPanel('wing-personal-painter');}else{ui.canvasTap=now;ui.content.querySelector('#bag-detail').textContent='WING CANVAS · Double tap to design your own wings';}return;}
   const target=e.target.closest('[data-quick-slot-target]');
   if(target){

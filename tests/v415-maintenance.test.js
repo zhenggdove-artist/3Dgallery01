@@ -42,4 +42,12 @@ test('continuous short idle callbacks still drain cold resources without full sc
  now=16000;context.scheduleRenderMaintenance(now);
  assert.ok(callback);{const f=callback;callback=null;f({didTimeout:false,timeRemaining:()=>5});}
  assert.equal(work,13);assert.equal(queued,0);
+ // Actual GPU loss must suppress maintenance, but a still-muted auxiliary
+ // lane after native restoration must not starve pending world reclamation.
+ context.wingDrawingForeground=false;queued=1;now=17000;context.gpuAuxSuspended=true;context.contextLost=true;
+ context.scheduleRenderMaintenance(now);assert.ok(callback);{const f=callback;callback=null;f({didTimeout:true,timeRemaining:()=>1});}
+ assert.equal(work,13);assert.equal(queued,1);
+ now=18000;context.contextLost=false;context.scheduleRenderMaintenance(now);assert.ok(callback);
+ {const f=callback;callback=null;f({didTimeout:true,timeRemaining:()=>1});}
+ assert.equal(work,14);assert.equal(queued,0);
 });

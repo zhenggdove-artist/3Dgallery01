@@ -4,6 +4,7 @@ import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import WebSocket from 'ws';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
+import {applyWorldPatch} from '../src/shared/world-patch.js';
 import {deflateSync} from 'node:zlib';
 // Generate a real transparent PNG atlas locally, with no external media.
 function crc(data){let c=0xffffffff;for(const b of data){c^=b;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;}
@@ -24,7 +25,7 @@ try{
  const action=(token,action,args={},status=200)=>call('/api/action',{action,requestId:crypto.randomUUID(),...args},token,'application/json',status);
  await action(gm.token,'gm-boss-scroll',{targetKey:p.self.key});
  const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('patch','2');url.searchParams.set('token',p.token);
- socket=new WebSocket(url);const wire=[];socket.on('message',raw=>wire.push(JSON.parse(String(raw))));
+ socket=new WebSocket(url);const wire=[];let socketWorld;socket.on('message',raw=>{const msg=JSON.parse(String(raw));wire.push(msg);if(msg.type==='welcome')socketWorld=msg.data.world;else if(msg.type==='world')socketWorld=msg.data;else if(msg.type==='world-patch')socketWorld=applyWorldPatch(socketWorld,msg.data);});
  await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
  const until=async fn=>{const deadline=Date.now()+5000;while(!fn()){if(Date.now()>deadline)throw Error('Socket state timed out');await new Promise(r=>setTimeout(r,10));}};
  await until(()=>wire.some(m=>m.type==='welcome'));
@@ -36,6 +37,27 @@ try{
  await action(gm.token,'gm-monster-scroll',{targetKey:p.self.key});
  const guard=await action(p.token,'redeem-monster-scroll',{media,paper:{name:'Guardian',wild:false,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),sx:1,sy:1}});
  assert.ok(guard.guardSummoned);
+ assert.equal(wire.find(m=>m.type==='welcome').data.guardFastV474,true);
+ const before=await call('/api/world',undefined,p.token);
+ const stableOrder=before.world.profile.guards.map(g=>g.id);
+ const fastGuard=async(action,requestId=crypto.randomUUID())=>{
+  const count=wire.length;
+  socket.send(JSON.stringify({type:'combat-action',data:{action,requestId,guardId:guard.monsterId,fastActionV087:true}}));
+  await until(()=>wire.slice(count).some(m=>m.type==='combat-result'&&m.data.requestId===requestId));
+  const response=wire.slice(count).find(m=>m.type==='combat-result'&&m.data.requestId===requestId).data;
+  assert.equal(response.status,200);assert.ok(response.result.ok);assert.ok(!response.result.world);
+  await until(()=>socketWorld?.revision>=response.result.worldRevision);
+  return response.result;
+ };
+ const stowRequest=crypto.randomUUID();
+ const stow=await fastGuard('guard-stow',stowRequest);
+ assert.equal(socketWorld.profile.guards.find(g=>g.id===guard.monsterId).equipped,false);
+ assert.deepEqual(socketWorld.profile.guards.map(g=>g.id),stableOrder);
+ assert.deepEqual(await fastGuard('guard-stow',stowRequest),stow,'replayed receipt must not toggle again');
+ await fastGuard('guard-equip');
+ assert.equal(socketWorld.profile.guards.find(g=>g.id===guard.monsterId).equipped,true);
+ assert.deepEqual(socketWorld.profile.guards.map(g=>g.id),stableOrder);
+
  const attack=await call('/api/chat',{text:'/attack'},p.token);assert.equal(attack.notice,'Guardians: attack mode.');
  const back=await call('/api/chat',{text:'/back'},p.token);assert.equal(back.notice,'Guardians: retreat.');
  assert.ok(!wire.some(m=>m.type==='chat'&&['/attack','/back'].includes(m.data?.text)));

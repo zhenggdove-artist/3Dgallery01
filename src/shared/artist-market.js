@@ -41,6 +41,20 @@ export function migrateArtistMarket(world,now){
  }
  if(changed)world.revision=(world.revision||0)+1;
 }
+// Position metadata only: neither a second ownership record nor a live monster copy.
+export function stableGuardRows(profile,rows){
+ const ranks=new Map((Array.isArray(profile.guardBagOrder)?profile.guardBagOrder:[]).map((id,i)=>[id,i]));
+ return rows.sort((a,b)=>(ranks.get(a.id)??Infinity)-(ranks.get(b.id)??Infinity)||0);
+}
+export function rememberGuardOrder(world,profile,appendId){
+ const rows=[...(profile.guardStorage||[])];
+ for(let i=(world.monsters?.length||0)-1;i>=0;i--){
+  const m=world.monsters[i];if((m?.active||m?.id===appendId)&&m.paperBrain?.owner===profile.key)rows.push(m);
+ }
+ const ids=[...new Set(stableGuardRows(profile,rows).map(g=>g.id))];
+ if(appendId&&!ids.includes(appendId))ids.push(appendId);
+ profile.guardBagOrder=ids;
+}
 // Keep offers small. Resolve ownership again at checkout, including equipped guardians.
 function ownedGuard(world,profile,id){
  return profile.guardStorage?.find(g=>g.id===id)||
@@ -85,6 +99,7 @@ function guardTrade(world,profile,body,now,guardRecord){
  guard.paper={...guard.paper};
  guard.paperBrain.skills=[...guard.paperBrain.skills];
  delete original.artistListing;
+ rememberGuardOrder(world,profile,guard.id);
  (profile.guardStorage??=[]).push(guard);
  world.guardOffers=offers.filter(o=>o!==current);
  profile.wallet-=body.price;seller.artistMarketPending=pending;seller.updatedAt=now;

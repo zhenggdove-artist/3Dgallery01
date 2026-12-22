@@ -1,5 +1,6 @@
 import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX,normalizeDrawingGuide,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat,MONSTER_GUILD_BOOK_MAX,normalizeMonsterGuildBook} from './shared/entry-settings.js';
 import {uiLanguage} from './ui-language.js';
+import {DRAWING_REVIEW_TIERS,DRAWING_REVIEW_MAX,DRAWING_REVIEW_TIER_LIMIT,normalizeDrawingReviews} from './shared/monster-drawing-score.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {normalizeZalgo} from './shared/wanted-style.js';
 let current=normalizeEntrySettings(),zalgo=normalizeZalgo(),base='',signature='',observer=null;
@@ -80,6 +81,53 @@ export function showMonsterGuildBook(ui){
 }
 export function bindEntrySettings(ui,network){
  ui.addEventListener('monster-guild-book-open',()=>showMonsterGuildBook(ui));
+ ui.addEventListener('monster-drawing-reviews-gm-open',()=>{
+  if(!ui.isGM()||ui.self?.gmSpectatorPreview)return;
+  const english=uiLanguage()!=='zh-Hant',t=(en,zh)=>english?en:zh;
+  const path='/api/gm/monster-drawing-reviews';
+  ui.content.innerHTML=`<form data-monster-review-form class="entry-settings-form"><h3>${t('Monster art critiques','怪物藝術評語')}</h3><p>${t('Add bilingual reviews to any score tier. New drawings can receive a custom review in that range. The score and combat stats are unchanged.','選擇分數區間，新增中英文評語。區間內的新怪物有機會抽到自訂評語；分數與戰鬥素質完全不變。')}</p><label>${t('Score tier','評語分數區間')}<select name="tier" required></select></label><label>中文<textarea name="zh" lang="zh-Hant" rows="4" maxlength="${DRAWING_REVIEW_MAX}" required data-i18n-ignore></textarea></label><label>English<textarea name="en" lang="en" rows="4" maxlength="${DRAWING_REVIEW_MAX}" required data-i18n-ignore></textarea></label><button type="submit" disabled>${t('Add review','新增評語')}</button><small role="status" data-review-status></small><button type="button" data-review-refresh>${t('Refresh list','重新整理清單')}</button><h3>${t('Custom reviews','已新增的評語')}</h3><section data-review-list></section><button type="button" data-review-back>${t('Return to GM','返回 GM')}</button></form>`;
+  const form=ui.content.querySelector('[data-monster-review-form]'),f=form.elements,list=form.querySelector('[data-review-list]'),status=form.querySelector('[data-review-status]'),refresh=form.querySelector('[data-review-refresh]'),submit=form.querySelector('[type=submit]');
+  let busy=false,loaded=false,rows=[];
+  const active=()=>ui.panelName==='monster-drawing-reviews-gm'&&form.isConnected&&ui.isGM()&&!ui.self?.gmSpectatorPreview;
+  const setBusy=value=>{busy=value;submit.disabled=value||!loaded;refresh.disabled=value;for(const button of list.querySelectorAll('button'))button.disabled=value;};
+  for(const tier of DRAWING_REVIEW_TIERS){const option=document.createElement('option');option.value=tier.id;option.textContent=english?tier.en:tier.zh;f.tier.append(option);}
+  const render=()=>{
+   list.replaceChildren();
+   for(const tier of DRAWING_REVIEW_TIERS){
+    const group=document.createElement('section'),title=document.createElement('h4'),items=rows.filter(r=>r.tier===tier.id);
+    title.textContent=(english?tier.en:tier.zh)+' ('+items.length+'/'+DRAWING_REVIEW_TIER_LIMIT+')';group.append(title);
+    if(!items.length){const empty=document.createElement('small');empty.textContent=t('No custom reviews; default reviews remain active.','尚無自訂評語，內建評語仍會出現。');group.append(empty);}
+    for(const row of items){
+     const card=document.createElement('div'),zh=document.createElement('p'),en=document.createElement('p'),remove=document.createElement('button');
+     card.className='entry-background-row';zh.lang='zh-Hant';en.lang='en';
+     for(const node of [zh,en]){node.setAttribute('data-i18n-ignore','');node.style.whiteSpace='pre-wrap';node.style.overflowWrap='anywhere';node.style.margin='4px 0';}
+     zh.textContent=row.zh;en.textContent=row.en;remove.type='button';remove.textContent=t('Remove from future draws','移除（不影響已評分怪物）');
+     remove.onclick=()=>{if(!busy&&active()&&confirm(t('Remove this review from future drawings? Previously reviewed monsters keep it.','移除此評語？已收到的怪物評語會保留。')))void mutate({action:'remove',id:row.id});};
+     card.append(zh,en,remove);group.append(card);
+    }
+    list.append(group);
+   }
+  };
+  const load=async()=>{
+   if(busy||!active())return;setBusy(true);status.textContent=t('Loading reviews…','讀取評語中…');
+   try{const data=await network.request(path,{timeoutMs:15000});if(!active())return;rows=normalizeDrawingReviews(data.reviews);loaded=true;render();status.textContent=t('Ready','已載入');}
+   catch(error){if(active())status.textContent=error.message;}
+   finally{if(active())setBusy(false);}
+  };
+  const mutate=async body=>{
+   if(busy||!loaded||!active())return;setBusy(true);status.textContent=t('Saving…','儲存中…');
+   try{
+    const data=await network.request(path,{method:'POST',body,timeoutMs:15000});if(!active())return;
+    rows=normalizeDrawingReviews(data.reviews);render();if(body.action==='add'){f.zh.value='';f.en.value='';}
+    status.textContent=body.action==='add'?t('Review added','已新增全服評語'):t('Review removed','已移除評語');
+   }catch(error){if(active())status.textContent=error.message;}
+   finally{if(active())setBusy(false);}
+  };
+  form.onsubmit=e=>{e.preventDefault();const zh=f.zh.value.trim(),en=f.en.value.trim();if(!zh||!en){status.textContent=t('Both languages are required','中英文評語均須填寫');return;}void mutate({action:'add',tier:f.tier.value,zh,en});};
+  refresh.onclick=()=>void load();form.querySelector('[data-review-back]').onclick=()=>ui.openPanel('gm');
+  void load();
+ });
+
  ui.addEventListener('panel',e=>{if(!e.detail.open||ui.panelName!=='bag')document.getElementById('monster-guild-book')?.close();});
  ui.addEventListener('monster-guild-book-gm-open',()=>{
   if(!ui.isGM()||ui.self?.gmSpectatorPreview)return;

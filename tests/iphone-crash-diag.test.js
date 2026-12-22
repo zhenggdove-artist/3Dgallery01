@@ -19,7 +19,7 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V473-diag-r748');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V474-diag-r749');
  }
 });
 test('bounded current and prior record and privacy-safe numeric payload',()=>{
@@ -116,11 +116,58 @@ test('a backed-up mobile or desktop queue never forces a GPU context reset',()=>
  const src=main.slice(main.indexOf('const gpuFrames=new GPUFrameQueue'),main.indexOf('iphoneDiag?.setProbe'));
  assert.doesNotMatch(main,/WEBGL_lose_context|\.loseContext\(/);
  for(const mobile of [true,false]){
-  let notice=null,stall=null;
+  let notice=null,stall=null,suspensions=0;
   const sandbox={renderer:{getContext:()=>({})},lowPeakGalleryEntry:()=>mobile,iphoneDiag:{mark:(...v)=>stall=v},
-   gpuRecoveryState:'idle',showGpuRecovery:s=>notice=s,
+   gpuRecoveryState:'idle',showGpuRecovery:s=>notice=s,suspendGpuAuxiliary:()=>suspensions++,
    GPUFrameQueue:class{constructor(gl,enabled,n,clock,{onStall}){onStall({pending:2,oldestPendingMs:1250});}}};
   vm.runInNewContext(src,sandbox);
-  assert.equal(notice,'stalled');assert.deepEqual(stall,[mobile?'mobile-gpu-stall':'desktop-gpu-stall',2,1250]);
+  assert.equal(notice,'stalled');assert.equal(suspensions,1);assert.deepEqual(stall,[mobile?'mobile-gpu-stall':'desktop-gpu-stall',2,1250]);
  }
+});
+
+test('loss recovery state and main fence resume survive failures in optional recovery stages',()=>{
+ const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+ const start=main.indexOf("canvas.addEventListener('webglcontextlost'");
+ const end=main.indexOf('function frame(now)',start),handlers={},marks=[],steps=[];
+ const fail=label=>{steps.push(label);throw Error(label);};
+ const sandbox={canvas:{addEventListener:(name,cb)=>handlers[name]=cb},contextLost:false,
+  gpuRecoveryState:'idle',renderDiagnostics:{contextLosses:0,contextRestores:0},
+  geometryCapture:{reset:()=>fail('geometry')},arena:{largeArtworkUploads:{invalidate:lost=>fail(lost?'lost':'restore')},
+    outerCity:{signs:{visible:true,userData:{}},restoreSignPixels:()=>fail('signs')}},
+  showGpuRecovery:state=>steps.push(state),suspendGpuAuxiliary:()=>fail('suspend'),
+  gpuFrames:{pending:[1,2],reset(){steps.push('reset');this.pending.length=0;},restore(){steps.push('queue restore');}},
+  renderer:{info:{memory:{textures:7,geometries:8},programs:[1]},getContext:()=>({})},
+  wallPainter:{space:{restoreSurfaceTextures:()=>fail('paint')}},
+  localStorage:{setItem(){steps.push('persist');}},runtimeHealthKey:'fixture',gameReleaseVersion:'V474',
+  iphoneDiag:{mark:(...args)=>marks.push(args)},iphoneRecoveryFrame:false,performance:{now:()=>32},last:0,lastSuccessfulSubmissionAt:1,console:{warn(){}}
+ };
+ vm.runInNewContext(main.slice(start,end),sandbox);
+ handlers.webglcontextlost({preventDefault(){}});handlers.webglcontextlost({preventDefault(){}});
+ assert.equal(sandbox.contextLost,true);assert.equal(sandbox.gpuRecoveryState,'lost');
+ assert.equal(sandbox.renderDiagnostics.contextLosses,1);
+ assert.deepEqual(steps,['lost','geometry','lost','suspend','reset','persist']);
+ assert.deepEqual(marks.find(m=>m[0]==='main-loss-resources'),['main-loss-resources',7,8,2,1]);
+ handlers.webglcontextrestored();
+ assert.equal(sandbox.contextLost,false);assert.equal(sandbox.gpuRecoveryState,'restored');
+ assert.equal(sandbox.renderDiagnostics.contextRestores,1);assert.equal(sandbox.iphoneRecoveryFrame,true);
+ assert.deepEqual(steps.slice(-4),['queue restore','restore','signs','paint']);
+ assert.equal(sandbox.arena.outerCity.signs.visible,false);
+ assert.deepEqual(marks.filter(m=>m[0]==='gpu-recovery-step-failed').map(m=>m[1]),[1,2,3,4,5]);
+ assert.match(main,/fpsFrames\+\+;clearGpuRecovery\(\);if\(gpuAuxSuspended\)\{gpuAuxSuspended=false;setItemPreviewGpuSuspended\(false\);\}gpuRecoveryState='idle'/);
+ assert.match(main,/if\(graphicsResizePending\).*?applyGraphicsResolution\(true\)/);
+});
+
+test('uncached item GPU work waits for the actual world recovery event, not a timer',async()=>{
+ const src=readFileSync(new URL('../src/item-preview.js',import.meta.url),'utf8');
+ const start=src.indexOf('let previewGpuPause='),end=src.indexOf('export function setOutfitPreviewCharacter',start);
+ const sandbox={};vm.runInNewContext(src.slice(start,end).replace('export function','function'),sandbox);
+ sandbox.setItemPreviewGpuSuspended(true);
+ let continued=0;const first=sandbox.waitForPreviewGpu().then(()=>continued++);
+ await Promise.resolve();assert.equal(continued,0);
+ sandbox.setItemPreviewGpuSuspended(true); // repeated loss must not replace waiter
+ const second=sandbox.waitForPreviewGpu().then(()=>continued++);
+ await Promise.resolve();assert.equal(continued,0);
+ sandbox.setItemPreviewGpuSuspended(false);await Promise.all([first,second]);assert.equal(continued,2);
+ await sandbox.waitForPreviewGpu();assert.equal(continued,2);
+ assert.match(src,/async function renderPreview\(item\)\{\s*if\(previewGpuPause\)await waitForPreviewGpu\(\)/);
 });
