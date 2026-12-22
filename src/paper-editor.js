@@ -1,4 +1,4 @@
-import {drawingOutlineJoin,bindDrawingWidthSlider} from './shared/drawing-outline.js';
+import {outlineExterior,newlyClosedOutline,outlineFillMask,outlineNearMask,bindDrawingWidthSlider} from './shared/drawing-outline.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
@@ -200,11 +200,14 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   while(pending.length){
    const job=pending[0];
    if(job.cancelled){discardSnapshot(job);pending.shift();full=true;continue;}
-   if(!job.saved){save({tab:job.tab,stroke:true},job.touch&&!job.ended?job:null);job.saved=true;}
+   if(!job.saved){
+    save({tab:job.tab,stroke:true},job.touch&&!job.ended?job:null);job.saved=true;
+    if(job.fillClosed)job.exterior=outlineExterior(layers[0].getImageData(0,0,256,256).data,256,256);
+   }
    // Render prior completed strokes before showing an active no-outline preview.
    if(job.noLine&&!job.ended)present();
    if(job.segments.length){
-    if(!job.noLine||!job.ended)drawBuffered(job.noLine?view:paintLayer(),job,job.color);
+    if(!job.noLine||!job.ended)drawBuffered(job.noLine?view:paintLayer(job.tab),job,job.color);
     if(job.tab===0&&job.erase)drawBuffered(mask,job,'black');
     if(!job.noLine)region=mergeRegion(region,job.region);
     job.segments.length=0;job.region=null;
@@ -212,21 +215,30 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    if(!job.ended)break;
    if(job.path){
     if(job.complete&&job.hasTravel){
-     const points=job.outlinePoints;
-     const join=points&&drawingOutlineJoin(points.length/2,i=>[points[i*2],points[i*2+1]],job.width);
-     if(join){
-      const face=new Path2D();face.moveTo(join.x,join.y);
-      for(let i=(join.segment+1)*2;i<points.length;i+=2)face.lineTo(points[i],points[i+1]);
-      mask.globalCompositeOperation='source-over';mask.fillStyle='black';mask.fill(face);
-      if(job.noLine&&(join.segment||points[0]!==join.x||points[1]!==join.y)){
-       const tail=new Path2D();tail.moveTo(points[0],points[1]);
-       for(let i=2;i<=join.segment*2;i+=2)tail.lineTo(points[i],points[i+1]);
-       tail.lineTo(join.x,join.y);configureBrush(layers[0],job,job.color);layers[0].stroke(tail);
+     if(job.exterior){
+      // For hidden outlines calculate topology using a temporary copy of
+      // the existing ink plus the complete authored stroke.
+      let boundary=layers[0],scratch=null;
+      if(job.noLine){
+       scratch=document.createElement('canvas');scratch.width=scratch.height=256;
+       boundary=scratch.getContext('2d',{willReadFrequently:true});
+       boundary.drawImage(layers[0].canvas,0,0);configureBrush(boundary,job,job.color);boundary.stroke(job.path);
       }
-     }else if(job.noLine){
-      // The hide option applies to closed shapes, not open ink.
-      configureBrush(layers[0],job,job.color);layers[0].stroke(job.path);
-     }
+      const {inside,count}=newlyClosedOutline(job.exterior,boundary.getImageData(0,0,256,256).data,256,256);
+      if(count)outlineFillMask(mask,inside,256,256);
+      if(job.noLine){
+       // Preserve the open portions of the stroke. Remove only current
+       // ink adjacent to the filled faces, never previously drawn ink.
+       boundary.clearRect(0,0,256,256);configureBrush(boundary,job,job.color);boundary.stroke(job.path);
+       if(count){
+        const pixels=boundary.getImageData(0,0,256,256),radius=Math.ceil(job.width)+2;
+        const near=outlineNearMask(inside,256,256,radius);
+        for(let i=0;i<near.length;i++)if(near[i])pixels.data[4*i+3]=0;
+        boundary.putImageData(pixels,0,0);
+       }
+       layers[0].globalCompositeOperation='source-over';layers[0].drawImage(scratch,0,0);scratch.width=scratch.height=0;
+      }
+     }else if(job.noLine){configureBrush(layers[0],job,job.color);layers[0].stroke(job.path);}
     }
     full=true;
    }
@@ -319,7 +331,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  }
  function release(h){recycle(h?.data);recycle(h?.mask);}
  function clear(stack){for(const h of stack)release(h);stack.length=0;}
- const paintLayer=()=>tab===3?base:layers[tab];
+ const paintLayer=(t=tab)=>t===3?base:layers[t];
  function buttons(){
   const undo=$('[data-undo]'),again=$('[data-redo]');
   const canUndo=!!(history.length||pending.length||drag?.undoSnapshot),canRedo=!!redo.length&&(!pending.length||pending.at(-1).saved);
@@ -330,8 +342,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   if(!tentative){dirty=true;clear(redo);}
   const old=!tentative&&history.length===12?history.shift():null;
   if(h.stroke){
-   h.data=snapshot(paintLayer(),old?.data?.canvas?old.data:null);
-   if(tab===0)h.mask=snapshot(mask,old?.mask);
+   h.data=snapshot(paintLayer(h.tab),old?.data?.canvas?old.data:null);
+   if(h.tab===0)h.mask=snapshot(mask,old?.mask);
    if(old?.mask&&!h.mask)release({mask:old.mask});
   }else release(old);
   if(tentative)tentative.undoSnapshot=h;else history.push(h);
@@ -419,7 +431,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
     changed=drag.drawn=true;cached=null;
     trace.move(x,y,sample.timeStamp??e.timeStamp);
     queueBrush(drag,drag.x,drag.y,x,y);
-    if(drag.path){drag.path.lineTo(x,y);if(x!==drag.x||y!==drag.y){drag.hasTravel=true;drag.outlinePoints?.push(x,y);}}
+    if(drag.path){drag.path.lineTo(x,y);if(x!==drag.x||y!==drag.y){drag.hasTravel=true;}}
     left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
     drag.x=x;drag.y=y;
    }
@@ -477,7 +489,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    Object.assign(drag,{tab,erase,color:pens[tab][0],width:pens[tab][1],segments:[],region:null});
    if(touch)drag.traceBefore=trace.checkpoint();
    trace.begin(x,y,e.timeStamp,drag.color,drag.width,erase);
-   if(tab===0&&!erase){drag.fillClosed=$('[data-fill-closed]').checked;drag.noLine=drag.fillClosed&&$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);if(drag.fillClosed)drag.outlinePoints=[x,y];}
+   if(tab===0&&!erase){drag.fillClosed=$('[data-fill-closed]').checked;drag.noLine=drag.fillClosed&&$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
    pending.push(drag);if(!touch)dirty=true;buttons();
   }
   if(!touch)try{canvas.setPointerCapture(e.pointerId);}catch{}stroke(e);

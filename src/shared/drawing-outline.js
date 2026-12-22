@@ -54,3 +54,53 @@ export function bindDrawingWidthSlider(input){
  input.addEventListener('pointercancel',reset);
  input.addEventListener('lostpointercapture',reset);
 }
+
+// A filled face is a connected region of transparent pixels which can no
+// longer reach the outside. Ink is four-connected for this purpose (diagonal
+// strokes must not leak through a single corner). No chord is ever added.
+export function outlineExterior(rgba,w,h){
+ const n=w*h,seen=new Uint8Array(n),queue=new Int32Array(n);
+ let head=0,end=0;
+ const push=i=>{if(!seen[i]&&rgba[i*4+3]<96){seen[i]=1;queue[end++]=i;}};
+ for(let x=0;x<w;x++){push(x);push((h-1)*w+x);}
+ for(let y=1;y<h-1;y++){push(y*w);push(y*w+w-1);}
+ while(head<end){
+  const i=queue[head++],x=i%w;
+  if(x)push(i-1);if(x<w-1)push(i+1);
+  if(i>=w)push(i-w);if(i<n-w)push(i+w);
+ }
+ return seen;
+}
+// Only faces closed by this stroke are filled. Old unfilled closed shapes
+// don't suddenly acquire a fill when an unrelated stroke is drawn.
+export function newlyClosedOutline(before,after,w,h){
+ const outside=outlineExterior(after,w,h),inside=new Uint8Array(w*h);
+ let count=0;
+ for(let i=0;i<inside.length;i++)if(before[i]&&!outside[i]&&after[4*i+3]<96){inside[i]=1;count++;}
+ return {inside,count};
+}
+export function outlineFillMask(ctx,inside,w,h,color='#000000'){
+ const c=ctx.createImageData(w,h),rgb=color.match(/\w\w/g)?.map(x=>parseInt(x,16))||[0,0,0];
+ for(let i=0;i<inside.length;i++)if(inside[i]){
+  const k=i*4;c.data[k]=rgb[0];c.data[k+1]=rgb[1];c.data[k+2]=rgb[2];c.data[k+3]=255;
+ }
+ const scratch=document.createElement('canvas');scratch.width=w;scratch.height=h;
+ scratch.getContext('2d').putImageData(c,0,0);
+ ctx.save();ctx.globalCompositeOperation='source-over';ctx.drawImage(scratch,0,0);ctx.restore();
+ scratch.width=scratch.height=0;
+}
+// Square dilation in linear time. Used only for the optional hidden-line
+// mode to preserve unrelated open tails, regardless of brush width.
+export function outlineNearMask(mask,w,h,radius){
+ const tmp=new Uint8Array(w*h),out=new Uint8Array(w*h);
+ for(let y=0;y<h;y++){
+  const row=y*w;let n=0;
+  for(let x=0;x<=Math.min(radius,w-1);x++)n+=mask[row+x];
+  for(let x=0;x<w;x++){tmp[row+x]=n>0;if(x-radius>=0)n-=mask[row+x-radius];if(x+radius+1<w)n+=mask[row+x+radius+1];}
+ }
+ for(let x=0;x<w;x++){
+  let n=0;for(let y=0;y<=Math.min(radius,h-1);y++)n+=tmp[y*w+x];
+  for(let y=0;y<h;y++){out[y*w+x]=n>0;if(y-radius>=0)n-=tmp[(y-radius)*w+x];if(y+radius+1<h)n+=tmp[(y+radius+1)*w+x];}
+ }
+ return out;
+}

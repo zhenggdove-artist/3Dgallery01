@@ -35,7 +35,7 @@ export function simplifyFreehandOutline(points,maxPoints=96){
 }
 // Bounds and handles are in normalized canvas space, independent of CSS size.
 export function wingBounds(art){
- const pts=wingContours(art).flatMap(c=>c.points),xs=pts.map(q=>.5+(art.offsetX||0)+(q[0]-.5)*(art.scaleX||1)),ys=pts.map(q=>.5+(art.offsetY||0)+(q[1]-.5)*(art.scaleY||1));
+ const pts=wingContours(art).flatMap(c=>c.tracePoints||c.points),xs=pts.map(q=>.5+(art.offsetX||0)+(q[0]-.5)*(art.scaleX||1)),ys=pts.map(q=>.5+(art.offsetY||0)+(q[1]-.5)*(art.scaleY||1));
  return {left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
 }
 export function wingHandles(b){
@@ -68,7 +68,7 @@ export function reflectWingArtwork(art,memo=new WeakMap()){
   return memo.get(value);
  };
  const flip=points=>once(points,list=>list.map(([x,y])=>[1-x,y]));
- const flipList=list=>once(list,rows=>rows.map(row=>once(row,r=>({...r,points:flip(r.points)}))));
+ const flipList=list=>once(list,rows=>rows.map(row=>once(row,r=>({...r,points:flip(r.points),...(r.tracePoints?{tracePoints:flip(r.tracePoints)}:{})}))));
  return {...art,outline:flip(art.outline),...(Array.isArray(art.contours)?{contours:flipList(art.contours)}:{}),strokes:flipList(art.strokes),offsetX:-(art.offsetX||0)};
 }
 export function pinchWingView(start,mid,distance,baseCenter){
@@ -260,6 +260,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    input.color=root.querySelector('[data-wing-field=color]').value;
    // Match the server's existing 4-decimal normalization before measuring
    // payload size; the in-editor artwork retains its original precision.
+   input.contours=input.contours.map(c=>({...c,...(c.tracePoints?{tracePoints:c.tracePoints.map(p=>p.map(n=>Math.round(n*10000)/10000))}:{})}));
    input.strokes=input.strokes.map(stroke=>({...stroke,points:stroke.points.map(p=>p.map(n=>Math.round(n*10000)/10000))}));
    input.abilities=isGm?[...root.querySelectorAll('[data-wing-ability]:checked')].map(el=>el.value):['glide','sparkle'];
    input.ability=input.abilities[0]||'glide';
@@ -347,7 +348,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    strokeBefore=artState();capacityReported=false;
    const point=imagePoint(e);paintedPoints=0;
    if(tool==='outline')active={tool,points:[point],color:outlinePen,size:outlineSize,fillClosed:fillClosed.checked};
-   else {active={tool,color:pen,size,opacity,material:'ink',points:[point]};design.strokes=[...design.strokes,active];}
+   else {active={tool,color:pen,size,opacity,afterContours:design.contours.length,material:'ink',points:[point]};design.strokes=[...design.strokes,active];}
   }
   pointerId=e.pointerId;try{checker.setPointerCapture(e.pointerId);}catch{}
   if(active.tool==='brush'||active.tool==='eraser'||active.tool==='outline')presentPaint();
@@ -417,15 +418,15 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   }else if(finished.tool==='outline'){
    if(!interrupted&&finished.points.length>=2){
     const contour=finalizeWingOutline(finished,canvas.width,canvas.height);
-    design.contours=[...design.contours,{...contour,color:finished.color,size:finished.size}];
+    design.contours=[...design.contours,{...contour,color:finished.color,size:finished.size,autoFill:finished.fillClosed,tracePoints:finished.points}];
     design.outline=design.contours[0].points;design.shape='freehand';remember(before);
-    syncTools();report('已完成 '+design.contours.length+' 個輪廓；可繼續新增輪廓或切換紋路畫筆');
+    surface.appendContour(design);syncTools();report('已完成 '+design.contours.length+' 個輪廓；可繼續新增輪廓或切換紋路畫筆');
    }else if(!interrupted)report('輪廓過短，請按住並拖曳畫出完整外形');
   }else if(finished.tool==='scale'){
    if(interrupted)Object.assign(design,before);else remember(before);
   }
   active=null;pointerId=null;strokeBefore=null;paintedPoints=0;
-  if(finished.tool==='outline'||finished.tool==='scale')draw();
+  if(finished.tool==='outline')draw(false);else if(finished.tool==='scale')draw();
  }
  const stop=e=>{
   if(touches.has(e.pointerId)){touches.delete(e.pointerId);if(gestureConsumed){pinch=null;if(!touches.size)gestureConsumed=false;return;}}
