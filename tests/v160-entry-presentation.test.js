@@ -87,6 +87,7 @@ test('GM preview and player tutorial use same plain text, styling and window she
 
 test('published Loading artwork follows the March poster, preserving the GM upload and clear paths',async()=>{
  const {imageUrl}=await import('../src/entry-presentation.js');
+ assert.match(read('fidelity-ui.css'),/html\[data-entry-march-mobile\] #loading,html\[data-entry-march-mobile\] #entry\{background-size:contain!important/);
  const base='https://fixture.invalid';
  const desktop='72b70c79-909f-48be-9459-11d94c2cf592',mobile='e6dbe66d-cede-4c13-80ec-8b24a99e09af';
  for(const [device,id] of [['desktop',desktop],['mobile',mobile]]){

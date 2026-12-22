@@ -23,6 +23,7 @@ export function applyEntryPresentation(value,backend,style){
  if(backend===base&&next.revision<current.revision)return;
  if(key===signature)return;signature=key;current=next;zalgo=z;base=backend;
  const root=document.documentElement.style;
+ document.documentElement.toggleAttribute('data-entry-march-mobile',next.loadingBackground.mobile==='e6dbe66d-cede-4c13-80ec-8b24a99e09af');
  for(const d of ENTRY_DEVICES){const size=next.loadingSize[d];root.setProperty('--entry-loading-bg-'+d,cssImage(imageUrl(base,next.loadingBackground[d])));root.setProperty('--entry-loading-width-'+d,size.width+'px');root.setProperty('--entry-loading-height-'+d,size.height?'min('+size.height+'px, calc(100dvh - 36px))':'auto');}
  root.setProperty('--entry-loading-opacity',String(next.loadingOpacity/100));root.setProperty('--entry-login-opacity',String(next.loginOpacity/100));
  syncLoginFrame();
