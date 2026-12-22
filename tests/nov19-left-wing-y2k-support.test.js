@@ -18,8 +18,8 @@ test('GM hand-painted canvas is mapped to actual left side; right is mirrored',(
  assert.match(art,/face\.scale\.x=wingTextureScaleX\(side,item\)/);
  assert.match(art,/wingSide=side<0\?'left':'right'/);
  const painter=read('src/gm-wing-painter.js');
- assert.match(painter,/LEFT WING · 左翅/);
- assert.match(painter,/RIGHT WING · 右翅/);
+ assert.match(painter,/t\('LEFT WING','左翅'\)/);
+ assert.match(painter,/t\('RIGHT WING','右翅'\)/);
  assert.match(painter,/只需繪製左翅，系統會自動鏡像生成右翅/);
  assert.match(painter,/紅色區域：可能重疊/);
 });

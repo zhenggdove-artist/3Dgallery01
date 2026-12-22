@@ -1,3 +1,4 @@
+import {uiLanguage,drawingUiMessage} from './ui-language.js';
 import {drawingOutlineJoin,bindDrawingWidthSlider} from './shared/drawing-outline.js';
 import {viewScale,viewClientX,viewClientY,previewLocalRect} from './gm-mobile-preview.js';
 import {createWingEditorSurface} from './reletter/painted-wing-art.js';
@@ -98,11 +99,12 @@ export function finalizeWingOutline(stroke,width,height){
 }
 export function mountWingPainter(ui,{personal=false,preview=false}={}){
  ui.disposeWingPainter?.();ui.disposeWingPainter=null;
+ const english=uiLanguage()!=='zh-Hant',t=(en,zh)=>english?en:zh;
  const admin=ui.isGM();
  if(preview&&!admin)return;
  const isGm=admin&&!personal&&!preview;
  const draftKey=preview?'wingPreviewDraft':isGm?'wingDraft':'wingPersonalDraft';
-  if(!preview&&!isGm&&!(ui.world?.profile?.wingDesignCredits>0)){ui.content.textContent='沒有可用的自製翅膀權限';return;}
+  if(!preview&&!isGm&&!(ui.world?.profile?.wingDesignCredits>0)){ui.content.textContent=t('No wing painting credit available','沒有可用的自製翅膀權限');return;}
  const design=ui[draftKey]||{
   name:'',tier:4,color:'#ffff00',ability:'glide',shape:'freehand',drawRatePct:1,
   outline:[],contours:[],strokes:[],scaleX:1,scaleY:1,
@@ -111,42 +113,42 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  design.contours=wingContours(design);ui[draftKey]=design;let tool=design.contours.length?'brush':'outline',pen='#1b1b22',outlinePen='#26242a',outlineSize=8,
   size=12,opacity=1,
   pan=[0,0],zoom=1,side=design.editorSide==='right'?'right':'left',active=null,pointerId=null,history=[],redo=[],touches=new Map(),pinch=null,gestureConsumed=false,strokeBefore=null;
- ui.content.innerHTML=`<section class="wing-painter" aria-label="wing painting editor">
+ ui.content.innerHTML=`<section class="wing-painter" data-i18n-ignore lang="${english?'en':'zh-Hant'}" aria-label="${t('Wing painting editor','翅膀繪製介面')}">
   <div class="wing-painter-tools">
-   <label>翅膀名稱<input data-wing-field="name" value="${safe(design.name)}" maxlength="50" placeholder="請命名翅膀"></label>
-   <div class="wing-outline-note">只需繪製左翅，系統會自動鏡像生成右翅。紅色區域為可能重疊的位置。勾選填底色，收筆時碰到同一條線已畫過的位置即可填色。未勾選或未閉合都只保留線條。</div>
-   <div class="wing-side-switch"><button type="button" data-wing-side="left" aria-pressed="${side==='left'}">左翅</button><button type="button" data-wing-side="right" aria-pressed="${side==='right'}">右翅</button></div>
+   <label>${t('Wing name','翅膀名稱')}<input data-wing-field="name" value="${safe(design.name)}" maxlength="50" placeholder="${t('Name your wings','請命名翅膀')}"></label>
+   <div class="wing-outline-note">${t('Draw only the left wing. The system mirrors it to create the right wing. The red area may overlap. Enable Fill closed outlines to fill every enclosed region formed by the strokes; otherwise open lines remain unfilled.','只需繪製左翅，系統會自動鏡像生成右翅。紅色區域為可能重疊的位置。勾選填底色後，只要線條形成封閉面即可填色；未閉合的線條保持原樣。')}</div>
+   <div class="wing-side-switch"><button type="button" data-wing-side="left" aria-pressed="${side==='left'}">${t('Left wing','左翅')}</button><button type="button" data-wing-side="right" aria-pressed="${side==='right'}">${t('Right wing','右翅')}</button></div>
    <div class="wing-view-tools"><button type="button" data-wing-zoom="out">−</button><button type="button" data-wing-zoom="reset">100%</button><button type="button" data-wing-zoom="in">＋</button></div>
-   ${isGm?`<details class="wing-gm-options"><summary>GM 屬性設定</summary><div class="wing-gm-options-body"><label>品質<select data-wing-field="tier">${['White','Green','Blue','Purple · Epic','Gold'].map((s,i)=>`<option value="${i+1}" ${design.tier===i+1?'selected':''}>${s}</option>`).join('')}</select></label>
-   <label>單次中獎率（%）<input data-wing-field="drawRatePct" type="number" min="0" max="100" step=".001" value="${design.drawRatePct??1}"></label>
-   <small>所有自訂翅膀機率合計不得超過 100%。</small>
-   <fieldset class="wing-ability-options"><legend>附加能力（可複選）</legend>${[['glide','滑翔'],['swift','移速'],['aerial','跳躍'],['guardian','防護'],['sparkle','粉塵']].map(([value,label])=>`<label><input type="checkbox" data-wing-ability value="${value}" ${(design.abilities??[design.ability||'glide']).includes(value)?'checked':''}> ${label}</label>`).join('')}</fieldset>
-   <label>跳躍推力<input data-wing-field="impulse" type="number" step=".1" min="5" max="18" value="${design.impulse}"></label>
-   <label>重力係數<input data-wing-field="gravity" type="number" step=".01" min=".2" max="1" value="${design.gravity}"></label>
-   <label>拍動間隔<input data-wing-field="flapMs" type="number" min="180" max="900" step="10" value="${design.flapMs}"></label></div></details>`:'<small class="wing-personal-note" hidden>個人翅膀固定使用平衡的裝飾數值，並自帶粒子粉塵；儲存一件消耗一次權限。</small>'}
-   <button type="button" class="wing-clear-outline" data-wing-clear-outline>清除輪廓／重新繪製</button>
-   <div class="wing-tools-row" role="toolbar" aria-label="畫筆工具">
-    <button type="button" data-wing-tool="outline" aria-pressed="${tool==='outline'}">繪製翅膀輪廓</button>
-    <button type="button" data-wing-tool="brush" aria-pressed="${tool==='brush'}" aria-disabled="${!design.contours.length}">翅膀紋路畫筆</button>
-    <button type="button" data-wing-tool="eraser">橡皮擦</button>
-    <button type="button" data-wing-tool="pan">移動翅膀輪廓圖</button>
-    <button type="button" data-wing-tool="scale">縮放</button>
-    <button type="button" data-wing-undo>↶ Undo</button>
-    <button type="button" data-wing-redo>↷ Redo</button>
+   ${isGm?`<details class="wing-gm-options"><summary>${t('GM attributes','GM 屬性設定')}</summary><div class="wing-gm-options-body"><label>${t('Quality','品質')}<select data-wing-field="tier">${(english?['White','Green','Blue','Purple · Epic','Gold']:['白色','綠色','藍色','紫色 · 史詩','金色']).map((s,i)=>`<option value="${i+1}" ${design.tier===i+1?'selected':''}>${s}</option>`).join('')}</select></label>
+   <label>${t('Chance per draw (%)','單次中獎率（%）')}<input data-wing-field="drawRatePct" type="number" min="0" max="100" step=".001" value="${design.drawRatePct??1}"></label>
+   <small>${t('Total custom wing probability must not exceed 100%.','所有自訂翅膀機率合計不得超過 100%。')}</small>
+   <fieldset class="wing-ability-options"><legend>${t('Additional abilities (select multiple)','附加能力（可複選）')}</legend>${[['glide',t('Glide','滑翔')],['swift',t('Movement speed','移速')],['aerial',t('Jump','跳躍')],['guardian',t('Protection','防護')],['sparkle',t('Sparkle','粉塵')]].map(([value,label])=>`<label><input type="checkbox" data-wing-ability value="${value}" ${(design.abilities??[design.ability||'glide']).includes(value)?'checked':''}> ${label}</label>`).join('')}</fieldset>
+   <label>${t('Jump impulse','跳躍推力')}<input data-wing-field="impulse" type="number" step=".1" min="5" max="18" value="${design.impulse}"></label>
+   <label>${t('Gravity multiplier','重力係數')}<input data-wing-field="gravity" type="number" step=".01" min=".2" max="1" value="${design.gravity}"></label>
+   <label>${t('Flap interval','拍動間隔')}<input data-wing-field="flapMs" type="number" min="180" max="900" step="10" value="${design.flapMs}"></label></div></details>`:`<small class="wing-personal-note" hidden>${t('Personal wings have balanced cosmetic stats and sparkle particles; saving costs one credit.','個人翅膀固定使用平衡的裝飾數值，並自帶粒子粉塵；儲存一件消耗一次權限。')}</small>`}
+   <button type="button" class="wing-clear-outline" data-wing-clear-outline>${t('Clear outline / redraw','清除輪廓／重新繪製')}</button>
+   <div class="wing-tools-row" role="toolbar" aria-label="${t('Brush tools','畫筆工具')}">
+    <button type="button" data-wing-tool="outline" aria-pressed="${tool==='outline'}">${t('Draw wing outline','繪製翅膀輪廓')}</button>
+    <button type="button" data-wing-tool="brush" aria-pressed="${tool==='brush'}" aria-disabled="${!design.contours.length}">${t('Wing texture brush','翅膀紋路畫筆')}</button>
+    <button type="button" data-wing-tool="eraser">${t('Eraser','橡皮擦')}</button>
+    <button type="button" data-wing-tool="pan">${t('Move wing outline','移動翅膀輪廓圖')}</button>
+    <button type="button" data-wing-tool="scale">${t('Scale','縮放')}</button>
+    <button type="button" data-wing-undo>${t('↶ Undo','↶ 復原')}</button>
+    <button type="button" data-wing-redo>${t('↷ Redo','↷ 重做')}</button>
    </div>
-   <label><span data-wing-color-label>${tool==='outline'?'外框線顏色':'紋路顏色'}</span><input data-wing-pen type="color" value="${tool==='outline'?outlinePen:pen}"></label>
-   <label><span data-wing-width-label>${tool==='outline'?'外框線粗細':'畫筆尺寸'}</span><input data-wing-size type="range" min="1" max="90" value="${tool==='outline'?outlineSize:size}"><output data-wing-size-label>${tool==='outline'?outlineSize:size}px</output></label>
-   <label>不透明度<input data-wing-opacity type="range" min=".1" max="1" step=".05" value="1"></label>
-   <label><span>線條閉合後填上底色</span><input type="checkbox" data-wing-fill-closed ${ui[draftKey+'FillClosed']?'checked':''}></label>
-   <label>基底色<input data-wing-field="color" type="color" value="${design.color}"></label>
-    <button type="button" class="panel-button" data-wing-publish>${isGm?(design.id?'儲存修改並重新上架':'儲存、上架並自動裝備'):'儲存至 BAG'}</button>
+   <label><span data-wing-color-label>${tool==='outline'?t('Outline color','外框線顏色'):t('Texture color','紋路顏色')}</span><input data-wing-pen type="color" value="${tool==='outline'?outlinePen:pen}"></label>
+   <label><span data-wing-width-label>${tool==='outline'?t('Outline width','外框線粗細'):t('Brush width','畫筆尺寸')}</span><input data-wing-size type="range" min="1" max="90" value="${tool==='outline'?outlineSize:size}"><output data-wing-size-label>${tool==='outline'?outlineSize:size}px</output></label>
+   <label>${t('Opacity','不透明度')}<input data-wing-opacity type="range" min=".1" max="1" step=".05" value="1"></label>
+   <label><span>${t('Fill closed outlines','線條閉合後填上底色')}</span><input type="checkbox" data-wing-fill-closed ${ui[draftKey+'FillClosed']?'checked':''}></label>
+   <label>${t('Base color','基底色')}<input data-wing-field="color" type="color" value="${design.color}"></label>
+    <button type="button" class="panel-button" data-wing-publish>${isGm?(design.id?t('Save changes and relist','儲存修改並重新上架'):t('Save, list and equip','儲存、上架並自動裝備')):t('Save to bag','儲存至背包')}</button>
 
   </div>
-  <div class="wing-painter-stage"><div class="wing-left-wing-label"><strong data-wing-side-label>${side==='left'?'LEFT WING · 左翅':'RIGHT WING · 右翅'}</strong><span>雙指縮放</span></div><div class="wing-painter-checker">
-   <canvas class="wing-painter-canvas" width="768" height="640" aria-label="可繪畫的翅膀畫布"></canvas>
+  <div class="wing-painter-stage"><div class="wing-left-wing-label"><strong data-wing-side-label>${side==='left'?t('LEFT WING','左翅'):t('RIGHT WING','右翅')}</strong><span>${t('Pinch to zoom','雙指縮放')}</span></div><div class="wing-painter-checker">
+   <canvas class="wing-painter-canvas" width="768" height="640" aria-label="${t('Wing drawing canvas','可繪畫的翅膀畫布')}"></canvas>
    <div class="wing-overlap-guide" data-wing-overlap aria-hidden="true"></div>
-   <div class="wing-tool-hint" data-wing-hint role="status" hidden></div><span class="wing-attachment-note" data-wing-attachment style="right:${side==='left'?'5px':'auto'};left:${side==='right'?'5px':'auto'}">紅色區域：可能重疊</span>
-  </div><small data-wing-status>畫布 768 × 640 · 操作記錄上限 60 步</small></div>
+   <div class="wing-tool-hint" data-wing-hint role="status" hidden></div><span class="wing-attachment-note" data-wing-attachment style="right:${side==='left'?'5px':'auto'};left:${side==='right'?'5px':'auto'}">${t('Red area: possible overlap','紅色區域：可能重疊')}</span>
+  </div><small data-wing-status>${t('Canvas 768 × 640 · 60 undo steps','畫布 768 × 640 · 操作記錄上限 60 步')}</small></div>
  </section>`;
  const root=ui.content.querySelector('.wing-painter'),canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d');
  bindDrawingWidthSlider(root.querySelector('[data-wing-size]'));
@@ -163,10 +165,10 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  const restore=value=>{Object.assign(design,value);if(!design.contours.length&&['brush','eraser','scale'].includes(tool))tool='outline';syncTools();draw();};
  const hasContour=()=>design.contours.length>0;
  let hintTimer;
- const hint=()=>{const el=root.querySelector('[data-wing-hint]');el.textContent='請先畫出翅膀輪廓';el.hidden=false;clearTimeout(hintTimer);hintTimer=setTimeout(()=>{el.hidden=true;},1800);report('請先畫出翅膀輪廓');};
+ const hint=()=>{const el=root.querySelector('[data-wing-hint]');el.textContent=t('Draw a wing outline first','請先畫出翅膀輪廓');el.hidden=false;clearTimeout(hintTimer);hintTimer=setTimeout(()=>{el.hidden=true;},1800);report(t('Draw a wing outline first','請先畫出翅膀輪廓'));};
  function syncTools(){
   root.querySelectorAll('[data-wing-tool]').forEach(el=>{el.setAttribute('aria-pressed',String(el.dataset.wingTool===tool));if(['brush','eraser','scale'].includes(el.dataset.wingTool))el.setAttribute('aria-disabled',String(!hasContour()));});
-  const outline=tool==='outline';root.querySelector('[data-wing-color-label]').textContent=outline?'外框線顏色':'紋路顏色';root.querySelector('[data-wing-width-label]').textContent=outline?'外框線粗細':'畫筆尺寸';root.querySelector('[data-wing-pen]').value=outline?outlinePen:pen;root.querySelector('[data-wing-size]').value=outline?outlineSize:size;root.querySelector('[data-wing-size-label]').textContent=(outline?outlineSize:size)+'px';
+  const outline=tool==='outline';root.querySelector('[data-wing-color-label]').textContent=outline?t('Outline color','外框線顏色'):t('Texture color','紋路顏色');root.querySelector('[data-wing-width-label]').textContent=outline?t('Outline width','外框線粗細'):t('Brush width','畫筆尺寸');root.querySelector('[data-wing-pen]').value=outline?outlinePen:pen;root.querySelector('[data-wing-size]').value=outline?outlineSize:size;root.querySelector('[data-wing-size-label]').textContent=(outline?outlineSize:size)+'px';
  }
  const guide=root.querySelector('[data-wing-overlap]');
  let colorFrame=0,paintFrame=0,paintedPoints=0;
@@ -236,7 +238,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    Object.assign(design,flip(design));history=history.map(flip);redo=redo.map(flip);
    side=design.editorSide=next;
    root.querySelectorAll('[data-wing-side]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.wingSide===side)));
-   root.querySelector('[data-wing-side-label]').textContent=side==='left'?'LEFT WING · 左翅':'RIGHT WING · 右翅';
+   root.querySelector('[data-wing-side-label]').textContent=side==='left'?t('LEFT WING','左翅'):t('RIGHT WING','右翅');
    const note=root.querySelector('[data-wing-attachment]');note.style.right=side==='left'?'5px':'auto';note.style.left=side==='right'?'5px':'auto';syncOverlapGuide();draw();return;
   }
   if(b.dataset.wingZoom){cancelGesture();if(b.dataset.wingZoom==='reset'){zoom=1;pan=[0,0];}else zoom=clamp(zoom*(b.dataset.wingZoom==='in'?1.25:.8),.65,5);if(tool==='scale')draw();else updateView();return;}
@@ -247,7 +249,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   if(b.hasAttribute('data-wing-clear-outline')){cancelGesture();
    snapshot();design.outline=[];design.contours=[];design.strokes=[];design.shape='freehand';tool='outline';
    syncTools();
-   report('輪廓已清除，按住並拖曳畫出新輪廓');draw();return;
+   report(t('Outline cleared. Press and drag to draw a new outline.','輪廓已清除，按住並拖曳畫出新輪廓'));draw();return;
   }
   if(b.hasAttribute('data-wing-undo')){cancelGesture();if(!history.length)return;redo.push(artState());restore(history.pop());return;}
   if(b.hasAttribute('data-wing-redo')){cancelGesture();if(!redo.length)return;history.push(artState());restore(redo.pop());return;}
@@ -267,22 +269,22 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    input.drawRatePct=isGm?Number(root.querySelector('[data-wing-field=drawRatePct]').value):0;
    if(isGm)for(const field of ['impulse','gravity','flapMs'])input[field]=Number(root.querySelector(`[data-wing-field="${field}"]`).value);
     else Object.assign(input,{impulse:10.15,gravity:.585,flapMs:300});
-   if(input.name.length<1)return report('請先命名翅膀');
+   if(input.name.length<1)return report(t('Name your wings first','請先命名翅膀'));
    if(!wingContours(input).length)return hint();
    if(!Number.isFinite(input.drawRatePct)||input.drawRatePct<0||input.drawRatePct>100)
-    return report('中獎率必須為 0–100%');
-   if(input.strokes.length>90)return report('筆畫超出 90 筆，請使用 Undo 減少筆畫');
+    return report(t('Draw chance must be 0–100%','中獎率必須為 0–100%'));
+   if(input.strokes.length>90)return report(t('More than 90 strokes. Undo some strokes.','筆畫超出 90 筆，請使用復原減少筆畫'));
    if(JSON.stringify({action:isGm?(design.id?'gm-wing-update':'gm-wing-publish'):'redeem-wing-design',wing:input}).length>280000)
-    return report('繪圖資料超過上架容量，請減少筆畫');
-   if(preview){try{normalizePaintedWing(input,'preview-wing');report('GM TEST：繪圖驗證通過；正式玩家將存入 BAG、自動裝備並消耗一次權限。測試不會上架、扣除或新增任何資料。');}catch(error){report('GM TEST：'+error.message);}return;}
+    return report(t('Drawing exceeds listing capacity. Reduce the number of strokes.','繪圖資料超過上架容量，請減少筆畫'));
+   if(preview){try{normalizePaintedWing(input,'preview-wing');report(t('GM test: drawing validated. Normal players save to their bag, equip automatically and spend one credit. This test does not list, deduct or create records.','GM 測試：繪圖驗證通過；正式玩家將存入背包、自動裝備並消耗一次權限。測試不會上架、扣除或新增任何資料。'));}catch(error){report(t('GM test: ','GM 測試：')+drawingUiMessage(error.message));}return;}
    publishing=true;b.disabled=true;
-   report('正在儲存翅膀至伺服器…');
+   report(t('Saving wings to the server…','正在儲存翅膀至伺服器…'));
    // A one-way server-action left this text on screen forever on errors.
    // Receive an explicit success/error callback and always unlock the button.
    const timeout=setTimeout(()=>{
     if(!publishing)return;
     publishing=false;b.disabled=false;
-    report('儲存回覆逾時；請先檢查 BAG，再決定是否重新送出');
+    report(t('Save response timed out. Check your bag before retrying.','儲存回覆逾時；請先檢查背包，再決定是否重新送出'));
    },35000);
    const payload=JSON.stringify(input);if(ui.wingSaveAttempt?.payload!==payload)ui.wingSaveAttempt={payload,requestId:crypto.randomUUID()};
    ui.emit('wing-publish-request',{
@@ -291,13 +293,13 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
      clearTimeout(timeout);
      if(!publishing)return;
      publishing=false;b.disabled=false;
-     report((isGm?(design.id?'已更新並上架：':'已上架並自動裝備：'):'已存入背包並裝備：')+(result?.wingName||input.name));
+     report((isGm?(design.id?t('Updated and listed: ','已更新並上架：'):t('Listed and equipped: ','已上架並自動裝備：')):t('Saved to bag and equipped: ','已存入背包並裝備：'))+(result?.wingName||input.name));
      ui[draftKey]=null;ui.wingSaveAttempt=null;
     },
     reject:error=>{
      clearTimeout(timeout);
      publishing=false;b.disabled=false;
-     report('儲存失敗：'+String(error?.message||error||'伺服器未回應'));
+     report(t('Save failed: ','儲存失敗：')+drawingUiMessage(error?.message||error));
     }
    });
   }
@@ -342,9 +344,9 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    strokeBefore=artState();active={tool,handle:q,bounds:b,original:strokeBefore,start:point};
   }else{
    if(!hasContour()&&tool!=='outline'){hint();return;}
-   if(tool==='outline'&&design.contours.length>=MAX_WING_CONTOURS){report('輪廓上限 24 個');return;}
+   if(tool==='outline'&&design.contours.length>=MAX_WING_CONTOURS){report(t('Maximum 24 outlines','輪廓上限 24 個'));return;}
    strokePointBudget=MAX_WING_STROKE_POINTS-design.strokes.reduce((n,s)=>n+s.points.length,0);
-   if(tool!=='outline'&&strokePointBudget<=0){report('已達繪圖資料容量，請使用 Undo 減少筆畫');return;}
+   if(tool!=='outline'&&strokePointBudget<=0){report(t('Drawing capacity reached. Undo some strokes.','已達繪圖資料容量，請使用復原減少筆畫'));return;}
    strokeBefore=artState();capacityReported=false;
    const point=imagePoint(e);paintedPoints=0;
    if(tool==='outline')active={tool,points:[point],color:outlinePen,size:outlineSize,fillClosed:fillClosed.checked};
@@ -399,7 +401,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    if(distance===0||(!final&&distance<=.002))return;
    if(active.tool==='outline'&&active.points.length>=2048)active.points=simplifyFreehandOutline(active.points,96);
    if(active.tool!=='outline'&&active.points.length>=strokePointBudget){
-    if(!capacityReported){capacityReported=true;report('已達繪圖資料容量，請使用 Undo 減少筆畫');}
+    if(!capacityReported){capacityReported=true;report(t('Drawing capacity reached. Undo some strokes.','已達繪圖資料容量，請使用復原減少筆畫'));}
     return;
    }
    active.points.push(point);changed=true;
@@ -420,8 +422,8 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
     const contour=finalizeWingOutline(finished,canvas.width,canvas.height);
     design.contours=[...design.contours,{...contour,color:finished.color,size:finished.size,autoFill:finished.fillClosed,tracePoints:finished.points}];
     design.outline=design.contours[0].points;design.shape='freehand';remember(before);
-    surface.appendContour(design);syncTools();report('已完成 '+design.contours.length+' 個輪廓；可繼續新增輪廓或切換紋路畫筆');
-   }else if(!interrupted)report('輪廓過短，請按住並拖曳畫出完整外形');
+    surface.appendContour(design);syncTools();report(english?design.contours.length+' outlines completed; draw more or switch to the texture brush.':'已完成 '+design.contours.length+' 個輪廓；可繼續新增輪廓或切換紋路畫筆');
+   }else if(!interrupted)report(t('Outline too short. Press and drag to draw a complete shape.','輪廓過短，請按住並拖曳畫出完整外形'));
   }else if(finished.tool==='scale'){
    if(interrupted)Object.assign(design,before);else remember(before);
   }

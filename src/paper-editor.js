@@ -3,11 +3,12 @@ import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
 import {createDrawingTrace,analyzeDrawingPixels,drawingComment,DRAWING_SCORE_VERSION} from './shared/monster-drawing-score.js';
-import {uiLanguage} from './ui-language.js';
+import {uiLanguage,drawingUiMessage} from './ui-language.js';
 
 const human=[[128,88,128,155],[128,72,128,30],[109,64,145,64],[91,88,45,143],[165,88,211,143],[109,162,87,237],[147,162,169,237],[0,0,0,0]];
 const animal=[[85,114,165,114],[182,89,214,58],[193,91,236,98],[153,139,148,219],[177,139,199,219],[70,139,52,219],[94,139,105,219],[62,107,20,61]];
 const labels=['軀幹','頭','下顎','左臂／前腳','右臂／前腳','左腿／後腳','右腿／後腳','尾巴'];
+const labelsEn=['Torso','Head','Jaw','Left arm / foreleg','Right arm / foreleg','Left leg / hind leg','Right leg / hind leg','Tail'];
 const colors=['#ffd33f','#67d6ff','#fe7891','#4ae384','#ac88ff','#ff8a36','#26ddd5','#eb64e5'];
 const hex=n=>Math.round(n).toString(16).padStart(2,'0');
 function layer(width=256,height=256){
@@ -82,8 +83,8 @@ function showDrawingReview(result){
 }
 export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false}){
  if(document.getElementById('paper-editor'))return;
- const english=uiLanguage()!=='zh-Hant';
- const dlg=document.createElement('dialog');dlg.id='paper-editor';dlg.className='wanted-window';
+ const english=uiLanguage()!=='zh-Hant',t=(en,zh)=>english?en:zh;
+ const dlg=document.createElement('dialog');dlg.id='paper-editor';dlg.className='wanted-window';dlg.lang=english?'en':'zh-Hant';
  dlg.innerHTML=`<style>
  #paper-editor{width:min(660px,94vw);max-height:90dvh;padding:18px;background:#ccc;color:#111;font:14px system-ui;overflow:hidden}
  #paper-editor [data-scroll]{max-height:calc(90dvh - 44px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
@@ -104,19 +105,19 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  #paper-editor [data-sheet]{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transform-origin:center;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
- <div data-scroll><header><b>${boss?'BOSS 卷軸':redeem?monsterIcon:'GM ／ 紙片敵人'}</b><select data-type><option>雙足</option><option>四足＋尾巴</option></select>
- <label>名字 <input data-name maxlength=32 required placeholder="怪物名稱"></label><span>${uiLanguage()==='zh-Hant'?'AI 將評分怪物的藝術性':'AI will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">關閉</button></header>
- <nav><button data-tab=0>1 輪廓</button><button data-tab=3>2 底色</button><button data-tab=1>3 紋理</button><button data-tab=2>4 骨架</button><button data-tab=4>5 尺寸</button><button data-undo disabled>Undo</button><button data-redo disabled>Redo</button><button type="button" data-flip="x">${english?'Flip left/right':'左右翻轉'}</button><button type="button" data-flip="y">${english?'Flip up/down':'上下翻轉'}</button></nav>
- <div data-pens><label>顏色 <span data-chip><input data-color type=color value="#ff0000"></span></label><label>筆寬 <input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>橡皮擦</button> <button data-pick>吸色</button><span data-outline><label><input type=checkbox data-fill-closed>${english?'Fill closed outlines':'線條閉合後填上底色'}</label><label><input type=checkbox data-no-line disabled>${english?'Hide filled outline':'填色後隱藏線條'}</label></span></div>
- <div data-frame hidden><label><input data-lock type=checkbox checked>等比例</label> <span data-measure></span></div>
- <small data-head-guide aria-live="polite" hidden></small><div data-viewport><canvas data-sheet width=256 height=256></canvas></div><small data-zoom-status style="display:block;text-align:center">雙指縮放 · 100%</small><p data-help></p>
- <fieldset><legend>Art Master 行為</legend>
- ${redeem&&!boss?'<label><input type="checkbox" data-wild>製造野生怪物（在地圖巡邏並重生，不進背包）</label>':''}
- <label>路線 <select data-path><option value="direct">直追</option><option value="flank">側翼包抄</option><option value="weave">蛇行</option></select></label>
+ <div data-scroll><header><b>${boss?t('BOSS scroll','BOSS 卷軸'):redeem?monsterIcon:t('GM / Paper enemy','GM ／ 紙片敵人')}</b><select data-type><option>${t('Biped','雙足')}</option><option>${t('Quadruped + tail','四足＋尾巴')}</option></select>
+ <label>${t('Name ','名字 ')}<input data-name maxlength=32 required placeholder="${t('Monster name','怪物名稱')}"></label><span>${uiLanguage()==='zh-Hant'?'AI 將評分怪物的藝術性':'AI will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">${t('Close','關閉')}</button></header>
+ <nav><button data-tab=0>${t('1 Outline','1 輪廓')}</button><button data-tab=3>${t('2 Base color','2 底色')}</button><button data-tab=1>${t('3 Texture','3 紋理')}</button><button data-tab=2>${t('4 Skeleton','4 骨架')}</button><button data-tab=4>${t('5 Size','5 尺寸')}</button><button data-undo disabled>${t('Undo','復原')}</button><button data-redo disabled>${t('Redo','重做')}</button><button type="button" data-flip="x">${english?'Flip left/right':'左右翻轉'}</button><button type="button" data-flip="y">${english?'Flip up/down':'上下翻轉'}</button></nav>
+ <div data-pens><label>${t('Color ','顏色 ')}<span data-chip><input data-color type=color value="#ff0000"></span></label><label>${t('Brush width ','筆寬 ')}<input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>${t('Eraser','橡皮擦')}</button> <button data-pick>${t('Eyedropper','吸色')}</button><span data-outline><label><input type=checkbox data-fill-closed>${english?'Fill closed outlines':'線條閉合後填上底色'}</label><label><input type=checkbox data-no-line disabled>${english?'Hide filled outline':'填色後隱藏線條'}</label></span></div>
+ <div data-frame hidden><label><input data-lock type=checkbox checked>${t('Lock aspect ratio','等比例')}</label> <span data-measure></span></div>
+ <small data-head-guide aria-live="polite" hidden></small><div data-viewport><canvas data-sheet width=256 height=256></canvas></div><small data-zoom-status style="display:block;text-align:center">${t('Pinch to zoom · 100%','雙指縮放 · 100%')}</small><p data-help></p>
+ <fieldset><legend>${t('Art Master behavior','藝術大師行為')}</legend>
+ ${redeem&&!boss?`<label><input type="checkbox" data-wild>${t('Create a wild monster (patrols and respawns on the map, not stored in your bag)','製造野生怪物（在地圖巡邏並重生，不進背包）')}</label>`:''}
+ <label>${t('Route ','路線 ')}<select data-path><option value="direct">${t('Direct pursuit','直追')}</option><option value="flank">${t('Flank','側翼包抄')}</option><option value="weave">${t('Weave','蛇行')}</option></select></label>
  <small>${uiLanguage()==='zh-Hant'?'AI 藝術性評分將決定初始等級、移速與積極度。':'The AI artistic rating determines starting level, movement speed and aggression.'}</small>
  </fieldset>
- <p data-skills>${boss?'BOSS · 1.5 倍尺寸 · 同時施放 3 種技能 · 不會升級':'野生怪物 · 隨機 5 種武器技能 · 不會升級'}</p>
- <footer><button data-save>${boss?'登記並生成 BOSS · 消耗 1 卷':'在目前位置生成'+(redeem?' · 消耗 1 卷':'')}</button><strong data-status role=status></strong></footer></div>`;
+ <p data-skills>${boss?t('BOSS · 1.5× size · casts 3 skills at once · does not level up','BOSS · 1.5 倍尺寸 · 同時施放 3 種技能 · 不會升級'):t('Wild monster · 5 random weapon skills · does not level up','野生怪物 · 隨機 5 種武器技能 · 不會升級')}</p>
+ <footer><button data-save>${boss?t('Register and spawn BOSS · costs 1 scroll','登記並生成 BOSS · 消耗 1 卷'):t('Spawn at current location','在目前位置生成')+(redeem?t(' · costs 1 scroll',' · 消耗 1 卷'):'')}</button><strong data-status role=status></strong></footer></div>`;
  document.body.append(dlg);
  const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),viewport=$('[data-viewport]'),view=canvas.getContext('2d',{willReadFrequently:true}),layers=[layer(),layer()],flat=layer();
  let mask=layer(),base=layer();
@@ -310,10 +311,10 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   if(pens[tab]){
    $('[data-chip]').style.backgroundColor=$('[data-color]').value=pens[tab][0];$('[data-size]').value=pens[tab][1];$('[data-width]').textContent=pens[tab][1]+' px';
   }
-  $('[data-help]').innerHTML=tab===2?'拖曳圓點定位關節，方點對準末端。鄰近筆畫會跟著骨頭動。<br>'+labels.slice(0,quad?8:7).map((s,i)=>'<b style="background:'+colors[i]+'">'+s+'</b>').join(' '):
-   tab===4?'拖曳角點或邊框調整大小。取消鎖定可分開調整寬高。':
-   tab===3?'調色會變更整體底色。用筆局部上色，橡皮擦恢復原底色。':
-   tab===1?'紋理只顯示在輪廓內。':'勾選填底色，收筆時碰到同一條線已畫過的位置即可填色。未勾選或未閉合都只保留線條。';
+  $('[data-help]').innerHTML=tab===2?t('Drag circles to position joints and squares to align endpoints. Nearby strokes follow the bones.<br>','拖曳圓點定位關節，方點對準末端。鄰近筆畫會跟著骨頭動。<br>')+(english?labelsEn:labels).slice(0,quad?8:7).map((s,i)=>'<b style="background:'+colors[i]+'">'+s+'</b>').join(' '):
+   tab===4?t('Drag corners or edges to resize. Unlock to adjust width and height independently.','拖曳角點或邊框調整大小。取消鎖定可分開調整寬高。'):
+   tab===3?t('Changing color updates the base color. Paint locally; the eraser restores the original base color.','調色會變更整體底色。用筆局部上色，橡皮擦恢復原底色。'):
+   tab===1?t('Texture appears only within the outline.','紋理只顯示在輪廓內。'):t('Enable Fill closed outlines to fill every enclosed region formed by your strokes. Open lines stay unfilled.','勾選填底色後，只要線條形成封閉面即可填色；未閉合的線條保持原樣。');
   if(redraw){cancelPaintFrame();render();}
  }
  // Copy on-device, never synchronously read pixels while drawing.
@@ -619,14 +620,14 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   if(busy||drag||gestureConsumed)return;
   flushQueuedPaint();
   const status=$('[data-status]'),name=$('[data-name]').value.trim();
-  if(!name){status.textContent='請先為怪物取名';$('[data-name]').focus();return;}
-  busy=true;dlg.inert=true;status.textContent='生成中…';
+  if(!name){status.textContent=t('Name your monster first','請先為怪物取名');$('[data-name]').focus();return;}
+  busy=true;dlg.inert=true;status.textContent=t('Spawning…','生成中…');
   try{
    if(!cached){
     const {canvas:atlas,pivots,bounds,sample,evaluation}=bake(flat,bones,quad,trace);
     const blob=await new Promise(resolve=>atlas.toBlob(resolve,'image/webp',.9));
     atlas.width=atlas.height=0;
-    if(!blob)throw Error('無法輸出圖像');
+    if(!blob)throw Error(t('Unable to export image','無法輸出圖像'));
     await verifyDrawing(blob,atlas,sample);
     const media=await uploadEncodedMedia(network,blob);
     cached={media,pivots,bounds,evaluation};
@@ -634,21 +635,21 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    const {media,pivots,bounds,evaluation}=cached;
    const result=await sendAction(boss?'redeem-boss-scroll':redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:boss||!redeem||$('[data-wild]').checked,quad,pivots,bounds,sx,sy,
     path:$('[data-path]').value,evaluation},media},{throwOnError:true});
-   if(!result)throw Error('請重新連線');
+   if(!result)throw Error(t('Please reconnect','請重新連線'));
    submitted=true;dlg.close();ui.closePanel();
    if(result.guardSummoned){
-    ui.toast(name+' · Lv '+result.level+' 已召喚。可在背包 → 怪物找到，雙擊收回或召喚。');
+    ui.toast(name+' · LV '+result.level+t(' summoned. Find it in Bag → Monster; double-click to stow or summon.',' 已召喚。可在背包 → 怪物找到，雙擊收回或召喚。'));
     document.getElementById('toast')?.classList.add('guard-created');
    }
-   if(boss&&result.notice)ui.toast(result.notice);
+   if(boss&&result.notice)ui.toast(drawingUiMessage(result.notice));
    showDrawingReview(result);
-  }catch(error){status.textContent=error.message;}
+  }catch(error){status.textContent=drawingUiMessage(error.message);}
   finally{busy=false;dlg.inert=false;}
  };
  if(redeem&&!boss){
   const wild=$('[data-wild]');
   wild.checked=false;
-  wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?'野生怪物 · 隨機 5 種武器技能 · 不會升級':'守護怪物 · 隨機 1 種武器技能';$('[data-save]').textContent=wild.checked?'登記並生成野生怪物 · 消耗 1 卷':'儲存並召喚 · 消耗 1 卷';};
+  wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?t('Wild monster · 5 random weapon skills · does not level up','野生怪物 · 隨機 5 種武器技能 · 不會升級'):t('Guardian monster · 1 random weapon skill','守護怪物 · 隨機 1 種武器技能');$('[data-save]').textContent=wild.checked?t('Register and spawn wild monster · costs 1 scroll','登記並生成野生怪物 · 消耗 1 卷'):t('Save and summon · costs 1 scroll','儲存並召喚 · 消耗 1 卷');};
   wild.onchange();
  }
  dlg.showModal();updateZoom();ui.paperEditorActive=true;ui.emit?.('paper-editor-focus',{open:true});tools();
