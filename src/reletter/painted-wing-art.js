@@ -1,4 +1,4 @@
-import {outlineExterior,newlyClosedOutline,outlineFillMask} from '../shared/drawing-outline.js';
+import {outlineExterior,newlyClosedOutline,outlineFillMask,SUBPIXEL_OUTLINE_ALPHA} from '../shared/drawing-outline.js';
 import {wingContours} from '../shared/custom-wings.js';
 // Compact, replayable 2-D wing artwork shared by GM editor and 3-D texture.
 // Coordinates are normalized [0..1] so browser zoom/pan never alter the art.
@@ -41,7 +41,7 @@ function pencilStamp(c,x,y,r,color,material,opacity){
 }
 function strokeOn(c,s,w,h,start=0){
  const points=s.points||[];if(!points.length)return;
- const r=clamp(s.size||4,1,90)/2,step=Math.max(1,r*.43);
+ const r=clamp(s.size||4,.5,90)/2,step=Math.max(r<.5?.25:1,r*.43);
  const color=s.tool==='eraser'?'#000000':s.color||'#171717',material=s.material||'ink',opacity=clamp(s.opacity??1,.05,1);
  const reflections=[[false,false]];
  if(s.mirrorX)reflections.push([true,false]);
@@ -95,17 +95,19 @@ function usesTrace(item){return wingContours(item).some(c=>c.tracePoints)||(item
 function traceSurface(w,h){
  const make=()=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d',{willReadFrequently:true});};
  const body=make(),border=make();
- let item=null,shapes=[],count=0;
+ let item=null,shapes=[],count=0,thin=false;
  function contour(c){
   let before=null;
-  if(c.autoFill&&c.tracePoints)before=outlineExterior(border.getImageData(0,0,w,h).data,w,h);
+  if(c.size<1)thin=true;
+  const threshold=thin?SUBPIXEL_OUTLINE_ALPHA:96;
+  if(c.autoFill&&c.tracePoints)before=outlineExterior(border.getImageData(0,0,w,h).data,w,h,threshold);
   if(!c.tracePoints&&c.closed!==false){
    bodyPath(body,[c],w,h);body.fillStyle=item.color||'#e3cbb5';body.fill();
   }
   const line=c.tracePoints?{...c,points:c.tracePoints,closed:false}:c;
   paintBorders(border,[line],w,h);
   if(before){
-   const {inside,count}=newlyClosedOutline(before,border.getImageData(0,0,w,h).data,w,h);
+   const {inside,count}=newlyClosedOutline(before,border.getImageData(0,0,w,h).data,w,h,threshold);
    if(count)outlineFillMask(body,inside,w,h,item.color||'#e3cbb5');
   }
  }
@@ -116,7 +118,7 @@ function traceSurface(w,h){
  }
  return {
   rebuild(art){
-   item=art;shapes=wingShapes(art);count=0;
+   item=art;shapes=wingShapes(art);count=0;thin=false;
    body.clearRect(0,0,w,h);border.clearRect(0,0,w,h);
    const legacyCount=shapes.findIndex(c=>c.tracePoints);
    const strokes=art.strokes||[];

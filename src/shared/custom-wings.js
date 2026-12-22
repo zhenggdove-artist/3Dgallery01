@@ -46,7 +46,7 @@ export const MAX_WING_STROKE_POINTS=MAX_WING_STROKES*96;
  if(!contours.length||contours.length>MAX_WING_CONTOURS)throw Error('Draw a wing outline (maximum 24 contours)');
  let traceCount=0;
  const cleanContours=contours.map(contour=>{
-  if(!Array.isArray(contour?.points)||contour.points.length<(contour.closed===false?2:3)||contour.points.length>96||!hex(contour.color)||!finite(Number(contour.size),1,90))throw Error('Invalid wing contour');
+  if(!Array.isArray(contour?.points)||contour.points.length<(contour.closed===false?2:3)||contour.points.length>96||!hex(contour.color)||!finite(Number(contour.size),.5,90))throw Error('Invalid wing contour');
   const fillStart=contour.fillStart;
   if(fillStart!==undefined&&(!Number.isInteger(fillStart)||fillStart<1||fillStart>contour.points.length-3||contour.closed!==true))throw Error('Invalid wing fill join');
   const trace=contour.tracePoints;
@@ -59,7 +59,7 @@ export const MAX_WING_STROKE_POINTS=MAX_WING_STROKES*96;
  let pointCount=0;
  const clean=strokes.map(stroke=>{
   if(!['brush','eraser'].includes(stroke.tool)||!ALLOWED_MATERIALS.has(stroke.material)||!hex(stroke.color)||
-    !finite(Number(stroke.size),1,90)||!finite(Number(stroke.opacity),.05,1)||
+    !finite(Number(stroke.size),.5,90)||!finite(Number(stroke.opacity),.05,1)||
     !Array.isArray(stroke.points)||stroke.points.length<1||stroke.points.length>MAX_WING_STROKE_POINTS)throw Error('Invalid brush data');
   pointCount+=stroke.points.length;
   if(pointCount>MAX_WING_STROKE_POINTS)throw Error('Maximum total brush points exceeded');

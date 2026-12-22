@@ -91,6 +91,29 @@ async function exercise(baseline=null,boss=false){
    const widthControl=dlg.querySelector("[data-size]");
    const draw=async points=>{fire('pointerdown',points[0]);for(const p of points.slice(1,-1))fire('pointermove',p);fire('pointerup',points.at(-1));await new Promise(requestAnimationFrame);};
    dlg.querySelector('[data-no-line]').checked=false;
+   // Half a logical pixel must be visibly finer than 1px, not just
+   // accepted by the slider. Closed/crossing faces still fill at that width.
+   const columnInk=()=>[18,19,20,21,22].reduce((sum,y)=>sum+pixel(100,y)[3],0);
+   widthControl.value=.5;widthControl.dispatchEvent(new Event('input'));
+   await draw([[40,20],[190,20]]);
+   const halfInk=columnInk();click('[data-undo]');
+   widthControl.value=1;widthControl.dispatchEvent(new Event('input'));
+   await draw([[40,20],[190,20]]);
+   if(!(halfInk>0&&halfInk<columnInk()))throw Error('0.5px outline did not render finer than 1px');
+   click('[data-undo]');
+   widthControl.value=.5;widthControl.dispatchEvent(new Event('input'));
+   await draw([[40,40],[190,40],[190,190],[40,190],[40,42]]);
+   if(pixel(100,100)[3])throw Error('0.5px open gap was artificially closed');
+   click('[data-undo]');
+   await draw([[20,20],[100,100],[20,100],[100,20],[20,20],[140,20]]);
+   if(!pixel(55,32)[3]||!pixel(55,85)[3]||pixel(110,60)[3])throw Error('0.5px diagonal figure-eight did not fill both faces');
+   click('[data-undo]');
+   await draw([[30,30],[30,145],[120,145]]);
+   widthControl.value=1;widthControl.dispatchEvent(new Event('input'));
+   await draw([[120,145],[120,65],[30,65],[15,80]]);
+   if(!pixel(75,105)[3]||pixel(75,45)[3])throw Error('1px stroke could not close earlier 0.5px line');
+   click('[data-undo]');click('[data-undo]');
+
    widthControl.value=1;widthControl.dispatchEvent(new Event('input'));
    await draw([[20,20],[20,100],[75,100],[75,45],[20,45],[20,20],[130,20],[130,100],[185,100],[185,45],[130,45],[130,20],[230,16]]);
    if(!pixel(45,70)[3]||!pixel(155,70)[3]||pixel(105,70)[3])throw Error('intermediate multiple closures not filled independently');
@@ -328,7 +351,7 @@ async function exercise(baseline=null,boss=false){
   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:width.x+width.width*.45,y}]});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:width.x+1,y}]});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  assert.equal(await slider.inputValue(),'1','touch drag reaches leftmost 1px');
+  assert.equal(await slider.inputValue(),'0.5','touch drag reaches leftmost 0.5px');
   await cdp.detach();
  }
  if(!baseline){

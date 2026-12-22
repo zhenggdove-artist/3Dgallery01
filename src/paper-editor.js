@@ -1,4 +1,4 @@
-import {outlineExterior,newlyClosedOutline,outlineFillMask,hideFilledOutline,bindDrawingWidthSlider} from './shared/drawing-outline.js';
+import {outlineExterior,newlyClosedOutline,outlineFillMask,hideFilledOutline,bindDrawingWidthSlider,SUBPIXEL_OUTLINE_ALPHA} from './shared/drawing-outline.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
@@ -108,7 +108,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  <div data-scroll><header><b>${boss?t('BOSS scroll','BOSS 卷軸'):redeem?monsterIcon:t('GM / Paper enemy','GM ／ 紙片敵人')}</b><select data-type><option>${t('Biped','雙足')}</option><option>${t('Quadruped + tail','四足＋尾巴')}</option></select>
  <label>${t('Name ','名字 ')}<input data-name maxlength=32 required placeholder="${t('Monster name','怪物名稱')}"></label><span>${uiLanguage()==='zh-Hant'?'AI 將評分怪物的藝術性':'AI will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">${t('Close','關閉')}</button></header>
  <nav><button data-tab=0>${t('1 Outline','1 輪廓')}</button><button data-tab=3>${t('2 Base color','2 底色')}</button><button data-tab=1>${t('3 Texture','3 紋理')}</button><button data-tab=2>${t('4 Skeleton','4 骨架')}</button><button data-tab=4>${t('5 Size','5 尺寸')}</button><button data-undo disabled>${t('Undo','復原')}</button><button data-redo disabled>${t('Redo','重做')}</button><button type="button" data-flip="x">${english?'Flip left/right':'左右翻轉'}</button><button type="button" data-flip="y">${english?'Flip up/down':'上下翻轉'}</button></nav>
- <div data-pens><label>${t('Color ','顏色 ')}<span data-chip><input data-color type=color value="#ff0000"></span></label><label>${t('Brush width ','筆寬 ')}<input type=range min=1 max=60 value=5 data-size></label><span data-width></span> <button data-erase>${t('Eraser','橡皮擦')}</button> <button data-pick>${t('Eyedropper','吸色')}</button><span data-outline><label><input type=checkbox data-fill-closed>${english?'Fill closed outlines':'線條閉合後填上底色'}</label><label><input type=checkbox data-no-line disabled>${english?'Hide filled outline':'填色後隱藏線條'}</label></span></div>
+ <div data-pens><label>${t('Color ','顏色 ')}<span data-chip><input data-color type=color value="#ff0000"></span></label><label>${t('Brush width ','筆寬 ')}<input type=range min=.5 max=60 step=.5 value=5 data-size></label><span data-width></span> <button data-erase>${t('Eraser','橡皮擦')}</button> <button data-pick>${t('Eyedropper','吸色')}</button><span data-outline><label><input type=checkbox data-fill-closed>${english?'Fill closed outlines':'線條閉合後填上底色'}</label><label><input type=checkbox data-no-line disabled>${english?'Hide filled outline':'填色後隱藏線條'}</label></span></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>${t('Lock aspect ratio','等比例')}</label> <span data-measure></span></div>
  <small data-head-guide aria-live="polite" hidden></small><div data-viewport><canvas data-sheet width=256 height=256></canvas></div><small data-zoom-status style="display:block;text-align:center">${t('Pinch to zoom · 100%','雙指縮放 · 100%')}</small><p data-help></p>
  <fieldset><legend>${t('Art Master behavior','藝術大師行為')}</legend>
@@ -120,7 +120,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  <footer><button data-save>${boss?t('Register and spawn BOSS · costs 1 scroll','登記並生成 BOSS · 消耗 1 卷'):t('Spawn at current location','在目前位置生成')+(redeem?t(' · costs 1 scroll',' · 消耗 1 卷'):'')}</button><strong data-status role=status></strong></footer></div>`;
  document.body.append(dlg);
  const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),viewport=$('[data-viewport]'),view=canvas.getContext('2d',{willReadFrequently:true}),layers=[layer(),layer()],flat=layer();
- let mask=layer(),base=layer(),normalInk=null,visibleOutline=null,hiddenOutlineDirty=true;
+ let mask=layer(),base=layer(),normalInk=null,visibleOutline=null,hiddenOutlineDirty=true,thinOutline=false;
  const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
  const history=[],redo=[],snapshotPool=[];
  let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,cached=null,busy=false,sx=1,sy=1;
@@ -149,6 +149,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  if(draft&&owner===draft.owner){
   [mask,base,...layers].forEach((ctx,i)=>ctx.putImageData(draft.images[i],0,0));
   if(draft.normalInk){normalInk=layer();normalInk.putImageData(draft.normalInk,0,0);}
+  thinOutline=!!draft.thinOutline;
   Object.assign(pens,draft.pens);
   ({quad,bones,tab,sx,sy}=draft);
   $('[data-type]').selectedIndex=Number(quad);
@@ -225,7 +226,9 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    if(!job.saved){
     save({tab:job.tab,stroke:true},job.touch&&!job.ended?job:null);job.saved=true;
     if(job.tab===0&&job.noLine&&!normalInk){normalInk=snapshot(layers[0]);invalidateOutline();}
-    if(job.fillClosed)job.exterior=outlineExterior(layers[0].getImageData(0,0,256,256).data,256,256);
+    if(job.tab===0&&!job.erase&&job.width<1)thinOutline=true;
+    job.threshold=thinOutline?SUBPIXEL_OUTLINE_ALPHA:96;
+    if(job.fillClosed)job.exterior=outlineExterior(layers[0].getImageData(0,0,256,256).data,256,256,job.threshold);
    }
    if(job.segments.length){
     // Always retain actual outline ink, including hidden boundaries, for
@@ -242,7 +245,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    }
    if(!job.ended)break;
    if(job.path&&job.complete&&job.hasTravel&&job.exterior){
-    const {inside,count}=newlyClosedOutline(job.exterior,layers[0].getImageData(0,0,256,256).data,256,256);
+    const {inside,count}=newlyClosedOutline(job.exterior,layers[0].getImageData(0,0,256,256).data,256,256,job.threshold);
     if(count)outlineFillMask(mask,inside,256,256);
    }
    if(job.tab===0){invalidateOutline();full=true;}
@@ -350,7 +353,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    h.data=snapshot(paintLayer(h.tab),old?.data?.canvas?old.data:null);
    if(h.tab===0){
     h.mask=snapshot(mask,old?.mask);
-    h.normal=normalInk?snapshot(normalInk,old?.normal):null;
+    h.normal=normalInk?snapshot(normalInk,old?.normal):null;h.thinOutline=thinOutline;
    }
    if(old?.mask&&!h.mask)recycle(old.mask);
    if(old?.normal&&!h.normal)recycle(old.normal);
@@ -370,7 +373,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    if(h.tab===3)base=h.data;else layers[h.tab]=h.data;
    recycle(old);
    if(h.mask){const previous=mask;mask=h.mask;recycle(previous);}
-   if('normal' in h){const previous=normalInk;normalInk=h.normal;recycle(previous);}
+   if('normal' in h){const previous=normalInk;normalInk=h.normal;recycle(previous);thinOutline=h.thinOutline;}
   }
   job.undoSnapshot=null;invalidateOutline();
  }
@@ -405,6 +408,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    else [layers[tab],h.data]=[h.data,layers[tab]];
    if(h.mask)[mask,h.mask]=[h.mask,mask];
    if('normal' in h)[normalInk,h.normal]=[h.normal,normalInk];
+   if('thinOutline' in h)[thinOutline,h.thinOutline]=[h.thinOutline,thinOutline];
   }
   to.push(h);buttons();
  }
@@ -628,7 +632,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
     const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
    }
    drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
-    pens,quad,bones,tab,sx,sy,controls,trace,normalInk:normalInk?.getImageData(0,0,256,256)||null});
+    pens,quad,bones,tab,sx,sy,controls,trace,normalInk:normalInk?.getImageData(0,0,256,256)||null,thinOutline});
   }
   for(const c of [view,flat,mask,base,...layers,visibleOutline,normalInk])if(c)c.canvas.width=c.canvas.height=0;
   dlg.remove();ui.paperEditorActive=false;ui.emit?.('paper-editor-focus',{open:false});};

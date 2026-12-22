@@ -1,6 +1,6 @@
 // Legacy callers can still test overlap between two brush endpoints.
 export function drawingOutlineEndsMeet(dx,dy,brushWidth){
- const tolerance=Math.max(1,brushWidth);
+ const tolerance=Math.max(.5,brushWidth);
  return dx*dx+dy*dy<=tolerance*tolerance;
 }
 // At release, find the closest contact with an earlier part of this stroke.
@@ -8,7 +8,7 @@ export function drawingOutlineEndsMeet(dx,dy,brushWidth){
 export function drawingOutlineJoin(count,pointAt,brushWidth,scaleX=1,scaleY=1){
  if(count<3)return null;
  const last=pointAt(count-1),x=last[0]*scaleX,y=last[1]*scaleY;
- const width=Math.max(1,brushWidth);
+ const width=Math.max(.5,brushWidth);
  let [bx,by]=pointAt(count-2);bx=bx*scaleX-x;by=by*scaleY-y;
  let length=Math.hypot(bx,by),area=0,best=null,bestDistance=width*width;
  for(let i=count-3;i>=0;i--){
@@ -35,7 +35,8 @@ export function bindDrawingWidthSlider(input){
   if(e.pointerId!==active?.id)return;
   const {left,width}=active.rect,edge=Math.min(8,width*.12);
   const f=Math.min(1,Math.max(0,(e.clientX-left-edge)/Math.max(1,width-2*edge)));
-  const min=Number(input.min),max=Number(input.max),value=Math.round(min+(max-min)*f);
+  const min=Number(input.min),max=Number(input.max),step=Number(input.step)||1;
+  const value=Math.min(max,Math.max(min,min+Math.round((max-min)*f/step)*step));
   if(value===input.valueAsNumber)return;
   input.value=String(value);
   input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -58,10 +59,13 @@ export function bindDrawingWidthSlider(input){
 // A filled face is a connected region of transparent pixels which can no
 // longer reach the outside. Ink is four-connected for this purpose (diagonal
 // strokes must not leak through a single corner). No chord is ever added.
-export function outlineExterior(rgba,w,h){
+// Half-pixel ink has lower alpha even on exact integer-coordinate edges.
+// Use the lower threshold only for artwork containing such strokes.
+export const SUBPIXEL_OUTLINE_ALPHA=32;
+export function outlineExterior(rgba,w,h,threshold=96){
  const n=w*h,seen=new Uint8Array(n),queue=new Int32Array(n);
  let head=0,end=0;
- const push=i=>{if(!seen[i]&&rgba[i*4+3]<96){seen[i]=1;queue[end++]=i;}};
+ const push=i=>{if(!seen[i]&&rgba[i*4+3]<threshold){seen[i]=1;queue[end++]=i;}};
  for(let x=0;x<w;x++){push(x);push((h-1)*w+x);}
  for(let y=1;y<h-1;y++){push(y*w);push(y*w+w-1);}
  while(head<end){
@@ -73,10 +77,10 @@ export function outlineExterior(rgba,w,h){
 }
 // Only faces closed by this stroke are filled. Old unfilled closed shapes
 // don't suddenly acquire a fill when an unrelated stroke is drawn.
-export function newlyClosedOutline(before,after,w,h){
- const outside=outlineExterior(after,w,h),inside=new Uint8Array(w*h);
+export function newlyClosedOutline(before,after,w,h,threshold=96){
+ const outside=outlineExterior(after,w,h,threshold),inside=new Uint8Array(w*h);
  let count=0;
- for(let i=0;i<inside.length;i++)if(before[i]&&!outside[i]&&after[4*i+3]<96){inside[i]=1;count++;}
+ for(let i=0;i<inside.length;i++)if(before[i]&&!outside[i]&&after[4*i+3]<threshold){inside[i]=1;count++;}
  return {inside,count};
 }
 export function outlineFillMask(ctx,inside,w,h,color='#000000'){

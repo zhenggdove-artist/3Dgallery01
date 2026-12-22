@@ -137,7 +137,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
     <button type="button" data-wing-redo>${t('↷ Redo','↷ 重做')}</button>
    </div>
    <label><span data-wing-color-label>${tool==='outline'?t('Outline color','外框線顏色'):t('Texture color','紋路顏色')}</span><input data-wing-pen type="color" value="${tool==='outline'?outlinePen:pen}"></label>
-   <label><span data-wing-width-label>${tool==='outline'?t('Outline width','外框線粗細'):t('Brush width','畫筆尺寸')}</span><input data-wing-size type="range" min="1" max="90" value="${tool==='outline'?outlineSize:size}"><output data-wing-size-label>${tool==='outline'?outlineSize:size}px</output></label>
+   <label><span data-wing-width-label>${tool==='outline'?t('Outline width','外框線粗細'):t('Brush width','畫筆尺寸')}</span><input data-wing-size type="range" min=".5" max="90" step=".5" value="${tool==='outline'?outlineSize:size}"><output data-wing-size-label>${tool==='outline'?outlineSize:size}px</output></label>
    <label>${t('Opacity','不透明度')}<input data-wing-opacity type="range" min=".1" max="1" step=".05" value="1"></label>
    <label><span>${t('Fill closed outlines','線條閉合後填上底色')}</span><input type="checkbox" data-wing-fill-closed ${ui[draftKey+'FillClosed']?'checked':''}></label>
    <label>${t('Base color','基底色')}<input data-wing-field="color" type="color" value="${design.color}"></label>
