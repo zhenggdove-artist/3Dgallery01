@@ -919,3 +919,87 @@ function syncEntryLanguage(){
 }
 export function initUiLanguage(){if(typeof document==='undefined')return;document.documentElement.lang=language;syncEntryLanguage();start();}
 export function setUiLanguage(value,storage){const next=value==='zh-Hant'?'zh-Hant':'en';if(next===language)return language;stop();language=next;try{(storage??globalThis.localStorage).setItem(KEY,next);}catch{}if(typeof document!=='undefined'){document.documentElement.lang=next;syncEntryLanguage();start();document.dispatchEvent(new Event('temple-language-change'));}return language;}
+
+// Explicit drawing-editor receipts, including server strings that predate the
+// language switch. Never translate artwork/monster names or action IDs.
+const drawingMessages=[
+ ['No monster scroll available','沒有可用的怪物繪製卷'],
+ ['GM only','僅限 GM'],
+ ['Enter the Temple as a living fighter first','請先以存活的玩家角色進入遊戲'],
+ ['Invalid drawing or skills','無效的繪圖或技能'],
+ ['Wild monster capacity reached; your scroll was not consumed','野生怪物已達安全上限，繪製卷未扣除'],
+ ['BOSS is leaving the art zone and can be attacked once outside','BOSS 正離開藝術區，出區後即可攻擊'],
+ ['BOSS spawned near you','BOSS 已在你附近生成'],
+ ['Wild monster spawned on the map','野生怪物已在地圖上生成'],
+ ['BOSS saved; there is no safe space nearby. It will spawn beside you when space is available.','BOSS 已儲存，附近暫無安全空位；等你附近有空位時將在身旁生成'],
+ ['Wild monster registered; it will spawn when space is available','已登記野生怪物，找到空位後就會生成'],
+ ['Wild monster spawned outside the message zone','野生怪物已在留言區外圍生成'],
+ ['Paper enemy spawned','紙片敵人已生成'],
+ ['Test Art Master spawned','已召喚測試藝術大師'],
+ ['Test Art Master limit reached','測試藝術大師已達數量上限'],
+ ['Draw the base shape first','請先畫出底面'],
+ ['The exported image is blank. Please save again.','圖像輸出空白，請重新儲存'],
+ ['Unable to export image','無法輸出圖像'],
+ ['Unable to encode media','無法編碼媒體'],
+ ['Image / audio / video limit: 1.5 MB. Compress or shorten the file first.','圖像、音訊、影片容量上限 1.5 MB；請先壓縮或縮短檔案。'],
+ ['Please reconnect','請重新連線'],
+ ['Upload your own media first','請先上傳自己的媒體'],
+ ['Missing paper atlas','缺少怪物圖像資料'],
+ ['Invalid paper atlas','無效的怪物圖像資料'],
+ ['Google sign-in required','需要使用 Google 登入'],
+ ['Enter the arena to equip your wing','請先進入遊戲才能裝備翅膀'],
+ ['No paid wing design credit remains','沒有剩餘的翅膀繪製權限'],
+ ['Inventory full','背包已滿'],
+ ['Wing archive is full','翅膀檔案已滿'],
+ ['Wing archive is full (160 records)','翅膀檔案已滿（160 筆）'],
+ ['Wing gallery is full','翅膀展售區已滿'],
+ ['Invalid wing','無效的翅膀'],
+ ['Wing name must be 1–50 characters','翅膀名稱須為 1–50 字元'],
+ ['Invalid quality','無效的品質'],
+ ['Invalid base color','無效的底色'],
+ ['Invalid wing ability','無效的翅膀能力'],
+ ['Invalid wing offset','無效的翅膀位置'],
+ ['Invalid paint coordinate','無效的繪圖座標'],
+ ['Draw a wing outline (maximum 24 contours)','請先畫出翅膀輪廓（最多 24 個輪廓）'],
+ ['Invalid wing contour','無效的翅膀輪廓'],
+ ['Invalid wing fill join','無效的閉合填色資料'],
+ ['Invalid contour trace','無效的輪廓路徑'],
+ ['Maximum 90 brush strokes','最多 90 筆筆畫'],
+ ['Invalid brush data','無效的筆畫資料'],
+ ['Maximum total brush points exceeded','筆畫資料已達容量上限'],
+ ['Invalid paint order','無效的繪圖順序'],
+ ['Invalid wing scale','無效的翅膀尺寸'],
+ ['Invalid wing stats','無效的翅膀素質'],
+ ['Winning probability must be 0–100% (up to 3 decimals)','中獎率必須為 0–100%（最多三位小數）'],
+ ['Wing inventory transaction failed','翅膀儲存交易失敗'],
+ ['Failed to fetch','連線失敗'],
+ ['Network request failed','網路請求失敗'],
+ ['Request timed out','請求逾時'],
+ ['Server did not respond','伺服器未回應'],
+ ['Not connected to the Temple','尚未連線至 Temple'],
+ ['Only GM can list wings','僅 GM 可以上架翅膀'],
+ ['No paid drawing credit acquired','未取得已付款的繪圖權限'],
+ ['The server has not confirmed your personal wing save','伺服器尚未確認個人翅膀已儲存'],
+ ['The server has not confirmed the wing update','伺服器尚未確認原翅膀的編輯更新'],
+ ['The server has not confirmed the listing and automatic equip','伺服器沒有確認翅膀已上架並自動裝備'],
+ ['Wing saved; bag synchronization pending. Reopen your bag.','翅膀已儲存，背包同步未完成；請重新開啟 BAG'],
+ ['Server did not confirm the wing in your bag','伺服器未確認背包內的翅膀'],
+ ['Only 3 guardian monsters may be summoned. New monster saved to your bag.','最多同時召喚 3 隻守護怪物，新怪物已儲存至背包。']
+];
+const drawingEn=new Map(drawingMessages.map(([en,zh])=>[zh,en])),drawingZh=new Map(drawingMessages);
+export function drawingUiMessage(value,locale=language){
+ const raw=String(value||'').trim();
+ for(const [zh,en] of [['自製翅膀已存入背包並自動裝備：','Custom wings saved to bag and equipped: '],['已上架並自動裝備翅膀：','Wings listed and equipped: '],['翅膀已修改並重新上架：','Wings updated and relisted: ']]){
+  if(raw.startsWith(zh))return locale==='zh-Hant'?raw:en+raw.slice(zh.length);
+ }
+ if(raw==='翅膀已儲存，背包同步未完成；請重新開啟 BAG'&&locale==='zh-Hant')return '翅膀已儲存，背包同步未完成；請重新開啟背包';
+ if(raw==='尚未連線至 Temple'&&locale==='zh-Hant')return '尚未連線至神殿';
+ if(locale==='zh-Hant'){
+  const translated=drawingZh.get(raw)||translateUi(raw,locale);
+  if(translated&&(/\p{Script=Han}/u.test(translated)))return translated;
+  return '操作未完成，請確認連線或背包後再試。';
+ }
+ if(drawingEn.has(raw))return drawingEn.get(raw);
+ if(raw&&!/\p{Script=Han}/u.test(raw))return raw;
+ return 'Action could not be completed. Check your connection or bag before retrying.';
+}

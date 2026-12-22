@@ -104,3 +104,68 @@ export function outlineNearMask(mask,w,h,radius){
  }
  return out;
 }
+
+// Classify the actual filled edge ink without mutating authored outlines.
+// For each pixel, compare the shortest ink cross-section with the shortest
+// cross-section touching filled pixels. Four raster axes handle diagonal
+// strokes and independent brush widths in O(canvas pixels), not O(strokes).
+// Open tails and disconnected open lines have no local filled cross-section.
+export function hideFilledOutline(ink,fill,w,h){
+ const n=w*h;
+ let anyFill=false;for(let i=3;i<fill.length;i+=4)if(fill[i]){anyFill=true;break;}
+ if(!anyFill)return ink;
+ const shortest=new Uint16Array(n),filled=new Uint16Array(n);
+ shortest.fill(65535);filled.fill(65535);
+ const alpha=i=>ink[i*4+3]>0,inside=i=>i>=0&&i<n&&fill[i*4+3]>0;
+ const scan=(x,y,dx,dy)=>{
+  let start=-1,len=0,touches=false,previous=-1,step=dy*w+dx;
+  const finish=next=>{
+   if(!len)return;
+   const covered=touches||inside(next);
+   for(let k=0,i=start;k<len;k++,i+=step){
+    if(len<shortest[i])shortest[i]=len;
+    if(covered&&len<filled[i])filled[i]=len;
+   }
+   len=0;start=-1;touches=false;
+  };
+  for(;x>=0&&x<w&&y>=0&&y<h;x+=dx,y+=dy){
+   const i=y*w+x;
+   if(alpha(i)){if(!len){start=i;touches=inside(previous);}len++;touches||=inside(i);}
+   else finish(i);
+   previous=i;
+  }
+  finish(-1);
+ };
+ for(let y=0;y<h;y++){scan(0,y,1,0);scan(0,y,1,1);scan(w-1,y,-1,1);}
+ for(let x=0;x<w;x++){scan(x,0,0,1);if(x)scan(x,0,1,1);if(x<w-1)scan(x,0,-1,1);}
+ // Thick corners can have a short tangential cross-section from within the
+ // ink, so retain a two-pixel tolerance. No unrelated open component is
+ // erased, and the caller always keeps the original alpha data.
+ const hidden=new Uint8Array(n),queue=new Int32Array(n);
+ let maxSpan=1,end=0;
+ for(let i=0;i<n;i++)if(filled[i]!==65535&&filled[i]<=shortest[i]*2+2){
+  hidden[i]=1;queue[end++]=i;maxSpan=Math.max(maxSpan,shortest[i]);
+ }
+ // Round, thick convex corners have a short tangential run at the
+ // outermost rim. Retire that fringe only along connected ink, within a
+ // fraction of the actual brush footprint. Separate open strokes are
+ // untouched; no canvas-wide dilation of a filled face is needed.
+ if(!end)return ink;
+ const radius=Math.min(24,Math.ceil(maxSpan/3)+1),filledPixels=new Uint8Array(n);
+ for(let i=0;i<n;i++)if(inside(i))filledPixels[i]=1;
+ const nearFill=outlineNearMask(filledPixels,w,h,Math.min(90,maxSpan+Math.max(2,Math.floor((maxSpan-20)*.65))));
+ let head=0;
+ for(let r=0;r<radius&&head<end;r++){
+  const stop=end;
+  while(head<stop){
+   const i=queue[head++],x=i%w,y=Math.floor(i/w);
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+    if(!dx&&!dy||x+dx<0||x+dx>=w||y+dy<0||y+dy>=h)continue;
+    const j=i+dx+dy*w;
+    if(!hidden[j]&&nearFill[j]&&alpha(j)){hidden[j]=1;queue[end++]=j;}
+   }
+  }
+ }
+ for(let i=0;i<n;i++)if(hidden[i])ink[4*i+3]=0;
+ return ink;
+}

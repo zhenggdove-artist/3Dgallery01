@@ -4,11 +4,15 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {mkdir} from 'node:fs/promises';
+import {verifyEntryOrientation} from './v468-entry-orientation-browser.mjs';
+import {verifyDrawingLanguage} from './v468-drawing-language-browser.mjs';
 const output='output/temple-ui-smoke';
 await mkdir(output,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true,
  args:['--use-gl=angle','--use-angle=swiftshader','--disable-dev-shm-usage','--enable-webgl']});
 try {
+ await verifyEntryOrientation(browser);
+ await verifyDrawingLanguage(browser);
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
  page.setDefaultTimeout(40000);
  const errors=[];
@@ -290,6 +294,7 @@ try {
    sendAction:async(action,data)=>{window.paperDrawn={action,data};return {monsterId:'fixture'};}});
  },redeem);
  const scrollEditor=page.locator('#paper-editor');
+ const beforeEditorLanguage=await page.evaluate(async()=>{const l=await import('/src/ui-language.js'),prev=l.uiLanguage();l.setUiLanguage('zh-Hant');return prev;});
  await openDrawing(true);
  const editorFrame=await page.evaluate(()=>templeTest.renderer.info.render.frame);
  await page.waitForTimeout(400);
@@ -311,6 +316,7 @@ try {
  assert.match(await scrollEditor.locator('[data-save]').textContent(),/儲存並召喚/);
  await scrollEditor.locator('[data-close]').click();
  await scrollEditor.waitFor({state:'detached'});
+ await page.evaluate(async prev=>(await import('/src/ui-language.js')).setUiLanguage(prev),beforeEditorLanguage);
  await openDrawing();
  let uploads=0,paperAtlas;
  await page.route('**/api/media',async route=>{
@@ -348,6 +354,12 @@ try {
  await page.waitForFunction(()=>document.querySelector('#paper-editor [data-sheet]').getContext('2d').getImageData(128,128,1,1).data[1]===188);
  assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(38,128,1,1).data[3]),0);
+ await paper.locator('[data-tab="0"]').tap();
+ await paper.locator('[data-no-line]').uncheck();
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(40,128,1,1).data[3]),0,'uncheck only changes later strokes, not hidden existing outlines');
+ await paper.locator('[data-no-line]').check();
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(40,128,1,1).data[3]),0,'checking only changes later strokes');
+ assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
  await paper.locator('[data-tab="1"]').tap();
  await paper.locator('[data-pick]').tap();
  await sheet.tap();
@@ -366,7 +378,7 @@ try {
  await paper.locator('[data-sheet]').tap();
  await paper.locator('[data-type]').selectOption({index:1});
  await paper.locator('[data-tab="2"]').tap();
- assert.match(await paper.locator('[data-skills]').textContent(),/隨機 5 種/);
+ assert.match(await paper.locator('[data-skills]').textContent(),beforeEditorLanguage==='zh-Hant'?/隨機 5 種/:/5 random weapon skills/);
  await paper.locator('[data-save]').tap();
  await paper.waitFor({state:'detached',timeout:15000});
  assert.equal(uploads,1);

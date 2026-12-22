@@ -84,7 +84,7 @@ try{
  const stroke=await page.evaluate(()=>templeTest.ui.wingPreviewDraft.strokes.at(-1));
  assert.equal(stroke?.material,'ink');assert.equal(stroke?.tool,'brush');assert.equal(stroke?.opacity,.55);assert.ok(stroke.points.length>=2);
  await page.locator('[data-wing-publish]').click();
- assert.match(await page.locator('[data-wing-status]').textContent(),/GM TEST.*驗證通過/);
+ assert.match(await page.locator('[data-wing-status]').textContent(),/GM test: drawing validated/);
  assert.equal(await page.evaluate(()=>window.__wingPublishCalls),0);
  await page.evaluate(()=>window.__restoreWingTest());
  await page.setViewportSize({width:390,height:844});
