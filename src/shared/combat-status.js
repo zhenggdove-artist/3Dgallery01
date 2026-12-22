@@ -18,7 +18,13 @@ export function applyStatus(world,source,target,weapon,shot,now){
  applyElementalHit(target,source,{...weapon,gmTuning:null,ultimateHit:!!shot.ultimate},now);
  const durationScale=Math.max(1,Math.min(2.4,Number(shot.qualityDuration)||1));
  for(const [key,effect] of Object.entries(target.effects||{})){
-  if(effect.owner!==source.key||effect.until<=(previous[key]||0))continue;
+  if(effect.owner!==source.key)continue;
+  // Legacy traits may replace the owner/power without extending duration.
+  // Never leave an old BOSS marker on an ordinary player's status.
+  if(['burn','poison','bleed'].includes(key)){
+   if(source.bossCasterLevel>0)effect.drawnBossLevel=source.bossCasterLevel;else delete effect.drawnBossLevel;
+  }
+  if(effect.until<=(previous[key]||0))continue;
   if(source.guard){effect.guardHit=true;effect.drawnOwner=source.guard.owner;}
   if(source.key?.startsWith('paper:')&&['burn','poison','bleed'].includes(key))effect.drawnName=source.name;
   const quality=['freeze','root','confuse','dazzle','soaked'].includes(key)?1:durationScale;
@@ -32,7 +38,7 @@ export function applyStatus(world,source,target,weapon,shot,now){
 }
 // Same original durations/tick schedule; 10x damage converts RELETTER HP to Temple HP.
 export function tickStatus(target,now,deal){let changed=false;for(const [key,e]of Object.entries(target.effects||{})){
- if(['burn','poison','bleed'].includes(key)&&target.hp>0){const ticks=Math.max(0,Math.floor((Math.min(now,e.until)-e.next)/1000)+1);if(ticks){deal(e.owner,e.power*ticks*10,e.guardHit,e.drawnOwner,e.drawnName);e.next+=ticks*1000;changed=true;}}
+ if(['burn','poison','bleed'].includes(key)&&target.hp>0){const ticks=Math.max(0,Math.floor((Math.min(now,e.until)-e.next)/1000)+1);if(ticks){deal(e.owner,e.power*ticks*10,e.guardHit,e.drawnOwner,e.drawnName,e.drawnBossLevel);e.next+=ticks*1000;changed=true;}}
  if(now>=e.until){delete target.effects[key];changed=true;}
  }return changed;}
 
@@ -45,7 +51,7 @@ export function applyElementalHit(target,source,weapon,now,scale=1){
  const powerScale=weapon.gmTuning?.effectPower??1,durationScale=weapon.gmTuning?.effectDuration??1;
  const put=(key,duration,power=0,cooldown=0)=>{duration=Math.max(0,Math.round(duration*strength*durationScale));power*=strength*powerScale;
   if(cooldown&&(locks[key]||0)>now)return null;
-  e[key]={owner,power,...(owner.startsWith('paper:')&&['burn','poison','bleed'].includes(key)?{drawnName:source.name}:{}),...(source?.guard?{guardHit:true,drawnOwner:source.guard.owner}:{}),until:now+duration,next:now+1000};
+  e[key]={owner,power,...(owner.startsWith('paper:')&&['burn','poison','bleed'].includes(key)?{drawnName:source.name,...(source.bossCasterLevel>0?{drawnBossLevel:source.bossCasterLevel}:{})}:{}),...(source?.guard?{guardHit:true,drawnOwner:source.guard.owner}:{}),until:now+duration,next:now+1000};
   if(cooldown)locks[key]=now+cooldown;
   return key;
  };
