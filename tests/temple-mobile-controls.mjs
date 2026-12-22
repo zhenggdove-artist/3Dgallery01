@@ -4,11 +4,13 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {mkdir} from 'node:fs/promises';
+import {verifyEntryOrientation} from './v468-entry-orientation-browser.mjs';
 const output='output/temple-ui-smoke';
 await mkdir(output,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true,
  args:['--use-gl=angle','--use-angle=swiftshader','--disable-dev-shm-usage','--enable-webgl']});
 try {
+ await verifyEntryOrientation(browser);
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
  page.setDefaultTimeout(40000);
  const errors=[];
