@@ -1074,6 +1074,9 @@ function guardTargets(world,m,leader,fighters,now,emit){
  if(b.assist){m.aggroTarget=b.assist;m.aggroUntil=now+750;}
  return targets;
 }
+// Drawn hostile casters may hit living summoned guardians, never other
+// roaming monsters or guardians protected by the central sanctuary.
+const wildGuardianTarget=m=>!!(m?.active&&m.hp>0&&m.paperBrain?.owner&&!insideArtSanctuary(m.position));
 function paperProfile(m,now){
  let p=paperProfiles.get(m);
  if(!p){
@@ -1083,6 +1086,7 @@ function paperProfile(m,now){
  // The synthetic combat profile is cached, but the authored name is authoritative.
  p.name=paperName(m.name)||'Paper';
  p.level=m.level;p.wildAttackScale=m.wildSpawnId?WILD_COMBAT_SCALE:1;
+ p.wildAggroTarget=!m.paperBrain.owner&&m.aggroUntil>now?m.aggroTarget:null;
  return p;
 }
 function paperFxOwner(world,key,now){
@@ -3546,7 +3550,7 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random,so
   if(!params)continue; // A charged channel must emit its first authenticated pulse.
   const range=Math.max(2,Number(params.range)||12);
   const living=[...(caster.paperCaster&&!profile.guard?[]:world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
-    ...(caster.paperCaster&&!profile.guard?[]:world.monsters||[]).filter(m=>m.active&&m.hp>0&&!bossSanctuaryStaging(m)&&(!profile.guard||!m.paperBrain?.owner||profile.guard.assist===m.id)).map(value=>({kind:'monster',value})),
+    ...(world.monsters||[]).filter(m=>m.active&&m.hp>0&&!bossSanctuaryStaging(m)&&(caster.paperCaster&&!profile.guard?wildGuardianTarget(m):!profile.guard||!m.paperBrain?.owner||profile.guard.assist===m.id)).map(value=>({kind:'monster',value})),
     ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&(!profile.guard||profile.guard.rival===a.key)&&artworkWorkDamageRatio(world,world.profiles[a.key],now)>0&&!sameCombatTeam(world,caster.key,a.key)&&
      world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
      !insideSafeZone(a.position)&&!insideArtSanctuary(a.position))
@@ -3557,7 +3561,9 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random,so
    return {...t,key:v.id||v.key,point,distance:Math.hypot(dx,dy,dz)};
   }).filter(t=>t.distance<=range);
   const prior=locks[caster.key];
-  const target=targets.find(t=>prior?.targetKey===t.key&&prior?.kind===t.kind)||
+  const retaliation=caster.paperCaster&&!profile.guard?
+   targets.find(t=>t.kind==='monster'&&t.key===profile.wildAggroTarget&&wildGuardianTarget(t.value)):null;
+  const target=retaliation||targets.find(t=>prior?.targetKey===t.key&&prior?.kind===t.kind)||
     targets.sort((a,b)=>a.distance-b.distance)[0];
   changed=guidedHousePulse(world,weapon,params,target?[target.point]:[],now)||changed;
   if(!target){
@@ -3625,7 +3631,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random,so
   const stats=profile.tidalChannelStats;
   if(!stats)continue;
   const range=Math.max(2,Number(stats.range)||12);
-  const candidates=[...(profile.guard?monsterTargets.filter(t=>!t.value.paperBrain?.owner||profile.guard.assist===t.value.id):caster.paperCaster?[]:monsterTargets),
+  const candidates=[...(profile.guard?monsterTargets.filter(t=>!t.value.paperBrain?.owner||profile.guard.assist===t.value.id):caster.paperCaster?monsterTargets.filter(t=>wildGuardianTarget(t.value)):monsterTargets),
    ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&(!profile.guard||profile.guard.rival===a.key)&&artworkWorkDamageRatio(world,world.profiles[a.key],now)>0&&!sameCombatTeam(world,caster.key,a.key)&&
     world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
     !insideSafeZone(a.position))
@@ -3639,10 +3645,16 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random,so
    }).filter(t=>t.distance<=range).sort((a,b)=>a.distance-b.distance);
   const prior=locks[caster.key]?.targets||[];
   const selected=[];
+  // A guardian that just hit the wild caster takes priority over stale
+  // owner locks, without reducing the authored three-target water skill.
+  if(caster.paperCaster&&!profile.guard){
+   const retaliation=candidates.find(t=>t.kind==='monster'&&t.key===profile.wildAggroTarget&&wildGuardianTarget(t.value));
+   if(retaliation)selected.push(retaliation);
+  }
   // Preserve valid locks first so target order doesn't flicker when monsters move.
   for(const old of prior){
    const live=candidates.find(t=>t.kind===old.kind&&t.key===old.targetKey);
-   if(live&&!selected.includes(live))selected.push(live);
+   if(live&&selected.length<3&&!selected.includes(live))selected.push(live);
   }
   for(const candidate of candidates){
    if(selected.length>=3)break;
@@ -3746,7 +3758,7 @@ function tickPersistentAttacks(world,actors,now,rng){
   const teams=combatTeams.get(world);
   const targets=fx.owner?.startsWith?.('paper:')?
    potentialTargets.filter(t=>owner&&(owner.guard?
-    (t.kind==='monster'?(!t.value.paperBrain?.owner||owner.guard.assist===t.value.id):t.value.key===owner.guard.rival):t.kind==='player')):
+    (t.kind==='monster'?(!t.value.paperBrain?.owner||owner.guard.assist===t.value.id):t.value.key===owner.guard.rival):t.kind==='player'||t.kind==='monster'&&wildGuardianTarget(t.value))):
    teams?.has(fx.owner)?potentialTargets.filter(t=>t.kind!=='player'||!sameCombatTeam(world,fx.owner,t.value.key)):potentialTargets;
   if(fx.channel&&!owner?.channelWeapon){fx.expiresAt=now;fx.lastAt=now;continue;}
   // Persistent hazards must not cause a final phantom hit AFTER the visual
@@ -4348,7 +4360,13 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
  }
  if(!monster?.active||bossSanctuaryStaging(monster)||profile?.focusMode===true||profile?.ambientNpc===true)return null;
  if(monster.paperBrain)amount/=levelAttributeScale(monster.level);
- amount*=1+(effectActive(monster,'expose',now)?.power||0);amount*=1+(effectActive(monster,'soaked',now)?.power||0);const hpLost=Math.min(monster.hp,amount);monster.hp=Math.max(0,monster.hp-hpLost);recordTempleDamage(world,{amount,kind,position:hitPosition||[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.6,monster.position[2]],owner:profile?.key,target:monster.id,guardHit},now);monster.lastHitAt=now;if(profile?.key){monster.aggroTarget=profile.key;monster.aggroUntil=now+26000;}if(monster.hp>0)return {monsterId:monster.id,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]],damage:+amount.toFixed(1),hp:monster.hp,defeated:false};
+ amount*=1+(effectActive(monster,'expose',now)?.power||0);amount*=1+(effectActive(monster,'soaked',now)?.power||0);const hpLost=Math.min(monster.hp,amount);monster.hp=Math.max(0,monster.hp-hpLost);recordTempleDamage(world,{amount,kind,position:hitPosition||[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.6,monster.position[2]],owner:profile?.key,target:monster.id,guardHit},now);monster.lastHitAt=now;
+ // Damage credit still belongs to the owner, but aggro must identify the
+ // physical source of the hit. A later status tick keeps the same paper ID.
+ const guardianId=guardHit&&!monster.paperBrain?.owner?(typeof winner==='string'&&winner.startsWith('paper:')?winner.slice(6):winner?.paperBrain?.owner?winner.id:null):null;
+ const attacker=guardianId||profile?.key;
+ if(hpLost>0&&attacker){monster.aggroTarget=attacker;monster.aggroUntil=now+26000;}
+ if(monster.hp>0)return {monsterId:monster.id,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]],damage:+amount.toFixed(1),hp:monster.hp,defeated:false};
  const keeper=monster.paperBrain?.owner&&world.profiles[monster.paperBrain.owner];
  const boss=monster.boss===true&&!keeper;
  const coin=boss?9999+Math.min(40001,Math.floor(rng()*40002)):
