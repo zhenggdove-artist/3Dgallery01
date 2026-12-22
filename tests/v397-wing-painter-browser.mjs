@@ -25,7 +25,7 @@ try{
    await page.mouse.move(bounds.x+bounds.width-1,y);await page.mouse.down();
    await page.mouse.move(bounds.x+1,y,{steps:8});await page.mouse.up();
   }
-  assert.equal(await slider.inputValue(),'1');
+  assert.equal(await slider.inputValue(),'0.5');
   await slider.fill('8');
   let r=await canvas.boundingBox();const point=(x,y)=>({x:r.x+r.width*x,y:r.y+r.height*y});
   const corners=[[.2,.2],[.7,.2],[.7,.75],[.2,.75],[.205,.2]];
@@ -72,6 +72,23 @@ try{
    const art=normalizePaintedWing({...ui.wingPersonalDraft,name:'trace test'},'trace');
    return [document.querySelector('canvas'),paintedWingCanvas(art)].map(c=>coords.map(([x,y])=>c.getContext('2d').getImageData(Math.round(x*c.width),Math.round(y*c.height),1,1).data[3]));
   },coords);
+  await slider.fill('0.5');r=await canvas.boundingBox();
+  await trace([[.15,.10],[.60,.10]]);
+  const lineInk=()=>page.evaluate(()=>{const c=document.querySelector('canvas'),ctx=c.getContext('2d');let n=0;for(let y=61;y<68;y++)n+=ctx.getImageData(300,y,1,1).data[3];return n;});
+  const half=await lineInk();
+  await page.locator('[data-wing-undo]').click();await slider.fill('1');r=await canvas.boundingBox();
+  await trace([[.15,.10],[.60,.10]]);
+  assert.ok(half>0&&half<await lineInk(),'0.5px wing outline must be visibly finer');
+  await page.locator('[data-wing-undo]').click();await slider.fill('0.5');r=await canvas.boundingBox();
+  await trace([[.74,.16],[.95,.16],[.95,.48],[.74,.48],[.74,.16]]);
+  assert.deepEqual(await pixels([[.84,.30],[.98,.30]]),[[255,0],[255,0]],'0.5px closed outline must fill and save identically');
+  await page.locator('[data-wing-undo]').click();await slider.fill('0.5');r=await canvas.boundingBox();
+  await trace([[.74,.16],[.95,.16],[.95,.48],[.74,.48],[.74,.20]]);
+  assert.deepEqual(await pixels([[.84,.30]]),[[0],[0]],'half-pixel open stroke stays unfilled');
+  await slider.fill('1');r=await canvas.boundingBox();
+  await trace([[.74,.20],[.74,.16]]);
+  assert.deepEqual(await pixels([[.84,.30]]),[[255],[255]],'ordinary stroke closes earlier half-pixel ink');
+  await page.locator('[data-wing-undo]').click();await page.locator('[data-wing-undo]').click();await slider.fill('8');r=await canvas.boundingBox();
   await trace([[.75,.12],[.75,.40],[.86,.40],[.86,.18],[.75,.18],[.75,.12],[.89,.12],[.89,.40],[.97,.40],[.97,.18],[.89,.18],[.89,.12],[.99,.10]]);
   assert.deepEqual(await pixels([[.80,.30],[.93,.30],[.88,.30]]),[[255,255,0],[255,255,0]]);
   await page.locator('[data-wing-undo]').click();
