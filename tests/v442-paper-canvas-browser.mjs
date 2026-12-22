@@ -7,12 +7,12 @@ const root=new URL('../',import.meta.url);
 const safari=process.env.PAPER_ENGINE==='webkit';
 const browser=safari?await webkit.launch({headless:true}):await chromium.launch({headless:true, ...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:existsSync(chromium.executablePath())?{}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
 const html='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><script type="module">import {openPaperEditor} from "/src/paper-editor.js";import {evaluateDrawing,traitsForDrawing} from "/src/shared/monster-drawing-score.js";window.openDrawing=()=>openPaperEditor({ui:{world:{profile:{key:"brush-test"}},closePanel(){},toast(){}},sendAction:async(action,data)=>{window.submission={action,data};const {score,comment}=evaluateDrawing(data.paper.evaluation);return {guardSummoned:true,level:traitsForDrawing(score).level,drawingScore:score,drawingComment:comment};},redeem:true});openDrawing();window.ready=true;</script>';
-async function exercise(baseline=null){
+async function exercise(baseline=null,boss=false){
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('http://paper.test/**',async route=>{
   const path=new URL(route.request().url()).pathname;
-  if(path==='/')return route.fulfill({contentType:'text/html',body:html});
+  if(path==='/')return route.fulfill({contentType:'text/html',body:boss?html.replace('redeem:true','redeem:true,boss:true'):html});
   // Stub the unneeded inventory icon and upload transport, not the editor,
   // actual 2D canvas APIs, or animated wanted frame.
   if(path==='/src/bag-view.js')return route.fulfill({contentType:'application/javascript',body:'export const monsterIcon="MONSTER";'});
@@ -86,6 +86,29 @@ async function exercise(baseline=null){
     click('[data-redo]');assertSame(hash(),opened,'redo open outline');
     click('[data-undo]');
    }
+  }
+  if(!isBaseline){
+   const widthControl=dlg.querySelector("[data-size]");
+   const draw=async points=>{fire('pointerdown',points[0]);for(const p of points.slice(1,-1))fire('pointermove',p);fire('pointerup',points.at(-1));await new Promise(requestAnimationFrame);};
+   dlg.querySelector('[data-no-line]').checked=false;
+   widthControl.value=1;widthControl.dispatchEvent(new Event('input'));
+   await draw([[20,20],[20,100],[75,100],[75,45],[20,45],[20,20],[130,20],[130,100],[185,100],[185,45],[130,45],[130,20],[230,16]]);
+   if(!pixel(45,70)[3]||!pixel(155,70)[3]||pixel(105,70)[3])throw Error('intermediate multiple closures not filled independently');
+   click('[data-undo]');
+   await draw([[20,20],[100,100],[20,100],[100,20],[20,20],[140,20]]);
+   if(!pixel(55,32)[3]||!pixel(55,85)[3]||pixel(110,60)[3])throw Error('1px diagonal crossing failed to fill both faces');
+   click('[data-undo]');
+   await draw([[30,30],[30,145],[120,145]]);
+   await draw([[120,145],[120,65],[30,65],[15,80]]);
+   if(!pixel(75,105)[3]||pixel(75,45)[3])throw Error('separate-stroke closure failed');
+   click('[data-undo]');click('[data-undo]');
+   await draw([[30,30],[180,30]]);
+   widthControl.value=15;widthControl.dispatchEvent(new Event('input'));
+   click('[data-erase]');await draw([[90,15],[90,45]]);
+   if(pixel(90,30)[3]||!pixel(60,30)[3])throw Error('outline eraser failed');
+   click('[data-undo]');if(!pixel(90,30)[3])throw Error('outline eraser undo failed');
+   click('[data-undo]');click('[data-erase]');
+   widthControl.value=5;widthControl.dispatchEvent(new Event('input'));
   }
   // Build an outline and make the actual layer compositor mask the strokes.
   dlg.querySelector('[data-no-line]').checked=true;
@@ -276,7 +299,7 @@ async function exercise(baseline=null){
   await page.locator('#paper-drawing-review').waitFor({state:'visible'});
   const data=await page.evaluate(()=>({submission:window.submission,review:document.querySelector('#paper-drawing-review').textContent}));
   const e=data.submission.data.paper.evaluation;
-  assert.equal(data.submission.action,'redeem-monster-scroll');assert.equal(e.version,2);
+  assert.equal(data.submission.action,boss?'redeem-boss-scroll':'redeem-monster-scroll');assert.equal(e.version,2);
   assert.equal(data.submission.data.paper.quad,true);
   assert.equal(data.submission.data.paper.pivots.slice(4,8),'49a6','baked head pivot reflects on both axes');
   assert.ok(e.trace.steps>3500&&e.trace.strokes>=24);assert.ok(e.pixels.coverage>.5&&e.pixels.grid>=12);
@@ -299,5 +322,6 @@ try{
   assert.equal(result.rapidHash,old.rapidHash,'fast-completed outlines match earlier implementation');
   console.log(JSON.stringify({oldCopiesPerBurst:old.stats[0].after,newCopiesPerBurst:result.stats[0].after,oldLayoutReads:old.stats[0].reads,newLayoutReads:result.stats[0].reads,oldLastDispatchMs:old.stats.at(-1).dispatchMs,newLastDispatchMs:result.stats.at(-1).dispatchMs,pixelsMatch:true,oldRapidInput:old.rapidInput,newRapidInput:result.rapidInput}));
  }
+ const boss=await exercise(null,true);assert.equal(boss.inside[3],255);assert.equal(boss.outside[3],0);
  console.log('PAPER_BRUSH_BATCH_OK: 24 strokes, 3600+ coalesced samples, eight rapid outlines with zero raster calls in input handlers, independent undo/redo, exact pixels, eraser, draft, pinch zoom and immediate touch strokes.');
 }finally{await browser.close();}

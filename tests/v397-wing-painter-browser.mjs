@@ -58,6 +58,38 @@ try{
    return [art.contours[saved].fillStart>0,...[document.querySelector('canvas'),paintedWingCanvas(art)].map(c=>[px(c,.85,.60),px(c,.83,.27)])];
   },saved),[true,[255,0],[255,0]]);
   await page.locator('[data-wing-undo]').click();await slider.fill('8');r=await canvas.boundingBox();
+  // Regression: one stroke may close several regions and continue. A second
+  // stroke may close an earlier one. Erasure affects the actual outline, in
+  // both the editor and normalized saved texture.
+  const trace=async pts=>{
+   const first=point(...pts[0]);await page.mouse.move(first.x,first.y);await page.mouse.down();
+   for(const q of pts.slice(1))await page.mouse.move(point(...q).x,point(...q).y,{steps:6});
+   await page.mouse.up();
+  };
+  const pixels=async coords=>page.evaluate(async coords=>{
+   const {normalizePaintedWing}=await import('/src/shared/custom-wings.js');
+   const {paintedWingCanvas}=await import('/src/reletter/painted-wing-art.js');
+   const art=normalizePaintedWing({...ui.wingPersonalDraft,name:'trace test'},'trace');
+   return [document.querySelector('canvas'),paintedWingCanvas(art)].map(c=>coords.map(([x,y])=>c.getContext('2d').getImageData(Math.round(x*c.width),Math.round(y*c.height),1,1).data[3]));
+  },coords);
+  await trace([[.75,.12],[.75,.40],[.86,.40],[.86,.18],[.75,.18],[.75,.12],[.89,.12],[.89,.40],[.97,.40],[.97,.18],[.89,.18],[.89,.12],[.99,.10]]);
+  assert.deepEqual(await pixels([[.80,.30],[.93,.30],[.88,.30]]),[[255,255,0],[255,255,0]]);
+  await page.locator('[data-wing-undo]').click();
+  await slider.fill('1');r=await canvas.boundingBox();
+  await trace([[.76,.15],[.98,.5],[.76,.5],[.98,.15],[.76,.15],[.99,.12]]);
+  assert.deepEqual(await pixels([[.87,.2],[.87,.45],[.98,.32]]),[[255,255,0],[255,255,0]]);
+  await page.locator('[data-wing-undo]').click();await slider.fill('8');r=await canvas.boundingBox();
+  await trace([[.76,.2],[.76,.5],[.96,.5]]);
+  await trace([[.96,.5],[.96,.3],[.76,.3],[.74,.25]]);
+  assert.deepEqual(await pixels([[.86,.4],[.86,.25]]),[[255,0],[255,0]]);
+  await page.locator('[data-wing-undo]').click();await page.locator('[data-wing-undo]').click();
+  await trace([[.77,.2],[.95,.2]]);
+  await page.locator('[data-wing-tool=eraser]').click();
+  await trace([[.86,.15],[.86,.25]]);
+  const erased=await pixels([[.86,.2],[.92,.2]]);
+  assert.equal(erased[0][0],0);assert.equal(erased[1][0],0);assert.ok(erased[0][1]&&erased[1][1]);
+  await page.locator('[data-wing-undo]').click();await page.locator('[data-wing-undo]').click();
+  await page.locator('[data-wing-tool=outline]').click();
   // New open contours remain line-only in both the editor and saved texture.
   const open=[[.78,.22],[.92,.22],[.92,.55]];
   await page.mouse.move(point(...open[0]).x,point(...open[0]).y);await page.mouse.down();

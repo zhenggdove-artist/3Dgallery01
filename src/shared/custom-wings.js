@@ -44,11 +44,14 @@ export const MAX_WING_STROKE_POINTS=MAX_WING_STROKES*96;
  };
  const contours=wingContours(raw);
  if(!contours.length||contours.length>MAX_WING_CONTOURS)throw Error('Draw a wing outline (maximum 24 contours)');
+ let traceCount=0;
  const cleanContours=contours.map(contour=>{
   if(!Array.isArray(contour?.points)||contour.points.length<(contour.closed===false?2:3)||contour.points.length>96||!hex(contour.color)||!finite(Number(contour.size),1,90))throw Error('Invalid wing contour');
   const fillStart=contour.fillStart;
   if(fillStart!==undefined&&(!Number.isInteger(fillStart)||fillStart<1||fillStart>contour.points.length-3||contour.closed!==true))throw Error('Invalid wing fill join');
-  return {points:contour.points.map(normalizePoint),color:contour.color,size:Number(contour.size),
+  const trace=contour.tracePoints;
+  if(trace!==undefined&&(!Array.isArray(trace)||trace.length<2||trace.length>2048||(traceCount+=trace.length)>12000||typeof contour.autoFill!=='boolean'))throw Error('Invalid contour trace');
+  return {points:contour.points.map(normalizePoint),...(trace?{tracePoints:trace.map(normalizePoint),autoFill:contour.autoFill}:{}),color:contour.color,size:Number(contour.size),
    ...(typeof contour.closed==='boolean'?{closed:contour.closed}:{}),...(fillStart===undefined?{}:{fillStart})};
  });
  const strokes=raw.strokes||[];
@@ -60,7 +63,8 @@ export const MAX_WING_STROKE_POINTS=MAX_WING_STROKES*96;
     !Array.isArray(stroke.points)||stroke.points.length<1||stroke.points.length>MAX_WING_STROKE_POINTS)throw Error('Invalid brush data');
   pointCount+=stroke.points.length;
   if(pointCount>MAX_WING_STROKE_POINTS)throw Error('Maximum total brush points exceeded');
-  return {tool:stroke.tool,material:stroke.material,color:stroke.color,size:Number(stroke.size),
+  if(stroke.afterContours!==undefined&&(!Number.isInteger(stroke.afterContours)||stroke.afterContours<0||stroke.afterContours>contours.length))throw Error('Invalid paint order');
+  return {tool:stroke.tool,...(stroke.afterContours===undefined?{}:{afterContours:stroke.afterContours}),material:stroke.material,color:stroke.color,size:Number(stroke.size),
    opacity:Number(stroke.opacity),mirrorX:stroke.mirrorX===true,mirrorY:stroke.mirrorY===true,
    points:stroke.points.map(normalizePoint)};
  });

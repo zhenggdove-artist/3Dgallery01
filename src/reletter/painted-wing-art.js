@@ -1,3 +1,4 @@
+import {outlineExterior,newlyClosedOutline,outlineFillMask} from '../shared/drawing-outline.js';
 import {wingContours} from '../shared/custom-wings.js';
 // Compact, replayable 2-D wing artwork shared by GM editor and 3-D texture.
 // Coordinates are normalized [0..1] so browser zoom/pan never alter the art.
@@ -88,8 +89,57 @@ function paintBorders(ctx,shapes,w,h){
  ctx.lineJoin='round';ctx.lineCap='round';
  for(const contour of shapes){pathFor(ctx,contour.points,w,h,1,1,false,contour.closed===undefined);ctx.strokeStyle=contour.color;ctx.lineWidth=contour.size;ctx.stroke();}
 }
+// New freehand artwork uses actual stroke topology and chronological
+// erasure; historical items without trace metadata keep the old renderer.
+function usesTrace(item){return wingContours(item).some(c=>c.tracePoints)||(item.strokes||[]).some(s=>s.afterContours!==undefined);}
+function traceSurface(w,h){
+ const make=()=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d',{willReadFrequently:true});};
+ const body=make(),border=make();
+ let item=null,shapes=[],count=0;
+ function contour(c){
+  let before=null;
+  if(c.autoFill&&c.tracePoints)before=outlineExterior(border.getImageData(0,0,w,h).data,w,h);
+  if(!c.tracePoints&&c.closed!==false){
+   bodyPath(body,[c],w,h);body.fillStyle=item.color||'#e3cbb5';body.fill();
+  }
+  const line=c.tracePoints?{...c,points:c.tracePoints,closed:false}:c;
+  paintBorders(border,[line],w,h);
+  if(before){
+   const {inside,count}=newlyClosedOutline(before,border.getImageData(0,0,w,h).data,w,h);
+   if(count)outlineFillMask(body,inside,w,h,item.color||'#e3cbb5');
+  }
+ }
+ function append(s,from){
+  body.save();body.globalCompositeOperation='source-atop';strokeOn(body,s,w,h,from);body.restore();
+  // Only new erasers affect the outline; legacy artwork remains unchanged.
+  if(s.tool==='eraser'&&s.afterContours!==undefined)strokeOn(border,s,w,h,from);
+ }
+ return {
+  rebuild(art){
+   item=art;shapes=wingShapes(art);count=0;
+   body.clearRect(0,0,w,h);border.clearRect(0,0,w,h);
+   const legacyCount=shapes.findIndex(c=>c.tracePoints);
+   const strokes=art.strokes||[];
+   const order=s=>s.afterContours??(legacyCount<0?shapes.length:legacyCount);
+   for(let i=0;i<=shapes.length;i++){
+    for(const s of strokes)if(order(s)===i)append(s,0);
+    if(i<shapes.length)contour(shapes[i]);
+   }
+   count=shapes.length;
+  },
+  appendContour(art){
+   item=art;shapes=wingShapes(art);
+   if(shapes.length!==count+1)return this.rebuild(art);
+   contour(shapes[count++]);
+  },
+  append,
+  present(ctx){ctx.clearRect(0,0,w,h);ctx.save();transformWing(ctx,item,w,h);ctx.drawImage(body.canvas,0,0);ctx.drawImage(border.canvas,0,0);ctx.restore();},
+  dispose(){body.canvas.width=body.canvas.height=border.canvas.width=border.canvas.height=0;}
+ };
+}
 export function renderPaintedWing(canvas,item){
  const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+ if(usesTrace(item)){const surface=traceSurface(w,h);surface.rebuild(item);surface.present(ctx);surface.dispose();return canvas;}
  ctx.clearRect(0,0,w,h);
  const shapes=wingShapes(item);
  ctx.save();transformWing(ctx,item,w,h);
@@ -108,7 +158,7 @@ export function createWingEditorSurface(canvas){
  const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
  const body=document.createElement('canvas');body.width=w;body.height=h;
  const bc=body.getContext('2d');
- let clipped=false,shapes=[],art=null,borders=[];
+ let clipped=false,shapes=[],art=null,borders=[],trace=null;
  function reset(){
   if(clipped){bc.restore();clipped=false;}
   bc.clearRect(0,0,w,h);
@@ -116,6 +166,8 @@ export function createWingEditorSurface(canvas){
  return {
   rebuild(item){
    reset();art=item;shapes=wingShapes(item);
+   if(usesTrace(item)){trace??=traceSurface(w,h);trace.rebuild(item);return;}
+   if(trace){trace.dispose();trace=null;}
    borders=shapes.map(contour=>{
     const path=new Path2D();
     pathFor(path,contour.points,w,h,1,1,true,contour.closed===undefined);
@@ -126,10 +178,17 @@ export function createWingEditorSurface(canvas){
    bodyPath(bc,shapes,w,h);bc.fillStyle=item.color||'#e3cbb5';bc.fill();bc.clip();
    for(const stroke of item.strokes||[])strokeOn(bc,stroke,w,h);
   },
+  appendContour(item){
+   if(trace){art=item;trace.appendContour(item);}
+   else this.rebuild(item);
+  },
   append(stroke,from){
+   if(trace){trace.append(stroke,from);return;}
+   if(stroke.afterContours!==undefined){this.rebuild(art);return;}
    if(clipped&&from<stroke.points.length)strokeOn(bc,stroke,w,h,from);
   },
   present(){
+   if(trace){trace.present(ctx);return;}
    ctx.clearRect(0,0,w,h);ctx.drawImage(body,0,0);
    if(borders.length){
     ctx.save();transformWing(ctx,art,w,h);ctx.lineJoin='round';ctx.lineCap='round';
@@ -137,7 +196,7 @@ export function createWingEditorSurface(canvas){
     ctx.restore();
    }
   },
-  dispose(){reset();body.width=body.height=0;art=null;shapes=[];borders=[];}
+  dispose(){reset();trace?.dispose();trace=null;body.width=body.height=0;art=null;shapes=[];borders=[];}
  };
 }
 export function paintedWingCanvas(item){
