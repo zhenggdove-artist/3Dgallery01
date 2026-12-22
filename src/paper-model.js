@@ -81,16 +81,20 @@ export function createPaperModel(paper,height,load=loadAtlas){
  const texture=acquireRootTexture(root,'paper:'+paper.media,()=>load((globalThis.TEMPLE_CONFIG?.backendUrl||'')+'/api/media/'+paper.media));
  texture.colorSpace=T.SRGBColorSpace;
  const material=new T.MeshBasicMaterial({map:texture,alphaTest:.025,side:T.DoubleSide});
- const geo=new T.BufferGeometry(), count=paper.quad?8:7;
- const positions=new T.BufferAttribute(new Float32Array(count*12),3).setUsage(T.DynamicDrawUsage);
+ const geo=new T.BufferGeometry(), count=paper.quad?8:7,worm=paper.worm===true&&paper.quad;
+ // A small subdivided mesh bends the authored segments together with a
+ // continuous wave. Same single draw call; existing rigs retain 4 vertices.
+ const steps=worm?2:1,row=steps+1,verts=row*row;
+ const positions=new T.BufferAttribute(new Float32Array(count*verts*3),3).setUsage(T.DynamicDrawUsage);
  const uv=[],index=[],joints=paper.pivots.match(/../g).map(v=>parseInt(v,16));
  const bounds=paper.bounds?.match(/../g)?.map(v=>parseInt(v,16));
  const corners=[];
  for(let i=0;i<count;i++){
-  const j=i*4;
-  index.push(j,j+2,j+1,j+2,j+3,j+1);
-  for(let k=0;k<4;k++){
-   const x=bounds?.[j+(k&1)*2]??((k&1)*255),y=bounds?.[j+1+(k&2)]??((k>>1)*255);
+  const j=i*4,first=i*verts;
+  for(let y=0;y<steps;y++)for(let x=0;x<steps;x++){const k=first+y*row+x;index.push(k,k+row,k+1,k+row,k+row+1,k+1);}
+  for(let k=0;k<verts;k++){
+   const x0=bounds?.[j]??0,y0=bounds?.[j+1]??0,x1=bounds?.[j+2]??255,y1=bounds?.[j+3]??255;
+   const x=x0+(x1-x0)*(k%row)/steps,y=y0+(y1-y0)*Math.floor(k/row)/steps;
    corners.push(x-joints[2*i],y-joints[2*i+1]);
    uv.push(((i%4)*256+x+.5)/1024,1-((i>>2)*256+y+.5)/512);
   }
@@ -105,6 +109,18 @@ export function createPaperModel(paper,height,load=loadAtlas){
  let base=0;
  if(bounds)for(let j=3;j<count*4;j+=4)base=Math.max(base,bounds[j]);
  if(!base)base=256;
+ // Project the edited rig onto its head-to-tail axis. Canvas flip/rotation
+ // thus preserves the direction of wave propagation. Precompute each vertex's
+ // spatial phase so the animation uses two trig calls for the whole mesh.
+ const wx=joints[14]-joints[2],wy=joints[15]-joints[3],span=Math.hypot(wx,wy);
+ const axisX=span>1?wx/span:-1,axisY=span>1?wy/span:0,freq=Math.PI*2.5/Math.max(64,span);
+ const waveDistance=(x,y)=>((x-joints[2])*axisX+(y-joints[3])*axisY)*freq;
+ const phaseTable=worm?new Float32Array(count*verts*2):null;
+ if(worm)for(let i=0;i<count;i++)for(let k=i*verts;k<(i+1)*verts;k++){
+  const phase=waveDistance(joints[i*2]+corners[k*2],joints[i*2+1]+corners[k*2+1]);
+  phaseTable[k*2]=Math.cos(phase);phaseTable[k*2+1]=Math.sin(phase);
+ }
+ let contactSource=null,contactPhases=null;
  root.paperPose=(state,now,camera)=>{
   if(camera)pivot.rotation.y=Math.atan2(camera.position.x-root.position.x,camera.position.z-root.position.z)-root.rotation.y;
   const walk=state.moving?Math.sin(now*.009):0;
@@ -123,6 +139,36 @@ export function createPaperModel(paper,height,load=loadAtlas){
   root.userData.warning=warning;
   const lift=40*jump;
   let bottom=-Infinity;
+  if(worm){
+   const phase=now*.010,ps=Math.sin(phase),pc=Math.cos(phase),amp=state.moving?8:2.4,compress=amp*.32;
+   if(texture.contactEdges!==contactSource){
+    contactSource=texture.contactEdges;
+    contactPhases=contactSource?.map(edge=>{
+     const phases=new Float32Array(edge.length);
+     for(let j=0;j<edge.length;j+=2){const v=waveDistance(edge[j],edge[j+1]);phases[j]=Math.cos(v);phases[j+1]=Math.sin(v);}
+     return phases;
+    })||null;
+   }
+   for(let i=0;i<count;i++){
+    const edge=contactSource?.[i],ep=contactPhases?.[i];
+    if(edge?.length)for(let j=0;j<edge.length;j+=2){
+     const wave=amp*(ps*ep[j]-pc*ep[j+1]),contract=compress*(pc*ep[j]+ps*ep[j+1]);
+     bottom=Math.max(bottom,edge[j+1]+wave+contract*axisY);
+    }
+    for(let k=i*verts;k<(i+1)*verts;k++){
+     const x=joints[2*i]+corners[k*2],y=joints[2*i+1]+corners[k*2+1];
+     const c=phaseTable[k*2],s=phaseTable[k*2+1];
+     const wave=amp*(ps*c-pc*s),contract=compress*(pc*c+ps*s);
+     positions.setXYZ(k,(x-128+contract*axisX)*scale,
+      (256-y+lift-wave-contract*axisY)*scale,i*.004);
+    }
+   }
+   // Staff effects remain anchored to the animated head joint.
+   mouth.position.set((joints[2]-128+compress*pc*axisX)*scale,
+    (256-joints[3]+lift-amp*ps-compress*pc*axisY)*scale,0);
+   pivot.position.y=((bottom===-Infinity?base:bottom)-256)*scale*pivot.scale.y;
+   positions.needsUpdate=true;return;
+  }
   mouth.position.set((joints[4]-128)*scale,(256-joints[5]+lift)*scale,0);
   for(let i=0;i<count;i++){
    const swing=i===3||i===6?1:-1;

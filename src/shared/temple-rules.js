@@ -523,6 +523,7 @@ function readPaper(world,body,rng){
  const d=body.paper;
  const name=paperName(d?.name);
  if(!name||typeof d.quad!=='boolean'||
+    (d.worm!==undefined&&(typeof d.worm!=='boolean'||d.worm&&!d.quad))||
     !/^image\/(webp|png)$/.test(body.media?.type)||!/^[-0-9a-f]{36}$/.test(body.media?.id)||
     typeof d.pivots!=='string'||!(/^[0-9a-f]{32}$/).test(d.pivots)||
     typeof d.bounds!=='string'||!(/^[0-9a-f]{64}$/).test(d.bounds))return null;
@@ -537,7 +538,7 @@ function readPaper(world,body,rng){
  // Combat traits are server-derived from the versioned evidence. Old or
  // missing evidence receives the minimum, never an alternative random roll.
  // Only a compact rating is persisted; paths and counters are not stored.
- return {paper:{media:body.media.id,quad:d.quad,pivots:d.pivots,bounds:d.bounds,sx:boss?sx*1.5:sx,sy:boss?sy*1.5:sy,...(boss?{boss:true}:{}),drawingScore:score,drawingComment:comment},
+ return {paper:{media:body.media.id,quad:d.quad,...(d.worm?{worm:true}:{}),pivots:d.pivots,bounds:d.bounds,sx:boss?sx*1.5:sx,sy:boss?sy*1.5:sy,...(boss?{boss:true}:{}),drawingScore:score,drawingComment:comment},
   paperBrain:{skills,cursor:0,pace:+(pace*levelAttributeScale(level)).toFixed(4),drive,path},name,level,...(boss?{boss:true}:{})};
 }
 function publicMonster(m){
@@ -4406,7 +4407,7 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
  else if(monster.wildSpawnId)wildDrawingDefeated(world,monster,now);
  else if(monster.gmTest){world.monsters=world.monsters.filter(m=>m!==monster);}else monster.nextSpawnAt=now+ECONOMY.monsterIntervalMs;world.activity.itemsSpawned+=gear?2:1;
  world.monsterDeathEvents??=[];
- world.monsterDeathEvents.push({id:id(),monsterId:monster.id,time:now,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]]});
+ world.monsterDeathEvents.push({id:id(),monsterId:monster.id,time:now,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]],...(boss?{boss:true}:{})});
  if(world.monsterDeathEvents.length>48)world.monsterDeathEvents.splice(0,world.monsterDeathEvents.length-48);
  drawnKillReward(world,winner,monster.level,120,now,drawnOwner);
  if(profile)awardPlayerKillXp(world,profile,120,now,guardHit);return {monsterId:monster.id,position:[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.5,monster.position[2]],damage:+amount.toFixed(1),hp:0,defeated:true};}

@@ -1493,12 +1493,11 @@ function syncWorld(){gmCursor.sync();if(!world)return;
  if(!previous||world.collectorExtras!==previous.collectorExtras)for(let i=0;i<extraCollectorViews.length;i++)extraCollectorViews[i].sync(world.collectorExtras?.[i]);
  if(!previous||world.entrySettings!==previous.entrySettings||world.wantedSettings!==previous.wantedSettings)applyEntryPresentation(world.entrySettings,network.base,world.wantedSettings?.zalgo);
  if(!previous||world.wantedSettings!==previous.wantedSettings)syncWantedButton(world.wantedSettings,network.base);ui.setWorld(world);ui.showCollectorSale(world.collectorSales?.find(s=>s.buyer===self?.key)||world.collectorSale,self?.key);ui.showKillEvents(world.killEvents);
-  // Monster deaths use the SAME purely visual golden burst as thrown artwork.
-  // Server-issued IDs prevent repeats on sync/reconnect; no attack collider.
-  for(const death of world.monsterDeathEvents||[]){
-   if(!Array.isArray(death.position)||Date.now()-death.time>5000)continue;
-   bursts.play(death.position,'monster-death-'+death.id);
-  }
+  // Same authoritative death event and shared particle renderer. Real
+  // BOSS defeats use the longer rainbow celebration; normal deaths stay gold.
+  // Server-issued IDs prevent replay on sync/reconnect; no attack collider.
+  if(!previous||world.monsterDeathEvents!==previous.monsterDeathEvents)
+   for(const death of world.monsterDeathEvents||[])bursts.playMonsterDeath(death);
  if(arena.monster)statusVisuals.sync(arena.monster,world.monster?.effects);
  for(const {root,state} of arena.islandEnemies.extraLive){statusVisuals.sync(root,state?.effects);if(state?.drawn&&!state.wild)syncLevel(root,state);}const profile=world.profile,dead=Number(profile?.hp)<=0&&Number(profile?.deadUntil)>0;
 // Follow the SERVER's revive timestamp and spawn instead of relying on

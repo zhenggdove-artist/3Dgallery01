@@ -46,6 +46,8 @@ jobs:
       - run: node tests/v398-chat-keyboard-browser.mjs
       - run: node tests/v397-wing-painter-browser.mjs
       - run: node tests/v442-paper-canvas-browser.mjs
+      - run: node tests/v472-worm-editor-browser.mjs
+      - run: node tests/v472-boss-victory-browser.mjs
       - run: node tests/v449-minimap-browser.mjs
       - run: node tests/v450-guard-bag-browser.mjs
       - run: node tests/v451-gm-boss-browser.mjs
