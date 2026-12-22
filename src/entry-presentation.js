@@ -1,4 +1,5 @@
-import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX,normalizeDrawingGuide,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat} from './shared/entry-settings.js';
+import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX,normalizeDrawingGuide,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat,MONSTER_GUILD_BOOK_MAX,normalizeMonsterGuildBook} from './shared/entry-settings.js';
+import {uiLanguage} from './ui-language.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {normalizeZalgo} from './shared/wanted-style.js';
 let current=normalizeEntrySettings(),zalgo=normalizeZalgo(),base='',signature='',observer=null;
@@ -59,7 +60,48 @@ export function renderEntryDrawingGuideText(node,settings,language='zh'){
  node.lang=en?'en':'zh-Hant';
  node.querySelector('p').textContent=en?guide.en:guide.zh;
 }
+const latestMonsterGuildBook=ui=>normalizeMonsterGuildBook(((ui.world?.entrySettings?.revision??0)>=current.revision?ui.world?.entrySettings:current)?.monsterGuildBook);
+export function showMonsterGuildBook(ui){
+ if(document.getElementById('monster-guild-book'))return;
+ const english=uiLanguage()!=='zh-Hant',book=latestMonsterGuildBook(ui);
+ const dialog=document.createElement('dialog');dialog.id='monster-guild-book';
+ dialog.className='entry-drawing-guide-window monster-guild-book-window';
+ dialog.setAttribute('aria-labelledby','monster-guild-book-title');
+ dialog.lang=english?'en':'zh-Hant';
+ dialog.innerHTML='<header class="monster-guild-book-title"><strong id="monster-guild-book-title"></strong><button type="button" data-monster-book-close aria-label="Close">×</button></header><div class="monster-guild-book-copy" tabindex="0" data-i18n-ignore></div>';
+ dialog.querySelector('strong').textContent=english?'Monster Guild Book':'怪物 Guild Book';
+ dialog.querySelector('.monster-guild-book-copy').textContent=english?book.en:book.zh;
+ const close=()=>{stopWantedFrame(dialog);dialog.remove();};
+ dialog.querySelector('[data-monster-book-close]').onclick=()=>dialog.close();
+ dialog.addEventListener('close',close,{once:true});
+ document.body.append(dialog);dialog.showModal();
+ mountWantedFrame(dialog,ui.world?.wantedSettings?.zalgo??zalgo);
+}
 export function bindEntrySettings(ui,network){
+ ui.addEventListener('monster-guild-book-open',()=>showMonsterGuildBook(ui));
+ ui.addEventListener('panel',e=>{if(!e.detail.open||ui.panelName!=='bag')document.getElementById('monster-guild-book')?.close();});
+ ui.addEventListener('monster-guild-book-gm-open',()=>{
+  if(!ui.isGM()||ui.self?.gmSpectatorPreview)return;
+  const draft=latestMonsterGuildBook(ui);
+  ui.content.innerHTML=`<form data-monster-book-form class="entry-settings-form"><h3>怪物 Guild Book 文字內容</h3><label>中文<textarea name="zh" rows="12" maxlength="${MONSTER_GUILD_BOOK_MAX}" required data-i18n-ignore></textarea></label><label>English<textarea name="en" rows="12" maxlength="${MONSTER_GUILD_BOOK_MAX}" required data-i18n-ignore></textarea></label><button type="submit">儲存全服手冊</button><small role="status" data-book-status></small><button type="button" data-book-back>返回 GM</button></form>`;
+  const form=ui.content.querySelector('[data-monster-book-form]'),status=form.querySelector('[data-book-status]'),submit=form.querySelector('[type=submit]');
+  const active=()=>ui.panelName==='monster-guild-book-gm'&&form.isConnected;
+  form.elements.zh.value=draft.zh;form.elements.en.value=draft.en;
+  form.querySelector('[data-book-back]').onclick=()=>ui.openPanel('gm');
+  form.onsubmit=async e=>{
+   e.preventDefault();if(submit.disabled||!ui.isGM()||ui.self?.gmSpectatorPreview)return;
+   const zh=form.elements.zh.value.trim(),en=form.elements.en.value.trim();
+   if(!zh||!en){status.textContent='請輸入中英文手冊文字';return;}
+   submit.disabled=true;status.textContent='儲存中…';
+   try{
+    const data=await network.request('/api/gm/entry-settings',{method:'POST',body:{monsterGuildBook:{zh,en}},timeoutMs:15000});
+    applyEntryPresentation(data,network.base,data.zalgo);
+    if(active()){form.elements.zh.value=data.monsterGuildBook.zh;form.elements.en.value=data.monsterGuildBook.en;status.textContent='已儲存全服手冊';}
+   }catch(error){if(active())status.textContent=error.message;}
+   finally{if(active())submit.disabled=false;}
+  };
+ });
+
  let openDrawingPreview;
  ui.addEventListener('panel',e=>{if(!e.detail.open||ui.panelName!=='entry-settings'){stopWantedFrame(openDrawingPreview);openDrawingPreview=null;}});
  ui.addEventListener('entry-settings-open',()=>{

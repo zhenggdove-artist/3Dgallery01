@@ -152,7 +152,7 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap
   }
  }
  if(!targets.length){
-  if(monster.paperBrain){monster.paperBrain.started=0;delete monster.paperAim;}
+  if(monster.paperBrain){monster.paperBrain.started=0;delete monster.paperAim;if(monster.paperBrain.owner)monster.paperBrain.combatTarget=null;}
   monster.aggroTarget=null;monster.aggroUntil=0;return;}
  const aggro=monster.aggroTarget&&now<(monster.aggroUntil||0)?targets.find(a=>a.key===monster.aggroTarget):null;
  // Stable nearest target without sorting or allocating one object per fighter.
@@ -163,6 +163,11 @@ export function advanceIslandEnemy(monster,targets,now,{move,hit,cast,leader,gap
   if(d<best){best=d;nearest=actor;}
  }
  const target=nearest&&{a:nearest,d:best};
+ if(brain?.owner){
+  brain.combatTarget=target?.a.key??null;
+  if(target&&brain.commandMode==='attack'&&!brain.commandLockedTarget)
+   brain.commandLockedTarget=target.a.key;
+ }
  if(!target||monster.skills.some(s=>s.phase==='warning'||s.motion!=='venom'))return;
  const count=monster.attackCount||0;
  const selected=monster.paperBrain?.skills[monster.paperBrain.cursor];

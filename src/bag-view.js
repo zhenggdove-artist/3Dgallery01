@@ -1,3 +1,4 @@
+import {uiLanguage} from './ui-language.js';
 import {guardFace} from './monster-scroll-icon.js';
 import {equipmentStatRows,levelXpRequired} from './shared/player-stats.js';
 import {weaponManaQuote,weaponManaLabel,tunedEquipment} from './shared/equipment-tuning.js';
@@ -13,6 +14,9 @@ import {patchBagNode,reconcileBagGrid} from './bag-dom.js';
 import {renderArtistListingDetail,showGuardStats} from './artist-market-ui.js';
 import {canListArtistWing} from './shared/artist-market.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const guildBookIcon=new URL('../assets/monster-guild-book.svg',import.meta.url).href;
+const guildBookLabel=()=>uiLanguage()==='zh-Hant'?'怪物 Guild Book':'Monster Guild Book';
+function guildBookCell(){const label=guildBookLabel();return `<button type="button" class="bag-cell monster-guild-book-cell" data-bag-key="monster-guild-book" data-monster-guild-book aria-label="${esc(label)}" title="${esc(label)}"><img src="${esc(guildBookIcon)}" alt="" draggable="false"></button>`;}
 const tabs=[[['all','Items'],['equipment','Equip'],['weapons','Weapons'],['fusion','FUSION'],['artist-list','LIST ITEM']],[['head','Headwear'],['outfit','Outfits'],['wings','Wings'],['shields','Shields'],['comfort','Comfort'],['monsters','Monster']]];
 export function bagTabRows(){return tabs;}
 export function selectBagCategory(ui,id){return ['near','mid','far'].includes(id)?'weapons':id;}
@@ -136,11 +140,11 @@ export function renderOriginalBag(ui,profile){
  }
  // Use the same visible stack order for mouse and touch reordering.
  if(!listing)ui.bagReorderGroups=grouped;
- body=(listing||tab==='monsters'?(profile.guards||[]).map(g=>guardCell(g,listing)).join(''):'')+
+ body=(tab==='monsters'?guildBookCell():'')+(listing||tab==='monsters'?(profile.guards||[]).map(g=>guardCell(g,listing)).join(''):'')+
  (!listing&&['all','monsters'].includes(tab)&&profile.bossScrolls>0?`<button type="button" class="bag-cell wing-canvas-note monster-note" aria-label="BOSS scroll" title="BOSS scroll" data-boss-scroll>${scrollFrame}${guardFace}</svg><small style="position:absolute;top:2px;left:3px;color:#82182f;font-weight:bold">BOSS</small><b>×${profile.bossScrolls}</b></button>`:'')+
  (!listing&&tab==='all'&&profile.monsterScrolls>0?`<button type="button" class="bag-cell wing-canvas-note monster-note" aria-label="Monster scroll" data-monster-scroll>${scrollFrame}${guardFace}</svg><b>×${profile.monsterScrolls}</b></button>`:'')+
  (['all','wings'].includes(tab)&&profile.wingDesignCredits>0?`<button class="bag-cell wing-canvas-note" data-wing-canvas title="Double tap to draw wings">${wingCanvasArtwork}<b>×${profile.wingDesignCredits}</b></button>`:'')+grouped.map(({item,index,count})=>cell(item,index,count)).join('')+
-  '<div class="bag-cell" aria-hidden="true"></div>'.repeat(Math.max(0,42-grouped.length-((listing||tab==='monsters')?profile.guards?.length||0:0)));}
+  '<div class="bag-cell" aria-hidden="true"></div>'.repeat(Math.max(0,42-grouped.length-((listing||tab==='monsters')?profile.guards?.length||0:0)-(tab==='monsters'?1:0)));}
  if(tab==='equipment'){
   const quick=Array.isArray(profile.quickSlots)?profile.quickSlots:[null,null,null];
   const stock=new Map();for(const {item} of items)if(item.slot==='consumable')
@@ -226,6 +230,14 @@ export function renderOriginalBag(ui,profile){
  ui.content.querySelector('#bag-sort').onchange=e=>{ui.bagSort=e.target.value;renderOriginalBag(ui,ui.world.profile);};
  ui.content.querySelector('#bag-items').onclick=e=>{
   if(listing){const picked=e.target.closest('[data-artist-list-select]');if(!picked)return;ui.artistListSelected=picked.dataset.artistListSelect;for(const cell of ui.content.querySelectorAll('[data-artist-list-select]')){const selected=cell===picked;cell.classList.toggle('selected',selected);cell.setAttribute('aria-pressed',String(selected));}renderArtistListingDetail(ui,ui.world.profile);return;}
+  if(e.target.closest('[data-monster-guild-book]')){
+   const detail=ui.content.querySelector('#bag-detail');delete detail.dataset.guardInspection;
+   const now=performance.now(),twice=Number.isFinite(ui.guildBookTap)&&now-ui.guildBookTap<500;ui.guildBookTap=twice?null:now;
+   detail.textContent=uiLanguage()==='zh-Hant'?'怪物 Guild Book · 雙擊開啟手冊':'Monster Guild Book · Double tap to open';
+   if(twice)ui.emit('monster-guild-book-open');
+   return;
+  }
+  ui.guildBookTap=null;
   if(e.target.closest('[data-open-monsters]'))return ui.content.querySelector('[data-category=monsters]').click();
   const guard=e.target.closest('[data-guard-item]');
   if(guard){
