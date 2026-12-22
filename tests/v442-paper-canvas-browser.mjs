@@ -146,28 +146,42 @@ async function exercise(baseline=null,boss=false){
     if(!ink.some((v,i)=>i%4===3&&v))throw Error('original outline mutated');
     scratch.width=scratch.height=0;
    }
-   // Recorded iPad failure: toggling after existing artwork did not
-   // affect the already drawn closed borders. Verify immediate reversible
-   // composition, multiple strokes/widths and an independent open line.
+   // The checkbox is a brush-mode switch for future strokes. Existing
+   // ordinary outlines must never disappear just by checking it, and
+   // completed no-line strokes don't reappear when the switch is unchecked.
    const noLine=dlg.querySelector('[data-no-line]'),width=dlg.querySelector('[data-size]');
    const setHidden=v=>{noLine.checked=v;noLine.dispatchEvent(new Event('change'));};
    const draw=async points=>{fire('pointerdown',points[0]);for(const p of points.slice(1,-1))fire('pointermove',p);fire('pointerup',points.at(-1));await new Promise(requestAnimationFrame);};
    setHidden(false);width.value=5;width.dispatchEvent(new Event('input'));
-   await draw([[40,35],[40,165],[150,165]]);
+   await draw([[20,20],[100,20],[100,100],[20,100],[20,20]]);
+   const ordinary=hash();
+   if(!pixel(50,20)[3]||!pixel(50,50)[3])throw Error('ordinary outline missing');
+   setHidden(true);assertSame(hash(),ordinary,'checking never alters existing outlines');
+   // Two new hidden strokes close a face. Both segments disappear only
+   // once that face closes; unrelated earlier ordinary ink stays visible.
+   await draw([[125,35],[125,150],[225,150]]);
+   if(!pixel(125,80)[3])throw Error('open stroke was hidden before closure');
    width.value=1;width.dispatchEvent(new Event('input'));
+   await draw([[225,150],[225,65],[125,65]]);
+   if(!pixel(170,100)[3]||pixel(125,100)[3]||pixel(225,100)[3]||!pixel(50,20)[3]||!pixel(125,40)[3])throw Error('new hidden cross-stroke closure did not preserve earlier outlines or open tail');
+   const hidden=hash();setHidden(false);assertSame(hash(),hidden,'unchecking never reveals earlier hidden strokes');
+   // A subsequent ordinary stroke is visible even if the artist enables
+   // no-line again; undo/redo retain the recorded brush mode.
+   await draw([[26,160],[85,160],[85,230],[26,230],[26,160]]);
+   if(!pixel(26,190)[3])throw Error('new ordinary stroke not visible');
+   const visible=hash();setHidden(true);assertSame(hash(),visible,'later enable leaves both prior modes intact');
+   click('[data-undo]');assertSame(hash(),hidden,'undo new ordinary stroke');
+   click('[data-redo]');assertSame(hash(),visible,'redo retains ordinary mode despite current checkbox');
+   for(let i=0;i<4;i++)click('[data-undo]');
+   setHidden(false);width.value=5;width.dispatchEvent(new Event('input'));
+   // A later hidden stroke may close against a prior visible path, but
+   // only the hidden part disappears. Earlier visible segments remain.
+   await draw([[40,35],[40,165],[150,165]]);
+   setHidden(true);width.value=1;width.dispatchEvent(new Event('input'));
    await draw([[150,165],[150,65],[40,65]]);
-   await draw([[200,45],[225,92]]);
-   const original=hash(),open=pixel(212,68);
-   if(!pixel(100,115)[3]||!pixel(40,110)[3]||!pixel(150,110)[3])throw Error('test closed face missing');
-   setHidden(true);
-   if(pixel(40,110)[3]||pixel(150,110)[3]||!pixel(100,115)[3]||!pixel(40,40)[3]||pixel(212,68)[3]!==open[3])throw Error('hide did not remove existing multi-stroke edges or preserve independent open ink');
-   const hidden=hash();if(hidden===original)throw Error('hide toggle unchanged');
-   setHidden(false);assertSame(hash(),original,'show outline restores exact original pixels');
-   setHidden(true);assertSame(hash(),hidden,'repeated toggle changes only presentation');
-   click('[data-undo]');setHidden(false);
-   if(pixel(212,68)[3])throw Error('undo open line failed while hidden');
-   click('[data-redo]');assertSame(hash(),original,'redo while hidden preserves original ink');
-   click('[data-undo]');click('[data-undo]');click('[data-undo]');
+   if(!pixel(100,115)[3]||!pixel(40,110)[3]||pixel(150,110)[3]||!pixel(40,40)[3])throw Error('hidden stroke erased an earlier ordinary edge or was still visible');
+   const cross=hash();setHidden(false);assertSame(hash(),cross,'uncheck keeps mixed closure unchanged');
+   click('[data-undo]');click('[data-undo]');
    setHidden(true);width.value=5;width.dispatchEvent(new Event('input'));
   }
   dlg.querySelector('[data-no-line]').checked=true;

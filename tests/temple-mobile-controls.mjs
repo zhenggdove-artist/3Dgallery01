@@ -356,9 +356,9 @@ try {
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(38,128,1,1).data[3]),0);
  await paper.locator('[data-tab="0"]').tap();
  await paper.locator('[data-no-line]').uncheck();
- assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(40,128,1,1).data[3]),255,'show existing outline without redrawing');
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(40,128,1,1).data[3]),0,'uncheck only changes later strokes, not hidden existing outlines');
  await paper.locator('[data-no-line]').check();
- assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(40,128,1,1).data[3]),0,'hide existing outline without redrawing');
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(40,128,1,1).data[3]),0,'checking only changes later strokes');
  assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
  await paper.locator('[data-tab="1"]').tap();
  await paper.locator('[data-pick]').tap();
