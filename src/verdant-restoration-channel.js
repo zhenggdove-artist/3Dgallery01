@@ -16,7 +16,7 @@ export class VerdantRestorationChannel {
   fx.group.visible=false;
   return fx;
  }
- async warm(renderer,camera){
+ async warm(renderer,camera,waitForGpu=async()=>{}){
   // First native textures, shaders and buffers are created during Loading.
   const fx=this.make(),stage=new THREE.Scene(),target=new THREE.WebGLRenderTarget(32,32);
   const previous=renderer.getRenderTarget();
@@ -26,6 +26,7 @@ export class VerdantRestorationChannel {
    await renderer.compileAsync(stage,camera);
    renderer.setRenderTarget(target);
    renderer.render(stage,camera);
+   await waitForGpu(renderer);
    renderer.setRenderTarget(previous);
    fx.group.visible=false;fx.reset();fx.group.removeFromParent();
    fx.group.userData.templeIdleSince=performance.now();this.pool.push(fx);

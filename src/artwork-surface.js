@@ -279,7 +279,28 @@ export async function loadBuiltinNativeTexture(root,arena,url){
 }
 export async function loadCustomArtwork(arena,record,base,signal,waitForMedia=work=>work()){const root=new THREE.Group();registerRenderOwner(root,'artwork');root.name='Artwork '+record.title;root.userData={platformId:record.id,record,base:record.position};const url=base+'/api/art-media/'+encodeURIComponent(record.mediaId);
  try{if(record.type==='model'){const encoded=await waitForMedia(()=>artworkResponse(url,signal,'buffer'),{transportOnly:true});if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');if(arena.largeArtworkUploads&&!await arena.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');const gltf=await arena.parseArtworkModel(encoded),model=gltf.scene;model.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(model,true),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),scale=3/Math.max(size.x,size.y,size.z,.001);model.position.copy(center).negate();const holder=new THREE.Group();holder.add(model);holder.scale.setScalar(scale);root.add(holder);root.userData.model=true;if(gltf.animations.length){const mixer=new THREE.AnimationMixer(model);mixer.clipAction(gltf.animations[0]).play();arena.mixers.push(mixer);artworkAnimations.set(root,{arena,mixer,model});}}
- else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){const localURL=await waitForMedia(async()=>{globalThis.templeIphoneDiag?.mark('video-blob-start');const result=await acquireCachedArtworkVideoURL(root,url,signal);globalThis.templeIphoneDiag?.mark('video-blob-ready',Number(!!result));return result;},{transportOnly:true});if(signal?.aborted)throw signal.reason;if(arena.largeArtworkUploads&&!await arena.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');if(signal?.aborted)throw signal.reason;const v=await waitForMedia(async interrupt=>{try{return await loadArtworkVideo(localURL||url,record.title,signal,20000,interrupt);}catch(error){if(!localURL||signal?.aborted||interrupt?.aborted)throw error;return loadArtworkVideo(url,record.title,signal,20000,interrupt);}},{interruptible:true});root.userData.video=v;globalThis.templeIphoneDiag?.mark('video-first-frame-ready',v.videoWidth,v.videoHeight);if(signal?.aborted)throw signal.reason;if(arena.largeArtworkUploads&&!await arena.largeArtworkUploads.beforeDecode(v.videoWidth,v.videoHeight))throw Error('Artwork GPU retirement not confirmed');if(signal?.aborted)throw signal.reason;globalThis.templeIphoneDiag?.mark('video-pixels-start',v.videoWidth,v.videoHeight);texture=await createArtworkVideo(root,v);globalThis.templeIphoneDiag?.mark('video-pixels-ready',v.videoWidth,v.videoHeight);globalThis.templeIphoneDiag?.mark('video-texture-ready',v.videoWidth,v.videoHeight);width=v.videoWidth;height=v.videoHeight;}else{
+ else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){
+ const localURL=await waitForMedia(async()=>{globalThis.templeIphoneDiag?.mark('video-blob-start');const result=await acquireCachedArtworkVideoURL(root,url,signal);globalThis.templeIphoneDiag?.mark('video-blob-ready',Number(!!result));return result;},{transportOnly:true});
+ if(signal?.aborted)throw signal.reason;
+ // Bind this decoder to the currently healthy GPU generation. Safari can
+ // clear videoWidth/videoHeight during context loss even after a first-frame
+ // event; never mount a NaN plane or continue another native capture then.
+ const uploads=arena.largeArtworkUploads, generation=uploads?.generation;
+ const current=()=>!signal?.aborted&&!arena.renderer?.getContext?.()?.isContextLost?.()&&(!uploads||(!uploads.lost&&uploads.generation===generation));
+ const check=()=>{if(!current()){globalThis.templeIphoneDiag?.mark('video-first-frame-interrupted');throw signal?.reason||Error('Video first frame context interrupted');}};
+ check();if(uploads&&!await uploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');check();
+ const v=await waitForMedia(async interrupt=>{try{return await loadArtworkVideo(localURL||url,record.title,signal,20000,interrupt);}catch(error){if(!localURL||signal?.aborted||interrupt?.aborted||!current())throw error;return loadArtworkVideo(url,record.title,signal,20000,interrupt);}},{interruptible:true});
+ root.userData.video=v;check();
+ width=v.videoWidth;height=v.videoHeight;
+ if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0)throw Error('Video first frame context interrupted');
+ globalThis.templeIphoneDiag?.mark('video-first-frame-ready',width,height);
+ if(uploads&&!await uploads.beforeDecode(width,height))throw Error('Artwork GPU retirement not confirmed');check();
+ if(v.videoWidth!==width||v.videoHeight!==height)throw Error('Video first frame context interrupted');
+ globalThis.templeIphoneDiag?.mark('video-pixels-start',width,height);
+ texture=await createArtworkVideo(root,v,undefined,current);check();
+ if(v.videoWidth!==width||v.videoHeight!==height||texture.image.width!==width||texture.image.height!==height)throw Error('Video first frame context interrupted');
+ globalThis.templeIphoneDiag?.mark('video-pixels-ready',width,height);globalThis.templeIphoneDiag?.mark('video-texture-ready',width,height);
+}else{
  const key='image:'+url;
  // Release the native lane for the encoded JPEG/PNG/WebP response only.
  // Do not suspend inside the shared lease: cancellation can resolve that outer

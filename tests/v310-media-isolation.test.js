@@ -20,7 +20,7 @@ test('native video pixel and image allocations use the same lane, with explicit 
  const arena=readFileSync(new URL('../src/arena-view.js',import.meta.url),'utf8'),upload=readFileSync(new URL('../src/artwork-upload.js',import.meta.url),'utf8');
  assert.match(arena,/if\(preparing\|\|touch\|\|this\.largeArtworkUploads\)\{[\s\S]*?queue\.enqueue\(record\.id,async waitForMedia=>install\(await load\(waitForMedia\)\),staticInstall\?STATIC_INSTALL_PRIORITY:!background,null,[^\n]*\{staticInstall\}\)/);
  const surface=readFileSync(new URL('../src/artwork-surface.js',import.meta.url),'utf8');
- assert.match(surface,/const v=await waitForMedia\(async interrupt=>\{[\s\S]*?loadArtworkVideo[\s\S]*?\},\{interruptible:true\}\);root\.userData\.video=v;[\s\S]*?texture=await createArtworkVideo\(root,v\)/);
+ assert.match(surface,/const v=await waitForMedia\(async interrupt=>\{[\s\S]*?loadArtworkVideo[\s\S]*?\},\{interruptible:true\}\);\s*root\.userData\.video=v;[\s\S]*?texture=await createArtworkVideo\(root,v,undefined,current\);check\(\)/);
  assert.doesNotMatch(arena,/backgroundVideoLane|videoAllocationQueue/);assert.doesNotMatch(upload,/compileArtworkRender\(/);
 });
 test('V434 unshared gallery images wait for encoded transport outside the pooled pixel lease',()=>{

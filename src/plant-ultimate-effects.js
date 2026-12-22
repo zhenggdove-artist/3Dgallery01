@@ -44,7 +44,7 @@ export class PlantUltimateEffects{
   this.limit=ACTIVE_LIMIT;
  }
  create(kind){return makeNative(kind);}
- async warm(renderer,camera){
+ async warm(renderer,camera,waitForGpu=async()=>{}){
   const stage=new THREE.Scene(),entries=[];
   const view=camera.clone();
   view.position.set(12,11,18);view.lookAt(0,3,0);
@@ -65,6 +65,7 @@ export class PlantUltimateEffects{
     renderer.setRenderTarget(target);
     await renderer.compileAsync(stage,view,this.scene);
     renderer.render(stage,view);
+    await waitForGpu(renderer);
     stage.clear();
    }
   }finally{

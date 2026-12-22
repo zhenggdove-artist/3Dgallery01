@@ -83,3 +83,21 @@ dw/dk **不得**寫入 repository、AGENTS.md、workflow、Actions log、URL que
 - `main-loss-resources` is emitted only after a real main-canvas context-lost event. Numeric fields are the renderer's then-current texture count, geometry count, outstanding fence count captured before reset, and program count; Three may already have cleared some counters. These are not VRAM or proof of an OS-level cause.
 - `gpu-recovery-step-failed` codes 1=geometry probe reset, 2=artwork invalidation on loss, 3=auxiliary suspension, 4=artwork invalidation on native restore, 5=3D paint restoration. No exception text, artwork IDs, or user data are transmitted.
 - An observed full GPU queue stall now also defers competing auxiliary GPU work; a restored main context continues bounded maintenance until the first confirmed world draw. A stall is still separate from context loss, and no forced context reset occurs.
+
+## V475 paper drawing entry
+- `paper-entry-attempt` records mode (0=GM, 1=monster scroll, 2=BOSS scroll). `paper-module-failed` records alternate URL sequence (0=normal release URL), then error class (1=TypeError, 2=SyntaxError, 3=other). `paper-module-ready` records the accepted sequence. A transient module-fetch failure gets a bounded alternate URL in the same release; the rest of the module graph keeps its original version pin.
+- `paper-editor-open` now marks foreground suspension before Canvas2D allocation, not successful initialization; pair with `paper-editor-ready` (mode) for a completed open.
+- `paper-entry-failed` records mode, stage (1=module load, 2=editor initialization), and error class (4=unavailable Canvas2D resources; other codes match module error classes); `paper-close-failed` records exceptional draft/compositor cleanup. These numeric events contain no drawing or identity data. An absent marker is not proof of an import failure.
+
+## V475 native stability
+- `city-rubble-packing` appends lossless CPU archive savings in bytes. Its
+  existing packed byte total remains cumulative logical raw storage, not
+  measured VRAM. `artwork-gpu-budget` pressureBytes is likewise cumulative
+  retired bytes, not the currently resident amount.
+- `video-first-frame-interrupted` identifies an actual invalidated native
+  generation before texture installation; a video invalidated after first
+  pixel extraction follows the existing bounded gallery retry instead of
+  installing zero-sized geometry. Native-resolution valid pixels unchanged.
+- Signature warmup retains the same original effect samples/reserves, with
+  two-instance bounded GPU completion groups; other optional native stages
+  wait for a real restore before submission rather than repeatedly failing.

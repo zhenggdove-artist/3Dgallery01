@@ -57,7 +57,7 @@ export class WeaponSignatureEffects {
   }
   this.disposeGroup(e.obj);
  }
- async warm(renderer,camera){
+ async warm(renderer,camera,waitForGpu=async()=>{}){
   // Construct representative signature skills while the loading screen is visible.
   // Keep their actual 3D models and GPU buffers for first-use playback.
   const event={id:'prewarm',origin:[0,1,0],direction:[0,0,1],range:18,
@@ -68,19 +68,23 @@ export class WeaponSignatureEffects {
   // at the sample effects so the GPU actually receives their mesh buffers.
   view.position.set(8,6,14);view.lookAt(0,1,6);view.updateMatrixWorld(true);
   try{
-   // Both first-tap bubbles and charged creatures must already have GPU
-   // buffers and shaders. Warm multiple goldfish schools for overlapping casts.
-   const bubble=itemById('goldfish');
-   if(bubble)this.play({...event,ultimate:false,range:11},bubble,null);
-   for(const id of ['calico-cat','calico-cat','goldfish','goldfish','fan','bloom-1','giraffe']){
-    const item=itemById(id);
-    if(item)this.play(event,item,null);
-   }
-   for(const e of this.active){stage.add(e.obj);e.update(.016);}
-   if(typeof renderer.getRenderTarget==='function'&&typeof renderer.setRenderTarget==='function'&&typeof renderer.render==='function'){
-    const target=new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}),prior=renderer.getRenderTarget();
-    try{renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);drawNativeWarmStage(renderer,stage,view);}finally{renderer.setRenderTarget(prior);target.dispose();}
-   }else await renderer.compileAsync(stage,view);
+   // Same eight original samples and same retained reserves. Separate
+   // construction/compile/upload into two-instance groups with an actual
+   // completion fence rather than materializing every signature concurrently.
+   const samples=[['goldfish',{...event,ultimate:false,range:11}],...['calico-cat','calico-cat','goldfish','goldfish','fan','bloom-1','giraffe'].map(id=>[id,event])];
+   const native=typeof renderer.getRenderTarget==='function'&&typeof renderer.setRenderTarget==='function'&&typeof renderer.render==='function';
+   const prior=native?renderer.getRenderTarget():null;
+   const target=native?new THREE.WebGLRenderTarget(32,32,{type:THREE.HalfFloatType}):null;
+   try{
+    for(let i=0;i<samples.length;i+=2){
+     const before=this.active.length;
+     for(const [id,sample] of samples.slice(i,i+2)){const item=itemById(id);if(item)this.play(sample,item,null);}
+     for(const e of this.active.slice(before)){stage.add(e.obj);e.update(.016);}
+     if(native){renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);drawNativeWarmStage(renderer,stage,view);await waitForGpu(renderer);}
+     else await renderer.compileAsync(stage,view);
+     stage.clear();
+    }
+   }finally{stage.clear();if(native){renderer.setRenderTarget(prior);target.dispose();}}
   }finally{
    for(const e of [...this.active])this.remove(e);
    this.warmReserve=new Map(Array.from(this.recycled,([key,list])=>[key,list.length]));

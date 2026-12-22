@@ -30,13 +30,15 @@ for(const id of ['calico-cat','goldfish','bloom-1','giraffe']){
 
 test('every signature VFX shader and model is prepared before gameplay',async()=>{
  const scene=new THREE.Scene(),effects=new WeaponSignatureEffects(scene);
- let compiled=0,visible=0;
+ const compiled=[];const unique=new Set();
  const renderer={compileAsync:async stage=>{
-  compiled++;visible=[...stage.children].filter(e=>e.visible).length;
-  assert.ok(visible>=7,'all seven signature examples must be staged for compilation');
+  const visible=[...stage.children].filter(e=>e.visible);compiled.push(visible.length);
+  assert.ok(visible.length>=1&&visible.length<=2,'each native signature group stays bounded');
+  for(const effect of visible){assert.ok(!unique.has(effect),'each original instance is compiled once');unique.add(effect);}
  }};
  await effects.warm(renderer,new THREE.PerspectiveCamera());
- assert.equal(compiled,1,'all signatures are prepared in a single pre-entry shader pass');
+ assert.deepEqual(compiled,[2,2,1,2],'all signature groups are prepared before entry');
+ assert.equal(unique.size,7,'all seven original signature examples are still compiled');
  assert.ok(effects.recycledCount>=6,'native signature models must be retained');
  assert.equal(scene.children.length,0);
  effects.dispose();

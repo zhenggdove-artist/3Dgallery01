@@ -86,6 +86,22 @@ export async function awaitNativeWarmGpu(renderer,{timeoutMs=30000,clock=()=>per
   }
  }finally{gl.deleteSync(fence);}
 }
+// Loading only: do not start another native warm pass while the browser is
+// still restoring the context. An actual restore, not a timer, opens the lane.
+export async function awaitWarmContext(renderer,{timeoutMs=8000}={}){
+ const lost=()=>renderer.getContext?.()?.isContextLost?.()===true;
+ if(!lost())return;
+ const canvas=renderer.domElement;
+ if(!canvas?.addEventListener)throw Error('VFX warmup context lost');
+ await new Promise((resolve,reject)=>{
+  let timer;
+  const clean=()=>{clearTimeout(timer);canvas.removeEventListener('webglcontextrestored',restored);};
+  const restored=()=>{if(lost())return;clean();resolve();};
+  canvas.addEventListener('webglcontextrestored',restored);
+  timer=setTimeout(()=>{clean();reject(Error('VFX warmup context restore timed out'));},timeoutMs);
+  restored();
+ });
+}
 export class WeaponVFX{
  constructor(scene){this.scene=scene;this.active=[];this.snipers=[];this.staffOrbs=[];this.orbPools=new Map();this.channelStreams=new Map();this.waterStreams=new Map();this.iceEruptions=[];this.pools=new Map();this.charger=null;this.aura=new ElementalCharge(scene);this.saberImpact=new SaberImpact(scene);this.created=0;this.replayed=0;this.particleSkills=new WeaponParticleEffects(scene);this.signatureEffects=new WeaponSignatureEffects(scene);this.numberedEffects=new NumberedWeaponEffects(scene,(root,item,fallback)=>this.channelMuzzle(root,item,fallback));this.restoration=new VerdantRestorationChannel(scene);this.plantUltimates=new PlantUltimateEffects(scene);}
  create(id,options){this.created++;const fx=manageNativeEffect(factories[id](options));fx.group.userData.vfxSource='00GameDevs';fx.group.userData.vfxId=id;return fx;}
@@ -119,13 +135,17 @@ export class WeaponVFX{
   diag?.mark('vfx-particles-start');
   try{await this.particleSkills.warm(renderer,camera);diag?.mark('vfx-particles-done');}catch(error){diag?.mark('vfx-particles-failed');console.warn('Particle shader prewarm incomplete',error);}
   diag?.mark('vfx-signature-start');
-  try{await this.signatureEffects.warm(renderer,camera);diag?.mark('vfx-signature-done');}catch(error){diag?.mark('vfx-signature-failed');console.warn('Signature shader prewarm incomplete',error);}
+  try{await awaitNativeWarmGpu(renderer);await this.signatureEffects.warm(renderer,camera,awaitNativeWarmGpu);diag?.mark('vfx-signature-done');}catch(error){diag?.mark('vfx-signature-failed');console.warn('Signature shader prewarm incomplete',error);}
+  await awaitWarmContext(renderer);
   diag?.mark('vfx-plant-start');
-  try{await this.plantUltimates.warm(renderer,camera);diag?.mark('vfx-plant-done');}catch(error){diag?.mark('vfx-plant-failed');console.warn('Green botanical ultimate GPU prewarm incomplete',error);}
+  try{await this.plantUltimates.warm(renderer,camera,awaitNativeWarmGpu);diag?.mark('vfx-plant-done');}catch(error){diag?.mark('vfx-plant-failed');console.warn('Green botanical ultimate GPU prewarm incomplete',error);}
+  await awaitWarmContext(renderer);
   diag?.mark('vfx-orbs-start');
-  try{await this.warmStaffOrbs(renderer,camera);diag?.mark('vfx-orbs-done');}catch(error){diag?.mark('vfx-orbs-failed');console.warn('Orb GPU warmup incomplete',error);}
+  try{await this.warmStaffOrbs(renderer,camera,awaitNativeWarmGpu);diag?.mark('vfx-orbs-done');}catch(error){diag?.mark('vfx-orbs-failed');console.warn('Orb GPU warmup incomplete',error);}
+  await awaitWarmContext(renderer);
   diag?.mark('vfx-restoration-start');
-  try{await this.restoration.warm(renderer,camera);diag?.mark('vfx-restoration-done');}catch(error){diag?.mark('vfx-restoration-failed');console.warn('Original Verdant Restoration warmup incomplete',error);}
+  try{await this.restoration.warm(renderer,camera,awaitNativeWarmGpu);diag?.mark('vfx-restoration-done');}catch(error){diag?.mark('vfx-restoration-failed');console.warn('Original Verdant Restoration warmup incomplete',error);}
+  await awaitWarmContext(renderer);
   return {source:'00GameDevs',effects:ids.length,numbered};
  }
  async warmNativeBatches(renderer,view,target,prior,ids,{phase,compileDefault=false,options,poolKey}={}){
@@ -392,7 +412,7 @@ export class WeaponVFX{
   if(pool.length<12){entry.idleSince=performance.now();pool.push(entry);this.orbPools.set(entry.family,pool);}
   else disposeOwnedVisual(entry.group);
  }
- async warmStaffOrbs(renderer,camera){
+ async warmStaffOrbs(renderer,camera,waitForGpu=async()=>{}){
   const stage=new THREE.Scene(),entries=[];
   for(const family of ['water','ice','fire','lightning','beam','petal','wave']){
    for(let i=0;i<2;i++){
@@ -402,7 +422,7 @@ export class WeaponVFX{
    }
   }
   const target=new THREE.WebGLRenderTarget(16,16,{type:THREE.HalfFloatType}),previous=renderer.getRenderTarget();
-  try{await renderer.compileAsync(stage,camera);renderer.setRenderTarget(target);renderer.render(stage,camera);}
+  try{await renderer.compileAsync(stage,camera);renderer.setRenderTarget(target);renderer.render(stage,camera);await waitForGpu(renderer);}
   finally{renderer.setRenderTarget(previous);target.dispose();for(const entry of entries)this.releaseStaffOrb(entry);}
  }
  play(data,item,root){

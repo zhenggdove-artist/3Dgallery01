@@ -1,4 +1,5 @@
 import {uiLanguage,drawingUiMessage} from './ui-language.js';
+import {bindPaperEditorEntry} from './paper-editor-entry.js';
 import {houseBuildY,BOOKSTORE_SEED} from './shared/arena.js';
 import {acceptAmbientSample,sampleAmbientMotion} from './ambient-motion.js';
 import {actionFeedback} from './action-feedback.js';
@@ -1587,21 +1588,10 @@ ui.addEventListener('paper-editor-focus',({detail:{open}})=>{
   if(ui.panelName)ui.renderPanel();iphoneDiag?.mark('paper-editor-close');
  }
 });
-ui.addEventListener('use-monster-scroll',async event=>{
- const boss=event.detail?.boss===true,scroll=boss?'bossScrolls':'monsterScrolls';
- if(!controller||!world?.profile?.[scroll]||buildPlacement||artworkWork||artBombUploading)return;
- const panel=ui.panelName;
- try{
-  const {openPaperEditor}=await import('./paper-editor.js');
-  if(panel===ui.panelName&&world?.profile?.[scroll])openPaperEditor({network,sendAction,ui,redeem:true,boss});
- }catch(error){ui.toast(error.message);}
-});
-ui.addEventListener('gm-paper-enemy',async()=>{
- if(!gmEditingEnabled(self?.profile)||!controller||buildPlacement||artworkWork||artBombUploading)return;
- try{
-  const {openPaperEditor}=await import('./paper-editor.js');
-  if(ui.panelName==='gm'&&gmEditingEnabled(self?.profile))openPaperEditor({network,sendAction,ui});
- }catch(error){ui.toast(error.message);}
+bindPaperEditorEntry(ui,{
+ canOpen:({boss,redeem,panel,owner})=>!!(controller&&!buildPlacement&&!artworkWork&&!artBombUploading&&
+  ui.panelName===panel&&ui.self?.key===owner&&(redeem?world?.profile?.[boss?'bossScrolls':'monsterScrolls']:panel==='gm'&&gmEditingEnabled(self?.profile))),
+ options:()=>({network,sendAction,ui}),language:uiLanguage,mark:(...values)=>iphoneDiag?.mark(...values)
 });
 ui.addEventListener('gm-bookstore',()=>{
  if(!gmEditingEnabled(self?.profile)||!controller||buildPlacement||artworkWork||artBombUploading)return;
@@ -1993,7 +1983,7 @@ const gpuFrames=new GPUFrameQueue(renderer.getContext(),true,2,()=>performance.n
  // only during an observed stall, not ordinary 1–2-fence backpressure.
  suspendGpuAuxiliary();
 }});
-iphoneDiag?.setProbe(()=>{geometryCapture?.sample();const city=arena.outerCity,s=city?.rubblePacking;if(s)iphoneDiag.mark('city-rubble-packing',s.pieces,s.sourceMeshes,s.triangles,s.sourceBytes,s.packedBytes,city.chunks.size,city.preparingChunks.size,city.chunkBuildQueue.length,Number(!!city.chunkBuildCurrent),city.chunkBuildCurrent?.pieces.length||0);if(arena.largeArtworkUploads)iphoneDiag.mark('artwork-gpu-budget',...arena.largeArtworkUploads.pressureSnapshot());const a=arena.originalImageDiagnostics(),j=a.largeJPEG;iphoneDiag.mark('artwork-native-residency',a.uniqueSources,a.estimatedDecodedBytes,j.sources,j.estimatedNativeBytes,j.gpuAndBlobOnly,j.blobBytes,j.estimatedResidentRGBA8Bytes,j.residentGPUHandles,j.decodeInFlight,j.failures);iphoneDiag.mark('gallery-lifecycle',...arena.galleryLifecycleDiagnostics());iphoneDiag.mark('gallery-mip-usage',...arena.galleryMipUsageDiagnostics());return [Number(joined),Number(roomSceneReady),renderer.info.memory.textures,renderer.info.memory.geometries,renderer.info.programs?.length||0,arena.customLoads.size,gpuFrames.pending.length,Number(contextLost),lastSuccessfulSubmissionAt?performance.now()-lastSuccessfulSubmissionAt:-1,renderer.info.render.calls];});
+iphoneDiag?.setProbe(()=>{geometryCapture?.sample();const city=arena.outerCity,s=city?.rubblePacking;if(s)iphoneDiag.mark('city-rubble-packing',s.pieces,s.sourceMeshes,s.triangles,s.sourceBytes,s.packedBytes,city.chunks.size,city.preparingChunks.size,city.chunkBuildQueue.length,Number(!!city.chunkBuildCurrent),city.chunkBuildCurrent?.pieces.length||0,s.archivedBytes||0);if(arena.largeArtworkUploads)iphoneDiag.mark('artwork-gpu-budget',...arena.largeArtworkUploads.pressureSnapshot());const a=arena.originalImageDiagnostics(),j=a.largeJPEG;iphoneDiag.mark('artwork-native-residency',a.uniqueSources,a.estimatedDecodedBytes,j.sources,j.estimatedNativeBytes,j.gpuAndBlobOnly,j.blobBytes,j.estimatedResidentRGBA8Bytes,j.residentGPUHandles,j.decodeInFlight,j.failures);iphoneDiag.mark('gallery-lifecycle',...arena.galleryLifecycleDiagnostics());iphoneDiag.mark('gallery-mip-usage',...arena.galleryMipUsageDiagnostics());return [Number(joined),Number(roomSceneReady),renderer.info.memory.textures,renderer.info.memory.geometries,renderer.info.programs?.length||0,arena.customLoads.size,gpuFrames.pending.length,Number(contextLost),lastSuccessfulSubmissionAt?performance.now()-lastSuccessfulSubmissionAt:-1,renderer.info.render.calls];});
 let previousRuntimeHealth=null;try{previousRuntimeHealth=JSON.parse(localStorage.getItem(runtimeHealthKey)||localStorage.getItem('temple-render-health-v029')||localStorage.getItem('temple-render-health-v024')||localStorage.getItem('temple-render-health-v023')||'null');}catch{}
 const renderMemory=new RenderMemoryManager({mobile:coarse,deferSceneRetirement:true});
 const appleTouch=useStablePaintPixels();
