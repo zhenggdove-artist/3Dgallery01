@@ -130,3 +130,26 @@ export function visibleCollisionLifetimeMs(weapon,ultimate){
   lightning:2500,beam:3500,saber:1550,palm:PALM_STORM_DURATION_MS,
   planter:3400,water:2200})[family]||projectileFlightMs(weapon,true);
 }
+
+// A drawn BOSS casts three complete skills together. Their multi-hit volumes
+// share one incoming-damage allowance for each victim, after DEF and elemental
+// amplifiers. A long engagement remains dangerous but a single overlap cannot
+// wipe a healthy fighter or companion. One bounded record lives on the victim;
+// no extra tick loop, status scan, projectile arrays, or client prediction.
+export function balancedBossDamage(target,amount,now,bossLevel,guardian=false){
+ if(!Number.isFinite(amount)||amount<=0)return 0;
+ const maxHp=Math.max(1,Number(target.maxHp)||100);
+ const burst=guardian?.10:.18,perSecond=guardian?.028:.045;
+ const previous=target.bossDamageBudget;
+ const available=previous&&Number.isFinite(previous.remaining)&&Number.isFinite(previous.at)?
+  clamp(previous.remaining+Math.max(0,now-previous.at)*perSecond/1000,0,burst):burst;
+ // The authored 10x wild attack scale was intended for one skill. Preserve
+ // rank, equipment tuning, and defensive stats but tone down the triple cast.
+ const relative=clamp(1+((Number(bossLevel)||1)-(Number(target.level)||1))/100,.8,1.2);
+ const scaled=amount*.25*relative;
+ const accepted=Math.max(0,Math.min(scaled,available*maxHp));
+ // Round the applied value down to tenths so the total never exceeds its cap.
+ const applied=Math.floor((accepted+1e-9)*10)/10;
+ target.bossDamageBudget={at:Math.max(now,previous?.at||0),remaining:Math.max(0,available-applied/maxHp)};
+ return applied;
+}
