@@ -344,7 +344,9 @@ try {
  await page.waitForFunction(()=>document.querySelector('#paper-editor [data-sheet]').getContext('2d').getImageData(125,40,1,1).data[3]===255);
  assert.deepEqual(await sheet.evaluate(c=>[c.getContext('2d').getImageData(128,128,1,1).data[3],c.getContext('2d').getImageData(40,128,1,1).data[3]]),[0,0],'open outline has neither fill nor a closing edge');
  await paper.locator('[data-undo]').tap();
- await drawLine([[40,40],[210,40],[210,210],[40,210],[40,40]]);
+ await drawLine([[40,12],[40,40],[210,40],[210,210],[40,210],[40,40],[100,12]]);
+ await page.waitForFunction(()=>document.querySelector('#paper-editor [data-sheet]').getContext('2d').getImageData(128,128,1,1).data[3]===255);
+ assert.deepEqual(await sheet.evaluate(c=>[[40,14],[90,17],[40,128]].map(([x,y])=>c.getContext('2d').getImageData(x,y,1,1).data[3])),[0,0,0],'filled stroke hides both tails and outline');
  await paper.locator('[data-undo]').tap();
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(128,128,1,1).data[3]),0);
  await paper.locator('[data-redo]').tap();

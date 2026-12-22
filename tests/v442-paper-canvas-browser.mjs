@@ -136,14 +136,14 @@ async function exercise(baseline=null,boss=false){
   if(!isBaseline){
    // The hidden-line option must remove the complete brush footprint,
    // not only its interior half. Reproduce the real mobile HUD assertion
-   // at both ordinary and thick widths, while preserving an open lead-in.
+   // at both ordinary and thick widths, including both open tails of the same stroke.
    const widthControl=dlg.querySelector('[data-size]');
    dlg.querySelector('[data-no-line]').checked=true;
-   for(const width of [5,20]){
+   for(const width of [0.5,5,20]){
     widthControl.value=width;widthControl.dispatchEvent(new Event('input'));
-    fire('pointerdown',[40,12]);for(const p of [[40,40],[210,40],[210,210],[40,210],[40,40]])fire('pointermove',p);fire('pointerup',[40,40]);
+    fire('pointerdown',[40,12]);for(const p of [[40,40],[210,40],[210,210],[40,210],[40,40]])fire('pointermove',p);fire('pointerup',[100,12]);
     await new Promise(requestAnimationFrame);
-    if(pixel(128,128)[3]!==255||pixel(40-Math.floor(width/2),128)[3]!==0||pixel(40,128)[3]!==0||!pixel(40,14)[3])throw Error('hidden outline retained outer brush pixels or lost open lead-in at width '+width);
+    if(pixel(128,128)[3]!==255||pixel(40-Math.floor(width/2),128)[3]!==0||pixel(40,128)[3]!==0||pixel(40,14)[3]||pixel(90,17)[3])throw Error('hidden outline retained outer brush pixels or same-stroke tails at width '+width);
     click('[data-undo]');
    }
    widthControl.value=5;widthControl.dispatchEvent(new Event('input'));
@@ -188,6 +188,22 @@ async function exercise(baseline=null,boss=false){
    await draw([[225,150],[225,65],[125,65]]);
    if(!pixel(170,100)[3]||pixel(125,100)[3]||pixel(225,100)[3]||!pixel(50,20)[3]||!pixel(125,40)[3])throw Error('new hidden cross-stroke closure did not preserve earlier outlines or open tail');
    const hidden=hash();setHidden(false);assertSame(hash(),hidden,'unchecking never reveals earlier hidden strokes');
+   // Whole-stroke hiding must survive multiple render frames and preserve
+   // an independently drawn line even when crossed by the hidden tail.
+   width.value=5;width.dispatchEvent(new Event('input'));
+   await draw([[12,190],[120,190]]);
+   const withLine=hash();setHidden(true);
+   fire('pointerdown',[15,175]);fire('pointermove',[45,208]);
+   await new Promise(requestAnimationFrame);
+   if(!pixel(22,183)[3])throw Error('active stroke was invisible before pointer release');
+   for(const p of [[105,208],[105,245],[45,245],[45,208]])fire('pointermove',p);
+   await new Promise(requestAnimationFrame);
+   fire('pointerup',[18,235]);await new Promise(requestAnimationFrame);
+   if(!pixel(75,225)[3]||pixel(22,183)[3]||pixel(20,233)[3]||!pixel(29,190)[3])throw Error('whole-stroke tails or prior overlapping ordinary line incorrect');
+   const whole=hash();click('[data-undo]');assertSame(hash(),withLine,'undo restores prior line');
+   click('[data-redo]');assertSame(hash(),whole,'redo keeps whole stroke invisible');
+   click('[data-undo]');click('[data-undo]');assertSame(hash(),hidden,'independent stroke undo');
+   setHidden(false);
    // A subsequent ordinary stroke is visible even if the artist enables
    // no-line again; undo/redo retain the recorded brush mode.
    await draw([[26,160],[85,160],[85,230],[26,230],[26,160]]);
