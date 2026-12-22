@@ -13,11 +13,19 @@ export async function verifyEntryOrientation(browser,base='http://127.0.0.1:8000
   await page.evaluate(([d,m])=>window.fixture(d,m,1),[desktop,mobile]);
   return page;
  }
- async function check(page,kind,size,windowWidth){
-  const result=await page.evaluate(()=>({coarse:matchMedia('(pointer:coarse)').matches,styles:['loading','entry'].map(id=>{const s=getComputedStyle(document.getElementById(id));return [s.backgroundImage,s.backgroundSize];}),width:getComputedStyle(document.querySelector('#loading .loading-window')).width}));
-  for(const [url,fit] of result.styles){
+ async function check(page,kind,loginSize,windowWidth){
+  const result=await page.evaluate(async()=>{const loading=document.getElementById('loading'),r=loading.getBoundingClientRect(),s=getComputedStyle(loading);const image=new Image();image.src=s.backgroundImage.replace(/^url\(["']?|["']?\)$/g,'');let dimensions=null;try{await image.decode();dimensions=[image.naturalWidth,image.naturalHeight];}catch{}return {coarse:matchMedia('(pointer:coarse)').matches,styles:['loading','entry'].map(id=>{const s=getComputedStyle(document.getElementById(id));return [s.backgroundImage,s.backgroundSize,s.backgroundPosition,s.backgroundRepeat];}),width:getComputedStyle(document.querySelector('#loading .loading-window')).width,box:[r.left,r.top,r.right,r.bottom],viewport:[innerWidth,innerHeight],dimensions};});
+  for(const [i,[url,fit,position,repeat]] of result.styles.entries()){
    assert.ok(url.includes(kind),JSON.stringify(result));
-   assert.equal(fit,size);
+   assert.equal(fit,i===0?'cover':loginSize);
+   assert.equal(position,'50% 50%');
+   assert.equal(repeat,'no-repeat');
+  }
+  assert.deepEqual(result.box,[0,0,...result.viewport]);
+  if(kind.startsWith('savage-debris-loading-')){
+   assert.ok(result.dimensions?.every(n=>n>0),'The actual poster must decode');
+   const [iw,ih]=result.dimensions,[w,h]=result.viewport,scale=Math.max(w/iw,h/ih);
+   assert.ok(iw*scale>=w-0.01&&ih*scale>=h-0.01,'Cover must reach all viewport edges');
   }
   if(windowWidth)assert.equal(result.width,windowWidth+'px');
  }
@@ -41,7 +49,7 @@ export async function verifyEntryOrientation(browser,base='http://127.0.0.1:8000
  }finally{await phone.close();}
  const computer=await make(false,1440,900);
  try{await check(computer,'savage-debris-loading-desktop-20270301.jpg','cover',480);}finally{await computer.close();}
- console.log('V468_ENTRY_ORIENTATION_OK: landscape tablet, portrait tablet, rotation, phone, computer, custom GM cover and unchanged window dimensions.');
+ console.log('V473_ENTRY_FULL_BLEED_OK: landscape tablet, portrait tablet, rotation, phone, computer; full-viewport Loading cover, original login fit, custom GM cover and unchanged window dimensions.');
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});

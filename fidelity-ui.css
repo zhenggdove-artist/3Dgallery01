@@ -1257,11 +1257,11 @@ body.panel-open #panel.terrain-style-floating{width:min(300px,calc(100vw - 16px)
    Keep the separately configured mobile progress-window dimensions. */
 @media(orientation:portrait) and (max-width:720px),(orientation:portrait) and (pointer:coarse){#loading,#entry{background-image:var(--entry-loading-bg-mobile,var(--entry-loading-bg-desktop,none))!important}}
 @media(max-width:720px),(pointer:coarse){#loading .loading-window{width:min(var(--entry-loading-width-mobile,480px),calc(100vw - 36px));height:var(--entry-loading-height-mobile,auto)}}
-/* Keep the full exhibition poster, including its date and edge typography.
-   The landscape tablet uses the horizontal image with a matching paper surround.
+/* Only the sign-in screen preserves all March poster typography.
+   Loading always uses the full-bleed cover rule above, including on tablets.
    Future GM uploads retain the standard cover behavior. */
-@media(orientation:portrait) and (max-width:720px),(orientation:portrait) and (pointer:coarse){html[data-entry-march-mobile] #loading,html[data-entry-march-mobile] #entry{background-size:contain!important;background-color:#f6e7d3!important}}
-@media(orientation:landscape) and (pointer:coarse){html[data-entry-march-desktop] #loading,html[data-entry-march-desktop] #entry{background-size:contain!important;background-color:#f7eada!important}}
+@media(orientation:portrait) and (max-width:720px),(orientation:portrait) and (pointer:coarse){html[data-entry-march-mobile] #entry{background-size:contain!important;background-color:#f6e7d3!important}}
+@media(orientation:landscape) and (pointer:coarse){html[data-entry-march-desktop] #entry{background-size:contain!important;background-color:#f7eada!important}}
 #panel .gallery-guide-copy{white-space:pre-wrap}
 #panel .entry-settings-form{display:grid;gap:9px;min-width:0}
 #panel .entry-settings-form label{display:grid;gap:4px;font-weight:700;font-size:12px}
