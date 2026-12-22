@@ -354,6 +354,12 @@ try {
  await page.waitForFunction(()=>document.querySelector('#paper-editor [data-sheet]').getContext('2d').getImageData(128,128,1,1).data[1]===188);
  assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(38,128,1,1).data[3]),0);
+ await paper.locator('[data-tab="0"]').tap();
+ await paper.locator('[data-no-line]').uncheck();
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(40,128,1,1).data[3]),255,'show existing outline without redrawing');
+ await paper.locator('[data-no-line]').check();
+ assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(40,128,1,1).data[3]),0,'hide existing outline without redrawing');
+ assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
  await paper.locator('[data-tab="1"]').tap();
  await paper.locator('[data-pick]').tap();
  await sheet.tap();
@@ -372,7 +378,7 @@ try {
  await paper.locator('[data-sheet]').tap();
  await paper.locator('[data-type]').selectOption({index:1});
  await paper.locator('[data-tab="2"]').tap();
- assert.match(await paper.locator('[data-skills]').textContent(),/隨機 5 種/);
+ assert.match(await paper.locator('[data-skills]').textContent(),beforeEditorLanguage==='zh-Hant'?/隨機 5 種/:/5 random weapon skills/);
  await paper.locator('[data-save]').tap();
  await paper.waitFor({state:'detached',timeout:15000});
  assert.equal(uploads,1);

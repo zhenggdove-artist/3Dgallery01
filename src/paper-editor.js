@@ -1,4 +1,4 @@
-import {outlineExterior,newlyClosedOutline,outlineFillMask,outlineNearMask,bindDrawingWidthSlider} from './shared/drawing-outline.js';
+import {outlineExterior,newlyClosedOutline,outlineFillMask,hideFilledOutline,bindDrawingWidthSlider} from './shared/drawing-outline.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
@@ -120,7 +120,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  <footer><button data-save>${boss?t('Register and spawn BOSS · costs 1 scroll','登記並生成 BOSS · 消耗 1 卷'):t('Spawn at current location','在目前位置生成')+(redeem?t(' · costs 1 scroll',' · 消耗 1 卷'):'')}</button><strong data-status role=status></strong></footer></div>`;
  document.body.append(dlg);
  const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),viewport=$('[data-viewport]'),view=canvas.getContext('2d',{willReadFrequently:true}),layers=[layer(),layer()],flat=layer();
- let mask=layer(),base=layer();
+ let mask=layer(),base=layer(),visibleOutline=null,hiddenOutlineDirty=true;
  const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
  const history=[],redo=[],snapshotPool=[];
  let quad=false,bones=structuredClone(human),tab=0,erase=false,drag=null,cached=null,busy=false,sx=1,sy=1;
@@ -169,6 +169,18 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  // FIFO jobs preserve style, geometry and independent undo snapshots.
  let paintFrame=0,fullPaint=false;
  const pending=[];
+ const hideOutline=()=>$('[data-fill-closed]').checked&&$('[data-no-line]').checked;
+ function refreshVisibleOutline(){
+  if(!hideOutline())return layers[0];
+  if(!visibleOutline){visibleOutline=layer();hiddenOutlineDirty=true;}
+  if(hiddenOutlineDirty){
+   const pixels=layers[0].getImageData(0,0,256,256);
+   hideFilledOutline(pixels.data,mask.getImageData(0,0,256,256).data,256,256);
+   visibleOutline.putImageData(pixels,0,0);hiddenOutlineDirty=false;
+  }
+  return visibleOutline;
+ }
+ function invalidateOutline(){hiddenOutlineDirty=true;cached=null;}
  function configureBrush(ctx,job,color){
   ctx.globalCompositeOperation=job.erase?'destination-out':'source-over';
   ctx.strokeStyle=color;ctx.lineWidth=job.width;ctx.lineCap='round';ctx.lineJoin='round';
@@ -200,49 +212,29 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   };
   while(pending.length){
    const job=pending[0];
-   if(job.cancelled){discardSnapshot(job);pending.shift();full=true;continue;}
+   if(job.cancelled){discardSnapshot(job);invalidateOutline();pending.shift();full=true;continue;}
    if(!job.saved){
     save({tab:job.tab,stroke:true},job.touch&&!job.ended?job:null);job.saved=true;
     if(job.fillClosed)job.exterior=outlineExterior(layers[0].getImageData(0,0,256,256).data,256,256);
    }
-   // Render prior completed strokes before showing an active no-outline preview.
-   if(job.noLine&&!job.ended)present();
    if(job.segments.length){
-    if(!job.noLine||!job.ended)drawBuffered(job.noLine?view:paintLayer(job.tab),job,job.color);
+    // Always retain actual outline ink, including hidden boundaries, for
+    // subsequent cross-stroke closure, undo/redo, and toggling back on.
+    if(job.tab===0&&!job.ended&&hideOutline()){
+     const visible=refreshVisibleOutline();
+     drawBuffered(visible,job,job.color);
+    }
+    drawBuffered(paintLayer(job.tab),job,job.color);
     if(job.tab===0&&job.erase)drawBuffered(mask,job,'black');
-    if(!job.noLine)region=mergeRegion(region,job.region);
+    region=mergeRegion(region,job.region);
     job.segments.length=0;job.region=null;
    }
    if(!job.ended)break;
-   if(job.path){
-    if(job.complete&&job.hasTravel){
-     if(job.exterior){
-      // For hidden outlines calculate topology using a temporary copy of
-      // the existing ink plus the complete authored stroke.
-      let boundary=layers[0],scratch=null;
-      if(job.noLine){
-       scratch=document.createElement('canvas');scratch.width=scratch.height=256;
-       boundary=scratch.getContext('2d',{willReadFrequently:true});
-       boundary.drawImage(layers[0].canvas,0,0);configureBrush(boundary,job,job.color);boundary.stroke(job.path);
-      }
-      const {inside,count}=newlyClosedOutline(job.exterior,boundary.getImageData(0,0,256,256).data,256,256);
-      if(count)outlineFillMask(mask,inside,256,256);
-      if(job.noLine){
-       // Preserve the open portions of the stroke. Remove only current
-       // ink adjacent to the filled faces, never previously drawn ink.
-       boundary.clearRect(0,0,256,256);configureBrush(boundary,job,job.color);boundary.stroke(job.path);
-       if(count){
-        const pixels=boundary.getImageData(0,0,256,256),radius=Math.ceil(job.width)+2;
-        const near=outlineNearMask(inside,256,256,radius);
-        for(let i=0;i<near.length;i++)if(near[i])pixels.data[4*i+3]=0;
-        boundary.putImageData(pixels,0,0);
-       }
-       layers[0].globalCompositeOperation='source-over';layers[0].drawImage(scratch,0,0);scratch.width=scratch.height=0;
-      }
-     }else if(job.noLine){configureBrush(layers[0],job,job.color);layers[0].stroke(job.path);}
-    }
-    full=true;
+   if(job.path&&job.complete&&job.hasTravel&&job.exterior){
+    const {inside,count}=newlyClosedOutline(job.exterior,layers[0].getImageData(0,0,256,256).data,256,256);
+    if(count)outlineFillMask(mask,inside,256,256);
    }
+   if(job.tab===0){invalidateOutline();full=true;}
    commitSnapshot(job);pending.shift();
   }
   present();buttons();
@@ -266,6 +258,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   if(headGuide.textContent!==text)headGuide.textContent=text;
  }
  function render(region){
+  const ink=refreshVisibleOutline();
   if(region){
    flat.save();flat.beginPath();flat.rect(...region);flat.clip();
   }
@@ -275,9 +268,9 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   const blit=ctx=>flat.drawImage(ctx.canvas,...area,...area);
   flat.clearRect(...area);blit(mask);
   flat.globalCompositeOperation='source-in';flat.fillStyle=pens[3][0];flat.fillRect(...area);
-  flat.globalCompositeOperation='source-over';blit(layers[0]);
+  flat.globalCompositeOperation='source-over';blit(ink);
   flat.globalCompositeOperation='source-atop';blit(base);blit(layers[1]);
-  flat.globalCompositeOperation='source-over';blit(layers[0]);
+  flat.globalCompositeOperation='source-over';blit(ink);
   if(region){
    flat.restore();
    view.clearRect(...region);view.drawImage(flat.canvas,...region,...region);return;
@@ -363,7 +356,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    recycle(old);
    if(h.mask){const previous=mask;mask=h.mask;recycle(previous);}
   }
-  job.undoSnapshot=null;cached=null;
+  job.undoSnapshot=null;invalidateOutline();
  }
  // Reflection is its own inverse. Reuse one existing scratch surface for
  // all layers, and transform the rig in the same source coordinates.
@@ -380,14 +373,14 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    recycle(source);
   }
   bones=bones.map((bone,i)=>quad||i<7?bone.map((v,k)=>(k%2===0)===horizontal?255-v:v):bone);
-  cached=null;
+  invalidateOutline();
  }
  // Swap the affected layer only. Both stacks share the same twelve slots.
  function swap(from,to){
   const h=from.pop();if(!h)return;
   if(h.flip){flipDrawing(h.flip);to.push(h);buttons();return;}
   if(from===history)trace.undo();
-  tab=h.tab;cached=null;
+  tab=h.tab;invalidateOutline();
   if(h.color)[pens[tab][0],h.color]=[h.color,pens[tab][0]];
   else if(tab===2)[bones,h.data]=[h.data,bones];
   else if(tab===4)[sx,sy,h.sx,h.sy]=[h.sx,h.sy,sx,sy];
@@ -415,7 +408,12 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   if(e.type==='change')picking=false;
  };
  bindDrawingWidthSlider($('[data-size]'));
- $('[data-fill-closed]').onchange=()=>{$('[data-no-line]').disabled=!$('[data-fill-closed]').checked;};
+ const updateOutlineVisibility=()=>{
+  $('[data-no-line]').disabled=!$('[data-fill-closed]').checked;
+  invalidateOutline();flushQueuedPaint();render();dirty=true;
+ };
+ $('[data-fill-closed]').onchange=updateOutlineVisibility;
+ $('[data-no-line]').onchange=updateOutlineVisibility;
  $('[data-size]').oninput=e=>{
   if(pens[tab])pens[tab][1]=+e.target.value;
   $('[data-width]').textContent=e.target.value+' px';
@@ -490,7 +488,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    Object.assign(drag,{tab,erase,color:pens[tab][0],width:pens[tab][1],segments:[],region:null});
    if(touch)drag.traceBefore=trace.checkpoint();
    trace.begin(x,y,e.timeStamp,drag.color,drag.width,erase);
-   if(tab===0&&!erase){drag.fillClosed=$('[data-fill-closed]').checked;drag.noLine=drag.fillClosed&&$('[data-no-line]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
+   if(tab===0&&!erase){drag.fillClosed=$('[data-fill-closed]').checked;drag.path=new Path2D();drag.path.moveTo(x,y);}
    pending.push(drag);if(!touch)dirty=true;buttons();
   }
   if(!touch)try{canvas.setPointerCapture(e.pointerId);}catch{}stroke(e);
@@ -614,7 +612,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
     pens,quad,bones,tab,sx,sy,controls,trace});
   }
-  for(const c of [view,flat,mask,base,...layers])c.canvas.width=c.canvas.height=0;
+  for(const c of [view,flat,mask,base,...layers,visibleOutline])if(c)c.canvas.width=c.canvas.height=0;
   dlg.remove();ui.paperEditorActive=false;ui.emit?.('paper-editor-focus',{open:false});};
  $('[data-save]').onclick=async()=>{
   if(busy||drag||gestureConsumed)return;

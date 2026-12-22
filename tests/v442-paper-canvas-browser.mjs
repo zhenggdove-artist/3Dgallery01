@@ -126,6 +126,50 @@ async function exercise(baseline=null,boss=false){
    widthControl.value=5;widthControl.dispatchEvent(new Event('input'));
   }
 
+  if(!isBaseline){
+   // Actual canvas antialiasing at thin and very thick closed edges,
+   // especially convex corners. The display mask must leave no fringe.
+   const {outlineExterior,newlyClosedOutline,hideFilledOutline}=await import('/src/shared/drawing-outline.js');
+   for(const shape of ['square','diagonal','circle'])for(const width of [1,5,20,60]){
+    const scratch=document.createElement('canvas');scratch.width=scratch.height=256;
+    const c=scratch.getContext('2d');c.lineWidth=width;c.lineJoin=c.lineCap='round';c.beginPath();
+    if(shape==='square'){c.moveTo(60,60);c.lineTo(190,60);c.lineTo(190,190);c.lineTo(60,190);c.closePath();}
+    else if(shape==='diagonal'){c.moveTo(50,127);c.lineTo(127,50);c.lineTo(205,127);c.lineTo(127,205);c.closePath();}
+    else c.arc(128,128,70,0,Math.PI*2);
+    c.stroke();
+    const ink=c.getImageData(0,0,256,256).data,before=outlineExterior(new Uint8Array(ink.length),256,256);
+    const {inside,count}=newlyClosedOutline(before,ink,256,256),fill=new Uint8ClampedArray(ink.length);
+    if(!count)throw Error('closed fixture failed '+shape+' '+width);
+    for(let i=0;i<inside.length;i++)if(inside[i])fill[i*4+3]=255;
+    const visible=hideFilledOutline(ink.slice(),fill,256,256);
+    for(let i=3;i<visible.length;i+=4)if(visible[i])throw Error('visible outline fringe '+shape+' '+width);
+    if(!ink.some((v,i)=>i%4===3&&v))throw Error('original outline mutated');
+    scratch.width=scratch.height=0;
+   }
+   // Recorded iPad failure: toggling after existing artwork did not
+   // affect the already drawn closed borders. Verify immediate reversible
+   // composition, multiple strokes/widths and an independent open line.
+   const noLine=dlg.querySelector('[data-no-line]'),width=dlg.querySelector('[data-size]');
+   const setHidden=v=>{noLine.checked=v;noLine.dispatchEvent(new Event('change'));};
+   const draw=async points=>{fire('pointerdown',points[0]);for(const p of points.slice(1,-1))fire('pointermove',p);fire('pointerup',points.at(-1));await new Promise(requestAnimationFrame);};
+   setHidden(false);width.value=5;width.dispatchEvent(new Event('input'));
+   await draw([[40,35],[40,165],[150,165]]);
+   width.value=1;width.dispatchEvent(new Event('input'));
+   await draw([[150,165],[150,65],[40,65]]);
+   await draw([[200,45],[225,92]]);
+   const original=hash(),open=pixel(212,68);
+   if(!pixel(100,115)[3]||!pixel(40,110)[3]||!pixel(150,110)[3])throw Error('test closed face missing');
+   setHidden(true);
+   if(pixel(40,110)[3]||pixel(150,110)[3]||!pixel(100,115)[3]||!pixel(40,40)[3]||pixel(212,68)[3]!==open[3])throw Error('hide did not remove existing multi-stroke edges or preserve independent open ink');
+   const hidden=hash();if(hidden===original)throw Error('hide toggle unchanged');
+   setHidden(false);assertSame(hash(),original,'show outline restores exact original pixels');
+   setHidden(true);assertSame(hash(),hidden,'repeated toggle changes only presentation');
+   click('[data-undo]');setHidden(false);
+   if(pixel(212,68)[3])throw Error('undo open line failed while hidden');
+   click('[data-redo]');assertSame(hash(),original,'redo while hidden preserves original ink');
+   click('[data-undo]');click('[data-undo]');click('[data-undo]');
+   setHidden(true);width.value=5;width.dispatchEvent(new Event('input'));
+  }
   dlg.querySelector('[data-no-line]').checked=true;
   fire('pointerdown',[24,24]);for(const p of [[232,24],[232,232],[24,232]])fire('pointermove',p);fire('pointerup',[24,24]);
   click('[data-tab="3"]');
