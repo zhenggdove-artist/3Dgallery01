@@ -24,7 +24,8 @@ async function exercise(baseline=null,boss=false){
  await page.goto('http://paper.test/');await page.waitForFunction(()=>window.ready);
  const result=await page.evaluate(async(isBaseline)=>{
   const dlg=document.querySelector('#paper-editor'),c=dlg.querySelector('[data-sheet]'),ctx=c.getContext('2d');
-  const r=c.getBoundingClientRect(),realRect=c.getBoundingClientRect.bind(c),realCopy=ctx.drawImage.bind(ctx);
+  const realRect=c.getBoundingClientRect.bind(c),realCopy=ctx.drawImage.bind(ctx);
+  let inputRect=realRect();
   let reads=0,copies=0,brushWrites=0,fullWrites=0;
   const nativeStroke=CanvasRenderingContext2D.prototype.stroke;
   for(const method of ['drawImage','fill','getImageData','putImageData']){
@@ -41,8 +42,12 @@ async function exercise(baseline=null,boss=false){
   // dispatching a separate OS event for every point. The actual editor
   // handlers and Canvas2D compositor run, including the actual RAF callback.
   c.setPointerCapture=()=>{};
-  const point=([x,y])=>({clientX:r.left+x*r.width/256,clientY:r.top+y*r.height/256});
+  // Controls can reflow the dialog (for example 0.5 px takes a different
+  // width than 1 px). Generate coordinates from the current sheet at the
+  // start of each captured stroke, independently of instrumented app reads.
+  const point=([x,y])=>({clientX:inputRect.left+x*inputRect.width/256,clientY:inputRect.top+y*inputRect.height/256});
   const fire=(type,xy,extra=[])=>{
+   if(type==='pointerdown')inputRect=realRect();
    const e=new PointerEvent(type,{...point(xy),pointerId:7,pointerType:'pen',bubbles:true});
    if(extra.length)Object.defineProperty(e,'getCoalescedEvents',{value:()=>extra.map(point)});
    c.dispatchEvent(e);
@@ -92,13 +97,16 @@ async function exercise(baseline=null,boss=false){
    // Half a logical pixel must be visibly finer than 1px, not just
    // accepted by the slider. Closed/crossing faces still fill at that width.
    const columnInk=()=>[18,19,20,21,22].reduce((sum,y)=>sum+pixel(100,y)[3],0);
+   const beforeLayout=realRect();
+   dlg.style.translate='0 12px';
+   if(Math.abs(realRect().top-beforeLayout.top)<10)throw Error('layout-shift fixture did not move sheet');
    widthControl.value=.5;widthControl.dispatchEvent(new Event('input'));
    await draw([[40,20],[190,20]]);
    const halfInk=columnInk();click('[data-undo]');
    widthControl.value=1;widthControl.dispatchEvent(new Event('input'));
    await draw([[40,20],[190,20]]);
-   if(!(halfInk>0&&halfInk<columnInk()))throw Error('0.5px outline did not render finer than 1px');
-   click('[data-undo]');
+   const fullInk=columnInk();if(!(halfInk>0&&halfInk<fullInk))throw Error('0.5px outline did not render finer than 1px: '+halfInk+' vs '+fullInk);
+   click('[data-undo]');dlg.style.translate='';
    widthControl.value=.5;widthControl.dispatchEvent(new Event('input'));
    await draw([[40,40],[190,40],[190,190],[40,190],[40,42]]);
    if(pixel(100,100)[3])throw Error('0.5px open gap was artificially closed');
