@@ -1254,6 +1254,8 @@ body.panel-open #panel.terrain-style-floating{width:min(300px,calc(100vw - 16px)
 #loading .loading-window{width:min(var(--entry-loading-width-desktop,480px),calc(100vw - 36px));height:var(--entry-loading-height-desktop,auto);max-height:calc(100dvh - 36px);overflow:auto;opacity:var(--entry-loading-opacity,1)}
 #entry .temple-entry-card{opacity:var(--entry-login-opacity,1)}
 @media(max-width:720px),(pointer:coarse){#loading,#entry{background-image:var(--entry-loading-bg-mobile,var(--entry-loading-bg-desktop,none))!important}#loading .loading-window{width:min(var(--entry-loading-width-mobile,480px),calc(100vw - 36px));height:var(--entry-loading-height-mobile,auto)}}
+/* Show the entire tall March poster so the exhibition dates never crop on phones. Future GM uploads retain the standard cover behavior. */
+@media(max-width:720px),(pointer:coarse){html[data-entry-march-mobile] #loading,html[data-entry-march-mobile] #entry{background-size:contain!important;background-color:#f6e7d3!important}}
 #panel .gallery-guide-copy{white-space:pre-wrap}
 #panel .entry-settings-form{display:grid;gap:9px;min-width:0}
 #panel .entry-settings-form label{display:grid;gap:4px;font-weight:700;font-size:12px}
