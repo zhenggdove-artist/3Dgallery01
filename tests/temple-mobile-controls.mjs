@@ -6,6 +6,7 @@ import {chromium} from 'playwright';
 import {mkdir} from 'node:fs/promises';
 import {verifyEntryOrientation} from './v468-entry-orientation-browser.mjs';
 import {verifyDrawingLanguage} from './v468-drawing-language-browser.mjs';
+import {verifyGuardianVitals} from './v474-guard-vitals-browser.mjs';
 const output='output/temple-ui-smoke';
 await mkdir(output,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true,
@@ -13,6 +14,7 @@ const browser=await chromium.launch({channel:'chrome',headless:true,
 try {
  await verifyEntryOrientation(browser);
  await verifyDrawingLanguage(browser);
+ await verifyGuardianVitals(browser);
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
  page.setDefaultTimeout(40000);
  const errors=[];

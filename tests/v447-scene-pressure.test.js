@@ -67,3 +67,13 @@ test('pressure does not prepare intact buildings speculatively but a collapsed b
  assert.equal(city.selectChunkJob(c,true),null);
  assert.equal(city.selectChunkJob(c,false),optional);
 });
+
+test('context generation invalidates every mip owner even if an optional disposal faults',()=>{
+ const uploads=new LargeArtworkUploads({},{}),bad={texture:{},nativeMipTail:{confirmed:true}},good={texture:{}},observed=[];
+ uploads.members=new Set([bad,good]);uploads.generation=5;uploads.pending.add({});uploads.confirmed.set({},1);uploads.flight={};uploads.retirementFlight={};
+ uploads.dropMipTail=member=>{observed.push(member);assert.equal(uploads.lost,true);if(member===bad)throw Error('optional disposal');};
+ const saved=console.warn;console.warn=()=>{};
+ try{uploads.invalidate(true);assert.equal(uploads.generation,6);assert.equal(uploads.lost,true);assert.equal(uploads.pending.size,0);assert.equal(uploads.confirmed.size,0);assert.equal(uploads.flight,null);assert.equal(uploads.retirementFlight,null);assert.equal(bad.nativeMipTail.confirmed,false);assert.deepEqual(observed,[bad,good]);
+ uploads.invalidate(false);assert.equal(uploads.generation,7);assert.equal(uploads.lost,false);assert.deepEqual(observed,[bad,good,bad,good]);}
+ finally{console.warn=saved;}
+});

@@ -50,6 +50,8 @@ jobs:
       - run: node tests/v472-boss-victory-browser.mjs
       - run: node tests/v449-minimap-browser.mjs
       - run: node tests/v450-guard-bag-browser.mjs
+      - run: node tests/v474-monster-review-browser.mjs
+      - run: node tests/v474-guard-vitals-browser.mjs
       - run: node tests/v451-gm-boss-browser.mjs
       - run: node tests/v393-notification-stack-browser.mjs
       - run: node tests/electric-ocean-chat-browser.mjs

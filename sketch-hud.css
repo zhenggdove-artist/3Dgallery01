@@ -29,3 +29,62 @@
 .shop-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0}.shop-tabs button{border:1px solid #c5b6d2;border-radius:7px;background:#fff;color:#493653;padding:6px 10px;font:12px sans-serif}.shop-tabs [aria-pressed=true]{background:#705380;color:white}.armory-balance{display:flex;justify-content:space-between;gap:8px;font:12px sans-serif}.shop-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.shop-items .item{display:grid;grid-template-columns:84px 1fr;align-content:start;gap:6px}.shop-items .item img{grid-row:span 4;width:84px;height:84px;object-fit:contain}.shop-items .item h3{margin:0;font:600 14px sans-serif}
 
 #dock #wing-shop-button[hidden]{display:none!important}
+
+/* Own summoned guards: a compact, noninteractive right rail. It is positioned
+   away from every function button, rather than covering their clickable area.
+   In tall/narrow portrait, the rail moves below the existing two-column menu. */
+#hud #monster-hud{
+ position:fixed;left:auto;right:max(12px,calc(env(safe-area-inset-right) + 6px));top:calc(max(12px,env(safe-area-inset-top)) + clamp(80px,12vw,150px) + 8px);
+ transform:none;width:min(170px,45vw,calc(clamp(80px,12vw,150px) + 46px - max(0px,env(safe-area-inset-right) - 6px)),max(90px,calc(100vw - 222px - max(12px,env(safe-area-inset-right) + 6px))));max-width:none;box-sizing:border-box;padding:5px 6px;
+ display:grid;gap:5px;border:1px solid #dda5dd90;border-radius:6px;background:#25192bc9;
+ color:#fff5ff;text-align:left;text-shadow:0 1px 2px #140b1f;box-shadow:0 2px 7px #170e2433;
+ backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none;z-index:2;
+}
+#hud #monster-hud[hidden]{display:none!important}
+#hud #monster-hud .guardian-vital{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
+#hud #monster-hud .guardian-vital-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 11px/1.1 Arial,sans-serif}
+#hud #monster-hud .guardian-vital-score{letter-spacing:0;font:10px/1.1 Arial,sans-serif;font-variant-numeric:tabular-nums;color:#fff}
+#hud #monster-hud progress{display:block;margin:0;width:100%;height:6px;appearance:none;-webkit-appearance:none;border:0;border-radius:4px;overflow:hidden;background:#473c4a;accent-color:#6bdf9e}
+#hud #monster-hud progress::-webkit-progress-bar{background:#473c4a;border-radius:4px}
+#hud #monster-hud progress::-webkit-progress-value{background:#72dfa3;border-radius:4px}
+#hud #monster-hud progress::-moz-progress-bar{background:#72dfa3;border-radius:4px}
+#hud #monster-hud progress.critical::-webkit-progress-value{background:#ff6e85}
+#hud #monster-hud progress.critical::-moz-progress-bar{background:#ff6e85}
+#hud.functions-open #monster-hud{
+ /* Left edge of the second fixed function-button column is 244px from right. */
+ right:252px;top:170px;width:min(170px,calc(100vw - 252px - max(8px,env(safe-area-inset-left))));
+}
+@media(max-width:640px){#hud.functions-open #monster-hud{top:110px}}
+@media(max-width:640px) and (orientation:landscape){
+ /* Keep the rail outside the left player vitals even on short mobile screens. */
+ #hud.functions-open #monster-hud{width:min(170px,max(60px,calc(100vw - 474px)))}
+}
+@media(max-width:640px) and (min-height:540px) and (orientation:portrait){
+ /* The right column ends at row 3 (BUILD); row 4 is free while COLLECT
+    occupies only the left column. Keep all three readouts to its right. */
+ #hud.functions-open #monster-hud{right:20px;top:310px;width:108px}
+}
+body.sniper-scoped #hud #monster-hud{visibility:hidden}
+/* Short landscape keeps the rail above the original right-hand jump button. */
+@media(max-height:400px) and (orientation:landscape){
+ #hud #monster-hud{gap:3px;padding:4px 5px}
+ #hud #monster-hud .guardian-vital{grid-template-columns:minmax(0,1fr) auto;gap:2px 3px;align-items:center}
+ #hud #monster-hud .guardian-vital-score{font-size:9px}
+ #hud #monster-hud progress{grid-column:1 / -1;height:5px}
+}
+/* On short viewports, keep the expanded-menu rail out of the centered
+   default CHAT window as well. Its lower edge is already anchored above
+   the restorative slots, so use that existing layout contract (no polling). */
+@media(max-height:400px) and (orientation:landscape){
+ #hud.functions-open #monster-hud{top:max(110px,calc(100dvh - var(--comfort-bottom) - var(--comfort-slot-size) - var(--chat-gap) + 6px))}
+}
+@media(max-width:640px) and (min-height:540px) and (max-height:740px) and (orientation:portrait){
+ #hud.functions-open #monster-hud{
+  top:calc(100dvh - var(--comfort-bottom) - var(--comfort-slot-size) - var(--chat-gap) + 4px);
+  right:calc(3 * var(--comfort-slot-size) + 8px + max(11px,env(safe-area-inset-right) + 6px) + 6px);
+  width:108px;gap:2px;padding:3px 5px;
+ }
+ #hud.functions-open #monster-hud .guardian-vital{grid-template-columns:minmax(0,1fr) auto;gap:2px 3px;align-items:center}
+ #hud.functions-open #monster-hud .guardian-vital-name,#hud.functions-open #monster-hud .guardian-vital-score{font-size:9px;line-height:1}
+ #hud.functions-open #monster-hud progress{grid-column:1 / -1;height:4px}
+}

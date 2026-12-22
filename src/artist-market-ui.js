@@ -39,7 +39,7 @@ function updateGuardDetailText(ui,node,guard,stats){
  const {drive,path,pace}=stats;
  const names=(stats.skills||[]).map(s=>skillNames[s]||((itemById(s.replace(/^basic:/,''))?.name||s)+(s.startsWith('basic:')?'（普通）':'')));
  const line='HP '+Math.ceil(hp)+' / '+maxHp+' · ATK '+damage+' · 減傷 '+(stats.defense||0)+'% · 移速 '+Math.round(100*pace)+'% · 積極度 '+drive+' · '+({direct:'直追',flank:'側翼包抄',weave:'蛇行'}[path]||path)+' · 技能 '+names.join('、');
- const rating=Number.isInteger(stats.drawingScore)?t('AI artistic rating: ','AI 藝術性評分：')+stats.drawingScore+'/100 · '+drawingComment(stats.drawingComment,uiLanguage()!=='zh-Hant'):'';
+ const rating=Number.isInteger(stats.drawingScore)?t('AI artistic rating: ','AI 藝術性評分：')+stats.drawingScore+'/100 · '+drawingComment(stats.drawingComment,uiLanguage()!=='zh-Hant',stats.drawingScore):'';
  if(node.guardDetailLine.textContent!==line)node.guardDetailLine.textContent=line;
  if(node.guardRating.textContent!==rating)node.guardRating.textContent=rating;
  if(node.guardRating.hidden===!!rating)node.guardRating.hidden=!rating;
@@ -50,7 +50,7 @@ export function showGuardStats(ui,node,guard,{retry=false}={}){
  if(node.guardIdentity!==identity||!node.guardProgress){
   node.guardIdentity=identity;node.guardRequestKey=null;node.guardStats=null;node.guardTextStats=null;node.guardError=false;
   node.guardProgress=document.createElement('div');node.guardDetailLine=document.createElement('div');
-  node.guardRating=document.createElement('p');node.guardRating.style.margin='5px 0';node.guardRating.hidden=true;
+  node.guardRating=document.createElement('p');node.guardRating.setAttribute('data-i18n-ignore','');node.guardRating.style.margin='5px 0';node.guardRating.hidden=true;
   node.guardDetailLine.textContent='讀取素質…';
   node.replaceChildren(node.guardProgress,node.guardDetailLine,node.guardRating);
  }

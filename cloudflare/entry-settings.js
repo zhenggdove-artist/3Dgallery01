@@ -1,4 +1,5 @@
 import {ENTRY_DEVICES,ENTRY_IMAGE_MAX,normalizeEntrySettings,updateEntrySettings,entryImageType} from '../src/shared/entry-settings.js';
+import {normalizeDrawingReviews,addDrawingReview} from '../src/shared/monster-drawing-score.js';
 import {wantedSettings} from '../src/shared/wanted-list.js';
 const CHUNK=512*1024;
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -46,4 +47,33 @@ export async function entrySettingsApi(room,request,session,url){
   }else publish(room,world,updateEntrySettings(old,patch));
   room.broadcastWorld(world);return json(publicEntrySettings(world));
  }catch(error){return json({error:error.message||'Unable to save settings'},400);}
+}
+
+// A private, bounded GM-only bank: not projected into public world/entry
+// snapshots. A draw stores just the chosen bilingual review or stock code.
+export async function monsterDrawingReviewsApi(room,request,session){
+ const key=session?.profile_key;
+ if(room.readWorld().profiles?.[key]?.admin!==true)return json({error:'GM only'},403);
+ if(!room.consumeRate('monster-drawing-reviews:'+key,20,60000))return json({error:'Too many requests'},429);
+ if(request.method==='GET')return json({reviews:normalizeDrawingReviews(room.readWorld().monsterDrawingReviews)});
+ if(request.method!=='POST')return json({error:'Method not allowed'},405);
+ try{
+  const reader=request.body?.getReader();if(!reader)throw Error('Empty review');
+  const chunks=[];let size=0;
+  for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>8192){await reader.cancel();return json({error:'Review too large'},413);}chunks.push(value);}
+  const raw=new Uint8Array(size);let offset=0;for(const c of chunks){raw.set(c,offset);offset+=c.length;}
+  const patch=JSON.parse(new TextDecoder().decode(raw)),world=room.world();
+  // Re-check authority and read the latest bank after await. Concurrent GM
+  // additions must not overwrite each other or intervening gameplay state.
+  if(world.profiles?.[key]?.admin!==true)return json({error:'GM only'},403);
+  if(patch?.action==='remove'){
+   const rows=normalizeDrawingReviews(world.monsterDrawingReviews);
+   if(typeof patch.id!=='string'||!rows.some(r=>r.id===patch.id))return json({error:'Review not found'},404);
+   world.monsterDrawingReviews=rows.filter(r=>r.id!==patch.id);
+  }else if(patch?.action==='add'){
+   world.monsterDrawingReviews=addDrawingReview(world.monsterDrawingReviews,patch,crypto.randomUUID());
+  }else return json({error:'Invalid review action'},400);
+  room.save(world); // no public broadcast, and no additional game-loop work
+  return json({reviews:normalizeDrawingReviews(world.monsterDrawingReviews)});
+ }catch(error){return json({error:error.message||'Unable to save review'},400);}
 }

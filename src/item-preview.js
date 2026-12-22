@@ -19,6 +19,16 @@ import {comfortCashImage} from './comfort-cash-art.js';
 const finished=new Map(),pending=new Map(),failed=new Set(),failUntil=new Map();
 let renderer,scene,camera,queue=Promise.resolve();
 let previewCharacterSource=null,previewIdleEnabled=false,previewIdleTimer=null,warmingPreviews=false;
+// The world renderer owns recovery priority. Hold only actual GPU renders,
+// not resolved thumbnails or the cache. A single promise is created per
+// recovery episode; serial preview jobs use their existing queue on resume.
+let previewGpuPause=null,resumePreviewGpu=null;
+export function setItemPreviewGpuSuspended(suspended){
+ if(suspended&&!previewGpuPause)previewGpuPause=new Promise(resolve=>{resumePreviewGpu=resolve;});
+ else if(!suspended&&previewGpuPause){const resume=resumePreviewGpu;previewGpuPause=resumePreviewGpu=null;resume();}
+}
+async function waitForPreviewGpu(){while(previewGpuPause)await previewGpuPause;}
+
 export function setOutfitPreviewCharacter(source){previewCharacterSource=source||null;}
 
 let removedPreviewAssets={};
@@ -387,6 +397,7 @@ function releasePreviewRenderer(){
  renderer=null;scene=null;camera=null;
 }
 async function renderPreview(item){
+ if(previewGpuPause)await waitForPreviewGpu();
  if(renderer?.getContext().isContextLost())releasePreviewRenderer();
  if(!renderer){
   globalThis.templeIphoneDiag?.rare('preview-context-start');renderer=acquireAuxiliaryRenderer();globalThis.templeIphoneDiag?.rare('preview-context-created');
@@ -407,9 +418,11 @@ async function renderPreview(item){
  camera.lookAt(center);
  try{
   if(model.portraitReady)await model.portraitReady;
+  if(previewGpuPause)await waitForPreviewGpu();
   // During boot render() already compiles all needed programs synchronously.
   // Avoid a second compile traversal and asynchronous shader-poll timer per PNG.
   if(!warmingPreviews)await renderer.compileAsync(scene,camera);
+  if(previewGpuPause)await waitForPreviewGpu();
   renderer.render(scene,camera);
   const portrait=creatureSuit?cropCreatureOutfitPortrait(renderer.domElement):renderer.domElement;
   let blob;

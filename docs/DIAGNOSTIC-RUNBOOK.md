@@ -78,3 +78,8 @@ dw/dk **不得**寫入 repository、AGENTS.md、workflow、Actions log、URL que
   remain; next in-range render restores the identical resources.
 - The video subset in `external-resource-breakdown` includes native
   video RGBA DataTextures as well as standard VideoTextures.
+
+## V474 recovery lane
+- `main-loss-resources` is emitted only after a real main-canvas context-lost event. Numeric fields are the renderer's then-current texture count, geometry count, outstanding fence count captured before reset, and program count; Three may already have cleared some counters. These are not VRAM or proof of an OS-level cause.
+- `gpu-recovery-step-failed` codes 1=geometry probe reset, 2=artwork invalidation on loss, 3=auxiliary suspension, 4=artwork invalidation on native restore, 5=3D paint restoration. No exception text, artwork IDs, or user data are transmitted.
+- An observed full GPU queue stall now also defers competing auxiliary GPU work; a restored main context continues bounded maintenance until the first confirmed world draw. A stall is still separate from context loss, and no forced context reset occurs.

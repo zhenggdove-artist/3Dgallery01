@@ -232,6 +232,10 @@ jobs:
         run: GM_ENGINE=webkit node tests/v451-gm-boss-browser.mjs
       - name: Verify complete guardian inspection fits real mobile and desktop panel layouts
         run: GUARD_BAG_ENGINE=webkit node tests/v450-guard-bag-browser.mjs
+      - name: Verify GM monster review editor on WebKit
+        run: REVIEW_ENGINE=webkit node tests/v474-monster-review-browser.mjs
+      - name: Verify guardian health rail and function menu clearance on WebKit
+        run: GUARD_VITAL_ENGINE=webkit node tests/v474-guard-vitals-browser.mjs
       - name: Verify actual Safari/WebKit module graph and 0% startup
         run: node tests/temple-safari-startup.mjs
       - if: always()

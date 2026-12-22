@@ -74,7 +74,7 @@ function showDrawingReview(result){
  const score=document.createElement('strong'),comment=document.createElement('p'),level=document.createElement('p'),button=document.createElement('button');
  score.style.cssText='display:block;font-size:23px;color:#142fb8';
  score.textContent=(english?'AI artistic rating: ':'AI 藝術性評分：')+result.drawingScore+' / 100';
- comment.textContent=drawingComment(result.drawingComment,english);
+ comment.setAttribute('data-i18n-ignore','');comment.textContent=drawingComment(result.drawingComment,english,result.drawingScore);
  level.textContent=(english?'Initial level: ':'初始等級：')+'Lv '+result.level;
  button.type='button';button.textContent=english?'OK':'確認';
  button.style.cssText='background:#eee;border:2px outset #fff;padding:5px 24px;color:#111';

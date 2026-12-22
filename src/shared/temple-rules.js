@@ -1,4 +1,4 @@
-import {evaluateDrawing,traitsForDrawing} from './monster-drawing-score.js';
+import {evaluateDrawing,traitsForDrawing,selectDrawingReview} from './monster-drawing-score.js';
 import {recordRuin} from './ruin-record.js';
 import {validControlLayout,CONTROL_DEVICES} from './control-layout.js';
 import {normalizeEntrySettings} from './entry-settings.js';
@@ -48,7 +48,7 @@ import {samplePanBlastPosition,PAN_BLAST_DETONATION_ADVANCE_MS} from './pan-blas
 import {initialCollector,tickCollectors,collectorOffer} from './collector.js';
 import {drawGmWing,drawWing,FREE_WING_TRIAL_LIMIT} from './wing-shop.js';
 import {MAX_PAINTED_WINGS,normalizePaintedWing,validWingDrawRate,totalCustomWingRates} from './custom-wings.js';
-import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMarket,isOfficialShopItem} from './artist-market.js';
+import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMarket,isOfficialShopItem,stableGuardRows,rememberGuardOrder} from './artist-market.js';
 
 export const WORLD_VERSION=1;
 export const ARTWORK_RESPAWN_MS=30_000;
@@ -538,7 +538,7 @@ function readPaper(world,body,rng){
  // Combat traits are server-derived from the versioned evidence. Old or
  // missing evidence receives the minimum, never an alternative random roll.
  // Only a compact rating is persisted; paths and counters are not stored.
- return {paper:{media:body.media.id,quad:d.quad,...(d.worm?{worm:true}:{}),pivots:d.pivots,bounds:d.bounds,sx:boss?sx*1.5:sx,sy:boss?sy*1.5:sy,...(boss?{boss:true}:{}),drawingScore:score,drawingComment:comment},
+ return {paper:{media:body.media.id,quad:d.quad,...(d.worm?{worm:true}:{}),pivots:d.pivots,bounds:d.bounds,sx:boss?sx*1.5:sx,sy:boss?sy*1.5:sy,...(boss?{boss:true}:{}),drawingScore:score,drawingComment:selectDrawingReview(world.monsterDrawingReviews,score,comment,body.media.id)},
   paperBrain:{skills,cursor:0,pace:+(pace*levelAttributeScale(level)).toFixed(4),drive,path},name,level,...(boss?{boss:true}:{})};
 }
 function publicMonster(m){
@@ -785,7 +785,7 @@ function guardItems(world,profile){
   const m=pack[i];
   if(m?.active&&m.paperBrain?.owner===profile.key)(items??=[]).push({id:m.id,media:m.paper.media,...(m.name?{name:m.name}:{name:'未命名 '+m.id.slice(0,5),unnamed:true}),level:m.level,xp:m.xp||0,equipped:true,price:m.artistListing?.price||0});
  }
- return items||null;
+ return items?stableGuardRows(profile,items):null;
 }
 // Only disclose a single owned or publicly listed guard on inspection.
 export function guardDetails(world,key,id,token){
@@ -861,6 +861,7 @@ export function awardGuardXp(world,m,earned,now,storedOwner=null){
   world.guardOffers=world.guardOffers.map(o=>o.id===m.id&&o.owner===m.paperBrain.owner?{...o,level:next}:o);
 }
 function packGuard(world,profile,m,now,defeated){
+ rememberGuardOrder(world,profile,m.id);
  const guard=guardRecord(m,now);
  if(defeated)guard.readyAt=now+GUARD_RECALL_COOLDOWN_MS;
  if(m.artistListing){
@@ -932,8 +933,9 @@ export function reconcileGuardPresence(world,actors,now=Date.now()){
    if(!guard.resumeOnReturn){i++;continue;}
    if(count>=MAX_ACTIVE_GUARDS){delete guard.resumeOnReturn;changed=true;i++;continue;}
    if(guardReadyAt(guard)>now){i++;continue;}
-   const result=spawnGmTestMonster(world,actor.position,now);
+   const result=spawnGmTestMonster(world,actor.position,now,{guardian:true});
    if(result.error)break;
+   rememberGuardOrder(world,profile);
    const m=Object.assign(result.monster,guard);
    bag.splice(i,1);delete m.resumeOnReturn;delete m.readyAt;
    placeGuard(world,m,actor);changed=true;count++;
@@ -952,8 +954,9 @@ function guardAction(world,actor,profile,body,now){
   const readyAt=guardReadyAt(bag[i]);
   if(readyAt>now)return {error:'冷卻中，剩餘 '+Math.ceil((readyAt-now)/1000)+' 秒'};
   if(activeGuardCount(world,actor.key)>=MAX_ACTIVE_GUARDS)return {error:'You can summon up to 3 guardian monsters. Stow one first.'};
-  const result=spawnGmTestMonster(world,actor.position,now);
+  const result=spawnGmTestMonster(world,actor.position,now,{guardian:true});
   if(result.error)return result;
+  rememberGuardOrder(world,profile);
   const m=Object.assign(result.monster,bag.splice(i,1)[0]);delete m.resumeOnReturn;
   if(m.readyAt){m.hp=m.maxHp;delete m.readyAt;}
   placeGuard(world,m,actor);
@@ -1275,12 +1278,14 @@ export function applyAction(world,actor,body,context={}){
    // positions are occupied. It can be summoned later after stowing one.
    if(guard&&activeGuardCount(world,actor.key)>=MAX_ACTIVE_GUARDS){
     const monsterId=crypto.randomUUID(),level=custom.level,maxHp=350+20*(level-1);
+    rememberGuardOrder(world,gm,monsterId);
     (gm.guardStorage??=[]).push({id:monsterId,...custom,level,xp:0,hp:maxHp,maxHp,damage:10+(level-1)/2,readyAt:0});
     gm.monsterScrolls--;world.revision++;
     return {monsterId,guardStored:true,level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment,notice:'Only 3 guardian monsters may be summoned. New monster saved to your bag.'};
    }
    const outside=custom&&!guard&&insideArtSanctuary(actor.position);
-   const result=spawnGmTestMonster(world,outside?monsterPosition(context.rng,world.monsters):actor.position,context.now??Date.now());if(result.error)return result;
+   const result=spawnGmTestMonster(world,outside?monsterPosition(context.rng,world.monsters):actor.position,context.now??Date.now(),{guardian:guard});if(result.error)return result;
+   if(guard)rememberGuardOrder(world,gm,result.monster.id);
    world.revision=(world.revision||0)+1;
    if(custom){
     const m=result.monster;Object.assign(m,custom);
