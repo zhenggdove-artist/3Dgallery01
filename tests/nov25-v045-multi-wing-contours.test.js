@@ -38,5 +38,17 @@ test('open outlines round trip and mirror without changing previously stored clo
  assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.2,.8]],768,640,8),false);
  assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.2005,.101]],768,640,8),true);
  assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.203,.101]],768,640,8),true);
- assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.216,.101]],768,640,8),false);
+ assert.equal(isDrawnWingContourClosed([[.2,.1],[.4,.2],[.216,.072]],768,640,8),false);
+});
+
+
+test('1px closure finds contact along a previous segment without bridging a gap',()=>{
+ const points=[[10,10],[10,90],[90,90],[90,40]];
+ assert.equal(isDrawnWingContourClosed([...points,[10.75,40]],1,1,1),true);
+ assert.equal(isDrawnWingContourClosed([...points,[11.25,40]],1,1,1),false);
+ assert.equal(isDrawnWingContourClosed([[0,0],[20,0],[10,0]],1,1,1),false);
+ const joined={...contours[0],points:[[.1,.1],[.1,.3],[.1,.9],[.9,.9],[.9,.3],[.1,.3]],closed:true,fillStart:1};
+ assert.deepEqual(normalizePaintedWing({...raw,contours:[joined]},'join').contours[0],joined);
+ assert.equal(reflectWingArtwork({...raw,contours:[joined]}).contours[0].fillStart,1);
+ assert.throws(()=>normalizePaintedWing({...raw,contours:[{...joined,fillStart:5}]},'bad'));
 });

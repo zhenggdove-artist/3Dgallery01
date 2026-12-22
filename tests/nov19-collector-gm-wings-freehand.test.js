@@ -6,7 +6,7 @@ import {COLLECTOR_INTERVAL_MS,COLLECTOR_SHOT_DAMAGE,COLLECTOR_REPEAT_LINES} from
 import {ITEMS,isRetiredHeadgear,registerCustomWings} from '../src/shared/catalog.js';
 import {SWALLOWTAIL_WINGS} from '../src/reletter/wing-catalog.js';
 import {normalizePaintedWing} from '../src/shared/custom-wings.js';
-import {simplifyFreehandOutline} from '../src/gm-wing-painter.js';
+import {simplifyFreehandOutline,finalizeWingOutline} from '../src/gm-wing-painter.js';
 
 const T=11_199_000;
 const player=(key,pos)=>({key,role:'fighter',position:[...pos]});
@@ -117,7 +117,6 @@ test('GM wing painter starts blank, accepts fully freehand contours and simplifi
  assert.match(editor,/shape:'freehand'/);
  assert.match(editor,/outline:\[\]/);
  assert.match(editor,/data-wing-clear-outline/);
- assert.match(editor,/simplifyFreehandOutline\(finished\.points,96\)/);
  assert.match(editor,/design\.contours=\[\.\.\.design\.contours,/);
  assert.match(renderer,/item\.shape==='freehand'\?null/);
  const points=Array.from({length:900},(_,i)=>[
@@ -127,6 +126,12 @@ test('GM wing painter starts blank, accepts fully freehand contours and simplifi
  const simplified=simplifyFreehandOutline(points,96);
  assert.ok(simplified.length>=3&&simplified.length<=96);
  assert.deepEqual(simplified[0],points[0]);
+ const dense=Array.from({length:300},(_,i)=>[.1,.1+i*.8/299]);
+ const joined=finalizeWingOutline({points:[...dense,[.8,.9],[.8,.34],[.1,.34]],fillClosed:true,size:1},768,640);
+ assert.equal(joined.closed,true);
+ assert.ok(joined.fillStart>0&&joined.points.length<=96);
+ assert.deepEqual(joined.points[0],dense[0]);
+ assert.ok(Math.abs(joined.points[joined.fillStart][1]-.34)<1e-9);
  assert.deepEqual(simplified.at(-1),points.at(-1));
  assert.ok(simplified.every(p=>p.length===2&&p.every(n=>n>=0&&n<=1)));
 });

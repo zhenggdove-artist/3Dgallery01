@@ -43,6 +43,21 @@ try{
   r=await canvas.boundingBox();await drawFace();
   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.contours.length),1);
   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.contours[0].closed),true);
+  // At 1px, close at the middle of an earlier segment, not the pen-down point.
+  const saved=await page.evaluate(()=>ui.wingPersonalDraft.contours.length);
+  await slider.fill('1');r=await canvas.boundingBox();
+  const sideJoin=[[.77,.18],[.77,.80],[.95,.80],[.95,.37],[.77,.37]];
+  await page.mouse.move(point(...sideJoin[0]).x,point(...sideJoin[0]).y);await page.mouse.down();
+  for(const q of sideJoin.slice(1))await page.mouse.move(point(...q).x,point(...q).y,{steps:4});
+  await page.mouse.up();
+  assert.deepEqual(await page.evaluate(async saved=>{
+   const {normalizePaintedWing}=await import('/src/shared/custom-wings.js');
+   const {paintedWingCanvas}=await import('/src/reletter/painted-wing-art.js');
+   const art=normalizePaintedWing({...ui.wingPersonalDraft,name:'mid-segment join'},'join');
+   const px=(c,x,y)=>c.getContext('2d').getImageData(Math.round(x*c.width),Math.round(y*c.height),1,1).data[3];
+   return [art.contours[saved].fillStart>0,...[document.querySelector('canvas'),paintedWingCanvas(art)].map(c=>[px(c,.85,.60),px(c,.83,.27)])];
+  },saved),[true,[255,0],[255,0]]);
+  await page.locator('[data-wing-undo]').click();await slider.fill('8');r=await canvas.boundingBox();
   // New open contours remain line-only in both the editor and saved texture.
   const open=[[.78,.22],[.92,.22],[.92,.55]];
   await page.mouse.move(point(...open[0]).x,point(...open[0]).y);await page.mouse.down();

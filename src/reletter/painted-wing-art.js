@@ -82,7 +82,7 @@ function transformWing(ctx,item,w,h){
 function bodyPath(ctx,shapes,w,h){
  // A nonzero union needs consistent winding for independent contours.
  const oriented=points=>{let area=0;for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length];area+=a[0]*b[1]-b[0]*a[1];}return area<0?[...points].reverse():points;};
- ctx.beginPath();for(const contour of shapes)if(contour.closed!==false)pathFor(ctx,oriented(contour.points),w,h,1,1,true);
+ ctx.beginPath();for(const contour of shapes)if(contour.closed!==false)pathFor(ctx,oriented(contour.fillStart?contour.points.slice(contour.fillStart):contour.points),w,h,1,1,true);
 }
 function paintBorders(ctx,shapes,w,h){
  ctx.lineJoin='round';ctx.lineCap='round';

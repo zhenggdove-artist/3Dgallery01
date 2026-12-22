@@ -60,6 +60,19 @@ async function exercise(baseline=null){
    drawFace();await new Promise(resolve=>requestAnimationFrame(resolve));
    if(!pixel(125,125)[3])throw Error('touching endpoints did not fill with the option checked');
    click('[data-undo]');
+   const widthControl=dlg.querySelector('[data-size]');
+   widthControl.value=1;widthControl.dispatchEvent(new Event('input'));
+   const drawSideJoin=end=>{
+    fire('pointerdown',[52,21]);for(const p of [[52,231],[205,231],[205,91]])fire('pointermove',p);
+    fire('pointerup',[end,91]);
+   };
+   drawSideJoin(54);await new Promise(requestAnimationFrame);
+   if(pixel(128,155)[3])throw Error('a 2px gap filled at 1px');
+   click('[data-undo]');
+   drawSideJoin(52.7);await new Promise(requestAnimationFrame);
+   if(!pixel(128,155)[3]||pixel(95,50)[3]||!pixel(52,50)[3])throw Error('1px middle join did not fill only its loop and preserve the lead-in');
+   click('[data-undo]');
+   widthControl.value=5;widthControl.dispatchEvent(new Event('input'));
    // Open on release: keep the authored pixels, never draw the diagonal
    // between the endpoints or fill its triangle. Undo/redo preserves that.
    for(const hide of [false,true]){
