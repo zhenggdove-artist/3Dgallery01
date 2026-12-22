@@ -1541,3 +1541,11 @@ body.panel-open #panel:has(.original-bag #bag-detail[data-guard-inspection]){
 #panel [data-gm-wild-action-status].gm-wild-error{color:#9c1535}
 #panel [data-gm-wild-id] button:disabled,#panel [data-gm-boss-hp-save]:disabled{opacity:.45;cursor:default}
 #panel [data-gm-wild-hint]{grid-column:1/-1;line-height:1.3}
+
+.monster-guild-book-cell img{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;pointer-events:none;background:#000080}
+.monster-guild-book-cell{padding:3px!important}
+.entry-drawing-guide-window.monster-guild-book-window{position:fixed;inset:0;height:max-content;width:min(540px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);margin:auto;padding:calc(var(--wanted-edge) + 4px);overflow:hidden;pointer-events:auto;background:#c0c0c0;color:#111;font:14px/1.55 Tahoma,Arial,sans-serif;box-sizing:border-box}
+.monster-guild-book-window::backdrop{background:rgba(0,0,0,.24)}
+.monster-guild-book-title{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#000080;color:#fff;padding:4px 6px;font-weight:bold}
+.monster-guild-book-title button{width:28px;height:26px;flex:none;padding:0;background:#c0c0c0;color:#111;border:2px outset #eee;border-radius:0;font:bold 18px/1 Tahoma,Arial,sans-serif;cursor:pointer}
+.monster-guild-book-copy{margin-top:5px;padding:8px;background:#eee;border:2px inset #ddd;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:min(68dvh,500px);touch-action:pan-y;overscroll-behavior:contain}

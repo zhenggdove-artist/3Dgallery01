@@ -980,21 +980,82 @@ function guardAction(world,actor,profile,body,now){
  return {guardId};
 }
 const guardGap=m=>Math.max(3.5,m.bodyRadius+1);
+// Commands are authoritative, per summoned guardian, and transient: stowing,
+// dying or disconnecting uses guardRecord(), which deliberately omits them.
+function clearGuardEngagement(world,m,now){
+ const b=m.paperBrain,owner='paper:'+m.id,hadChannel=!!b.channel;
+ b.commandMode='back';b.commandBackAt=now;delete b.commandLockedTarget;
+ b.rival=b.assist=b.combatTarget=null;b.started=0;b.until=0;b.channel=null;
+ b.lastCombat=now;delete b.lockStats;delete m.paperAim;
+ m.aggroTarget=null;m.aggroUntil=0;m.skills=[];
+ if(world.persistentAttacks)world.persistentAttacks=world.persistentAttacks.filter(f=>f.owner!==owner);
+ if(world.prismLocks)delete world.prismLocks[owner];
+ if(world.tidalLocks)delete world.tidalLocks[owner];
+ return hadChannel;
+}
+function guardCommand(world,actor,profile,action,now){
+ if(!profile||actor.role!=='fighter'||profile.hp<=0||profile.deadUntil>now)return {error:'請先進入遊戲'};
+ if(action==='guard-command-attack'&&profile.focusMode)return {error:'請先關閉專心模式'};
+ let count=0,changed=false;const guardStops=[];
+ for(const m of world.monsters||[]){
+  if(!liveGuardOf(m,actor.key))continue;
+  count++;
+  const b=m.paperBrain;
+  if(action==='guard-command-back'){
+   if(b.commandMode==='back'&&!b.combatTarget&&!b.channel&&!m.skills?.length&&
+      !world.damageEvents?.some(e=>e.time>b.commandBackAt&&!e.restorative&&e.kind!=='monster'&&e.owner===actor.key&&e.target!==actor.key))continue;
+   if(clearGuardEngagement(world,m,now))guardStops.push({owner:'paper:'+m.id,time:now,stop:true});
+  }else{
+   if(b.commandMode==='attack')continue;
+   b.commandMode='attack';delete b.commandBackAt;
+   // The most recent actual AI selection (including an ordinary wild mob)
+   // wins. An armed guardian with no current opponent locks its first one.
+   if(b.combatTarget)b.commandLockedTarget=b.combatTarget;
+   else delete b.commandLockedTarget;
+  }
+  changed=true;
+ }
+ if(!count)return {guardCommandUnchanged:true,notice:'No summoned guardian monsters.'};
+ if(changed)world.revision++;
+ return {guardStops,guardCommandUnchanged:!changed,notice:action==='guard-command-attack'?'Guardians: attack mode.':'Guardians: retreat.'};
+}
 // Reuse the bounded damage journal. Never pick a passer-by as a PvP target.
-function guardTargets(world,m,leader,fighters,now){
+function guardTargets(world,m,leader,fighters,now,emit){
  const b=m.paperBrain,targets=[];
  b.rival=null;b.assist=null;
  if(!leader)return targets;
+ if(b.commandMode==='attack'&&b.commandLockedTarget){
+  const key=b.commandLockedTarget;
+  const mob=world.monster?.id===key?world.monster:world.monsters.find(v=>v.id===key);
+  const validMob=mob?.active&&mob.hp>0&&!bossSanctuaryStaging(mob)&&!insideArtSanctuary(mob.position)&&
+   mob.paperBrain?.owner!==b.owner&&(!mob.paperBrain?.owner||!sameCombatTeam(world,b.owner,mob.paperBrain.owner));
+  const rival=!mob&&key!==b.owner&&!sameCombatTeam(world,b.owner,key)&&fighters.find(a=>a.key===key);
+  if(validMob||rival){
+   b.assist=key;if(rival)b.rival=key;
+   m.aggroTarget=key;m.aggroUntil=now+750;
+   return [validMob?{key,position:mob.position,mob}:rival];
+  }
+  // A defeated, disconnected, newly friendly or protected opponent is no
+  // longer eligible. Do not switch to another unrequested opponent.
+  if(clearGuardEngagement(world,m,now))emit?.({owner:'paper:'+m.id,time:now,stop:true});
+  return targets;
+ }
  const events=world.damageEvents;
- let defend=null,focus=null;
+ let defend=null,focus=null,focusAt=0;
  // Select the last confirmed hit by the owner before considering retaliation.
  for(let i=(events?.length||0)-1;i>=0;i--){
   const e=events[i];if(now-e.time>8000||e.time<m.spawnedAt)break;
   if(e.restorative||e.kind==='monster')continue;
-  if(e.owner===b.owner&&e.target!==b.owner&&e.target!==m.id){focus=e.target;break;}
+  if(e.owner===b.owner&&e.target!==b.owner&&e.target!==m.id){focus=e.target;focusAt=e.time;break;}
   if(!defend&&(e.target===b.owner||e.target===m.id)&&e.owner!==b.owner)defend=e.owner;
  }
  const distance=distance2d(leader.position,m.position);
+ if(b.commandMode==='back'){
+  // Ignore nearby wild enemies and retaliation from the old fight until the
+  // owner confirms a NEW offensive hit, or explicitly issues /attack again.
+  if(!focus||focusAt<=b.commandBackAt)return targets;
+  delete b.commandMode;delete b.commandBackAt;
+ }
  if(distance>45)return targets;
  const add=mob=>{
   if(!mob?.active||mob.hp<=0||mob.paperBrain?.owner===b.owner||insideArtSanctuary(mob.position))return;
@@ -1179,6 +1240,8 @@ export function applyAction(world,actor,body,context={}){
    guard.name=name;world.revision++;
    return {guardId:guard.id,notice:'已命名 · '+name};
   }
+  if(body.action==='guard-command-attack'||body.action==='guard-command-back')
+   return guardCommand(world,actor,starterProfile,body.action,context.now??Date.now());
   if(body.action==='guard-equip'||body.action==='guard-stow'||body.action==='guard-pet')
    return guardAction(world,actor,starterProfile,body,context.now??Date.now());
   if(body.action==='gm-enemy-spawn'||body.action==='redeem-monster-scroll'||body.action==='redeem-boss-scroll'){
@@ -2869,13 +2932,17 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
     mob.bodyHeight=ENEMY_HEIGHT*(mob.paper?.sy??1);mob.bodyRadius=ENEMY_RADIUS*(mob.paper?.sx??1);
     // A companion can follow its owner in WRITE, but neither can start combat there.
     const leader=ownerKey&&actors.find(a=>a.key===ownerKey&&a.role==='fighter'&&world.profiles[a.key]?.hp>0&&!world.profiles[a.key].focusMode);
-    const peaceful=ownerKey&&(inside||!leader||insideArtSanctuary(leader.position));
+    const locked=ownerKey&&mob.paperBrain.commandMode==='attack'&&mob.paperBrain.commandLockedTarget;
+    const peaceful=ownerKey&&(inside||!leader||(!locked&&insideArtSanctuary(leader.position)));
     const fighters=peaceful?null:actors.filter(a=>a.role==='fighter'&&world.profiles[a.key]?.hp>0&&!world.profiles[a.key].focusMode&&!insideArtSanctuary(a.position));
     if(peaceful){
      const brain=mob.paperBrain;
      brain.rival=brain.assist=null;
      mob.skills.length=0;
      if(brain.channel)brain.until=now;
+     if(!leader&&mob.paperBrain.commandMode==='attack'){
+      if(clearGuardEngagement(world,mob,now))emitPaperAttack?.({owner:'paper:'+mob.id,time:now,stop:true});
+     }
     }
     mob.lastPosition=[...mob.position];
     if(mob.paperBrain?.channel&&now>=mob.paperBrain.until){
@@ -2886,23 +2953,25 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
      if(world.tidalLocks)delete world.tidalLocks[owner];
     }
     if(guards&&!ownerKey)for(const guard of guards)if(guard.mob.active)fighters.push(guard);
-    const targets=peaceful?[]:ownerKey?guardTargets(world,mob,leader,fighters,now):mob.wildSpawnId?
+    const targets=peaceful?[]:ownerKey?guardTargets(world,mob,leader,fighters,now,emitPaperAttack):mob.wildSpawnId?
       fighters.filter(a=>a.key===mob.aggroTarget||distance2d(a.position,mob.position)<18):fighters;
     if(ownerKey&&(targets.length||mob.skills.length||mob.paperBrain.until>now)){
      mob.paperBrain.lastCombat=now;mob.paperBrain.restUntil=now+5500;mob.paperBrain.walkUntil=0;
     }
-    advanceIslandEnemy(mob,targets,now,{leader,gap:ownerKey?guardGap(mob):0,formationSlot,cast:mob.paperBrain?(target,weapon)=>paperCastBatch(world,mob,target,weapon,now,actors,rng,emitPaperAttack):null,disabled:!!mob.panBlastFlight||!!mob.whipPull||!!mob.vortexSpin&&now<mob.vortexSpin.time+(mob.vortexSpin.durationMs??VORTEX_SPIN_MS)||!!effectActive(mob,'stun',now)||!!effectActive(mob,'root',now)||!!effectActive(mob,'freeze',now),silenced:!!effectActive(mob,'paralysis',now),slow:effectActive(mob,'root',now)?1:effectActive(mob,'slow',now)?.power||0,
+    // A locked assault is tethered to its opponent, not its retreating owner.
+    const combatLeader=locked&&targets.length?null:leader;
+    advanceIslandEnemy(mob,targets,now,{leader:combatLeader,gap:ownerKey?guardGap(mob):0,formationSlot,cast:mob.paperBrain?(target,weapon)=>paperCastBatch(world,mob,target,weapon,now,actors,rng,emitPaperAttack):null,disabled:!!mob.panBlastFlight||!!mob.whipPull||!!mob.vortexSpin&&now<mob.vortexSpin.time+(mob.vortexSpin.durationMs??VORTEX_SPIN_MS)||!!effectActive(mob,'stun',now)||!!effectActive(mob,'root',now)||!!effectActive(mob,'freeze',now),silenced:!!effectActive(mob,'paralysis',now),slow:effectActive(mob,'root',now)?1:effectActive(mob,'slow',now)?.power||0,
      move:(target,distance)=>{
        const confused=effectActive(mob,'confuse',now);
        if(confused){
         const angle=(now/210+(mob.generation||0)*2.4+(mob.id?.length||0)+(formationSlot||0)*2*Math.PI/3)%(Math.PI*2);
         return moveMonster(world,mob,[mob.position[0]+Math.cos(angle)*8,mob.position[1],mob.position[2]+Math.sin(angle)*8],distance,peers);
        }
-       if(leader){
-        const d=distance2d(leader.position,mob.position),gap=mob.paperBrain.assist?1.5:guardGap(mob);
+       if(combatLeader){
+        const d=distance2d(combatLeader.position,mob.position),gap=mob.paperBrain.assist?1.5:guardGap(mob);
         // Orbit around the creator when a direct chase would cross their feet.
-        if(target!==leader.position&&d>=gap-.1&&d<gap+distance){
-         const x=mob.position[0]-leader.position[0],z=mob.position[2]-leader.position[2];
+        if(target!==combatLeader.position&&d>=gap-.1&&d<gap+distance){
+         const x=mob.position[0]-combatLeader.position[0],z=mob.position[2]-combatLeader.position[2];
          const dx=target[0]-mob.position[0],dz=target[2]-mob.position[2];
          if(x*dx+z*dz<0){
           const side=x*dz-z*dx<0?-1:1;

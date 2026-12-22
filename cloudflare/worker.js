@@ -498,6 +498,7 @@ export class TempleRoom extends DurableObject{
     const result=applyAction(world,actor,body,{now:['attack','throw-artwork'].includes(body.action)?receivedAt:Date.now(),actors,seatIndex:session.seat,...(body.action==='throw-artwork'?{collectorCommentCount:id=>artworkCreditCount(this.sql,id)}:{}),...(actor.admin&&body.action==='gm-staged-drawn-monster-return'?{stagedLegacyGuard:id=>this.stagedLegacyGuard(world,id)}:{}),...(body.action==='gm-drawn-monster-return'?{paperAtlasOwner:mediaId=>this.sql.exec('SELECT owner FROM plant_media WHERE id=?',mediaId).toArray()[0]?.owner}:{}),...(actor.admin&&body.allPlayers===true&&['gm-gift-item','gm-wing-canvas','gm-monster-scroll'].includes(body.action)?
      {activeProfileKeys:new Set(this.sql.exec('SELECT profile_key FROM sessions WHERE expires>? UNION ALL SELECT profile_key FROM save_codes',Date.now()).toArray().map(row=>row.profile_key))}:
      ['gm-gift-item','gm-gift-coins'].includes(body.action)&&actor.admin?{activeProfileKeys:new Set(this.sql.exec('SELECT profile_key FROM sessions WHERE expires>?',Date.now()).toArray().map(row=>row.profile_key))}:{}),...(body.action==='gm-edit-3d'?{verifySurfaceCheckpoint:(strokeId,id)=>verifySpacePaintCheckpoint(this.sql,strokeId,id),surfaceCheckpointOwners:(strokeId,id)=>readSpacePaintCheckpointOwners(this.sql,strokeId,id)}:{})});if(result.error)return json({error:result.error},400);
+    if(result.guardCommandUnchanged)return json({ok:true,notice:result.notice});
     if(world.environment?.spacePaintSuspended===true&&result.profile)result.profile.spacePaintEnabled=false;
     const surfaceWrites=surfaceAction?prepareSpacePaintCheckpoints(this.sql,world,body.action,body):[];
     // Account only for actual server elapsed time during action processing;
@@ -557,6 +558,7 @@ export class TempleRoom extends DurableObject{
     this.broadcastNewDamage(world,previousDamageSequence);
     this.broadcastStructureEvents([...(result.structureHits||(result.structureHit?[result.structureHit]:[])),...contactVisuals.filter(v=>v.kind==='structure-hit').map(v=>v.event)],[...(result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[])),...contactVisuals.filter(v=>v.kind==='structure-destroyed').map(v=>v.event)],world);
     if(result.attackEvent)this.broadcast('attack',result.attackEvent);if(result.channelStopped)this.broadcast('channel-stop',result.channelStopped);if(result.throwEvent)this.broadcast('artwork-throw',result.throwEvent);
+    for(const stopped of result.guardStops||[])this.broadcast('channel-stop',stopped);
     for(const v of contactVisuals)if(v.kind==='artwork-impact')this.broadcast('artwork-impact',v.event);
     this.scheduleCombatTick();
     if((body.action==='attack'||body.action==='throw-artwork')&&compact&&!didRespawn)this.scheduleCombatWorld();else if(['gm-paint-3d','gm-erase-3d','gm-edit-3d','paint-space-surface','gm-space-paint-access','gm-space-paint-clear','gm-gift-item','gm-gift-coins','gm-monster-scroll','gm-boss-scroll','gm-wing-canvas',...ARTIST_MARKET_ACTIONS].includes(body.action))this.broadcastWorld(world,true);else this.broadcastWorld(world);if(didRespawn||result.delistedItemId||body.action==='gm-space-paint-access'||body.action==='focus-mode')this.broadcastRoster();await this.armAlarm();return new Response(responseText,{status:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
@@ -656,6 +658,10 @@ export class TempleRoom extends DurableObject{
 
   async chat(request,session){
     const body=await readBody(request,4_000),text=String(body.text||'').trim();if(!text||text.length>500)return json({error:'Message must contain 1–500 characters'},400);
+    if(/^\/(?:attack|back)$/i.test(text)){
+      if(!this.consumeRate('guard-command:'+session.profile_key+':'+text.toLowerCase(),5,1000))return json({error:'Please wait before sending again'},429);
+      return this.action(request,session,{action:text.toLowerCase()==='/attack'?'guard-command-attack':'guard-command-back',requestId:crypto.randomUUID()});
+    }
     // GM commands run on the server and are not stored or broadcast as chat messages.
     if(/^\/enemy\+1$/i.test(text))return this.action(request,session,{action:'gm-enemy-spawn',requestId:crypto.randomUUID()});
     if(text==='/recovery'){

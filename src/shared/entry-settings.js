@@ -14,6 +14,16 @@ export function normalizeDrawingGuide(value){
  return {zh:validDrawingCopy(v.zh)?v.zh.replace(/\r\n?/g,'\n').trim():d.zh,en:validDrawingCopy(v.en)?v.en.replace(/\r\n?/g,'\n').trim():d.en,
   color:guideColor(v.color)||d.color,size:bounded(v.size,d.size,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX)};
 }
+export const MONSTER_GUILD_BOOK_MAX=4000;
+export const MONSTER_GUILD_BOOK_DEFAULT=Object.freeze({
+ zh:'【守護怪物指令】\n在 CHAT 輸入並送出：\n/attack — 攻擊模式。已有交戰對象時，即使你離開戰鬥，守護怪物仍會繼續攻擊，直到對方或自己被消滅。\n/back — 立即脫離戰鬥，返回你身邊。\n\n【如何幫怪物補血】\n關閉專心模式，靠近自己場上的守護怪物。等牠靜止並脫離戰鬥至少 3 秒，雙擊牠即可恢復最多 5% 最大生命值。\n\n【如何繪製怪物】\n點選綠色禮物盒使用怪物繪製卷，依序畫輪廓、底色、紋理，調整骨架與尺寸，取名後儲存。勾選「線條閉合後填上底色」才會填色。AI 會評分怪物的藝術性，分數會影響初始素質。保留預設守護模式，最多可同時召喚 3 隻；在背包雙擊怪物圖示即可召喚或收回。守護怪物死亡後冷卻 60 秒才可再召喚。野生怪物則留在地圖上巡邏與重生，不會進入背包。',
+ en:'GUARDIAN COMMANDS\nEnter and send these commands in CHAT:\n/attack — Attack mode. If a guardian is fighting an opponent, it keeps attacking even when you leave the fight, until either is defeated.\n/back — Immediately disengage and return to your side.\n\nHOW TO HEAL A GUARDIAN\nTurn off Focus Mode and approach your own summoned guardian. Once it is still and out of combat for at least 3 seconds, double-click or double-tap it to restore up to 5% of its maximum HP.\n\nHOW TO DRAW A MONSTER\nTap the green gift box to use a monster scroll. Draw the outline, base colour and texture, adjust the skeleton and size, then name and save it. Enable “Fill closed outlines” to fill closed shapes. AI rates the artwork and the score affects starting attributes. Keep the default guardian mode; you can summon up to 3 at once. Double-tap a monster in your bag to summon or stow it. A defeated guardian can be summoned again after a 60-second cooldown. Wild monsters patrol and respawn on the map instead of entering your bag.'
+});
+const validMonsterBookCopy=v=>typeof v==='string'&&v.length<=MONSTER_GUILD_BOOK_MAX&&!!v.trim()&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v);
+export function normalizeMonsterGuildBook(value){
+ const v=value||{},d=MONSTER_GUILD_BOOK_DEFAULT;
+ return {zh:validMonsterBookCopy(v.zh)?v.zh.replace(/\r\n?/g,'\n').trim():d.zh,en:validMonsterBookCopy(v.en)?v.en.replace(/\r\n?/g,'\n').trim():d.en};
+}
 export const ENTRY_DEVICES=Object.freeze(['desktop','mobile']);
 export const ENTRY_IMAGE_MAX=5*1024*1024;
 const bounded=(v,fallback,min,max)=>typeof v==='number'&&Number.isFinite(v)?Math.max(min,Math.min(max,Math.round(v))):fallback;
@@ -58,13 +68,19 @@ export function normalizeEntrySettings(value){
  return {revision:bounded(s.revision,0,0,Number.MAX_SAFE_INTEGER),guide:typeof s.guide==='string'&&s.guide.length<=4000?s.guide:ENTRY_GUIDE_DEFAULT,
   guideEn:typeof s.guideEn==='string'&&s.guideEn.length<=4000&&s.guideEn.trim()?s.guideEn:ENTRY_GUIDE_EN_DEFAULT,
   guideFormats:{guide:normalizeGuideFormats(s.guideFormats?.guide,typeof s.guide==='string'&&s.guide.length<=4000?s.guide.length:ENTRY_GUIDE_DEFAULT.length),guideEn:normalizeGuideFormats(s.guideFormats?.guideEn,typeof s.guideEn==='string'&&s.guideEn.length<=4000&&s.guideEn.trim()?s.guideEn.length:ENTRY_GUIDE_EN_DEFAULT.length)},
-  drawingGuide:normalizeDrawingGuide(s.drawingGuide),
+  drawingGuide:normalizeDrawingGuide(s.drawingGuide),monsterGuildBook:normalizeMonsterGuildBook(s.monsterGuildBook),
   loadingBackground:{desktop:imageId(s.loadingBackground?.desktop),mobile:imageId(s.loadingBackground?.mobile)},
   loadingSize:{desktop:size('desktop'),mobile:size('mobile')},
   loadingOpacity:bounded(s.loadingOpacity,100,10,100),loginOpacity:bounded(s.loginOpacity,100,10,100)};
 }
 export function updateEntrySettings(current,patch){
  const old=normalizeEntrySettings(current);
+ // Book-only edit merges with latest settings; no unrelated GM fields changed.
+ if(patch&&Object.keys(patch).length===1&&Object.hasOwn(patch,'monsterGuildBook')){
+  const book=patch.monsterGuildBook;
+  if(!validMonsterBookCopy(book?.zh)||!validMonsterBookCopy(book?.en))throw Error('怪物手冊中英文各須為 1–'+MONSTER_GUILD_BOOK_MAX+' 字');
+  return normalizeEntrySettings({...old,monsterGuildBook:book,revision:old.revision+1});
+ }
  if(typeof patch?.guide!=='string'||patch.guide.length>4000||!patch.guide.trim())throw Error('操作說明須為 1–4000 字');
  // Older GM clients omit guideEn; preserve the saved English text.
  const guideEn=Object.hasOwn(patch,'guideEn')?patch.guideEn:old.guideEn;

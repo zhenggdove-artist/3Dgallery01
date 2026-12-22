@@ -33,6 +33,18 @@ try{
  const media=await call('/api/media',png,p.token,'image/png');
  const drawn=await action(p.token,'redeem-boss-scroll',{media,paper:{name:'A',wild:false,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),sx:1,sy:1}});
  const id=drawn.wildSpawnId;assert.ok(id);
+ await action(gm.token,'gm-monster-scroll',{targetKey:p.self.key});
+ const guard=await action(p.token,'redeem-monster-scroll',{media,paper:{name:'Guardian',wild:false,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),sx:1,sy:1}});
+ assert.ok(guard.guardSummoned);
+ const attack=await call('/api/chat',{text:'/attack'},p.token);assert.equal(attack.notice,'Guardians: attack mode.');
+ const back=await call('/api/chat',{text:'/back'},p.token);assert.equal(back.notice,'Guardians: retreat.');
+ assert.ok(!wire.some(m=>m.type==='chat'&&['/attack','/back'].includes(m.data?.text)));
+ const book={monsterGuildBook:{zh:'本機新手冊',en:'Local test book'}};
+ await call('/api/gm/entry-settings',book,p.token,'application/json',403);
+ const savedBook=await call('/api/gm/entry-settings',book,gm.token);
+ assert.deepEqual(savedBook.monsterGuildBook,book.monsterGuildBook);
+ const readBook=await call('/api/entry-settings');assert.deepEqual(readBook.monsterGuildBook,book.monsterGuildBook);
+
  const spec=(a,args,status=200)=>action(gm.token,a,{gmWildControlsV451:true,...args},status);
  const saved=await spec('gm-boss-hp-multiplier',{multiplier:6});
  assert.equal(saved.gmWildControls.bossHpMultiplier,6);assert.ok(!saved.world);assert.ok(saved.worldRevision);
