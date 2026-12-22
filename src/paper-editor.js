@@ -14,8 +14,14 @@ const labels=['軀幹','頭','下顎','左臂／前腳','右臂／前腳','左�
 const labelsEn=['Torso','Head','Jaw','Left arm / foreleg','Right arm / foreleg','Left leg / hind leg','Right leg / hind leg','Tail'];
 const colors=['#ffd33f','#67d6ff','#fe7891','#4ae384','#ac88ff','#ff8a36','#26ddd5','#eb64e5'];
 const hex=n=>Math.round(n).toString(16).padStart(2,'0');
+function drawingContext(canvas){
+ let ctx;try{ctx=canvas.getContext('2d',{willReadFrequently:true});}catch{}
+ if(ctx)return ctx;
+ canvas.width=canvas.height=0;
+ const error=Error('Canvas2D drawing resources unavailable');error.code='PAPER_CANVAS_UNAVAILABLE';throw error;
+}
 function layer(width=256,height=256){
- const c=document.createElement('canvas');c.width=width;c.height=height;return c.getContext('2d',{willReadFrequently:true});
+ const c=document.createElement('canvas');c.width=width;c.height=height;return drawingContext(c);
 }
 // Bind once, never in the frame loop. Overlap the cut by two pixels to
 // keep neighbouring pieces joined, and crop empty space from each quad.
@@ -121,9 +127,32 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  </fieldset>
  <p data-skills>${boss?t('BOSS · 1.5× size · casts 3 skills at once · does not level up','BOSS · 1.5 倍尺寸 · 同時施放 3 種技能 · 不會升級'):t('Wild monster · 5 random weapon skills · does not level up','野生怪物 · 隨機 5 種武器技能 · 不會升級')}</p>
  <footer><button data-save>${boss?t('Register and spawn BOSS · costs 1 scroll','登記並生成 BOSS · 消耗 1 卷'):t('Spawn at current location','在目前位置生成')+(redeem?t(' · costs 1 scroll',' · 消耗 1 卷'):'')}</button><strong data-status role=status></strong></footer></div>`;
- document.body.append(dlg);
- const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),viewport=$('[data-viewport]'),view=canvas.getContext('2d',{willReadFrequently:true}),layers=[layer(),layer()],flat=layer();
- let mask=layer(),base=layer(),thinOutline=false;
+ // Suspend competing world/auxiliary submissions before allocating the
+ // drawing canvases. Any failed initialization must leave the next tap free
+ // to retry, and must return all allocated backing stores and listeners.
+ const initialCanvases=[],layoutEvents=new AbortController();
+ let focused=false,disposed=false,cancelEditorFrame=()=>{};
+ function allocate(canvas){
+  const ctx=canvas?drawingContext(canvas):layer();
+  initialCanvases.push(ctx.canvas);return ctx;
+ }
+ function dispose(){
+  if(disposed)return;disposed=true;
+  try{cancelEditorFrame();}catch{}
+  layoutEvents.abort();
+  try{stopWantedFrame(dlg);}catch{}
+  for(const c of initialCanvases){try{c.width=c.height=0;}catch{}}
+  initialCanvases.length=0;
+  dlg.onclose=null;
+  if(dlg.open)dlg.close();
+  dlg.remove();
+  if(focused){ui.paperEditorActive=false;ui.emit?.('paper-editor-focus',{open:false});}
+ }
+ try{
+  document.body.append(dlg);
+  ui.paperEditorActive=true;focused=true;ui.emit?.('paper-editor-focus',{open:true});
+ const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),viewport=$('[data-viewport]'),view=allocate(canvas),layers=[allocate(),allocate()],flat=allocate();
+ let mask=allocate(),base=allocate(),thinOutline=false;
  const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
  const history=[],redo=[],snapshotPool=[];
  let quad=false,worm=false,bones=structuredClone(human),tab=0,erase=false,drag=null,cached=null,busy=false,sx=1,sy=1;
@@ -161,7 +190,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   }
   dirty=true;
  }
- drafts.delete(slot);
+ // Retain a prior draft until initialization has actually completed.
  const point=(e,r=canvas.getBoundingClientRect())=>{
   const clip=v=>Math.min(255,Math.max(0,Math.round(v)));
   return [clip((e.clientX-r.left)*256/r.width),clip((e.clientY-r.top)*256/r.height)];
@@ -190,6 +219,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   if(paintFrame)cancelAnimationFrame(paintFrame);
   paintFrame=0;fullPaint=false;
  }
+ cancelEditorFrame=cancelPaintFrame;
  function mergeRegion(a,b){
   if(!a)return b;if(!b)return a;
   a[0]=Math.min(a[0],b[0]);a[1]=Math.min(a[1],b[1]);
@@ -479,7 +509,6 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  // Layout is stable during a captured stroke. Refresh its bounds only when
  // the dialog really scrolls or the viewport changes, not per input sample.
  const layoutChanged=()=>{if(drag)drag.rect=canvas.getBoundingClientRect();if(pinch)pinch.rect=viewport.getBoundingClientRect();};
- const layoutEvents=new AbortController();
  $('[data-scroll]').addEventListener('scroll',layoutChanged,{passive:true,signal:layoutEvents.signal});
  window.addEventListener('resize',layoutChanged,{passive:true,signal:layoutEvents.signal});
  window.visualViewport?.addEventListener('resize',layoutChanged,{passive:true,signal:layoutEvents.signal});
@@ -582,21 +611,37 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  dlg.oncancel=e=>{if(busy)e.preventDefault();};
  dlg.onkeydown=e=>e.stopPropagation();
  dlg.onclose=()=>{
-  if(drag&&pens[tab]){drag.ended=true;drag.complete=false;}
-  else if(drag)commitSnapshot(drag);
-  trace.finish();drag=null;flushQueuedPaint();cancelPaintFrame();layoutEvents.abort();stopWantedFrame(dlg);clear(history);clear(redo);
-  for(const ctx of snapshotPool)ctx.canvas.width=ctx.canvas.height=0;
-  snapshotPool.length=0;
-  if(!submitted&&dirty){
-   const controls={};
-   for(const id of ['name','lock','fill-closed','path']){
-    const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
+  try{
+   if(drag&&pens[tab]){drag.ended=true;drag.complete=false;}
+   else if(drag)commitSnapshot(drag);
+   trace.finish();drag=null;flushQueuedPaint();
+   if(submitted)drafts.delete(slot);
+   else if(dirty){
+    const controls={};
+    for(const id of ['name','lock','fill-closed','path']){
+     const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
+    }
+    drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
+     pens,quad,worm,bones,tab,sx,sy,controls,trace,thinOutline});
    }
-   drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
-    pens,quad,worm,bones,tab,sx,sy,controls,trace,thinOutline});
+  }catch(error){
+   console.warn('Drawing editor close recovery',error);
+   if(!submitted)ui.toast(t('The latest drawing could not be saved as a local draft. No scroll was spent.','最新的繪圖暫存失敗，未扣除繪製卷。'));
+   window.templeIphoneDiag?.mark('paper-close-failed');
+  }finally{
+   // A lost Canvas2D context may make a flush/snapshot fail. Its error must
+   // not strand a modal or prevent controller/renderer recovery.
+   try{
+    cancelPaintFrame();
+    for(const job of pending)if(job.undoSnapshot)release(job.undoSnapshot);
+    pending.length=0;
+    clear(history);clear(redo);
+    for(const ctx of snapshotPool)ctx.canvas.width=ctx.canvas.height=0;
+    snapshotPool.length=0;
+    for(const c of [view,flat,mask,base,...layers])if(c)c.canvas.width=c.canvas.height=0;
+   }finally{dispose();}
   }
-  for(const c of [view,flat,mask,base,...layers])if(c)c.canvas.width=c.canvas.height=0;
-  dlg.remove();ui.paperEditorActive=false;ui.emit?.('paper-editor-focus',{open:false});};
+ };
  $('[data-save]').onclick=async()=>{
   if(busy||drag||gestureConsumed)return;
   flushQueuedPaint();
@@ -617,7 +662,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    const result=await sendAction(boss?'redeem-boss-scroll':redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:boss||!redeem||$('[data-wild]').checked,quad,...(worm?{worm:true}:{}),pivots,bounds,sx,sy,
     path:$('[data-path]').value,evaluation},media},{throwOnError:true});
    if(!result)throw Error(t('Please reconnect','請重新連線'));
-   submitted=true;dlg.close();ui.closePanel();
+   submitted=true;drafts.delete(slot);dlg.close();ui.closePanel();
    if(result.guardSummoned){
     ui.toast(name+' · LV '+result.level+t(' summoned. Find it in Bag → Monster; double-click to stow or summon.',' 已召喚。可在背包 → 怪物找到，雙擊收回或召喚。'));
     document.getElementById('toast')?.classList.add('guard-created');
@@ -633,6 +678,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?t('Wild monster · 5 random weapon skills · does not level up','野生怪物 · 隨機 5 種武器技能 · 不會升級'):t('Guardian monster · 1 random weapon skill','守護怪物 · 隨機 1 種武器技能');$('[data-save]').textContent=wild.checked?t('Register and spawn wild monster · costs 1 scroll','登記並生成野生怪物 · 消耗 1 卷'):t('Save and summon · costs 1 scroll','儲存並召喚 · 消耗 1 卷');};
   wild.onchange();
  }
- dlg.showModal();updateZoom();ui.paperEditorActive=true;ui.emit?.('paper-editor-focus',{open:true});tools();
+ dlg.showModal();updateZoom();tools();
  mountWantedFrame(dlg,{...ui.world?.wantedSettings?.zalgo,color:'#142fb8'});
+ if(draft&&owner!==draft.owner)drafts.delete(slot);
+ }catch(error){dispose();throw error;}
 }

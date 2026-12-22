@@ -13,7 +13,7 @@ import {CitySplinterField} from './city-splinter-field.js';
 import {CityVisibleIndices} from './city-visible-indices.js';
 import {installCityColorPalette} from './city-color-palette.js';
 import {residencyView} from './render-residency.js';
-import {archiveStaticTexture,restoreStaticTexture,forgetStaticTexture,staticTextureSavedBytes,trackImmutableAttributeUploads,staticAttributeArchiveInfo} from './static-texture-archive.js';
+import {archiveStaticTexture,restoreStaticTexture,forgetStaticTexture,staticTextureSavedBytes,trackImmutableAttributeUploads,staticAttributeArchiveInfo,archiveLazyStaticRubbleAttribute} from './static-texture-archive.js';
 
 // All 432 lots remain present on mobile. Simplification changes only geometry
 // detail, never collision or position; a single batched mesh draws the district.
@@ -924,7 +924,19 @@ export class OuterCity{
   // Fold the private meshes now, in the existing one-piece construction
   // slice. No additional work at activation, and no per-frame merge.
   const packed=packStaticRubblePiece(mesh,this.rubbleMaterial);
-  if(packed){const s=this.rubblePacking??={pieces:0,sourceMeshes:0,triangles:0,sourceBytes:0,packedBytes:0};s.pieces++;s.sourceMeshes+=packed.sourceMeshes;s.triangles+=packed.triangles;s.sourceBytes+=packed.oldBytes;s.packedBytes+=packed.bytes;}
+  if(packed){
+   const s=this.rubblePacking??={pieces:0,sourceMeshes:0,triangles:0,sourceBytes:0,packedBytes:0};
+   s.pieces++;s.sourceMeshes+=packed.sourceMeshes;s.triangles+=packed.triangles;s.sourceBytes+=packed.oldBytes;s.packedBytes+=packed.bytes;
+   // Combat accumulates thousands of persistent pieces. Keep exact GPU
+   // geometry, but archive immutable CPU backing on mobile/under pressure.
+   // This remains inside the existing one-piece preparation slice.
+   if(this.mobile||pressure){
+    const attrs=packed.mesh.geometry.attributes;
+    let saved=0;
+    for(const key of ['normal','color','rubbleLocal','rubbleSurface'])saved+=archiveLazyStaticRubbleAttribute(attrs[key]);
+    s.archivedBytes=(s.archivedBytes||0)+saved;
+   }
+  }
   else shareIdenticalRubbleBoxes(mesh,job.boxGeometryCache??=new Map());
   const home=new THREE.Vector3(x,y,z);
   mesh.position.copy(home);job.root.add(mesh);

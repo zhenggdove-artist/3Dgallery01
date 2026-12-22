@@ -62,7 +62,7 @@ function postFrame(w,source,width,height){
   catch(error){jobs.delete(id);clearTimeout(timer);source.close?.();reject(error);}
  });
 }
-const captureObsolete=(s,generation)=>s.disposed||(generation!==undefined&&(!s.copyVisible||s.generation!==generation));
+const captureObsolete=(s,generation)=>s.disposed||s.initCurrent?.()===false||(generation!==undefined&&(!s.copyVisible||s.generation!==generation));
 async function workerPixels(s,width,height,generation){
  const w=frameWorker();if(!w)throw Error('Offscreen worker unavailable');
  if(s.sourceKind!=='bitmap'&&typeof VideoFrame==='function'){
@@ -135,16 +135,18 @@ function cancelQueuedExtractions(s){
 function readPixels(s,width,height,generation){
  return new Promise((resolve,reject)=>{extractionQueue.push({s,width,height,generation,resolve,reject});drainExtractions();});
 }
-export async function createArtworkVideo(root,video,read=readPixels){
- const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,gpuDormant:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read};
+export async function createArtworkVideo(root,video,read=readPixels,isCurrent=()=>true){
+ const state={video,width:video.videoWidth,height:video.videoHeight,canvas:null,ctx:null,texture:null,wanted:false,copyVisible:false,request:null,playPending:null,capture:null,ready:null,generation:0,dirty:false,decoded:false,lastFrame:null,lastTime:null,retryAt:0,disposed:false,gpuDormant:false,copies:0,copyFailures:0,maxCopyMs:0,error:null,route:'auto',read,initCurrent:isCurrent};
  // Keep the original URL lease until the artwork is disposed. Detaching a
  // paused source lets the browser reclaim decoder surfaces independently
  // of the last full-resolution RGBA frame used by the gallery.
  if(video.src)state.mobileSource=video.src;
  owners++;registerRenderOwner(state,'video');artworkVideoOwners.set(root,state);
  try{
+  if(!Number.isSafeInteger(state.width)||!Number.isSafeInteger(state.height)||state.width<=0||state.height<=0||!Number.isSafeInteger(state.width*state.height*4)||!isCurrent())throw Error('Video first frame context interrupted');
   const pixels=await read(state,state.width,state.height);
-  if(state.disposed)throw Error('Video disposed');
+  if(captureObsolete(state)||video.videoWidth!==state.width||video.videoHeight!==state.height||pixels?.byteLength!==state.width*state.height*4)throw Error('Video first frame context interrupted');
+  state.initCurrent=null;
   const texture=new THREE.DataTexture(pixels,state.width,state.height,THREE.RGBAFormat,THREE.UnsignedByteType);
   texture.colorSpace=THREE.SRGBColorSpace;texture.flipY=false;texture.generateMipmaps=false;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;texture.needsUpdate=true;
   texture.userData.templeArtworkVideo=true;state.texture=texture;state.copies=1;state.lastTime=video.currentTime;state.lastFrame=video.getVideoPlaybackQuality?.().totalVideoFrames??null;return texture;

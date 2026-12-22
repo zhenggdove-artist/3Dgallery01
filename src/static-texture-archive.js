@@ -155,3 +155,35 @@ function installLazyStaticTexture(texture,source,image,archive,enumerable){
  globalThis.templeIphoneDiag?.mark('static-label-archived',image.width,image.height,archive.length,archive.bytes,saved);
  return saved;
 }
+
+// Only packed static rubble (private, immutable normal/color/local/surface
+// arrays) uses this persistent archive. Unlike the boot upload archive, it
+// survives repeated GPU retire/restore cycles; exact bytes are materialized
+// for Three's upload and released by its ordinary onUploadCallback. Position
+// and index remain conventional arrays, including for picking and bounds.
+export function archiveLazyStaticRubbleAttribute(attribute){
+ if(!attribute?.isBufferAttribute||attribute.isInterleavedBufferAttribute||attributeArchives.has(attribute))return 0;
+ const array=attribute.array;
+ if(!(array instanceof Float32Array)||array.byteLength<1024||array.byteOffset!==0||array.byteLength!==array.buffer.byteLength)return 0;
+ const descriptor=Object.getOwnPropertyDescriptor(attribute,'array');
+ if(!descriptor?.configurable||!descriptor.writable)return 0;
+ const archive=packStaticPixels(new Uint8Array(array.buffer));if(!archive)return 0;
+ return installLazyRubbleAttribute(attribute,archive,descriptor.enumerable);
+}
+// No original array/descriptor is retained by callbacks. Accounting uses
+// archived.bytes without triggering decompression.
+function installLazyRubbleAttribute(attribute,archive,enumerable){
+ const previous=attribute.onUploadCallback;
+ const state={rawBytes:archive.length,decoded:null,get bytes(){return archive.bytes+(this.decoded?.byteLength||0);}};
+ const upload=function(...args){try{previous?.apply(this,args);}finally{state.decoded=null;}};
+ const replace=value=>{
+  Object.defineProperty(attribute,'array',{configurable:true,enumerable,writable:true,value});
+  if(attribute.onUploadCallback===upload)attribute.onUploadCallback=previous;
+  attributeArchives.delete(attribute);state.decoded=null;
+ };
+ Object.defineProperty(attribute,'array',{configurable:true,enumerable,get(){
+  return state.decoded??=new Float32Array(unpackStaticPixels(archive).buffer);
+ },set(value){replace(value);}});
+ attribute.onUploadCallback=upload;attributeArchives.set(attribute,state);
+ return state.rawBytes-state.bytes;
+}
