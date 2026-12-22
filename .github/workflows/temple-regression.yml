@@ -226,6 +226,8 @@ jobs:
         run: node tests/v121-paint-webkit.mjs
       - name: Verify WebKit monster painting input and two-finger zoom
         run: PAPER_ENGINE=webkit node tests/v442-paper-canvas-browser.mjs
+      - name: Verify BOSS rainbow victory shader in WebKit
+        run: BOSS_VFX_ENGINE=webkit node tests/v472-boss-victory-browser.mjs
       - name: GM BOSS touch controls
         run: GM_ENGINE=webkit node tests/v451-gm-boss-browser.mjs
       - name: Verify complete guardian inspection fits real mobile and desktop panel layouts

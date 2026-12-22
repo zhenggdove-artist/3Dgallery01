@@ -24,7 +24,8 @@ async function exercise(baseline=null,boss=false){
  await page.goto('http://paper.test/');await page.waitForFunction(()=>window.ready);
  const result=await page.evaluate(async(isBaseline)=>{
   const dlg=document.querySelector('#paper-editor'),c=dlg.querySelector('[data-sheet]'),ctx=c.getContext('2d');
-  const r=c.getBoundingClientRect(),realRect=c.getBoundingClientRect.bind(c),realCopy=ctx.drawImage.bind(ctx);
+  const realRect=c.getBoundingClientRect.bind(c),realCopy=ctx.drawImage.bind(ctx);
+  let inputRect=realRect();
   let reads=0,copies=0,brushWrites=0,fullWrites=0;
   const nativeStroke=CanvasRenderingContext2D.prototype.stroke;
   for(const method of ['drawImage','fill','getImageData','putImageData']){
@@ -41,8 +42,12 @@ async function exercise(baseline=null,boss=false){
   // dispatching a separate OS event for every point. The actual editor
   // handlers and Canvas2D compositor run, including the actual RAF callback.
   c.setPointerCapture=()=>{};
-  const point=([x,y])=>({clientX:r.left+x*r.width/256,clientY:r.top+y*r.height/256});
+  // Controls can reflow the dialog (for example 0.5 px takes a different
+  // width than 1 px). Generate coordinates from the current sheet at the
+  // start of each captured stroke, independently of instrumented app reads.
+  const point=([x,y])=>({clientX:inputRect.left+x*inputRect.width/256,clientY:inputRect.top+y*inputRect.height/256});
   const fire=(type,xy,extra=[])=>{
+   if(type==='pointerdown')inputRect=realRect();
    const e=new PointerEvent(type,{...point(xy),pointerId:7,pointerType:'pen',bubbles:true});
    if(extra.length)Object.defineProperty(e,'getCoalescedEvents',{value:()=>extra.map(point)});
    c.dispatchEvent(e);
@@ -75,8 +80,7 @@ async function exercise(baseline=null,boss=false){
    widthControl.value=5;widthControl.dispatchEvent(new Event('input'));
    // Open on release: keep the authored pixels, never draw the diagonal
    // between the endpoints or fill its triangle. Undo/redo preserves that.
-   for(const hide of [false,true]){
-    dlg.querySelector('[data-no-line]').checked=hide;
+   {
     const pristine=hash();
     fire('pointerdown',[20,20]);fire('pointermove',[190,20]);fire('pointerup',[190,190]);
     await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -90,17 +94,19 @@ async function exercise(baseline=null,boss=false){
   if(!isBaseline){
    const widthControl=dlg.querySelector("[data-size]");
    const draw=async points=>{fire('pointerdown',points[0]);for(const p of points.slice(1,-1))fire('pointermove',p);fire('pointerup',points.at(-1));await new Promise(requestAnimationFrame);};
-   dlg.querySelector('[data-no-line]').checked=false;
    // Half a logical pixel must be visibly finer than 1px, not just
    // accepted by the slider. Closed/crossing faces still fill at that width.
    const columnInk=()=>[18,19,20,21,22].reduce((sum,y)=>sum+pixel(100,y)[3],0);
+   const beforeLayout=realRect();
+   dlg.style.translate='0 12px';
+   if(Math.abs(realRect().top-beforeLayout.top)<10)throw Error('layout-shift fixture did not move sheet');
    widthControl.value=.5;widthControl.dispatchEvent(new Event('input'));
    await draw([[40,20],[190,20]]);
    const halfInk=columnInk();click('[data-undo]');
    widthControl.value=1;widthControl.dispatchEvent(new Event('input'));
    await draw([[40,20],[190,20]]);
-   if(!(halfInk>0&&halfInk<columnInk()))throw Error('0.5px outline did not render finer than 1px');
-   click('[data-undo]');
+   const fullInk=columnInk();if(!(halfInk>0&&halfInk<fullInk))throw Error('0.5px outline did not render finer than 1px: '+halfInk+' vs '+fullInk);
+   click('[data-undo]');dlg.style.translate='';
    widthControl.value=.5;widthControl.dispatchEvent(new Event('input'));
    await draw([[40,40],[190,40],[190,190],[40,190],[40,42]]);
    if(pixel(100,100)[3])throw Error('0.5px open gap was artificially closed');
@@ -134,96 +140,59 @@ async function exercise(baseline=null,boss=false){
    widthControl.value=5;widthControl.dispatchEvent(new Event('input'));
   }
   if(!isBaseline){
-   // The hidden-line option must remove the complete brush footprint,
-   // not only its interior half. Reproduce the real mobile HUD assertion
-   // at both ordinary and thick widths, including both open tails of the same stroke.
-   const widthControl=dlg.querySelector('[data-size]');
-   dlg.querySelector('[data-no-line]').checked=true;
-   for(const width of [0.5,5,20]){
-    widthControl.value=width;widthControl.dispatchEvent(new Event('input'));
-    fire('pointerdown',[40,12]);for(const p of [[40,40],[210,40],[210,210],[40,210],[40,40]])fire('pointermove',p);fire('pointerup',[100,12]);
-    await new Promise(requestAnimationFrame);
-    if(pixel(128,128)[3]!==255||pixel(40-Math.floor(width/2),128)[3]!==0||pixel(40,128)[3]!==0||pixel(40,14)[3]||pixel(90,17)[3])throw Error('hidden outline retained outer brush pixels or same-stroke tails at width '+width);
-    click('[data-undo]');
-   }
-   widthControl.value=5;widthControl.dispatchEvent(new Event('input'));
-  }
-
-  if(!isBaseline){
-   // Actual canvas antialiasing at thin and very thick closed edges,
-   // especially convex corners. The display mask must leave no fringe.
-   const {outlineExterior,newlyClosedOutline,hideFilledOutline}=await import('/src/shared/drawing-outline.js');
-   for(const shape of ['square','diagonal','circle'])for(const width of [1,5,20,60]){
-    const scratch=document.createElement('canvas');scratch.width=scratch.height=256;
-    const c=scratch.getContext('2d');c.lineWidth=width;c.lineJoin=c.lineCap='round';c.beginPath();
-    if(shape==='square'){c.moveTo(60,60);c.lineTo(190,60);c.lineTo(190,190);c.lineTo(60,190);c.closePath();}
-    else if(shape==='diagonal'){c.moveTo(50,127);c.lineTo(127,50);c.lineTo(205,127);c.lineTo(127,205);c.closePath();}
-    else c.arc(128,128,70,0,Math.PI*2);
-    c.stroke();
-    const ink=c.getImageData(0,0,256,256).data,before=outlineExterior(new Uint8Array(ink.length),256,256);
-    const {inside,count}=newlyClosedOutline(before,ink,256,256),fill=new Uint8ClampedArray(ink.length);
-    if(!count)throw Error('closed fixture failed '+shape+' '+width);
-    for(let i=0;i<inside.length;i++)if(inside[i])fill[i*4+3]=255;
-    const visible=hideFilledOutline(ink.slice(),fill,256,256);
-    for(let i=3;i<visible.length;i+=4)if(visible[i])throw Error('visible outline fringe '+shape+' '+width);
-    if(!ink.some((v,i)=>i%4===3&&v))throw Error('original outline mutated');
-    scratch.width=scratch.height=0;
-   }
-   // The checkbox is a brush-mode switch for future strokes. Existing
-   // ordinary outlines must never disappear just by checking it, and
-   // completed no-line strokes don't reappear when the switch is unchecked.
-   const noLine=dlg.querySelector('[data-no-line]'),width=dlg.querySelector('[data-size]');
-   const setHidden=v=>{noLine.checked=v;noLine.dispatchEvent(new Event('change'));};
+   // Regression for the user's exact failure: a closed, empty outline
+   // must accept real colored brush pixels, without creating any new ink.
+   if(dlg.querySelector('[data-no-line]'))throw Error('obsolete hide-outline control remains');
+   const width=dlg.querySelector('[data-size]'),color=dlg.querySelector('[data-color]');
+   const setWidth=value=>{width.value=value;width.dispatchEvent(new Event('input'));};
+   const setColor=value=>{color.value=value;color.dispatchEvent(new Event('change'));};
    const draw=async points=>{fire('pointerdown',points[0]);for(const p of points.slice(1,-1))fire('pointermove',p);fire('pointerup',points.at(-1));await new Promise(requestAnimationFrame);};
-   setHidden(false);width.value=5;width.dispatchEvent(new Event('input'));
-   await draw([[20,20],[100,20],[100,100],[20,100],[20,20]]);
-   const ordinary=hash();
-   if(!pixel(50,20)[3]||!pixel(50,50)[3])throw Error('ordinary outline missing');
-   setHidden(true);assertSame(hash(),ordinary,'checking never alters existing outlines');
-   // Two new hidden strokes close a face. Both segments disappear only
-   // once that face closes; unrelated earlier ordinary ink stays visible.
-   await draw([[125,35],[125,150],[225,150]]);
-   if(!pixel(125,80)[3])throw Error('open stroke was hidden before closure');
-   width.value=1;width.dispatchEvent(new Event('input'));
-   await draw([[225,150],[225,65],[125,65]]);
-   if(!pixel(170,100)[3]||pixel(125,100)[3]||pixel(225,100)[3]||!pixel(50,20)[3]||!pixel(125,40)[3])throw Error('new hidden cross-stroke closure did not preserve earlier outlines or open tail');
-   const hidden=hash();setHidden(false);assertSame(hash(),hidden,'unchecking never reveals earlier hidden strokes');
-   // Whole-stroke hiding must survive multiple render frames and preserve
-   // an independently drawn line even when crossed by the hidden tail.
-   width.value=5;width.dispatchEvent(new Event('input'));
-   await draw([[12,190],[120,190]]);
-   const withLine=hash();setHidden(true);
-   fire('pointerdown',[15,175]);fire('pointermove',[45,208]);
-   await new Promise(requestAnimationFrame);
-   if(!pixel(22,183)[3])throw Error('active stroke was invisible before pointer release');
-   for(const p of [[105,208],[105,245],[45,245],[45,208]])fire('pointermove',p);
-   await new Promise(requestAnimationFrame);
-   fire('pointerup',[18,235]);await new Promise(requestAnimationFrame);
-   if(!pixel(75,225)[3]||pixel(22,183)[3]||pixel(20,233)[3]||!pixel(29,190)[3])throw Error('whole-stroke tails or prior overlapping ordinary line incorrect');
-   const whole=hash();click('[data-undo]');assertSame(hash(),withLine,'undo restores prior line');
-   click('[data-redo]');assertSame(hash(),whole,'redo keeps whole stroke invisible');
-   click('[data-undo]');click('[data-undo]');assertSame(hash(),hidden,'independent stroke undo');
-   setHidden(false);
-   // A subsequent ordinary stroke is visible even if the artist enables
-   // no-line again; undo/redo retain the recorded brush mode.
-   await draw([[26,160],[85,160],[85,230],[26,230],[26,160]]);
-   if(!pixel(26,190)[3])throw Error('new ordinary stroke not visible');
-   const visible=hash();setHidden(true);assertSame(hash(),visible,'later enable leaves both prior modes intact');
-   click('[data-undo]');assertSame(hash(),hidden,'undo new ordinary stroke');
-   click('[data-redo]');assertSame(hash(),visible,'redo retains ordinary mode despite current checkbox');
-   for(let i=0;i<4;i++)click('[data-undo]');
-   setHidden(false);width.value=5;width.dispatchEvent(new Event('input'));
-   // A later hidden stroke may close against a prior visible path, but
-   // only the hidden part disappears. Earlier visible segments remain.
-   await draw([[40,35],[40,165],[150,165]]);
-   setHidden(true);width.value=1;width.dispatchEvent(new Event('input'));
-   await draw([[150,165],[150,65],[40,65]]);
-   if(!pixel(100,115)[3]||!pixel(40,110)[3]||pixel(150,110)[3]||!pixel(40,40)[3])throw Error('hidden stroke erased an earlier ordinary edge or was still visible');
-   const cross=hash();setHidden(false);assertSame(hash(),cross,'uncheck keeps mixed closure unchanged');
-   click('[data-undo]');click('[data-undo]');
-   setHidden(true);width.value=5;width.dispatchEvent(new Event('input'));
+   const fill=dlg.querySelector('[data-fill-closed]');
+   if(fill.checked)click('[data-fill-closed]');
+   setWidth(5);await draw([[25,25],[220,25],[220,220],[25,220],[25,25]]);
+   const empty=hash();if(pixel(120,120)[3]||pixel(25,120)[0]!==255)throw Error('closed outline should be empty');
+   click('[data-tab="3"]');setWidth(40);setColor('#41bc5c');
+   assertSame(hash(),empty,'choosing base brush color does not change existing artwork');
+   await draw([[75,110],[170,110]]);
+   const green=hash();
+   assertSame(pixel(120,110).join(','),'65,188,92,255','base brush paints inside closed but unfilled outline');
+   assertSame(pixel(25,110).join(','),'255,0,0,255','base paint preserves authored outline');
+   if(pixel(120,160)[3])throw Error('base brush incorrectly filled entire face');
+   setColor('#093fea');assertSame(hash(),green,'new brush color never recolors old pixels');
+   await draw([[75,170],[170,170]]);
+   const blue=hash();
+   assertSame(pixel(120,170).join(','),'9,63,234,255','second base brush color');
+   assertSame(pixel(120,110).join(','),'65,188,92,255','first color preserved');
+   click('[data-erase]');await draw([[120,90],[120,130]]);
+   if(pixel(120,110)[3]||pixel(25,110)[0]!==255)throw Error('base eraser affected outline or failed to erase base');
+   const erasedBase=hash();
+   click('[data-undo]');assertSame(hash(),blue,'undo base eraser');
+   click('[data-redo]');assertSame(hash(),erasedBase,'redo base eraser');
+   click('[data-undo]');click('[data-undo]');assertSame(hash(),green,'undo second pigment');
+   click('[data-undo]');assertSame(hash(),empty,'undo first pigment');
+   click('[data-tab="0"]');click('[data-undo]');click('[data-tab="3"]');setWidth(20);
+   // Base-only strokes work on completely blank paper and survive undo/redo.
+   const blank=hash();if(dlg.querySelector('[data-erase]').getAttribute('aria-pressed')==='true')click('[data-erase]');
+   await draw([[40,40],[160,40]]);
+   const baseOnly=hash();
+   assertSame(pixel(100,40).join(','),'9,63,234,255','free base paint on blank paper');
+   if(pixel(100,60)[3])throw Error('base-only brush auto-filled an open shape');
+   click('[data-undo]');assertSame(hash(),blank,'undo base-only stroke');
+   click('[data-redo]');assertSame(hash(),baseOnly,'redo base-only stroke');
+   click('[data-undo]');
+   // Auto fill continues to work, with the base color captured at closure.
+   setColor('#ffdb52');click('[data-tab="0"]');setWidth(5);click('[data-fill-closed]');
+   await draw([[40,40],[180,40],[180,180],[40,180],[40,40]]);
+   assertSame(pixel(100,100).join(','),'255,219,82,255','auto fill uses selected base color');
+   click('[data-tab="3"]');setColor('#41bc5c');
+   assertSame(pixel(100,100).join(','),'255,219,82,255','changing brush color does not recolor automatic fill');
+   click('[data-erase]');await draw([[90,100],[110,100]]);
+   if(pixel(100,100)[3]||!pixel(40,100)[3])throw Error('base eraser failed on automatic fill');
+   click('[data-undo]');assertSame(pixel(100,100).join(','),'255,219,82,255','undo restores automatic fill');
+   click('[data-tab="0"]');click('[data-undo]');
+   click('[data-tab="3"]');setColor('#ffdb52');click('[data-tab="0"]');
   }
-  dlg.querySelector('[data-no-line]').checked=true;
+  if(isBaseline&&dlg.querySelector('[data-no-line]'))dlg.querySelector('[data-no-line]').checked=true;
   fire('pointerdown',[24,24]);for(const p of [[232,24],[232,232],[24,232]])fire('pointermove',p);fire('pointerup',[24,24]);
   click('[data-tab="3"]');
   const picker=dlg.querySelector('[data-color]');copies=0;
@@ -256,7 +225,7 @@ async function exercise(baseline=null,boss=false){
   // Queue 8 complete distinct outline strokes without allowing even one frame.
   // The earlier release must never synchronously snapshot, fill or block the
   // subsequent pointer down. Each remains independently undoable.
-  click('[data-tab="0"]');dlg.querySelector('[data-no-line]').checked=true;
+  click('[data-tab="0"]');
   const beforeRapid=hash();brushWrites=0;fullWrites=0;copies=0;
   for(let i=0;i<8;i++){
    const x=4+i*29;
@@ -426,13 +395,13 @@ try{
  const result=await exercise();
  assert.equal(result.outside[3],0);assert.equal(result.inside[3],255);
  assert.notEqual(result.initial,result.lastAfter);
- assert.equal(result.colorBefore,0);assert.equal(result.colorAfter,1);
+ assert.equal(result.colorBefore,0);assert.equal(result.colorAfter,0,'choosing new base brush color requires no redraw');
  for(const x of result.stats){assert.equal(x.brushBefore,0,'no SVG/canvas strokes in pointer event');assert.equal(x.before,0,'no composition in input handler');assert.equal(x.after,1,'one display copy per RAF');assert.equal(x.reads,1,'one layout read per captured stroke');}
  if(process.env.PAPER_BASELINE){
   const old=await exercise(await readFile(process.env.PAPER_BASELINE,'utf8'));
-  assert.equal(result.lastAfter,old.lastAfter,'all composed pixels match the prior implementation');
-  assert.equal(result.rapidHash,old.rapidHash,'fast-completed outlines match earlier implementation');
-  console.log(JSON.stringify({oldCopiesPerBurst:old.stats[0].after,newCopiesPerBurst:result.stats[0].after,oldLayoutReads:old.stats[0].reads,newLayoutReads:result.stats[0].reads,oldLastDispatchMs:old.stats.at(-1).dispatchMs,newLastDispatchMs:result.stats.at(-1).dispatchMs,pixelsMatch:true,oldRapidInput:old.rapidInput,newRapidInput:result.rapidInput}));
+  // V472 intentionally changes base paint and outline visibility; pixel
+  // parity is tested within the new workflow above, not across old semantics.
+  console.log(JSON.stringify({oldCopiesPerBurst:old.stats[0].after,newCopiesPerBurst:result.stats[0].after,oldLayoutReads:old.stats[0].reads,newLayoutReads:result.stats[0].reads,oldLastDispatchMs:old.stats.at(-1).dispatchMs,newLastDispatchMs:result.stats.at(-1).dispatchMs,pixelsMatch:result.lastAfter===old.lastAfter,oldRapidInput:old.rapidInput,newRapidInput:result.rapidInput}));
  }
  const boss=await exercise(null,true);assert.equal(boss.inside[3],255);assert.equal(boss.outside[3],0);
  console.log('PAPER_BRUSH_BATCH_OK: 24 strokes, 3600+ coalesced samples, eight rapid outlines with zero raster calls in input handlers, independent undo/redo, exact pixels, eraser, draft, pinch zoom and immediate touch strokes.');

@@ -132,7 +132,10 @@ test('monster defeat emits a unique purely visual event, with no damage to nearb
  assert.equal(b.hp,b.maxHp);
  assert.equal(worldView(world,attacker.key,T+1001).monsterDeathEvents.length,1);
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
- assert.match(main,/bursts\.play\(death\.position,'monster-death-'/);
+ assert.match(main,/bursts\.playMonsterDeath\(death\)/);
+ const burst=readFileSync(new URL('../src/golden-burst.js',import.meta.url),'utf8');
+ assert.match(burst,/this\.play\(death\.position,'monster-death-'\+death\.id/);
+ assert.equal(world.monsterDeathEvents[0].boss,undefined);
 });
 
 test('inventory rerender preserves scroll and channel mouse-look can aim without dragging',()=>{
