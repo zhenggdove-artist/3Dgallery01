@@ -1,5 +1,6 @@
 import {useStablePaintPixels} from './paint-texture-source.js';
 import * as THREE from 'three';
+import {stepParkedVideoFrameArchive,forgetStaticTexture} from './static-texture-archive.js';
 import {registerRenderOwner,releaseWearable} from './shared-render-resources.js';
 // The live media surface must never be imported by the WebGL renderer.
 // Prefer a transferable VideoFrame and off-thread sRGB RGBA extraction.
@@ -7,6 +8,10 @@ import {registerRenderOwner,releaseWearable} from './shared-render-resources.js'
 export const artworkVideoOwners=new WeakMap();
 let worker=null,serial=0,owners=0,workerUnavailable=false,workerScratchAt=null;
 const jobs=new Map();let nativeBitmapPending=0;
+// One partial archive globally; never hold speculative compressed frames for
+// several videos. It lives in the existing retirement lane, not a new timer.
+let parkedArchiveOwner=null;
+function cancelParkedArchive(s){if(parkedArchiveOwner===s){s.parkedArchiveWork=null;parkedArchiveOwner=null;}}
 // One extraction lane for the one shared scratch/worker. Queue only owner
 // metadata, never a captured native frame or bitmap. No timer-based FPS cap.
 const extractionQueue=[];let activeExtractions=0,peakExtractions=0,cancelledExtractions=0;
@@ -232,7 +237,7 @@ export function setArtworkVideoPlaying(s,wanted,now){
   }
   return;
  }
- s.idleAt=null;
+ s.idleAt=null;cancelParkedArchive(s);
  if(!s.wanted){s.wanted=true;s.dirty=true;}
  if(now<s.retryAt)return;
  if(s.parked)attachSource(s);
@@ -268,7 +273,7 @@ function scheduleCapture(s){
 export function updateArtworkVideoFrame(s,visible,manager=null){
  if(!s||s.disposed)return false;const was=s.copyVisible;s.copyVisible=visible;
  if(!visible){if(was||s.request!==null)cancelFrame(s);if(was){s.generation++;s.ready=null;s.lastTime=null;s.lastFrame=null;cancelQueuedExtractions(s);}return false;}
- manager?.cancelSceneRetirement?.(s);s.scratchFarSince=null;s.textureFarSince=null;
+ manager?.cancelSceneRetirement?.(s);cancelParkedArchive(s);s.parkedArchiveTried=false;s.scratchFarSince=null;s.textureFarSince=null;
  if(!was){s.dirty=true;if(s.generation)s.decoded=true;}
  const v=s.video;if(s.wanted)observeFrame(s);else cancelFrame(s);
  // Some decoders stop delivering frame callbacks after a seek or a
@@ -302,7 +307,8 @@ export function retireOutgoingArtworkVideoTexture(s){
 // Retire only redundant extraction scratch and invisible GPU allocations,
 // never the retained native pixels, decoder clock or visible GPU texture.
 export function retireArtworkVideoScratch(s,now,manager,textureFar=true,coldMs=15000){
- if(!s||s.disposed||s.copyVisible){if(s)s.scratchFarSince=s.textureFarSince=null;return false;}
+ if(!s||s.disposed||s.copyVisible){if(s){cancelParkedArchive(s);s.scratchFarSince=s.textureFarSince=null;}return false;}
+ if(!textureFar||coldMs>5000)cancelParkedArchive(s);
  if(s.scratchFarSince==null)s.scratchFarSince=now;
  if(textureFar){if(s.textureFarSince==null)s.textureFarSince=now;}
  else{s.textureFarSince=null;if(manager?.sceneRetirements?.get(s)?.kind==='videoTexture')manager.cancelSceneRetirement(s);}
@@ -316,7 +322,23 @@ export function retireArtworkVideoScratch(s,now,manager,textureFar=true,coldMs=1
  }
  // Identical to image residency: release only an invisible GPU allocation.
  // Keep native pixels and playback clock; the next visible draw reuploads.
- if(!textureFar||now-s.textureFarSince<coldMs||!s.texture||s.gpuDormant)return false;
+ if(!textureFar||now-s.textureFarSince<coldMs||!s.texture){cancelParkedArchive(s);return false;}
+ if(s.gpuDormant){
+  // Pressure-only, already parked decoder and GPU handle. Retain precisely
+  // the last native RGBA frame, but in lossless compressed backing. Do not
+  // compete with visible video extraction or add a second maintenance loop.
+  if(coldMs>5000||!s.parked||s.wanted||s.audible||s.parkedArchiveTried){cancelParkedArchive(s);return false;}
+  if(parkedArchiveOwner&&parkedArchiveOwner!==s)return false;
+  const valid=()=>!s.disposed&&!s.copyVisible&&!s.capture&&!s.wanted&&!s.audible&&s.parked&&s.gpuDormant&&s.textureFarSince!=null;
+  const step=()=>{if(!valid()){cancelParkedArchive(s);return;}parkedArchiveOwner=s;
+   const result=stepParkedVideoFrameArchive(s.texture,s.parkedArchiveWork);
+   if(result.done){s.parkedArchiveTried=true;cancelParkedArchive(s);if(result.saved)globalThis.templeIphoneDiag?.rare('video-frame-archived',result.saved,s.width,s.height);}
+   else s.parkedArchiveWork=result.work;
+  };
+  if(manager?.deferSceneRetirement){if(!manager.renewSceneRetirement?.(s,'videoFrameArchive'))manager.queueSceneRetirement(s,'videoFrameArchive',step,valid);return false;}
+  if(manager)return manager.retire('videoFrameArchive',step);
+  return false;
+ }
  if(manager?.deferSceneRetirement&&manager.renewSceneRetirement?.(s,'videoTexture'))return false;
  const retire=()=>{s.texture.dispose();s.gpuDormant=true;};
  if(manager?.deferSceneRetirement){manager.queueSceneRetirement(s,'videoTexture',retire,()=>!s.disposed&&!s.copyVisible&&!s.capture&&!s.gpuDormant&&s.textureFarSince!=null&&!!s.texture);return false;}
@@ -345,6 +367,7 @@ export function releaseArtworkVideo(root){
   s.video.onloadedmetadata=null;s.mobileSource=null;s.unlockAudio=null;
   s.disposed=true;s.wanted=false;cancelFrame(s);cancelQueuedExtractions(s);s.video.pause();s.ready=null;
   s.audioSource?.disconnect();s.audioGain?.disconnect();s.audioSource=s.audioGain=null;s.video.muted=true;
+  cancelParkedArchive(s);if(s.texture)forgetStaticTexture(s.texture);
   s.texture?.dispose();if(s.texture)s.texture.image={data:null,width:0,height:0};
   if(s.canvas)s.canvas.width=s.canvas.height=0;s.canvas=null;s.ctx=null;
   if(--owners===0){stopWorker(Error('No remaining video artworks'));clearFallbackScratch();workerUnavailable=false;}

@@ -156,6 +156,26 @@ function installLazyStaticTexture(texture,source,image,archive,enumerable){
  return saved;
 }
 
+// V489: the last frame of a parked video is immutable until it wakes.
+// Use the existing byte-exact archive and process one small block in the
+// existing maintenance lane. Active/visible video is NEVER archived.
+// The normal DataTexture data setter releases the archive on the next frame.
+export function stepParkedVideoFrameArchive(texture,work=null){
+ const source=texture?.source,image=texture?.image;
+ if(!texture?.userData?.templeArtworkVideo||!texture.isDataTexture||hasLazyStaticTexture(texture)||archives.has(source))return {done:true,saved:0};
+ const descriptor=Object.getOwnPropertyDescriptor(image??{},'data'),pixels=descriptor?.value;
+ if(!descriptor?.configurable||!descriptor.writable||!(pixels instanceof Uint8Array)||pixels.byteLength<CHUNK||pixels.byteLength!==image.width*image.height*4)return {done:true,saved:0};
+ if(work&&(work.image!==image||work.pixels!==pixels))return {done:true,saved:0};
+ work??={image,pixels,offset:0,blocks:[],bytes:0};
+ const end=Math.min(pixels.length,work.offset+CHUNK),block=packStaticPixels(pixels.subarray(work.offset,end));
+ if(!block)return {done:true,saved:0};
+ work.blocks.push(...block.blocks);work.bytes+=block.bytes;work.offset=end;
+ if(end<pixels.length)return {done:false,work,saved:0};
+ const archive={blocks:work.blocks,bytes:work.bytes,length:pixels.length};
+ installLazyStaticTexture(texture,source,image,archive,descriptor.enumerable);
+ return {done:true,saved:archive.length-archive.bytes};
+}
+
 // Only packed static rubble (private, immutable normal/color/local/surface
 // arrays) uses this persistent archive. Unlike the boot upload archive, it
 // survives repeated GPU retire/restore cycles; exact bytes are materialized

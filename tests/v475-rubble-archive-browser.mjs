@@ -28,10 +28,34 @@ try{
   for(const key of ['normal','color','rubbleLocal','rubbleSurface']){const attr=mesh.geometry.attributes[key];const n=archiveLazyStaticRubbleAttribute(attr);saved+=n;if(n)attrs.push(attr);}
   const same=[],packed=[];
   for(let i=0;i<3;i++){const result=capture();same.push(result.every((v,j)=>v===original[j]));packed.push(attrs.every(a=>staticAttributeArchiveInfo(a).bytes<staticAttributeArchiveInfo(a).rawBytes));mesh.geometry.dispose();}
+  // V489: a permanently cold lot releases its private CPU/GPU root, then
+  // rebuilds with the original exact seed and matrices when it is visible.
+  const {OuterCity}=await import('/src/outer-city.js'),{RenderMemoryManager,residencyView}=await import('/src/render-residency.js');
+  const manager=new RenderMemoryManager({mobile:true,deferSceneRetirement:true});
+  const city=Object.assign(Object.create(OuterCity.prototype),{chunks:new Map(),preparedChunks:new Map(),preparingChunks:new Map(),chunkBuildQueue:[],root:new T.Group(),mobile:true,rubbleMaterial:material,visibilityBatches:[],ambientEnabled:false,memoryManager:manager});
+  piece.removeFromParent();scene.add(city.root);const lot={...CITY_LOTS[2],x:0,z:65,yaw:0};
+  city.createChunks(lot,3,false);for(let i=0;i<lot.floors+5;i++)city.stepChunkPreparation();
+  const coldCam=new T.PerspectiveCamera(55,1,.1,250);coldCam.position.set(0,4,0);coldCam.lookAt(0,1,65);
+  const drawCold=()=>{renderer.setRenderTarget(target);renderer.render(scene,coldCam);const pixels=new Uint8Array(192*192*4);renderer.readRenderTargetPixels(target,0,0,192,192,pixels);return pixels;};
+  const before=drawCold(),countBefore=renderer.info.memory.geometries,rubbleVisible=before.some((v,j)=>j%4!==3&&v!==before[j%4]);const effect=city.chunks.get(lot.index);
+  coldCam.lookAt(0,4,-10);effect.lastVisibleAt=performance.now()-6000;
+  manager.beginVisibilityPass();const view=residencyView(coldCam);city.prepareVisibility(coldCam,view,true);manager.rememberVisibilityView(view.matrix);manager.endVisibilityPass();
+  const parked=manager.advanceSceneRetirement(1,coldCam);const countCold=renderer.info.memory.geometries;
+  coldCam.lookAt(0,1,65);for(let i=0;i<lot.floors+5;i++)city.stepChunkPreparation(coldCam,true);const after=drawCold();
+  const rubbleSame=before.every((v,j)=>v===after[j]);city.disposePreparedChunks(city.chunks.get(lot.index));city.root.removeFromParent();
+  // Native-resolution frozen video frame, actual GPU upload after archive.
+  const {stepParkedVideoFrameArchive,staticTextureArchiveBytes,forgetStaticTexture}=await import('/src/static-texture-archive.js');
+  const pixels=new Uint8Array(512*512*4);for(let y=0;y<512;y++)for(let x=0;x<512;x++){const i=(y*512+x)*4;pixels.set([x>>3,y>>3,(x+y)>>4,255],i);}
+  const texture=new T.DataTexture(pixels,512,512);texture.userData.templeArtworkVideo=true;texture.needsUpdate=true;
+  const plane=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:texture}));scene.add(plane);cam.position.set(0,0,4);cam.lookAt(0,0,0);
+  const videoOriginal=capture();texture.dispose();let work=null,result;do{result=stepParkedVideoFrameArchive(texture,work);work=result.work;}while(!result.done);
+  texture.needsUpdate=true;const videoAfter=capture(),videoSame=videoOriginal.every((v,j)=>v===videoAfter[j]);
+  const frameArchived=staticTextureArchiveBytes(texture.source);forgetStaticTexture(texture);texture.dispose();plane.geometry.dispose();plane.material.dispose();
   const error=gl.getError();renderer.setRenderTarget(null);target.dispose();material.dispose();renderer.dispose();
-  return {same,packed,saved,detailed,error};
+  return {same,packed,saved,detailed,error,parked,countBefore,countCold,rubbleSame,rubbleVisible,videoSame,videoSaved:result.saved,frameArchived};
  });
  assert.equal(report.detailed,true,'reference rendering has actual rubble pixels');
  assert.ok(report.saved>0);assert.deepEqual(report.same,[true,true,true]);assert.deepEqual(report.packed,[true,true,true]);assert.equal(report.error,0);
+ assert.equal(report.parked,1);assert.ok(report.countCold<report.countBefore);assert.equal(report.rubbleVisible,true);assert.equal(report.rubbleSame,true);assert.equal(report.videoSame,true);assert.ok(report.videoSaved>0);assert.ok(report.frameArchived<512*512*4);
  console.log('V475_RUBBLE_ARCHIVE_WEBGL_OK',JSON.stringify(report));
 }finally{await browser.close();}

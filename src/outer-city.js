@@ -866,7 +866,7 @@ export class OuterCity{
  activatePreparedChunks(lot,effect){
   this.preparedChunks.delete(lot.index);
   if(this.chunks.has(lot.index))return;
-  effect.stage=3;effect.animateStarted=true;effect.age=0;effect.staticRubble=true;
+  effect.stage=3;effect.animateStarted=true;effect.age=0;effect.staticRubble=true;effect.lot=lot;
   const rand=random(lot.index*9067+311);
   for(const part of effect.pieces){
    // NEVER resurrect original-height floor sections for a second collapse.
@@ -912,7 +912,10 @@ export class OuterCity{
    const distance=Math.hypot(lot.x-view.eye.x,lot.z-view.eye.z);
    sphere.center.set(lot.x,Math.max(1,lot.height*.09),lot.z);
    sphere.radius=Math.hypot(lot.width,lot.depth)*.85+Math.max(5,lot.height*.17);
-   const visible=view.guardFrustum.intersectsSphere(sphere);
+   const visible=job.coldBounds?view.guardFrustum.intersectsBox(job.coldBounds):view.guardFrustum.intersectsSphere(sphere);
+   // At pressure a historical collapsed lot must actually enter the guard
+   // frustum. A parked lot is not speculative near-camera work either.
+   if(!visible&&(job.cold||pressure&&!job.live))continue;
    // Nearby lots are prepared before turning the camera; distant offscreen
    // lots retain their exact collapsed state and wait for actual demand.
    if(!visible&&distance>24+sphere.radius)continue;
@@ -928,6 +931,19 @@ export class OuterCity{
    job=this.selectChunkJob(camera,pressure);this.chunkBuildCurrent=job||null;
   }
   if(!job)return;
+  // A camera turn must not finish a now-invisible historical job during
+  // pressure. Dispose only this private partial root and retain its seed.
+  if(camera&&pressure&&!job.live&&job.root){
+   const view=residencyView(camera,Infinity,false),lot=job.lot;
+   const sphere=this.rubbleJobSphere??=new THREE.Sphere();
+   sphere.center.set(lot.x,Math.max(1,lot.height*.09),lot.z);
+   sphere.radius=Math.hypot(lot.width,lot.depth)*.85+Math.max(5,lot.height*.17);
+   if(!job.activate||!(job.coldBounds?view.guardFrustum.intersectsBox(job.coldBounds):view.guardFrustum.intersectsSphere(sphere))){
+    this.disposePreparedChunks(job);job.root=null;job.pieces=[];job.step=0;
+    delete job.descriptions;delete job.random;delete job.boxGeometryCache;
+    this.chunkBuildCurrent=null;this.chunkBuildQueue.push(job);this.rubbleEmptyView=null;return;
+   }
+  }
   if(!job.root){
    const lot=job.lot,root=job.root=new THREE.Group();
    root.position.set(lot.x,0,lot.z);root.rotation.y=-lot.yaw;root.name='Solid volumetric collapse '+lot.id;
@@ -1375,12 +1391,24 @@ export class OuterCity{
    const visible=frustum.intersectsBox(effect.worldBounds);
    effect.root.visible=visible;
    if(visible){this.memoryManager?.cancelSceneRetirement(effect);effect.lastVisibleAt=now;if(effect.gpuReleased)this.memoryManager?.recordWake('rubble');effect.gpuReleased=false;continue;}
-   // Full original geometry remains in CPU memory; release only GPU buffers
-   // of distant, off-camera static rubble. Three reuploads the identical
-   // geometry automatically upon its next render. Never remove a ruin.
+   // Normal cold retirement releases only GPU buffers. During measured
+   // pressure the deterministic private rubble can also shed CPU backing.
    const distance=effect.worldBounds.distanceToPoint(camera.position);
    const cold=now-effect.lastVisibleAt>30000&&distance>75;
    const pressureCold=pressure&&guardFrustum&&!guardFrustum.intersectsBox(effect.worldBounds)&&now-effect.lastVisibleAt>5000&&distance>30;
+   // Permanent indexed rubble is a deterministic function of the lot seed.
+   // When genuinely cold under pressure, drop its entire private render
+   // representation (including CPU backing), not just GL handles. The
+   // authoritative damaged lot, collision and exact sculpted seed survive.
+   // Use the existing bounded retirement queue; no extra timer or scan.
+   if(pressureCold&&effect.lot){
+    const lot=effect.lot,index=lot.index;
+    const retire=()=>{this.disposePreparedChunks(effect);this.chunks.delete(index);this.prepareChunks(lot);const job=this.preparingChunks.get(index);if(job){job.activate=true;job.cold=true;job.coldBounds=effect.worldBounds;}globalThis.templeIphoneDiag?.rare('city-rubble-seed-parked',this.chunks.size,this.preparingChunks.size);};
+    const valid=()=>this.chunks.get(index)===effect&&!!effect.root.parent&&!effect.root.visible;
+    if(this.memoryManager?.deferSceneRetirement){if(!this.memoryManager.renewSceneRetirement(effect,'rubbleSeed'))this.memoryManager.queueSceneRetirement(effect,'rubbleSeed',retire,valid);}
+    else if(this.memoryManager)this.memoryManager.retire('rubbleSeed',retire);else retire();
+    continue;
+   }
    if(!effect.gpuReleased&&(cold||pressureCold)){
     const retire=()=>{const geometries=new Set(),materials=new Set();
      effect.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])materials.add(m);});
