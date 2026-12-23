@@ -45,7 +45,7 @@ export async function verifyDrawingLanguage(browser,base='http://127.0.0.1:8000'
     await page.locator('#paper-editor').waitFor({state:'detached'});
    }
    const error=await page.evaluate(()=>fixture.drawingUiMessage('No monster scroll available'));
-   assert.equal(error,locale==='en'?'No monster scroll available':'沒有可用的怪物繪製卷');
+   assert.equal(error,locale==='en'?'No monster scroll available':'沒有可用的怪物繪卷');
   }
   console.log('V468_DRAWING_LANGUAGE_OK: both locales, wing/GM wing/guardian/BOSS, dynamic sections, name validation and error receipts.');
  }finally{await page.close();}

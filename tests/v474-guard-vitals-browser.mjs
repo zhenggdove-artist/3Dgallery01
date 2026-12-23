@@ -19,7 +19,7 @@ const html=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="
  window.paint=(language='en')=>renderSummonedGuardVitals(root,profile,monsters,language);
  paint();
  // Active right-side notifications must not be obscured by the new readout.
- for(const id of ['monster-gift-button','wing-gift-button','artist-gift-button'])document.getElementById(id).hidden=false;
+ for(const id of ['monster-gift-button','wing-gift-button','artist-gift-button','mask-gift-button'])document.getElementById(id).hidden=false;
  document.getElementById('comfort-hotbar').hidden=false;
  window.ready=true;
  </script>`;

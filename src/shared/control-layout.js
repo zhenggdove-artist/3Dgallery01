@@ -1,4 +1,4 @@
-export const CONTROL_KEYS=Object.freeze(['stick','attack','jump','quickbar','guide','photo','graphics','wingGift','artistGift','mail']);
+export const CONTROL_KEYS=Object.freeze(['stick','attack','jump','quickbar','guide','photo','graphics','wingGift','artistGift','maskGift','mail']);
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 export function validControlLayout(value){
  return value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(k=>CONTROL_KEYS.includes(k)&&validControlRect(value[k]));

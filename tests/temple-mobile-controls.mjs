@@ -158,8 +158,8 @@ try {
  await page.evaluate(()=>{const ui=templeTest.ui;window.layoutOriginalSelf=ui.self;ui.setSelf({...ui.self,profile:{...ui.self.profile,admin:true}});ui.controlLayout.edit();});
  const layout=page.locator('#gm-control-layout-editor'),box=layout.locator('[data-control=attack]');
  await layout.waitFor({state:'visible'});
- assert.deepEqual((await layout.locator('.control-layout-box').evaluateAll(nodes=>nodes.map(n=>n.dataset.control))).sort(),['artistGift','attack','graphics','guide','jump','mail','photo','quickbar','stick','wingGift'].sort());
- for(const key of ['guide','photo','graphics','mail','wingGift','artistGift'])assert.equal(await layout.locator('[data-control='+key+'] [data-edge]').count(),0,'notification and HUD icons must remain move-only');
+ assert.deepEqual((await layout.locator('.control-layout-box').evaluateAll(nodes=>nodes.map(n=>n.dataset.control))).sort(),['artistGift','attack','graphics','guide','jump','mail','maskGift','photo','quickbar','stick','wingGift'].sort());
+ for(const key of ['guide','photo','graphics','mail','wingGift','artistGift','maskGift'])assert.equal(await layout.locator('[data-control='+key+'] [data-edge]').count(),0,'notification and HUD icons must remain move-only');
  assert.equal(await layout.locator('[data-edge]').count(),32);
  const mobileView=await page.evaluate(async()=>{const p=await import('/src/gm-mobile-preview.js');return [p.gmPreviewDevice(),p.viewWidth(),p.viewHeight()];});assert.deepEqual(mobileView,['mobile',375,628]);
  const originalRect=await box.boundingBox();
@@ -266,28 +266,31 @@ try {
  const giftChecks=await page.evaluate(()=>{
   const ui=templeTest.ui,world=ui.world,emit=ui.emit,open=ui.openPanel;
   const green=document.getElementById('monster-gift-button'),red=document.getElementById('wing-gift-button');
-  const gold=document.getElementById('artist-gift-button'),mail=document.getElementById('player-mail-new');
+  const gold=document.getElementById('artist-gift-button'),mail=document.getElementById('player-mail-new'),blue=document.getElementById('mask-gift-button');
   const mailHidden=mail.hidden,actions=[];
-  const update=(monsterScrolls,wingDesignCredits)=>{
-   ui.world={...world,profile:{...world.profile,monsterScrolls,wingDesignCredits,artistMarketGift:{coins:1}}};
+  const update=(monsterScrolls,wingDesignCredits,maskScrolls=0,coins=1)=>{
+   ui.world={...world,profile:{...world.profile,monsterScrolls,wingDesignCredits,maskScrolls,artistMarketGift:{coins}}};
    ui.refreshHUD();
   };
   try{
    ui.emit=name=>{if(name==='use-monster-scroll')actions.push(name);};
    ui.openPanel=name=>actions.push(name);
-   mail.hidden=false;update(1,1);
+   mail.hidden=false;update(1,1,3);
    const a=green.getBoundingClientRect(),b=red.getBoundingClientRect();
    const adjacent=a.width>0&&b.width>0&&a.right<b.left&&Math.abs(a.top-b.top)<1;
-   green.click();red.click();
+   green.click();red.click();blue.click();
    mail.hidden=true;update(2,0);
    const single=!green.hidden&&red.hidden&&gold.getBoundingClientRect().top>=green.getBoundingClientRect().bottom;
    update(0,1);green.click();
-   return [adjacent,single,green.hidden&&!red.hidden,actions];
+   const hiddenWithoutScroll=blue.hidden;blue.click();
+   update(0,0,1,0);
+   const compactBlue=!blue.hidden&&Math.abs(blue.getBoundingClientRect().top-document.getElementById('map-cluster').getBoundingClientRect().top-108)<1;
+   return [adjacent,single,green.hidden&&red.hidden,hiddenWithoutScroll,compactBlue,actions];
   }finally{
    ui.world=world;mail.hidden=mailHidden;ui.emit=emit;ui.openPanel=open;ui.refreshHUD();
   }
  });
- assert.deepEqual(giftChecks,[true,true,true,['use-monster-scroll','wing-personal-painter']]);
+ assert.deepEqual(giftChecks,[true,true,true,true,true,['use-monster-scroll','wing-personal-painter','mask-painter']]);
  // The editor is lazy-loaded. Exercise it independently of administrator
  // credentials; server permission and actual attacks are covered in node tests.
  const openDrawing=(redeem=false)=>page.evaluate(async redeem=>{

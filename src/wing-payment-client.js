@@ -1,6 +1,7 @@
 // Secure hosted ECPay checkout. The browser never claims payment success.
 // Production requires Cloudflare-held merchant secrets and an explicit switch.
 // Use the same browsing context (no popups) to support iOS Safari/LINE.
+import {uiLanguage} from './ui-language.js';
 const GATEWAYS={
  'stage-only':'https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5',
  production:'https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5'
@@ -45,8 +46,8 @@ export async function resumeWingCheckout(network,ui){
   const order=await network.request('/api/wing-pay/order?id='+encodeURIComponent(id));
   if(order.status==='paid'){
    sessionStorage.removeItem('ggtemple-wing-pending-order');
-   if(order.reward==='monster')ui.toast('付款已確認 · 怪物繪製卷 ×'+order.designCredits);
-   else ui.toast('Payment confirmed. '+order.designCredits+' wing canvas'+(order.designCredits===1?' is':'es are')+' ready.');
+   const zh=uiLanguage()==='zh-Hant',label=order.reward==='monster'?(zh?'怪物繪卷':'Monster drawing scroll'):(zh?'翅膀繪卷':'Wing drawing scroll');
+   ui.toast((zh?'付款已確認 · ':'Payment confirmed · ')+label+' ×'+order.designCredits);
    return order;
   }
   ui.toast('Payment pending. Please do not pay again.');

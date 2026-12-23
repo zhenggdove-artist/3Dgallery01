@@ -1377,7 +1377,7 @@ export function applyAction(world,actor,body,context={}){
     const now=context.now??Date.now(),rng=context.rng??Math.random;
     const entries=world.wildMonsterSpawns??=[];
     if(wildMapSlots(world).size>=MAX_ENABLED_WILD||entries.length>=MAX_WILD_DESIGNS)
-     return {error:'野生怪物已達安全上限，繪製卷未扣除'};
+     return {error:'野生怪物已達安全上限，繪卷未扣除'};
     const entry={id:crypto.randomUUID(),...custom,enabled:true,respawnSeconds:WILD_DEFAULT_SECONDS,nextSpawnAt:0,...(boss?{initialBossAuthor:actor.key}:{initialWildAuthor:actor.key})};
     const monster=spawnWildDrawing(world,entry,now,rng,actor);
     if(!monster)entry.nextSpawnAt=now+5000;

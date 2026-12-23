@@ -55,8 +55,8 @@ export function bindCollect(ui,network,arena){
  function el(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!=null)e.textContent=value;return e;}
  function render(data){
  const app=el('section','wanted-app collect-app');app.dataset.i18nIgnore='';
- app.append(el('p','collect-help',t('Artworks you have commented on or carried to a Collector and sold appear here. Comment on 10 different artworks OR sell 10 different artworks to earn one wing canvas.','曾留言或搬運給藏家成功販售的作品會顯示在這裡。留言十件不同作品或售出十件不同作品，即可獲得一個翅膀畫布。')));
- app.append(el('p','collect-progress',t('COMMENTS','留言')+' '+data.comments+'/10 · '+t('SOLD','販售')+' '+data.sales+'/10'),el('small','collect-reward',data.rewarded?t('Wing canvas earned','已獲得翅膀畫布'):t('Reward: 1 wing canvas','獎勵：一個翅膀畫布')));
+ app.append(el('p','collect-help',t('Artworks you have commented on or carried to a Collector and sold appear here. Comment on 10 different artworks OR sell 10 different artworks to earn one wing drawing scroll.','曾留言或搬運給藏家成功販售的作品會顯示在這裡。留言十件不同作品或售出十件不同作品，即可獲得一張翅膀繪卷。')));
+ app.append(el('p','collect-progress',t('COMMENTS','留言')+' '+data.comments+'/10 · '+t('SOLD','販售')+' '+data.sales+'/10'),el('small','collect-reward',data.rewarded?t('Wing drawing scroll earned','已獲得翅膀繪卷'):t('Reward: 1 wing drawing scroll','獎勵：一張翅膀繪卷')));
  const grid=el('div','collect-grid');for(const entry of data.entries||[]){
  const card=el('article','collect-card'),picture=el('div','collect-picture'),fallback=el('span','',entry.kind==='video'?'VIDEO':entry.kind==='model'?'3D':'ART');picture.append(fallback);if(entry.kind==='video'||entry.kind==='model'){const type=el('small','collect-media-type',entry.kind==='video'?'VIDEO':'3D');picture.append(type);}
  if(entry.mediaId||['image','video','model'].includes(entry.kind)){

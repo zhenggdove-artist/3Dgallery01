@@ -139,7 +139,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  #paper-editor [data-sheet]{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transform-origin:center;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
- <div data-scroll><header><b>${rig?t('GM / Edit skeleton','GM ／ 編輯骨架'):boss?t('BOSS scroll','BOSS 卷軸'):redeem?monsterIcon:t('GM / Paper enemy','GM ／ 紙片敵人')}</b><select data-type><option>${t('Biped','雙足')}</option><option>${t('Quadruped + tail','四足＋尾巴')}</option><option>${t('Wriggling / worm','蠕動／蟲型')}</option></select>
+ <div data-scroll><header><b>${rig?t('GM / Edit skeleton','GM ／ 編輯骨架'):boss?t('BOSS drawing scroll','BOSS繪卷'):redeem?monsterIcon+' '+t('Monster drawing scroll','怪物繪卷'):t('GM / Paper enemy','GM ／ 紙片敵人')}</b><select data-type><option>${t('Biped','雙足')}</option><option>${t('Quadruped + tail','四足＋尾巴')}</option><option>${t('Wriggling / worm','蠕動／蟲型')}</option></select>
  <label>${t('Name ','名字 ')}<input data-name maxlength=32 required placeholder="${t('Monster name','怪物名稱')}"></label><span>${uiLanguage()==='zh-Hant'?'AI 將評分怪物的藝術性':'AI will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">${t('Close','關閉')}</button></header>
  <nav><button data-tab=0>${t('1 Outline','1 輪廓')}</button><button data-tab=3>${t('2 Base color','2 底色')}</button><button data-tab=1>${t('3 Texture','3 紋理')}</button><button data-tab=2>${t('4 Skeleton','4 骨架')}</button><button data-tab=4>${t('5 Size','5 尺寸')}</button><button data-undo disabled>${t('Undo','復原')}</button><button data-redo disabled>${t('Redo','重做')}</button><button type="button" data-flip="x">${english?'Flip left/right':'左右翻轉'}</button><button type="button" data-flip="y">${english?'Flip up/down':'上下翻轉'}</button></nav>
  <div data-pens><label>${t('Color ','顏色 ')}<span data-chip><input data-color type=color value="#ff0000"></span></label><label>${t('Brush width ','筆寬 ')}<input type=range min=.5 max=60 step=.5 value=5 data-size></label><span data-width></span> <button data-erase>${t('Eraser','橡皮擦')}</button> <button data-pick>${t('Eyedropper','吸色')}</button><span data-outline><label><input type=checkbox data-fill-closed>${english?'Fill closed outlines':'線條閉合後填上底色'}</label></span></div>
@@ -151,7 +151,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  <small>${uiLanguage()==='zh-Hant'?'AI 藝術性評分將決定初始等級、移速與積極度。':'The AI artistic rating determines starting level, movement speed and aggression.'}</small>
  </fieldset>
  <p data-skills>${boss?t('BOSS · 1.5× size · casts 3 skills at once · does not level up','BOSS · 1.5 倍尺寸 · 同時施放 3 種技能 · 不會升級'):t('Wild monster · 5 random weapon skills · does not level up','野生怪物 · 隨機 5 種武器技能 · 不會升級')}</p>
- <footer><button data-save>${boss?t('Register and spawn BOSS · costs 1 scroll','登記並生成 BOSS · 消耗 1 卷'):t('Spawn at current location','在目前位置生成')+(redeem?t(' · costs 1 scroll',' · 消耗 1 卷'):'')}</button><strong data-status role=status></strong></footer></div>`;
+ <footer><button data-save>${boss?t('Register and spawn BOSS · costs 1 scroll','登記並生成 BOSS · 消耗 1 張BOSS繪卷'):t('Spawn at current location','在目前位置生成')+(redeem?t(' · costs 1 scroll',' · 消耗 1 張怪物繪卷'):'')}</button><strong data-status role=status></strong></footer></div>`;
  // Suspend competing world/auxiliary submissions before allocating the
  // drawing canvases. Any failed initialization must leave the next tap free
  // to retry, and must return all allocated backing stores and listeners.
@@ -668,7 +668,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
    }
   }catch(error){
    console.warn('Drawing editor close recovery',error);
-   if(!submitted)ui.toast(t('The latest drawing could not be saved as a local draft. No scroll was spent.','最新的繪圖暫存失敗，未扣除繪製卷。'));
+   if(!submitted)ui.toast(t('The latest drawing could not be saved as a local draft. No scroll was spent.','最新的繪圖暫存失敗，未扣除繪卷。'));
    window.templeIphoneDiag?.mark('paper-close-failed');
   }finally{
    // A lost Canvas2D context may make a flush/snapshot fail. Its error must
@@ -722,7 +722,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  if(redeem&&!boss){
   const wild=$('[data-wild]');
   wild.checked=false;
-  wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?t('Wild monster · 5 random weapon skills · does not level up','野生怪物 · 隨機 5 種武器技能 · 不會升級'):t('Guardian monster · 1 random weapon skill','守護怪物 · 隨機 1 種武器技能');$('[data-save]').textContent=wild.checked?t('Register and spawn wild monster · costs 1 scroll','登記並生成野生怪物 · 消耗 1 卷'):t('Save and summon · costs 1 scroll','儲存並召喚 · 消耗 1 卷');};
+  wild.onchange=()=>{$('[data-skills]').textContent=wild.checked?t('Wild monster · 5 random weapon skills · does not level up','野生怪物 · 隨機 5 種武器技能 · 不會升級'):t('Guardian monster · 1 random weapon skill','守護怪物 · 隨機 1 種武器技能');$('[data-save]').textContent=wild.checked?t('Register and spawn wild monster · costs 1 scroll','登記並生成野生怪物 · 消耗 1 張怪物繪卷'):t('Save and summon · costs 1 scroll','儲存並召喚 · 消耗 1 張怪物繪卷');};
   wild.onchange();
  }
  dlg.showModal();updateZoom();tools();
