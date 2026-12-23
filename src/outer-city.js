@@ -883,6 +883,12 @@ export class OuterCity{
   }
   this.root.add(effect.root);effect.root.updateMatrixWorld(true);
   effect.worldBounds=new THREE.Box3().setFromObject(effect.root);effect.lastVisibleAt=performance.now();
+  // Permanently settled rubble never moves again. Keep the exact geometry,
+  // world transforms, bounds and existing residency/disposal ownership.
+  // No need to retain per-piece velocity/spin/home records or compose each
+  // fixed local matrix every render. The parent scene may still move.
+  effect.root.traverse(node=>{node.matrixAutoUpdate=false;});
+  effect.pieces.length=0;
   this.chunks.set(lot.index,effect);
  }
  disposePreparedChunks(effect){

@@ -1,5 +1,5 @@
 import {ARENA_RADIUS} from './arena.js';
-import {validateAppearance,ARTWORK_MAX_SCALE} from './artwork-library.js';
+import {validateAppearance,ARTWORK_MAX_SCALE,insideArtworkNoPlacementZone,ARTWORK_CENTRAL_ZONE_ERROR} from './artwork-library.js';
 import {artworkPosition} from './artwork-flight.js';
 import {itemById,attackStats} from './catalog.js';
 import {weaponQuality,forwardCastRadius} from './weapon-abilities.js';
@@ -25,6 +25,7 @@ export function publishArtBomb(world,profile,actor,body,now=Date.now()){
  if(!size)return {error:`Artwork size must be 1–${ARTWORK_MAX_SCALE}`};
  const p=record.position;
  if(!inside(p)||p[1]<0||p[1]>30||Math.hypot(p[0],p[2])>ARENA_RADIUS-2)return {error:'Invalid artwork position'};
+ if(insideArtworkNoPlacementZone(p))return {error:ARTWORK_CENTRAL_ZONE_ERROR};
  world.customArtworks??=[];
  const appearance=validateAppearance(record.appearance||{},media);if(!appearance)return {error:'Invalid artwork appearance'};
  const id='bomb-'+crypto.randomUUID(),entry={

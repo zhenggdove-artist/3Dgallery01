@@ -17,7 +17,7 @@ test('historical and live ruins use the same one-piece scheduler and do not disp
  let disposed=0;city.rubbleMaterial.addEventListener('dispose',()=>disposed++);
  city.createChunks(lot,3,false);const job=city.preparingChunks.get(lot.index);assert.equal(job.pieces.length,0);city.stepChunkPreparation();assert.equal(job.pieces.length,1);assert.equal(meshes(job.root).length,1);
  for(let i=1;i<lot.floors+5;i++)city.stepChunkPreparation();const effect=city.chunks.get(lot.index);
- assert.equal(effect.pieces.length,lot.floors+5);assert.equal(meshes(effect.root).length,effect.pieces.length);assert.ok(effect.pieces.every(p=>p.mesh.scale.y===.17&&p.settled&&!p.moving));assert.ok(city.rubblePacking.sourceMeshes>city.rubblePacking.pieces*5);
+ assert.equal(effect.root.children.length,lot.floors+5);assert.equal(effect.pieces.length,0);assert.equal(meshes(effect.root).length,effect.root.children.length);assert.ok(effect.root.children.every(p=>p.scale.y===.17&&!p.matrixAutoUpdate));assert.ok(city.rubblePacking.sourceMeshes>city.rubblePacking.pieces*5);
  city.disposePreparedChunks(effect);assert.equal(disposed,0);city.rubbleMaterial.dispose();assert.equal(disposed,1);
 });
 test('packing refuses incompatible transparent meshes without modifying source',()=>{

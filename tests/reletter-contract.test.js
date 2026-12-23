@@ -21,7 +21,7 @@ test('Original combat equipment IDs survive; the Temple-only farming catalog is 
  assert.equal(itemById('harvest-1'),null);
 });
 test('GM layout validates permission, revision and finite transforms and survives serialization',()=>{
- const w=createInitialWorld(),p=createProfile('gm','Ely',null,Date.now(),true),body={platformId:'platform-01',expectedRevision:0,layout:{position:[2,3,4],rotation:[0,.2,0],scale:[2,1,1]}};
+ const w=createInitialWorld(),p=createProfile('gm','Ely',null,Date.now(),true),body={platformId:'platform-01',expectedRevision:0,layout:{position:[12,3,4],rotation:[0,.2,0],scale:[2,1,1]}};
  assert.ok(setArtworkLayout(w,{...p,admin:false},body).error);
  assert.ok(setArtworkLayout(w,p,{...body,layout:{...body.layout,scale:[Infinity,1,1]}}).error);
  assert.ok(!setArtworkLayout(w,p,body).error);assert.ok(setArtworkLayout(w,p,body).error);

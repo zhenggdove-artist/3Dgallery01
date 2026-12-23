@@ -1,4 +1,6 @@
-import {PLATFORMS,ARENA_RADIUS} from './arena.js';
+import {PLATFORMS,ARENA_RADIUS,insideSafeZone} from './arena.js';
+export const ARTWORK_CENTRAL_ZONE_ERROR='Artworks cannot be placed inside the central WRITE circle.';
+export const insideArtworkNoPlacementZone=position=>Array.isArray(position)&&position.length===3&&position.every(Number.isFinite)&&insideSafeZone(position);
 export const ARTWORK_MAX_SCALE=20;
 export const ARTWORK_LAYOUT_BOUNDS=Object.freeze({radius:ARENA_RADIUS+5,minY:-2,maxY:60});
 export const LABEL_STYLE_DEFAULTS=Object.freeze({labelBackground:'#000000',labelColor:'#ffffff',labelFontSize:44,labelWidth:3.5,labelHeight:.492,labelOffsetX:0,labelOffsetY:0,labelRevealDistance:12,labelNearFadeDistance:3,labelNearMinOpacity:0});
@@ -50,6 +52,7 @@ export function addArtwork(world,profile,actor,body,now){
  if(!profile.admin)return {error:'GM only'};const record=body.artwork,media=body.verifiedArtMedia;
  if(!record||!media||!['image/png','image/jpeg','image/webp','image/gif','video/mp4','video/webm','model/gltf-binary'].includes(media.type))return {error:'Validated artwork upload required'};
  const p=record.position;if(!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite)||Math.hypot(p[0],p[2])>ARENA_RADIUS||p[1]<0||p[1]>50)return {error:'Invalid artwork position'};
+ if(insideArtworkNoPlacementZone(p))return {error:ARTWORK_CENTRAL_ZONE_ERROR};
  const appearance=validateAppearance(record.appearance,media);if(!appearance)return {error:'Invalid artwork appearance'};
  const id='art-'+crypto.randomUUID(),entry={id,title:String(record.title||'Untitled').slice(0,120),author:String(record.author||'').trim().slice(0,100),mediaId:media.id,type:media.type.startsWith('image/')?'image':media.type.startsWith('video/')?'video':'model',mime:media.type,position:[...p],createdAt:now,owner:actor.key,uploaderName:String(profile.name||actor.name||'').slice(0,100),version:1};
  if(entry.type==='video')entry.audioEnabled=record.audioEnabled===true;

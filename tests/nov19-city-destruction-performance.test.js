@@ -92,11 +92,11 @@ test('full detailed collapse is preassembled a piece per frame and activated onl
  assert.equal(city.preparedChunks.get(lot.index)?.pieces.length,expected);
  city.createChunks(lot,3,true);
  const animated=city.chunks.get(lot.index);
- assert.equal(animated.pieces.length,expected);
+ assert.equal(animated.root.children.length,expected);assert.equal(animated.pieces.length,0);
  assert.equal(animated.root.parent,city.root);
- assert.ok(animated.pieces.every(piece=>!piece.moving&&piece.settled),
+ assert.ok(animated.root.children.every(mesh=>!mesh.matrixAutoUpdate),
   'revealing the grounded ruin must not regrow whole floor slabs');
- assert.ok(animated.pieces.every(piece=>piece.mesh.scale.y===.17));
+ assert.ok(animated.root.children.every(mesh=>mesh.scale.y===.17));
  city.disposePreparedChunks(animated);
 });
 
@@ -111,7 +111,7 @@ test('one-hit destruction schedules complete sculptural detail without blocking 
  assert.equal(job.activate,true);
  const expected=lot.floors+5;
  for(let i=0;i<expected;i++)city.stepChunkPreparation();
- assert.equal(city.chunks.get(lot.index)?.pieces.length,expected);
+ assert.equal(city.chunks.get(lot.index)?.root.children.length,expected);assert.equal(city.chunks.get(lot.index)?.pieces.length,0);
  assert.equal(city.chunks.get(lot.index).root.parent,city.root);
  city.disposePreparedChunks(city.chunks.get(lot.index));
 });
