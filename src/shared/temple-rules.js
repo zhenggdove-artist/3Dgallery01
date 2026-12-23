@@ -4557,8 +4557,8 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
   Math.floor(ECONOMY.monsterCoinMin+rng()*(ECONOMY.monsterCoinMax-ECONOMY.monsterCoinMin+1));
  const gear=boss?bossWeaponDrop(world,monster.level,rng):
   (monster.paperBrain&&!keeper?wildWeaponDrop(world,rng):null)??monsterDropRoll(rng,world.delistedShopItems,world.relistedShopItems);
- world.groundDrops.push({id:id(),kind:'coin',amount:coin,position:[monster.position[0]-1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
- if(gear)world.groundDrops.push({id:id(),...gear,position:[monster.position[0]+1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
+ world.groundDrops.push({id:id(),kind:'coin',amount:coin,...(boss?{bossReward:true}:{}),position:[monster.position[0]-1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
+ if(gear)world.groundDrops.push({id:id(),...gear,...(boss?{bossReward:true}:{}),position:[monster.position[0]+1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
  // Drawing scroll is a persistent entitlement, not a catalog item. Grant
  // it once to the real victorious player (also when their guardian lands
  // the fatal status hit); the normal coin/weapon loot still drops in-world.
@@ -4566,7 +4566,7 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
   const victor=profile&&!profile.ambientNpc?profile:drawnOwner&&world.profiles[drawnOwner];
   if(victor&&!victor.ambientNpc){
    const reward=bossArtistReward(world,monster,rng);
-   if(reward){world.groundDrops.push({id:id(),kind:'artist-boss-reward',itemId:reward.id,position:[monster.position[0],.4,monster.position[2]+1],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.activity.itemsSpawned++;}
+   if(reward){world.groundDrops.push({id:id(),kind:'artist-boss-reward',itemId:reward.id,bossReward:true,position:[monster.position[0],.4,monster.position[2]+1],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.activity.itemsSpawned++;}
    else grantDrawing(victor,'gm-boss-scroll',now,'boss-defeat');
   }
  }
