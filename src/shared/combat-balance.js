@@ -137,19 +137,28 @@ export function visibleCollisionLifetimeMs(weapon,ultimate){
 // wipe a healthy fighter or companion. One bounded record lives on the victim;
 // no extra tick loop, status scan, projectile arrays, or client prediction.
 export function balancedBossDamage(target,amount,now,bossLevel,guardian=false){
+ return balancedHostileDamage(target,amount,now,bossLevel,'bossDamageBudget',guardian?.10:.18,guardian?.028:.045,.25);
+}
+// A normal wild monster is a smaller threat than a BOSS, even if a headshot,
+// charged skill or repeated contact would otherwise kill in one hit. All
+// wild sources share this one bounded allowance per target, separate from
+// the established boss allowance, and use the same authoritative pipeline.
+export function balancedWildDamage(target,amount,now,level,guardian=false){
+ return balancedHostileDamage(target,amount,now,level,'wildDamageBudget',guardian?.045:.08,guardian?.012:.018,.20);
+}
+function balancedHostileDamage(target,amount,now,level,budget,burst,perSecond,power){
  if(!Number.isFinite(amount)||amount<=0)return 0;
  const maxHp=Math.max(1,Number(target.maxHp)||100);
- const burst=guardian?.10:.18,perSecond=guardian?.028:.045;
- const previous=target.bossDamageBudget;
+ const previous=target[budget];
  const available=previous&&Number.isFinite(previous.remaining)&&Number.isFinite(previous.at)?
   clamp(previous.remaining+Math.max(0,now-previous.at)*perSecond/1000,0,burst):burst;
- // The authored 10x wild attack scale was intended for one skill. Preserve
- // rank, equipment tuning, and defensive stats but tone down the triple cast.
- const relative=clamp(1+((Number(bossLevel)||1)-(Number(target.level)||1))/100,.8,1.2);
- const scaled=amount*.25*relative;
+ // Preserve rank, equipment tuning and defensive stats before applying
+ // the source-specific scale and the cumulative incoming-damage allowance.
+ const relative=clamp(1+((Number(level)||1)-(Number(target.level)||1))/100,.8,1.2);
+ const scaled=amount*power*relative;
  const accepted=Math.max(0,Math.min(scaled,available*maxHp));
  // Round the applied value down to tenths so the total never exceeds its cap.
  const applied=Math.floor((accepted+1e-9)*10)/10;
- target.bossDamageBudget={at:Math.max(now,previous?.at||0),remaining:Math.max(0,available-applied/maxHp)};
+ target[budget]={at:Math.max(now,previous?.at||0),remaining:Math.max(0,available-applied/maxHp)};
  return applied;
 }
