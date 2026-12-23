@@ -35,7 +35,7 @@ export function drawWing(profile,rng=Math.random,customWings=[]){
   const value=Number(rng());
   return Number.isFinite(value)?Math.min(.9999999999999999,Math.max(0,value)):0;
  };
- const available=customWings.filter(wing=>wing?.retired!==true);
+ const available=customWings.filter(wing=>wing?.design!=='painted-mask'&&wing?.retired!==true);
  const total=totalCustomWingRates(available);
  if(total>100+1e-8)return {error:'Published wing probabilities exceed 100%'};
  let roll=number()*100,item=null;

@@ -1,3 +1,4 @@
+import {normalizePaintedHeadgear} from './painted-headgear.js';
 import {evaluateDrawing,traitsForDrawing,selectDrawingReview} from './monster-drawing-score.js';
 import {recordRuin} from './ruin-record.js';
 import {validControlLayout,CONTROL_DEVICES} from './control-layout.js';
@@ -234,7 +235,7 @@ export function ensureProfile(world,key,name,color,now=Date.now(),admin=false,pe
    const known=new Set(Array.isArray(current.gmKnownCustomWingIds)?current.gmKnownCustomWingIds:[]);
    const owned=new Set(current.inventory);
    for(const wing of world.customWings||[]){
-    if(wing.personalWing||wing.ownerKey&&wing.ownerKey!==key)continue;
+    if(wing.design==='painted-mask'||wing.personalWing||wing.ownerKey&&wing.ownerKey!==key)continue;
     if(known.has(wing.id))continue;
     if(!owned.has(wing.id)&&current.inventory.length<inventoryCapacity(current)){
      appendInventoryInstance(current,wing.id,'grant');owned.add(wing.id);
@@ -1544,13 +1545,28 @@ export function applyAction(world,actor,body,context={}){
   }
   // Public gacha has been permanently retired; old clients cannot draw.
   if(['wing-draw','gm-wing-draw'].includes(body.action))return {error:'Wing gacha has been removed'};
+  if(body.action==='create-preview-mask'){
+   if(context.previewMask!==true)return {error:'Mask drawing is preview-only'};
+   if(actor.role!=='fighter')return {error:'Enter the arena first'};
+   if(profile.inventory.length>=inventoryCapacity(profile))return {error:'Inventory full'};
+   world.customWings??=[];
+   if(world.customWings.filter(w=>w.design==='painted-mask').length>=200)return {error:'Preview mask archive is full'};
+   if(world.customWings.filter(w=>w.design==='painted-mask'&&w.ownerKey===actor.key).length>=12)return {error:'Maximum 12 preview masks'};
+   let mask;
+   try{mask=normalizePaintedHeadgear(body.mask,'painted-mask-'+crypto.randomUUID(),actor.key,now);}catch(error){return {error:error.message};}
+   world.customWings.push(mask);registerCustomWings(world.customWings);
+   appendInventoryInstance(profile,mask.id,'grant');
+   if(!selectEquipmentInstance(profile,'head',profile.inventory.length-1))throw Error('Mask inventory transaction failed');
+   profile.updatedAt=now;refreshStats(world,profile,now);world.revision++;
+   return {personalMaskId:mask.id,savedWing:clone(mask),notice:'Mask saved and equipped',profile:publicProfile(profile)};
+  }
   if(body.action==='redeem-wing-design'){
    if(typeof actor.key!=='string'||!actor.key.startsWith('firebase:')&&!(actor.key.startsWith('guest:')&&profile.gmGuestWingCredits>0))return {error:'Google sign-in required'};
    if(actor.role==='spectator')return {error:'Enter the arena to equip your wing'};
    if(!Number.isInteger(profile.wingDesignCredits)||profile.wingDesignCredits<1)return {error:'No paid wing design credit remains'};
    if(profile.inventory.length>=inventoryCapacity(profile))return {error:'Inventory full'};
    world.customWings??=[];
-   if(world.customWings.length>=1000)return {error:'Wing archive is full'};
+   if(world.customWings.filter(w=>w.design==='painted-wing').length>=1000)return {error:'Wing archive is full'};
    let wing;
    try{wing=normalizePaintedWing(body.wing,'gm-wing-'+crypto.randomUUID());}
    catch(error){return {error:error.message};}
@@ -1575,12 +1591,12 @@ export function applyAction(world,actor,body,context={}){
   if(body.action==='gm-wing-publish'){
    if(!wingDrawAdmin||!profile.admin)return {error:'GM only'};
    world.customWings??=[];
-   if(world.customWings.filter(wing=>wing.retired!==true).length>=MAX_PAINTED_WINGS)return {error:'Wing gallery is full'};
-   if(world.customWings.length>=160)return {error:'Wing archive is full (160 records)'};
+   if(world.customWings.filter(wing=>wing.design==='painted-wing'&&wing.retired!==true).length>=MAX_PAINTED_WINGS)return {error:'Wing gallery is full'};
+   if(world.customWings.filter(w=>w.design==='painted-wing').length>=160)return {error:'Wing archive is full (160 records)'};
    if(profile.inventory.length>=inventoryCapacity(profile))return {error:'Inventory full'};
    let wing;try{wing=normalizePaintedWing(body.wing,'gm-wing-'+crypto.randomUUID());}
    catch(error){return {error:error.message};}
-   if(world.customWings.some(entry=>entry.retired!==true&&entry.name.toLowerCase()===wing.name.toLowerCase()))
+   if(world.customWings.some(entry=>entry.design==='painted-wing'&&entry.retired!==true&&entry.name.toLowerCase()===wing.name.toLowerCase()))
     return {error:'Wing name already exists'};
    if(totalCustomWingRates(world.customWings)+wing.drawRatePct>100+1e-8)
     return {error:'所有上架翅膀的個別中獎率合計不可超過 100%'};
@@ -1598,11 +1614,11 @@ export function applyAction(world,actor,body,context={}){
   }
   if(body.action==='gm-wing-update'){
    if(!wingDrawAdmin||!profile.admin)return {error:'GM only'};
-   const target=(world.customWings||[]).find(entry=>entry.id===body.wingId&&entry.retired!==true);
+   const target=(world.customWings||[]).find(entry=>entry.design==='painted-wing'&&entry.id===body.wingId&&entry.retired!==true);
    if(!target)return {error:'翅膀不存在或已下架'};
    let updated;
    try{updated=normalizePaintedWing(body.wing,target.id);}catch(error){return {error:error.message};}
-   if(world.customWings.some(entry=>entry.id!==target.id&&entry.retired!==true&&entry.name.toLowerCase()===updated.name.toLowerCase()))
+   if(world.customWings.some(entry=>entry.design==='painted-wing'&&entry.id!==target.id&&entry.retired!==true&&entry.name.toLowerCase()===updated.name.toLowerCase()))
     return {error:'Wing name already exists'};
    if(totalCustomWingRates(world.customWings)-Number(target.drawRatePct??1)+updated.drawRatePct>100+1e-8)
     return {error:'所有上架翅膀的個別中獎率合計不可超過 100%'};
@@ -1613,7 +1629,7 @@ export function applyAction(world,actor,body,context={}){
   }
   if(body.action==='gm-wing-remove'){
    if(!wingDrawAdmin||!profile.admin)return {error:'GM only'};
-   const target=(world.customWings||[]).find(wing=>wing.id===body.wingId&&wing.retired!==true);
+   const target=(world.customWings||[]).find(wing=>wing.design==='painted-wing'&&wing.id===body.wingId&&wing.retired!==true);
    if(!target)return {error:'翅膀不存在或已下架'};
    target.retired=true;target.retiredAt=now;registerCustomWings(world.customWings);
    world.revision=(world.revision||0)+1;
@@ -1623,7 +1639,7 @@ export function applyAction(world,actor,body,context={}){
   }
   if(body.action==='gm-wing-set-rate'){
    if(!wingDrawAdmin||!profile.admin)return {error:'GM only'};
-   const target=(world.customWings||[]).find(wing=>wing.id===body.wingId&&wing.retired!==true);
+   const target=(world.customWings||[]).find(wing=>wing.design==='painted-wing'&&wing.id===body.wingId&&wing.retired!==true);
    if(!target)return {error:'翅膀不存在或已下架'};
    const drawRatePct=body.drawRatePct;
    if(!validWingDrawRate(drawRatePct))return {error:'中獎率必須為 0–100%，最多 3 位小數'};

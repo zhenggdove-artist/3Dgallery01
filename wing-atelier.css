@@ -781,3 +781,12 @@ body.panel-wing-painter .wing-left-wing-label{font-size:10px;display:flex;gap:4p
 #map-cluster:not([data-notice-layout-editing]):not(:has(#player-mail-new:not([hidden]))) #artist-gift-button,#map-cluster:not([data-notice-layout-editing]):not(:has(:is(#wing-gift-button,#monster-gift-button):not([hidden]))) #artist-gift-button{--notice-position:var(--notice-wingGift-position,absolute);--notice-top:var(--notice-wingGift-top,144px);--notice-left:var(--notice-wingGift-left,auto);--notice-right:var(--notice-wingGift-right,calc(100% + var(--notice-edge)));}
 #map-cluster:not([data-notice-layout-editing]):not(:has(#player-mail-new:not([hidden]))):not(:has(:is(#wing-gift-button,#monster-gift-button):not([hidden]))) #artist-gift-button{--notice-position:var(--notice-mail-position,absolute);--notice-top:var(--notice-mail-top,108px);--notice-left:var(--notice-mail-left,auto);--notice-right:var(--notice-mail-right,calc(100% + var(--notice-edge)));}
 #map-cluster :is(#player-mail-new,#wing-gift-button,#monster-gift-button,#artist-gift-button){position:var(--notice-position);top:var(--notice-top);left:var(--notice-left);right:var(--notice-right);}
+/* Face drawing uses the same Win98 atelier and keeps the entire square visible. */
+body.panel-wing-painter .mask-draw-stage{width:min(100%,512px,calc(100dvh - 105px))!important;flex:none;border:2px inset #fff;}
+@media(max-width:700px){body.panel-wing-painter .mask-draw-stage{width:min(100%,calc(72dvh - 85px))!important}}
+@media(max-width:700px) and (orientation:portrait){
+ body.panel-wing-painter .mask-painter{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr) minmax(180px,38dvh)!important}
+ body.panel-wing-painter .mask-painter .wing-painter-stage{grid-row:1;grid-column:1}
+ body.panel-wing-painter .mask-painter .wing-painter-tools{grid-row:2;grid-column:1}
+ body.panel-wing-painter .mask-draw-stage{width:min(100%,calc(62dvh - 75px))!important}
+}

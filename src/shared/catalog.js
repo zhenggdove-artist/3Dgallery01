@@ -163,7 +163,7 @@ const CUSTOM_IDS=new Set();
 // Rehydrate custom GM wings from authoritative room data before equipment lookup.
 export function registerCustomWings(wings=[]){
  for(const id of CUSTOM_IDS)INDEX.delete(id);CUSTOM_IDS.clear();
- for(const item of wings){if(!item?.id||!/^gm-wing-[0-9a-f-]{36}$/i.test(item.id)||item.design!=='painted-wing')continue;
+ for(const item of wings){if(!item?.id||!(item.design==='painted-wing'&&/^gm-wing-[0-9a-f-]{36}$/i.test(item.id)||item.design==='painted-mask'&&item.slot==='head'&&/^painted-mask-[0-9a-f-]{36}$/i.test(item.id)))continue;
   INDEX.set(item.id,Object.freeze({...item}));CUSTOM_IDS.add(item.id);
  }
 }

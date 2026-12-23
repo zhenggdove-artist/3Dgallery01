@@ -1174,6 +1174,16 @@ async function confirmSavedWing(result,wingId){
  }
  if(!ready())throw Error(receipt?.inventory?.includes(wingId)?'翅膀已儲存，背包同步未完成；請重新開啟 BAG':'伺服器未確認背包內的翅膀');
 }
+ui.addEventListener('mask-save-request',async event=>{
+ const {mask,requestId,resolve,reject}=event.detail;
+ if(!window.TEMPLE_CONFIG?.preview){reject(Error('Preview only'));return;}
+ try{
+  const result=await sendAction('create-preview-mask',{mask,requestId},{throwOnError:true});
+  if(!result?.personalMaskId)throw Error('Mask save was not confirmed');
+  await confirmSavedWing(result,result.personalMaskId);
+  resolve();ui.bagCategory='head';ui.openPanel('bag');
+ }catch(e){reject(e);}
+});
 ui.addEventListener('wing-publish-request',async event=>{
  const {wing,wingId,personal,resolve,reject,requestId}=event.detail;
  if(!personal&&!gmEditingEnabled(self?.profile)){reject(new Error('僅 GM 可以上架翅膀'));return;}
@@ -1564,7 +1574,7 @@ let lastPaperVisualAt=0,wingDrawingForeground=false;
 function drawingEditorForeground(){return !!ui.paperEditorActive||wingDrawingForeground;}
 ui.addEventListener('panel',({detail:{open,name}})=>{
  const active=!!(open&&ui.disposeWingPainter&&
-  (name==='wing-painter'||name==='wing-personal-painter'||name==='wing-player-preview'));
+  (name==='wing-painter'||name==='wing-personal-painter'||name==='wing-player-preview'||name==='mask-painter'));
  if(active===wingDrawingForeground)return;
  wingDrawingForeground=active;lastPaperVisualAt=0;
  if(active)pauseDrawingBackground();
