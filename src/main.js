@@ -1555,7 +1555,7 @@ if(localRoot&&profile){syncLevel(localRoot,profile);if(self.name!==profile.name)
  wasDead=false;ui.toast('RESPAWNED · WRITE HUB');
 }if(!profile?.starterChoicePending&&!ui.panelName&&!ui.paperEditorActive&&!artEditor.mode&&!writer.active&&!platformDelete.active)controller?.setEnabled(true);ui.death(0);}if(profile&&self)self.profile=profile;if(roomSceneReady){starterWindow.sync();entryDrawingGuide.sync();guardSkillNotice.sync();}}
 
-async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(action)){const error=new Error('GM tools are disabled in mobile preview');if(options.throwOnError)throw error;ui.toast(error.message);return null;}const inventoryAction=['buy','sell','sell-bulk','equip','unequip','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-equipment-tuning','gm-player-level','gm-wing-canvas','gm-monster-scroll','gm-boss-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear',...ARTIST_MARKET_ACTIONS].includes(action);const gmWildAction=['gm-boss-hp-multiplier','gm-wild-monster-settings','gm-wild-monster-respawn','gm-wild-monster-recall'].includes(action);if(!joined||!controller&&!inventoryAction&&!gmWildAction&&action!=='focus-mode'){if(options.throwOnError)throw Error('尚未連線至 Temple');if(inventoryAction)ui.toast('CONNECT TO TEMPLE FIRST');return null;}try{const result=await network.action(action,data,{preferHttp:action==='attack'&&!network.contactFastV093});if(result.contactDamage)receiveCombatDamage(result.contactDamage);if(result.contactStructures)arena.applyStructureEvents(result.contactStructures.hits,result.contactStructures.broken);if(result.purchased){const purchased=itemById(result.purchased.itemId);ui.purchaseNotice(purchased?.name||result.purchased.itemId,result.purchased.quantity);}if(inventoryAction){ui.inventoryActionError='';ui.inventoryActionNotice=result.sold?`SOLD ${result.sold.count} · BAG ${result.sold.remaining}/${result.sold.capacity}`:'';}if(action==='swap-inventory'&&result.inventoryReordered&&data.order)ui.bagSort='manual';if(result.world)acceptWorldView(result.world,true);else if(action!=='attack'&&action!=='set-artwork-layout'&&Number.isFinite(result.worldRevision)){const authoritative=network.wireWorld;if(authoritative?.revision>=result.worldRevision){if(queuedWorld?.revision<=authoritative.revision)queuedWorld=null;acceptWorldView(authoritative);}}if(inventoryAction&&['bag','shop','shop-prices'].includes(ui.panelName)){document.activeElement?.blur();if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel();}if(!result.purchased&&result.notice)ui.toast(['redeem-monster-scroll','redeem-boss-scroll','gm-enemy-spawn','redeem-wing-design','gm-wing-publish','gm-wing-update'].includes(action)?drawingUiMessage(result.notice):result.notice);if(result.resetMessages)ui.clearChat();if(['gm-wing-draw','wing-draw'].includes(action)&&result.wingDraw)ui.showWingDraw(result.wingDraw);if(['gm-wing-remove','gm-wing-set-rate'].includes(action)&&ui.panelName==='wing-manage')ui.renderPanel();if(action==='fuse'&&result.fusion){ui.fusionFeedback(!!result.fusion.success,result.notice);audio.play(result.fusion.success?'fusion-success':'fusion-fail',1);}if(result.attackEvent)showAttack(result.attackEvent);if(result.throwEvent)showThrowPulse(result.throwEvent);if(action==='pickup-coin'||action==='pickup-drop')audio.play('coin');for(const hit of result.structureHits||(result.structureHit?[result.structureHit]:[]))arena.showStructureHit(hit);for(const broken of result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[]))arena.showStructureBreak(broken);if(result.hit?.defeated)ui.toast(`DEFEATED · ${result.hit.lostCoins} COINS DROPPED`);return result;}catch(error){if(['gm-wing-draw','wing-draw'].includes(action))ui.cancelWingDraw();if(options.throwOnError)throw error;if(options.silent||/^Weapon is recovering$/i.test(error.message||''))return null;if(action==='fuse')ui.fusionFeedback(false,error.message);if(['buy','sell','sell-bulk','equip'].includes(action)){ui.inventoryActionNotice='';ui.inventoryActionError=String(error.message||'Transaction failed');const status=ui.content.querySelector('[data-inventory-error]');if(status){status.textContent=ui.inventoryActionError;status.hidden=false;}if(action==='buy'&&/item is not sold|invalid weapon quality|unknown action/i.test(ui.inventoryActionError)){void network.request('/health',{auth:false,timeoutMs:5000}).then(health=>{if(health?.features?.wearableCatalog!==SHOP_CATALOG_REVISION){ui.inventoryActionError='SERVER CATALOG OUT OF DATE · '+String(error.message);const node=ui.content.querySelector('[data-inventory-error]');if(node){node.textContent=ui.inventoryActionError;node.hidden=false;}}}).catch(()=>{});}}if((action==='pickup-artwork'||!/^Move closer to (?:the )?(?:artwork|coin|drop)/i.test(error.message||''))&&performance.now()-toastErrorAt>400){toastErrorAt=performance.now();ui.toast(error.message);}return null;}}
+async function sendAction(action,data={},options={}){if(gmPreviewBlocksAction(action)){const error=new Error('GM tools are disabled in mobile preview');if(options.throwOnError)throw error;ui.toast(error.message);return null;}const inventoryAction=['buy','sell','sell-bulk','equip','unequip','inspect-item','assign-consumable','swap-inventory','gm-shop-price','gm-shop-delist','gm-shop-relist','gm-shop-remove-asset','gm-equipment-tuning','gm-player-level','gm-wing-canvas','gm-monster-scroll','gm-boss-scroll','gm-gift-item','gm-gift-coins','gm-space-paint-access','gm-space-paint-clear',...ARTIST_MARKET_ACTIONS].includes(action);const gmWildAction=['gm-boss-hp-multiplier','gm-wild-monster-settings','gm-wild-monster-respawn','gm-wild-monster-recall','gm-drawn-monster-rig','gm-drawn-monster-delete'].includes(action);if(!joined||!controller&&!inventoryAction&&!gmWildAction&&action!=='focus-mode'){if(options.throwOnError)throw Error('尚未連線至 Temple');if(inventoryAction)ui.toast('CONNECT TO TEMPLE FIRST');return null;}try{const result=await network.action(action,data,{preferHttp:action==='attack'&&!network.contactFastV093});if(result.contactDamage)receiveCombatDamage(result.contactDamage);if(result.contactStructures)arena.applyStructureEvents(result.contactStructures.hits,result.contactStructures.broken);if(result.purchased){const purchased=itemById(result.purchased.itemId);ui.purchaseNotice(purchased?.name||result.purchased.itemId,result.purchased.quantity);}if(inventoryAction){ui.inventoryActionError='';ui.inventoryActionNotice=result.sold?`SOLD ${result.sold.count} · BAG ${result.sold.remaining}/${result.sold.capacity}`:'';}if(action==='swap-inventory'&&result.inventoryReordered&&data.order)ui.bagSort='manual';if(result.world)acceptWorldView(result.world,true);else if(action!=='attack'&&action!=='set-artwork-layout'&&Number.isFinite(result.worldRevision)){const authoritative=network.wireWorld;if(authoritative?.revision>=result.worldRevision){if(queuedWorld?.revision<=authoritative.revision)queuedWorld=null;acceptWorldView(authoritative);}}if(inventoryAction&&['bag','shop','shop-prices'].includes(ui.panelName)){document.activeElement?.blur();if(ui.panelName==='bag'&&['equip','unequip','inspect-item'].includes(action))ui.refreshBagAfterAction();else ui.renderPanel();}if(!result.purchased&&result.notice)ui.toast(['redeem-monster-scroll','redeem-boss-scroll','gm-enemy-spawn','redeem-wing-design','gm-wing-publish','gm-wing-update'].includes(action)?drawingUiMessage(result.notice):result.notice);if(result.resetMessages)ui.clearChat();if(['gm-wing-draw','wing-draw'].includes(action)&&result.wingDraw)ui.showWingDraw(result.wingDraw);if(['gm-wing-remove','gm-wing-set-rate'].includes(action)&&ui.panelName==='wing-manage')ui.renderPanel();if(action==='fuse'&&result.fusion){ui.fusionFeedback(!!result.fusion.success,result.notice);audio.play(result.fusion.success?'fusion-success':'fusion-fail',1);}if(result.attackEvent)showAttack(result.attackEvent);if(result.throwEvent)showThrowPulse(result.throwEvent);if(action==='pickup-coin'||action==='pickup-drop')audio.play('coin');for(const hit of result.structureHits||(result.structureHit?[result.structureHit]:[]))arena.showStructureHit(hit);for(const broken of result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[]))arena.showStructureBreak(broken);if(result.hit?.defeated)ui.toast(`DEFEATED · ${result.hit.lostCoins} COINS DROPPED`);return result;}catch(error){if(['gm-wing-draw','wing-draw'].includes(action))ui.cancelWingDraw();if(options.throwOnError)throw error;if(options.silent||/^Weapon is recovering$/i.test(error.message||''))return null;if(action==='fuse')ui.fusionFeedback(false,error.message);if(['buy','sell','sell-bulk','equip'].includes(action)){ui.inventoryActionNotice='';ui.inventoryActionError=String(error.message||'Transaction failed');const status=ui.content.querySelector('[data-inventory-error]');if(status){status.textContent=ui.inventoryActionError;status.hidden=false;}if(action==='buy'&&/item is not sold|invalid weapon quality|unknown action/i.test(ui.inventoryActionError)){void network.request('/health',{auth:false,timeoutMs:5000}).then(health=>{if(health?.features?.wearableCatalog!==SHOP_CATALOG_REVISION){ui.inventoryActionError='SERVER CATALOG OUT OF DATE · '+String(error.message);const node=ui.content.querySelector('[data-inventory-error]');if(node){node.textContent=ui.inventoryActionError;node.hidden=false;}}}).catch(()=>{});}}if((action==='pickup-artwork'||!/^Move closer to (?:the )?(?:artwork|coin|drop)/i.test(error.message||''))&&performance.now()-toastErrorAt>400){toastErrorAt=performance.now();ui.toast(error.message);}return null;}}
 
 // A top-layer drawing dialog is the foreground application. Preserve the
 // last world image under it and keep authoritative gameplay/network updates;
@@ -1588,11 +1588,67 @@ ui.addEventListener('paper-editor-focus',({detail:{open}})=>{
   if(ui.panelName)ui.renderPanel();iphoneDiag?.mark('paper-editor-close');
  }
 });
-bindPaperEditorEntry(ui,{
+const openMonsterEditor=bindPaperEditorEntry(ui,{
  canOpen:({boss,redeem,panel,owner})=>!!(controller&&!buildPlacement&&!artworkWork&&!artBombUploading&&
   ui.panelName===panel&&ui.self?.key===owner&&(redeem?world?.profile?.[boss?'bossScrolls':'monsterScrolls']:panel==='gm'&&gmEditingEnabled(self?.profile))),
- options:()=>({network,sendAction,ui}),language:uiLanguage,mark:(...values)=>iphoneDiag?.mark(...values)
+ options:()=>({network,sendAction:(action,data,options)=>action==='gm-drawn-monster-rig'?gmMonsterAction(action,data,options):sendAction(action,data,options),ui}),language:uiLanguage,mark:(...values)=>iphoneDiag?.mark(...values)
 });
+// Administrative records are loaded only on explicit request. Keep the
+// latest response tied to the current GM session and never poll it in play.
+function gmMonsterStatus(pending,error=''){
+ ui.gmMonsterAdminPending=pending;ui.gmMonsterAdminError=error;
+ ui.refreshGmWildMonsters();
+}
+function gmMonsterSession(owner){return ui.self?.key===owner&&ui.panelName==='gm'&&gmEditingEnabled(self?.profile);}
+async function refreshGmMonsterRecords(q,page=0){
+ if(!gmEditingEnabled(self?.profile)||ui.gmMonsterAdminPending)return;
+ const owner=ui.self?.key;gmMonsterStatus(true);
+ try{
+  const data=await network.request('/api/gm/drawn-monsters?'+new URLSearchParams({q,page:String(page)}));
+  if(gmMonsterSession(owner))ui.gmMonsterAdminData=data;
+ }catch(error){if(gmMonsterSession(owner))ui.gmMonsterAdminError=error.message;}
+ finally{if(ui.self?.key===owner)gmMonsterStatus(false,ui.gmMonsterAdminError);}
+}
+ui.addEventListener('gm-monster-admin-list',({detail})=>{void refreshGmMonsterRecords(detail.q,detail.page);});
+async function gmMonsterAction(action,data,options={}){
+ const result=await sendAction(action,{...data,gmWildControlsV451:true},{...options,throwOnError:true});
+ if(result?.gmWildControls&&Number.isFinite(result.worldRevision))ui.gmWildControlReceipt={revision:result.worldRevision,controls:result.gmWildControls};
+ if(result?.notice)ui.setGmWildActionState(false,result.notice,false,data.id);
+ return result;
+}
+ui.addEventListener('gm-monster-rig',async({detail:{id,kind}})=>{
+ if(!gmEditingEnabled(self?.profile)||ui.gmMonsterAdminPending)return;
+ const owner=ui.self?.key;gmMonsterStatus(true);let url,image;
+ try{
+  const rig=await network.request('/api/gm/drawn-monsters?'+new URLSearchParams({id,kind}));
+  if(!gmMonsterSession(owner))return;
+  const response=await fetch(network.base+'/api/media/'+encodeURIComponent(rig.paper.media));
+  if(!response.ok)throw Error(uiLanguage()==='zh-Hant'?'原始怪物圖檔無法讀取':'Original monster atlas unavailable');
+  url=URL.createObjectURL(await response.blob());image=new Image();image.src=url;await image.decode();
+  if(!gmMonsterSession(owner))return;
+  await openMonsterEditor({redeem:false,rig:{...rig,image}});
+ }catch(error){if(gmMonsterSession(owner))gmMonsterStatus(false,error.message);}
+ finally{
+  image?.removeAttribute('src');if(url)URL.revokeObjectURL(url);
+  if(ui.self?.key===owner)gmMonsterStatus(false,ui.gmMonsterAdminError);
+ }
+});
+ui.addEventListener('gm-monster-delete',async({detail:{id,kind}})=>{
+ if(!gmEditingEnabled(self?.profile)||ui.gmMonsterAdminPending)return;
+ const owner=ui.self?.key,zh=uiLanguage()==='zh-Hant';let done=false;gmMonsterStatus(true);
+ try{
+  const record=await network.request('/api/gm/drawn-monsters?'+new URLSearchParams({id,kind}));
+  if(!gmMonsterSession(owner))return;
+  if(!window.confirm((zh?'永久刪除「':'Permanently delete “')+(record.name||(zh?'未命名怪物':'Unnamed monster'))+(zh?'」？此操作將移除指定怪物與其重生／背包資料，不可復原。':'”? This removes the specific monster and its respawn/bag record. This cannot be undone.')))return;
+  if(!gmMonsterSession(owner))return;
+  const result=await gmMonsterAction('gm-drawn-monster-delete',{id,kind,expectedName:record.name,expectedMedia:record.media,confirmDelete:true});
+  if(!result?.ok||result.monsterAdminId!==id)throw Error(zh?'伺服器未確認永久刪除':'Server did not confirm deletion');
+  done=true;
+ }catch(error){if(gmMonsterSession(owner))gmMonsterStatus(false,error.message);}
+ finally{if(ui.self?.key===owner)gmMonsterStatus(false,ui.gmMonsterAdminError);}
+ if(done&&gmMonsterSession(owner))void refreshGmMonsterRecords(ui.gmMonsterAdminQuery||'',ui.gmMonsterAdminData?.page||0);
+});
+ui.addEventListener('gm-monster-admin-updated',()=>{if(gmEditingEnabled(self?.profile))void refreshGmMonsterRecords(ui.gmMonsterAdminQuery||'',ui.gmMonsterAdminData?.page||0);});
 ui.addEventListener('gm-bookstore',()=>{
  if(!gmEditingEnabled(self?.profile)||!controller||buildPlacement||artworkWork||artBombUploading)return;
  ui.closePanel();

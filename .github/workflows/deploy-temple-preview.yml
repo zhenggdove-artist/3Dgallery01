@@ -34,6 +34,8 @@ jobs:
       - run: node tests/v172-social-worker.mjs
       - run: node tests/v174-player-social-worker.mjs
       - run: node tests/v451-gm-boss-worker.mjs
+      - run: node tests/v476-wild-spawn-worker.mjs
+      - run: node tests/v476-gm-monster-worker.mjs
       - run: node tests/v457-artwork-worker.mjs
       # Hosted runner Chrome is already used successfully by the V176 browser fixtures.
       - run: google-chrome --version
@@ -43,6 +45,7 @@ jobs:
           for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi; sleep 1; done
           node tests/v057-wanted-browser.mjs
           node tests/v176-player-social-browser.mjs
+          node tests/v476-gm-monster-browser.mjs
           node tests/v340-artwork-fit-browser.mjs chromium
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg

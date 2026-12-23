@@ -33,7 +33,7 @@ import {advanceIslandEnemy,ISLAND_ENEMIES,ENEMY_HEIGHT,ENEMY_RADIUS} from './isl
 import {spawnMonsterPack,spawnGmTestMonster,monsterPosition,MONSTER_PACK_SIZE} from './monster-pack.js';
 import {patrolMonster} from './monster-patrol.js';
 import {calicoPellets,shotgunDistanceScale} from './calico-pellets.js';
-import {pvpShotDamage,projectileFlightMs,sniperHitsHead,contactDamageIntervalMs,visibleCollisionLifetimeMs,SNIPER_RANGE,PALM_STORM_DURATION_MS,PALM_STORM_TICK_MS,balancedBossDamage} from './combat-balance.js';
+import {pvpShotDamage,projectileFlightMs,sniperHitsHead,contactDamageIntervalMs,visibleCollisionLifetimeMs,SNIPER_RANGE,PALM_STORM_DURATION_MS,PALM_STORM_TICK_MS,balancedBossDamage,balancedWildDamage} from './combat-balance.js';
 import {normalMeleeFootprint} from './melee-contact.js';
 import {rollWeaponAffixes,weaponAffixTotals} from './weapon-affixes.js';
 import {isChannelStaff,weaponQuality,channelVisualRadius,forwardCastRadius,channelReachMultiplier,ICE_FREEZE_INTERVAL_MS,GOLDFISH_SWIM_MS,GOLDFISH_SWIM_RADIUS,TIDE_PUSH_INTERVAL_MS,TIDE_PUSH_DURATION_MS,TIDE_PUSH_DISTANCE,TIDE_DAMAGE_TICK_MS,PRISM_DAMAGE_TICK_MS,WHIP_PULL_SPEED,whipPullDurationMs,sustainedSpellBalance,channelInterval,isBalancedStaff,staffBaseDamage,isNovaStaff,normalCastRadius,STAFF_ORB_SHELL_RADIUS,STAFF_ORB_SHELL_PULSE,staffOrbVisualScale} from './weapon-abilities.js';
@@ -143,6 +143,7 @@ export function migrateWorld(raw,now=Date.now()){
   // Old RELETTER farming data must not survive the removal of the Garden game mode.
   if(world.reletter?.garden)delete world.reletter.garden;
   world.monster??={active:false,nextSpawnAt:now+ECONOMY.monsterIntervalMs,generation:0};world.monsters??=[];world.audioSettings??={};world.musicVersion??=0;
+  migrateWildCombatBalance(world);
   world.collector??=initialCollector(now);world.lastCollectorSale??=null;
   // Earlier releases retained only the last transaction; honor that
   // receipt when upgrading a pre-existing persistent room.
@@ -305,9 +306,9 @@ export function validName(value){return typeof value==='string'&&value.trim().le
 function visibleCombatEffects(effects){
  if(!effects)return effects;
  let visible=effects;
- for(const [key,value] of Object.entries(effects))if(value?.drawnOwner||value?.drawnBossLevel){
+ for(const [key,value] of Object.entries(effects))if(value?.drawnOwner||value?.drawnBossLevel||value?.drawnWildLevel){
   if(visible===effects)visible={...effects};
-  const {drawnOwner,drawnBossLevel,...publicEffect}=value;visible[key]=publicEffect;
+  const {drawnOwner,drawnBossLevel,drawnWildLevel,...publicEffect}=value;visible[key]=publicEffect;
  }
  return visible;
 }
@@ -332,7 +333,7 @@ export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,
     const m=monsters[i];
     if(!m.paper)continue;
     if(!paperRigs){paperRigs={};monsters=monsters.slice();}
-    paperRigs[m.id]={...m.paper};
+    const {bones,...rig}=m.paper;paperRigs[m.id]=rig; // endpoint metadata is only needed by the GM rig editor
     monsters[i]=publicMonster(m);
    }
   }
@@ -526,7 +527,7 @@ function readPaper(world,body,rng){
     (d.worm!==undefined&&(typeof d.worm!=='boolean'||d.worm&&!d.quad))||
     !/^image\/(webp|png)$/.test(body.media?.type)||!/^[-0-9a-f]{36}$/.test(body.media?.id)||
     typeof d.pivots!=='string'||!(/^[0-9a-f]{32}$/).test(d.pivots)||
-    typeof d.bounds!=='string'||!(/^[0-9a-f]{64}$/).test(d.bounds))return null;
+    typeof d.bounds!=='string'||!(/^[0-9a-f]{64}$/).test(d.bounds)||d.bones!==undefined&&!validPaperBones(d.bones,d.pivots))return null;
  const {sx=1,sy=1,path='direct'}=d;
  if(![sx,sy].every(v=>Number.isFinite(v)&&v>=.4&&v<=2)||
    !['direct','flank','weave'].includes(path))return null;
@@ -538,19 +539,40 @@ function readPaper(world,body,rng){
  // Combat traits are server-derived from the versioned evidence. Old or
  // missing evidence receives the minimum, never an alternative random roll.
  // Only a compact rating is persisted; paths and counters are not stored.
- return {paper:{media:body.media.id,quad:d.quad,...(d.worm?{worm:true}:{}),pivots:d.pivots,bounds:d.bounds,sx:boss?sx*1.5:sx,sy:boss?sy*1.5:sy,...(boss?{boss:true}:{}),drawingScore:score,drawingComment:selectDrawingReview(world.monsterDrawingReviews,score,comment,body.media.id)},
+ return {paper:{media:body.media.id,quad:d.quad,...(d.worm?{worm:true}:{}),pivots:d.pivots,bounds:d.bounds,...(d.bones?{bones:d.bones}:{}),sx:boss?sx*1.5:sx,sy:boss?sy*1.5:sy,...(boss?{boss:true}:{}),drawingScore:score,drawingComment:selectDrawingReview(world.monsterDrawingReviews,score,comment,body.media.id)},
   paperBrain:{skills,cursor:0,pace:+(pace*levelAttributeScale(level)).toFixed(4),drive,path},name,level,...(boss?{boss:true}:{})};
 }
 function publicMonster(m){
  if(!m?.paperBrain)return m;
- const {paperBrain,paper,artistListing,bossExitRoute,bossExitRetryAt,bossDamageBudget,...visible}=m;visible.drawn=true;visible.wild=!paperBrain.owner;if(visible.wild)delete visible.xp;if(visible.effects)visible.effects=visibleCombatEffects(visible.effects);return visible;
+ const {paperBrain,paper,artistListing,bossExitRoute,bossExitRetryAt,bossDamageBudget,wildDamageBudget,...visible}=m;visible.drawn=true;visible.wild=!paperBrain.owner;if(visible.wild)delete visible.xp;if(visible.effects)visible.effects=visibleCombatEffects(visible.effects);return visible;
 }
 const paperProfiles=new WeakMap();
 const WILD_DEFAULT_SECONDS=300,WILD_MIN_SECONDS=10,WILD_MAX_SECONDS=86400;
-const MAX_ENABLED_WILD=12,MAX_WILD_DESIGNS=96,WILD_COMBAT_SCALE=10;
+const MAX_ENABLED_WILD=12,MAX_WILD_DESIGNS=96;
+const BOSS_COMBAT_SCALE=10,WILD_HP_SCALE=2,WILD_ATTACK_SCALE=1.5;
+const drawingAttackScale=monster=>monster?.wildSpawnId?(monster.boss===true?BOSS_COMBAT_SCALE:WILD_ATTACK_SCALE):1;
+const hostilePaper=m=>!!(m?.paperBrain&&!m.paperBrain.owner&&!m.boss);
 const DEFAULT_BOSS_HP_MULTIPLIER=3;
 const bossHpMultiplier=world=>Number.isFinite(world.bossHpMultiplier)&&world.bossHpMultiplier>=1&&world.bossHpMultiplier<=100?world.bossHpMultiplier:DEFAULT_BOSS_HP_MULTIPLIER;
-const wildMaxHp=(world,level,boss=false)=>Math.round((350+20*(level-1))*WILD_COMBAT_SCALE*(boss?bossHpMultiplier(world):1));
+const wildMaxHp=(world,level,boss=false)=>Math.round((350+20*(level-1))*(boss?BOSS_COMBAT_SCALE*bossHpMultiplier(world):WILD_HP_SCALE));
+const wildBaseDamage=(level,boss=false)=>(10+(level-1)/2)*(boss?BOSS_COMBAT_SCALE:WILD_ATTACK_SCALE);
+// A live room may contain the original 10x wild designs. Rebalance each
+// active instance without resetting its current health ratio, ID, artwork,
+// skills, level, patrol or respawn schedule. Retained unmanaged drawings
+// may be weaker already, so only clamp down. Defeated originals stay exact.
+function migrateWildCombatBalance(world){
+ let changed=false;
+ for(const m of world.monsters||[]){
+  if(!m?.active||!hostilePaper(m)||!m.gmTest)continue;
+  const maxHp=wildMaxHp(world,m.level,false),damage=wildBaseDamage(m.level,false);
+  if(m.wildSpawnId?m.maxHp!==maxHp:m.maxHp>maxHp){
+   const ratio=m.hp/Math.max(1,m.maxHp);
+   m.maxHp=maxHp;m.hp=ratio>0?Math.max(1,Math.min(maxHp,Math.round(maxHp*ratio))):0;changed=true;
+  }
+  if(m.wildSpawnId?m.damage!==damage:m.damage>damage){m.damage=damage;changed=true;}
+ }
+ if(changed)world.revision=(world.revision||0)+1;
+}
 const wildSpawns=world=>world.wildMonsterSpawns||[];
 function wildMapSlots(world){
  const occupied=new Set(wildSpawns(world).filter(e=>e.enabled).map(e=>e.id));
@@ -581,10 +603,14 @@ function wildSpawnSite(world,paper,rng){
  }
  return null;
 }
-// Only a BOSS's first appearance is near the author. Later generations
-// retain the original wild perimeter placement and respawn rules.
-const BOSS_INITIAL_MAX_DISTANCE=18;
-const bossSanctuaryStaging=m=>!!(m?.boss&&m.bossSanctuaryRevealUntil&&insideArtSanctuary(m.position));
+// A player's first drawn wild (including BOSS) appears near its author.
+// Later generations retain original random perimeter placement and respawn.
+// Keep existing persisted BOSS markers; ordinary wild staging shares the
+// bounded, collision-aware exit route without any new simulation loop.
+const DRAWING_INITIAL_MAX_DISTANCE=18;
+const initialDrawingAuthor=entry=>!entry.generation&&(entry.initialBossAuthor||entry.initialWildAuthor);
+const pendingDrawingActor=(world,entry,actors)=>{const key=initialDrawingAuthor(entry);return key&&actors.find(a=>a.key===key&&a.role==='fighter'&&world.profiles[a.key]?.hp>0);};
+const drawingSanctuaryStaging=m=>!!((m?.boss&&m.bossSanctuaryRevealUntil||m?.wildSpawnId&&!m.paperBrain?.owner&&m.wildSanctuaryRevealUntil)&&insideArtSanctuary(m.position));
 const bossFootprint=paper=>Math.max(.65,paper.sx*ENEMY_RADIUS*.8);
 function bossSpawnGround(world,x,z,y){
  return Math.max(spellGroundHeight(world,x,z,y),cityGroundHeight(x,z,y,world.cityDamage||{}),houseFloor(world.structures,x,z,y));
@@ -593,7 +619,7 @@ function openBossGround(world,p,radius){
  return insideArena(p,-radius-1)&&!cityBlocked(p[0],p[2],p[1],world.cityDamage||{},radius)&&
   !(world.structures||[]).some(s=>s.hp!==0&&distance2d(p,s.position)<structureRadius(s)+radius+1);
 }
-function bossInitialSite(world,paper,author){
+function drawingInitialSite(world,paper,author,boss){
  const origin=author?.position;if(!insideArena(origin))return null;
  const radius=bossFootprint(paper),start=Math.max(6,radius+2);
  const angle=Number.isFinite(author.rotation)?Math.PI/2-author.rotation:Math.atan2(origin[2],origin[0]);
@@ -602,13 +628,17 @@ function bossInitialSite(world,paper,author){
  const inside=insideArtSanctuary(origin);
  // Search around the server-observed player position, beginning in front.
  // Never substitute a random distant spawn if every nearby point is blocked.
- for(let d=start;d<=BOSS_INITIAL_MAX_DISTANCE;d+=2)
+ for(let d=start;d<=DRAWING_INITIAL_MAX_DISTANCE;d+=2)
   for(const offset of [0,1,-1,2,-2,3,-3,4,-4,5,-5,6,-6,7,-7,8]){
    const a=angle+offset*Math.PI/8,x=origin[0]+Math.cos(a)*d,z=origin[2]+Math.sin(a)*d;
    const p=[x,bossSpawnGround(world,x,z,origin[1]+.5),z];
    if(!inside&&insideArtSanctuary(p))continue;
    if(Math.abs(p[1]-origin[1])>12||!openBossGround(world,p,radius)||
-      peers.some(m=>distance2d(p,m.position)<radius+(m.bodyRadius||ENEMY_RADIUS)+1))continue;
+      peers.some(m=>{
+       const gap=distance2d(p,m.position);
+       // Keep roaming wild/Art Master spacing independent of the author.
+       return gap<radius+(m.bodyRadius||ENEMY_RADIUS)+1||!boss&&(m.paperBrain?.owner?gap<7:gap<=15);
+      }))continue;
    return p;
   }
  return null;
@@ -626,7 +656,7 @@ function sweptBossExit(world,m,from,x,z,radius,spacing=true){
  return p;
 }
 function findBossExitDetour(world,m,radius){
- // Only blocked staging bosses search. Prefer outward paths, but allow
+ // Only blocked staging drawings search. Prefer outward paths, but allow
  // turning around a wall instead of waiting forever for an outward stride.
  const start=m.position,before=Math.hypot(start[0],start[2]),goal=Math.min(60,before+7);
  const root={x:0,z:0,p:start,cost:0,rank:goal-before,prev:null};
@@ -653,7 +683,7 @@ function findBossExitDetour(world,m,radius){
  }
  return null;
 }
-function bossSanctuaryExit(world,m,now){
+function drawingSanctuaryExit(world,m,now){
  // Keep the first spawn near its author, but start the exit immediately.
  // The old persisted reveal timestamp remains a staging marker, not a timer.
  const previous=m.updatedAt??now-500;m.updatedAt=now;m.moving=false;m.patrolling=false;
@@ -684,30 +714,30 @@ function bossSanctuaryExit(world,m,now){
  }
  if(step){m.position=step;m.moving=true;}
  if(!insideArtSanctuary(m.position)){
-  delete m.bossSanctuaryRevealUntil;delete m.bossExitRoute;delete m.bossExitRetryAt;
+  delete m.bossSanctuaryRevealUntil;delete m.wildSanctuaryRevealUntil;delete m.bossExitRoute;delete m.bossExitRetryAt;
   m.nextAttackAt=Math.max(m.nextAttackAt,now+1800);
  }
 }
 function spawnWildDrawing(world,entry,now,rng,author=null){
  if(!entry.enabled||(world.monsters||[]).some(m=>m.active&&m.wildSpawnId===entry.id))return null;
- const initialBoss=entry.boss&&!entry.generation&&entry.initialBossAuthor;
- const position=initialBoss?(author?.key===entry.initialBossAuthor?bossInitialSite(world,entry.paper,author):null):wildSpawnSite(world,entry.paper,rng);
+ const firstAuthor=initialDrawingAuthor(entry);
+ const position=firstAuthor?(author?.key===firstAuthor?drawingInitialSite(world,entry.paper,author,entry.boss):null):wildSpawnSite(world,entry.paper,rng);
  if(!position)return null;
  const model=ISLAND_ENEMIES[0],level=entry.level,maxHp=wildMaxHp(world,level,entry.boss);
  const monster={id:crypto.randomUUID(),wildSpawnId:entry.id,...(entry.boss?{boss:true}:{}),gmTest:true,active:true,name:entry.name,level,model,variant:model,position,hp:maxHp,maxHp,
-  damage:(10+(level-1)/2)*WILD_COMBAT_SCALE,bodyHeight:ENEMY_HEIGHT*entry.paper.sy,bodyRadius:ENEMY_RADIUS*entry.paper.sx,
+  damage:wildBaseDamage(level,entry.boss),bodyHeight:ENEMY_HEIGHT*entry.paper.sy,bodyRadius:ENEMY_RADIUS*entry.paper.sx,
   attackRadius:4.5,skills:[],generation:(entry.generation||0)+1,spawnedAt:now,nextAttackAt:now+1800,attackStyles:true,
   paper:{...entry.paper},paperBrain:{...entry.paperBrain,skills:[...entry.paperBrain.skills],cursor:0}};
  (world.monsters??=[]).push(monster);
- if(initialBoss&&insideArtSanctuary(position))monster.bossSanctuaryRevealUntil=now||1;
- entry.generation=monster.generation;entry.nextSpawnAt=0;delete entry.initialBossAuthor;return monster;
+ if(firstAuthor&&insideArtSanctuary(position))monster[entry.boss?'bossSanctuaryRevealUntil':'wildSanctuaryRevealUntil']=now||1;
+ entry.generation=monster.generation;entry.nextSpawnAt=0;delete entry.initialBossAuthor;delete entry.initialWildAuthor;return monster;
 }
 function tickWildDrawingSpawns(world,now,rng,actors=[]){
  let changed=false;
  for(const entry of wildSpawns(world)){
   if(!entry.enabled||!entry.nextSpawnAt||entry.nextSpawnAt>now)continue;
   // Bounded retries when building and close combat temporarily block all sites.
-  const author=entry.initialBossAuthor&&actors.find(a=>a.key===entry.initialBossAuthor&&a.role==='fighter'&&world.profiles[a.key]?.hp>0);
+  const author=pendingDrawingActor(world,entry,actors);
   if(!spawnWildDrawing(world,entry,now,rng,author))entry.nextSpawnAt=now+5000;
   changed=true;
  }
@@ -737,7 +767,7 @@ function updateWildDrawing(world,body,now,rng,actors=[]){
  }
  if(body.action==='gm-wild-monster-respawn'){
   if(!entry.enabled||active)return {error:'只能立刻復活已啟用且不在地圖上的野生怪物'};
-  const author=entry.initialBossAuthor&&actors.find(a=>a.key===entry.initialBossAuthor&&a.role==='fighter'&&world.profiles[a.key]?.hp>0);
+  const author=pendingDrawingActor(world,entry,actors);
   const monster=spawnWildDrawing(world,entry,now,rng,author);
   if(!monster)return {error:'暫無可用出生點，請稍後再試'};
   world.revision++;return {monsterId:monster.id,notice:'已復活「'+entry.name+'」'};
@@ -776,6 +806,76 @@ function wildDrawingDefeated(world,m,now){
  if(world.prismLocks)delete world.prismLocks[caster];
  if(world.tidalLocks)delete world.tidalLocks[caster];
  world.monsters=world.monsters.filter(v=>v!==m);
+}
+// GM-only data management. Resolve the canonical identity, not a generated
+// wild instance ID (which changes during respawns), and not a shared atlas ID.
+const drawnAdminRows=world=>{
+ const rows=[],guardIds=new Set();
+ const live=world.monsters||[];
+ const activeWildIds=new Set(live.filter(m=>m.active&&m.wildSpawnId).map(m=>m.wildSpawnId));
+ for(const entry of wildSpawns(world))if(entry.paper?.media)rows.push({kind:'wild',record:entry,active:activeWildIds.has(entry.id)});
+ for(const m of live)if(m.paper?.media&&m.paperBrain&&!m.wildSpawnId){
+  const owner=m.paperBrain.owner&&world.profiles?.[m.paperBrain.owner];
+  rows.push({kind:owner?'guard':'legacy',record:m,owner,active:!!m.active});if(owner)guardIds.add(m.id);
+ }
+ for(const owner of Object.values(world.profiles||{}))for(const record of owner.guardStorage||[])
+  if(record.paper?.media&&!guardIds.has(record.id)){rows.push({kind:'guard',record,owner,active:false});guardIds.add(record.id);}
+ return rows;
+};
+const drawnAdminSummary=({kind,record,owner,active})=>({kind,id:record.id,name:record.name||'',ownerName:owner?.name||'',level:record.level||1,boss:!!record.boss,active,media:record.paper.media,quad:!!record.paper.quad,worm:!!record.paper.worm});
+function validPaperBones(bones,pivots){
+ return typeof bones==='string'&&/^[0-9a-f]{64}$/.test(bones)&&Array.from({length:8},(_,i)=>bones.slice(i*8,i*8+4)).join('')===pivots;
+}
+export function gmDrawnMonsterView(world,{id,kind,page=0,q=''}={}){
+ const rows=drawnAdminRows(world);
+ if(id){const item=rows.find(r=>r.record.id===id&&r.kind===kind);return item?{...drawnAdminSummary(item),paper:{...item.record.paper}}:null;}
+ const term=String(q).slice(0,100).toLowerCase(),filtered=term?rows.filter(r=>[r.record.name,r.owner?.name,r.record.id,r.kind].some(v=>String(v||'').toLowerCase().includes(term))):rows;
+ const offset=Math.max(0,Math.min(Math.max(0,Math.ceil(filtered.length/20)-1),Number.isSafeInteger(page)?page:0))*20;
+ return {items:filtered.slice(offset,offset+20).map(drawnAdminSummary),page:offset/20,more:offset+20<filtered.length,total:filtered.length};
+}
+// Exact references across world structures, inventory copies, offers and
+// non-monster media uses. Run only for explicit GM mutations, never in ticks.
+export function worldReferencesMedia(world,media){
+ const seen=new Set(),pending=[world];
+ while(pending.length){const value=pending.pop();if(value===media)return true;
+  if(value&&typeof value==='object'&&!seen.has(value)){seen.add(value);for(const child of Object.values(value))pending.push(child);}
+ }
+ return false;
+}
+function gmDrawnMonsterMutation(world,actor,body,context){
+ const item=drawnAdminRows(world).find(r=>r.kind===body.kind&&r.record.id===body.id);
+ if(!item||item.record.paper.media!==body.expectedMedia||item.record.name!==body.expectedName&&!(item.record.name==null&&body.expectedName===''))return {error:'Monster changed; refresh the GM list'};
+ const {record,kind,owner}=item,oldMedia=record.paper.media;
+ const live=(world.monsters||[]).filter(m=>kind==='wild'?m.wildSpawnId===record.id:m.id===record.id);
+ if(body.action==='gm-drawn-monster-rig'){
+  const d=body.paper;
+  if(!d||typeof d.quad!=='boolean'||typeof d.worm!=='boolean'||d.worm&&!d.quad||!validPaperBones(d.bones,d.pivots)||
+    typeof d.bounds!=='string'||!/^[0-9a-f]{64}$/.test(d.bounds)||
+    !/^image\/(webp|png)$/.test(body.media?.type)||!/^[-0-9a-f]{36}$/.test(body.media?.id)||
+    body.media.id===oldMedia||worldReferencesMedia(world,body.media.id))return {error:'Invalid replacement skeleton atlas'};
+  const change=paper=>{const next={...paper,media:body.media.id,quad:d.quad,pivots:d.pivots,bounds:d.bounds,bones:d.bones};if(d.worm)next.worm=true;else delete next.worm;return next;};
+  record.paper=change(record.paper);
+  for(const m of live)if(m!==record)m.paper=change(m.paper);
+  if(kind==='guard'&&world.guardOffers)world.guardOffers=world.guardOffers.map(o=>o.id===record.id&&o.owner===owner?.key?{...o,media:body.media.id,token:crypto.randomUUID()}:o);
+  world.revision++;return {monsterAdminId:record.id,replacedMonsterMedia:{old:oldMedia,new:body.media.id},notice:'Monster skeleton saved'};
+ }
+ if(body.confirmDelete!==true)return {error:'Explicit monster deletion confirmation required'};
+ // Remove only the specified monster and its schedule. Purchased copies
+ // keep their own record and a shared atlas until its last reference is gone.
+ if(kind==='wild')world.wildMonsterSpawns=wildSpawns(world).filter(r=>r!==record);
+ if(kind==='guard'&&owner){
+  if(owner.guardStorage)owner.guardStorage=owner.guardStorage.filter(g=>g.id!==record.id);
+  if(owner.guardBagOrder)owner.guardBagOrder=owner.guardBagOrder.filter(id=>id!==record.id);
+  if(owner.guardSkillNotices)owner.guardSkillNotices=owner.guardSkillNotices.filter(n=>n.guardId!==record.id);
+ }
+ if(world.guardOffers)world.guardOffers=world.guardOffers.filter(o=>o.id!==record.id);
+ const deletedIds=new Set([record.id,...live.map(m=>m.id)]);
+ const casterIds=new Set([...deletedIds].map(id=>'paper:'+id));
+ world.monsters=(world.monsters||[]).filter(m=>!deletedIds.has(m.id));
+ if(world.persistentAttacks)world.persistentAttacks=world.persistentAttacks.filter(f=>!casterIds.has(f.owner));
+ for(const caster of casterIds){if(world.prismLocks)delete world.prismLocks[caster];if(world.tidalLocks)delete world.tidalLocks[caster];}
+ const guardStops=live.filter(m=>m.paperBrain?.channel).map(m=>({owner:'paper:'+m.id,time:context.now??Date.now(),stop:true}));
+ world.revision++;return {monsterAdminId:record.id,removedMonsterIds:[...deletedIds],removedMonsterMedia:oldMedia,guardStops,notice:'Monster permanently deleted'};
 }
 // Only one authoritative copy: packed in the owner's inventory OR live in the pack.
 function guardItems(world,profile){
@@ -1031,7 +1131,7 @@ function guardTargets(world,m,leader,fighters,now,emit){
  if(b.commandMode==='attack'&&b.commandLockedTarget){
   const key=b.commandLockedTarget;
   const mob=world.monster?.id===key?world.monster:world.monsters.find(v=>v.id===key);
-  const validMob=mob?.active&&mob.hp>0&&!bossSanctuaryStaging(mob)&&!insideArtSanctuary(mob.position)&&
+  const validMob=mob?.active&&mob.hp>0&&!drawingSanctuaryStaging(mob)&&!insideArtSanctuary(mob.position)&&
    mob.paperBrain?.owner!==b.owner&&(!mob.paperBrain?.owner||!sameCombatTeam(world,b.owner,mob.paperBrain.owner));
   const rival=!mob&&key!==b.owner&&!sameCombatTeam(world,b.owner,key)&&fighters.find(a=>a.key===key);
   if(validMob||rival){
@@ -1089,8 +1189,9 @@ function paperProfile(m,now){
  }
  // The synthetic combat profile is cached, but the authored name is authoritative.
  p.name=paperName(m.name)||'Paper';
- p.level=m.level;p.wildAttackScale=m.wildSpawnId?WILD_COMBAT_SCALE:1;
+ p.level=m.level;p.wildAttackScale=drawingAttackScale(m);
  p.bossCasterLevel=m.boss===true?Math.max(1,m.level||1):0;
+ p.wildCasterLevel=hostilePaper(m)?Math.max(1,m.level||1):0;
  p.wildAggroTarget=!m.paperBrain.owner&&m.aggroUntil>now?m.aggroTarget:null;
  return p;
 }
@@ -1144,6 +1245,10 @@ export function applyAction(world,actor,body,context={}){
   // New characters enter unarmed; existing characters keep all saved gear.
   // The persisted pending flag is the sole one-time selection authority.
   const starterProfile=world.profiles?.[actor.key];
+  if(body.action==='gm-drawn-monster-rig'||body.action==='gm-drawn-monster-delete'){
+   if(actor.admin!==true||starterProfile?.admin!==true)return {error:'GM only'};
+   return gmDrawnMonsterMutation(world,actor,body,context);
+  }
   if(body.action==='gm-guard-heal-flash-color'){
    if(actor.admin!==true||starterProfile?.admin!==true)return {error:'GM only'};
    const color=normalizeGuardHealFlashColor(body.color);
@@ -1268,11 +1373,11 @@ export function applyAction(world,actor,body,context={}){
     const entries=world.wildMonsterSpawns??=[];
     if(wildMapSlots(world).size>=MAX_ENABLED_WILD||entries.length>=MAX_WILD_DESIGNS)
      return {error:'野生怪物已達安全上限，繪製卷未扣除'};
-    const entry={id:crypto.randomUUID(),...custom,enabled:true,respawnSeconds:WILD_DEFAULT_SECONDS,nextSpawnAt:0,...(boss?{initialBossAuthor:actor.key}:{})};
-    const monster=spawnWildDrawing(world,entry,now,rng,boss?actor:null);
+    const entry={id:crypto.randomUUID(),...custom,enabled:true,respawnSeconds:WILD_DEFAULT_SECONDS,nextSpawnAt:0,...(boss?{initialBossAuthor:actor.key}:{initialWildAuthor:actor.key})};
+    const monster=spawnWildDrawing(world,entry,now,rng,actor);
     if(!monster)entry.nextSpawnAt=now+5000;
     entries.push(entry);gm[scroll]--;world.revision++;
-    return {monsterId:monster?.id,wildSpawnId:entry.id,level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment,notice:monster?(boss?(bossSanctuaryStaging(monster)?'BOSS 正離開藝術區，出區後即可攻擊':'BOSS 已在你附近生成'):'野生怪物已在地圖上生成'):(boss?'BOSS 已儲存，附近暫無安全空位；等你附近有空位時將在身旁生成':'已登記野生怪物，找到空位後就會生成')};
+    return {monsterId:monster?.id,wildSpawnId:entry.id,level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment,notice:monster?(boss?(drawingSanctuaryStaging(monster)?'BOSS 正離開藝術區，出區後即可攻擊':'BOSS 已在你附近生成'):(drawingSanctuaryStaging(monster)?'野生怪物正離開藝術區，出區後即可攻擊':'野生怪物已在你附近生成')):(boss?'BOSS 已儲存，附近暫無安全空位；等你附近有空位時將在身旁生成':'野生怪物已儲存，附近暫無安全空位；等你附近有空位時將在身旁生成')};
    }
    // The drawing scroll creates an owned record even when all three active
    // positions are occupied. It can be summoned later after stowing one.
@@ -2479,7 +2584,20 @@ function attackingBossLevel(world,profile,drawnSource,storedLevel=0){
  }
  return 0;
 }
-export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dropPosition,kind='normal',hitPosition=null,forceKill=false,shotgunPellet=false,fixedDamage=false,guardHit=!!sourceProfile?.guard,drawnSource=null,drawnOwner=null,drawnName=null,drawnBossLevel=0){
+// Independently recognize a drawn wild source on direct casts, queued
+// contacts and late status ticks. Native Art Master and owned guardians
+// retain their existing combat rules. The server, never clients, sets this.
+function attackingWildLevel(world,profile,drawnSource,storedLevel=0){
+ if(storedLevel>0)return storedLevel;
+ if(profile?.wildCasterLevel>0)return profile.wildCasterLevel;
+ if(hostilePaper(drawnSource))return Math.max(1,drawnSource.level||1);
+ if(typeof drawnSource==='string'&&drawnSource.startsWith('paper:')){
+  const m=world.monsters?.find(v=>v.id===drawnSource.slice(6)&&hostilePaper(v));
+  if(m)return Math.max(1,m.level||1);
+ }
+ return 0;
+}
+export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dropPosition,kind='normal',hitPosition=null,forceKill=false,shotgunPellet=false,fixedDamage=false,guardHit=!!sourceProfile?.guard,drawnSource=null,drawnOwner=null,drawnName=null,drawnBossLevel=0,drawnWildLevel=0){
    if(insideSafeZone(targetActor.position)||sourceProfile?.focusMode===true||sameCombatTeam(world,sourceProfile?.key,targetActor.key))return {target:targetActor.key,damage:0,defeated:false,immune:true};
   // Explicit last-line guard: the goldfish school cannot damage its caster,
   // even if an actor is represented by both an id and a player key.
@@ -2499,6 +2617,10 @@ export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dr
    if(workRatio!==1)damage=+(damage*workRatio).toFixed(3);
    const bossLevel=attackingBossLevel(world,sourceProfile,drawnSource,drawnBossLevel);
    if(bossLevel)damage=balancedBossDamage(target,damage,now,bossLevel);
+   else {
+    const wildLevel=attackingWildLevel(world,sourceProfile,drawnSource,drawnWildLevel);
+    if(wildLevel)damage=balancedWildDamage(target,damage,now,wildLevel);
+   }
    if(target.shield&&!forceKill&&!fixedDamage){const absorbed=Math.min(Math.max(0,target.shield.hp),damage);if(absorbed>0){target.shield.hp=Math.max(0,target.shield.hp-absorbed);target.shield.lastHit=now;target.shield.lastAbsorbed=+absorbed.toFixed(2);target.shield.hitId=id();recordTempleDamage(world,{amount:absorbed,kind:'shield',position:hitPosition||[targetActor.position[0],targetActor.position[1]+1.3,targetActor.position[2]],owner:sourceProfile?.key,target:targetActor.key,guardHit},now);}damage-=absorbed;}
   const hpLost=Math.min(target.hp,damage);target.hp=Math.max(0,target.hp-hpLost);if(hpLost>0){const from=dropPosition||targetActor.position,dx=targetActor.position[0]-from[0],dz=targetActor.position[2]-from[2],length=Math.hypot(dx,dz)||1;target.hitReaction={id:id(),time:now,stunMs:100,vector:[dx/length,0,dz/length]};}
   // Persist only a bounded retaliation target on synthetic profiles. Do not
@@ -2789,7 +2911,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
     if(touching){if(detectOnly)return true;hitPlayer(target);}
    }
    for(const mob of mobCandidates){
-    if(!mob?.active||bossSanctuaryStaging(mob)||tracked('hitMonsters',mob.id))continue;
+    if(!mob?.active||drawingSanctuaryStaging(mob)||tracked('hitMonsters',mob.id))continue;
     const centre=[mob.position[0],mob.position[1]+1.25,mob.position[2]];
     const monsterRadius=Math.max(.5,Number(mob.bodyRadius)||ENEMY_RADIUS);
     const monsterHeight=Math.max(1,Number(mob.bodyHeight)||ENEMY_HEIGHT);
@@ -2912,10 +3034,10 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
   if(world.channelContactLocks)for(const [key,expiry] of Object.entries(world.channelContactLocks))
    if(expiry<now-2000)delete world.channelContactLocks[key];
   const hubSource=owner=>actors.some(a=>a.key===owner&&insideSafeZone(a.position));
-   if(world.monster?.active)changed=tickStatus(world.monster,now,(owner,amount,guardHit,drawnOwner,drawnName,drawnBossLevel)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'normal',world.monster,null,guardHit,owner,drawnOwner,drawnBossLevel);})||changed;
-  for(const mob of world.monsters||[])if(mob?.active)changed=tickStatus(mob,now,(owner,amount,guardHit,drawnOwner,drawnName,drawnBossLevel)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'status',mob,null,guardHit,owner,drawnOwner,drawnBossLevel);})||changed;
-  for(const target of actors){const p=world.profiles[target.key];if(p&&artworkWorkDamageRatio(world,p,now)>0&&!(p.admin&&p.gmInvincible!==false)&&(p.spawnProtectedUntil||0)<=now&&p.hp>0)changed=tickStatus(p,now,(owner,amount,guardHit,drawnOwner,drawnName,drawnBossLevel)=>{if(!hubSource(owner))damagePlayer(world,world.profiles[owner],target,Math.min(amount,2),now,
-    (owner==='monster'||world.monster?.id===owner||(world.monsters||[]).some(m=>m.id===owner))?'monster':'status',target.position,'normal',null,false,false,false,guardHit,owner,drawnOwner,drawnName,drawnBossLevel);})||changed;}
+   if(world.monster?.active)changed=tickStatus(world.monster,now,(owner,amount,guardHit,drawnOwner,drawnName,drawnBossLevel,drawnWildLevel)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'normal',world.monster,null,guardHit,owner,drawnOwner,drawnBossLevel,drawnWildLevel);})||changed;
+  for(const mob of world.monsters||[])if(mob?.active)changed=tickStatus(mob,now,(owner,amount,guardHit,drawnOwner,drawnName,drawnBossLevel,drawnWildLevel)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'status',mob,null,guardHit,owner,drawnOwner,drawnBossLevel,drawnWildLevel);})||changed;
+  for(const target of actors){const p=world.profiles[target.key];if(p&&artworkWorkDamageRatio(world,p,now)>0&&!(p.admin&&p.gmInvincible!==false)&&(p.spawnProtectedUntil||0)<=now&&p.hp>0)changed=tickStatus(p,now,(owner,amount,guardHit,drawnOwner,drawnName,drawnBossLevel,drawnWildLevel)=>{if(!hubSource(owner))damagePlayer(world,world.profiles[owner],target,Math.min(amount,2),now,
+    (owner==='monster'||world.monster?.id===owner||(world.monsters||[]).some(m=>m.id===owner))?'monster':'status',target.position,'normal',null,false,false,false,guardHit,owner,drawnOwner,drawnName,drawnBossLevel,drawnWildLevel);})||changed;}
   if(world.groundDrops.some(drop=>!(drop.expiresAt>now)))world.groundDrops=world.groundDrops.filter(drop=>drop.expiresAt>now);if(world.groundDrops.length>ECONOMY.maxGroundDrops)world.groundDrops.splice(0,world.groundDrops.length-ECONOMY.maxGroundDrops);
   if(activeFighters>0){changed=replenishHearts(world,now)||changed;changed=spawnMonsterPack(world,now,rng)||changed;changed=tickWildDrawingSpawns(world,now,rng,actors)||changed;}
   if(activeFighters>0&&now>=world.nextGroundDropAt&&world.groundDrops.length<ECONOMY.maxGroundDrops){const point=GROUND_DROP_POINTS[Math.floor(rng()*GROUND_DROP_POINTS.length)],rolled=groundDropRoll(rng,world.delistedShopItems,world.relistedShopItems);world.groundDrops.push({id:id(),...rolled,position:[...point],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.nextGroundDropAt=now+ECONOMY.groundSpawnMinMs+rng()*(ECONOMY.groundSpawnMaxMs-ECONOMY.groundSpawnMinMs);world.activity.itemsSpawned++;changed=true;}
@@ -2953,7 +3075,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
     const ownerKey=mob.paperBrain?.owner,peers=ownerKey&&guardGroups?.get(ownerKey);
     const formationSlot=peers?.length>1?peers.indexOf(mob):null;
     const inside=insideArtSanctuary(mob.position);
-    if(bossSanctuaryStaging(mob)){bossSanctuaryExit(world,mob,now);changed=true;continue;}
+    if(drawingSanctuaryStaging(mob)){drawingSanctuaryExit(world,mob,now);changed=true;continue;}
     if(!ownerKey&&inside){if(mob.wildSpawnId){const site=wildSpawnSite(world,mob.paper,rng);if(!site){mob.moving=false;continue;}mob.position=site;mob.patrolTarget=null;}else if(mob.gmTest){mob.moving=false;continue;}else mob.position=[...MONSTER_SPAWNS[(mob.slot||0)%MONSTER_SPAWNS.length]];}
     mob.bodyHeight=ENEMY_HEIGHT*(mob.paper?.sy??1);mob.bodyRadius=ENEMY_RADIUS*(mob.paper?.sx??1);
     // A companion can follow its owner in WRITE, but neither can start combat there.
@@ -3008,7 +3130,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
        return moveMonster(world,mob,target,distance,peers);
       },hit:(target,amount,skill)=>{
        if(target.mob)return damageMonster(world,ownerKey?world.profiles[ownerKey]:null,amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,rng,'monster',target.mob,null,!!ownerKey,mob);
-       const result=damagePlayer(world,null,target,skill?.motion==='venom'?5*(mob.wildSpawnId?WILD_COMBAT_SCALE:1):amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,'monster',mob.position,'normal',null,false,false,skill?.motion==='venom',!!ownerKey,mob);applyMonsterImpactReaction(world,world.profiles[target.key],target,skill,now);return result;}});
+       const result=damagePlayer(world,null,target,skill?.motion==='venom'?5*drawingAttackScale(mob):amount*(1-(effectActive(mob,'weak',now)?.power||0)),now,'monster',mob.position,'normal',null,false,false,skill?.motion==='venom',!!ownerKey,mob);applyMonsterImpactReaction(world,world.profiles[target.key],target,skill,now);return result;}});
     if(!mob.panBlastFlight&&!mob.whipPull&&!mob.vortexSpin&&effectActive(mob,'confuse',now)){
  const angle=(now/217+(mob.slot||formationSlot||0)*1.73)%(Math.PI*2);
  moveMonster(world,mob,[mob.position[0]+Math.cos(angle)*8,mob.position[1],mob.position[2]+Math.sin(angle)*8],.21,peers);
@@ -3047,7 +3169,7 @@ function rayCylinderDistance(origin,direction,range,position,radius,height){
  return enter<=exit?enter:null;
 }
 function monsterRayDistance(origin,direction,range,monster,bulletRadius=0){
- if(bossSanctuaryStaging(monster))return null;
+ if(drawingSanctuaryStaging(monster))return null;
  const r=(monster.bodyRadius||ENEMY_RADIUS)+bulletRadius+.24;
  let first=rayCylinderDistance(origin,direction,range,monster.position,r,monster.bodyHeight||ENEMY_HEIGHT);
  if(Array.isArray(monster.lastPosition)&&Math.hypot(monster.lastPosition[0]-monster.position[0],monster.lastPosition[2]-monster.position[2])<7){
@@ -3572,7 +3694,7 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random,so
   if(!params)continue; // A charged channel must emit its first authenticated pulse.
   const range=Math.max(2,Number(params.range)||12);
   const living=[...(caster.paperCaster&&!profile.guard?[]:world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
-    ...(world.monsters||[]).filter(m=>m.active&&m.hp>0&&!bossSanctuaryStaging(m)&&(caster.paperCaster&&!profile.guard?wildGuardianTarget(m):!profile.guard||!m.paperBrain?.owner||profile.guard.assist===m.id)).map(value=>({kind:'monster',value})),
+    ...(world.monsters||[]).filter(m=>m.active&&m.hp>0&&!drawingSanctuaryStaging(m)&&(caster.paperCaster&&!profile.guard?wildGuardianTarget(m):!profile.guard||!m.paperBrain?.owner||profile.guard.assist===m.id)).map(value=>({kind:'monster',value})),
     ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&(!profile.guard||profile.guard.rival===a.key)&&artworkWorkDamageRatio(world,world.profiles[a.key],now)>0&&!sameCombatTeam(world,caster.key,a.key)&&
      world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
      !insideSafeZone(a.position)&&!insideArtSanctuary(a.position))
@@ -3636,7 +3758,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random,so
  const active=new Set();
  const monsterTargets=[
   ...(world.monster?.active&&world.monster.hp>0?[{kind:'monster',value:world.monster}]:[]),
-  ...(world.monsters||[]).filter(m=>m.active&&m.hp>0&&!bossSanctuaryStaging(m)).map(value=>({kind:'monster',value}))
+  ...(world.monsters||[]).filter(m=>m.active&&m.hp>0&&!drawingSanctuaryStaging(m)).map(value=>({kind:'monster',value}))
  ];
  for(const {value} of monsterTargets){
   const push=value.tidePush;if(!push)continue;
@@ -3771,7 +3893,7 @@ function tickPersistentAttacks(world,actors,now,rng){
  if(!attacks.length)return false;
  let changed=false;
  const potentialTargets=[...(world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
-  ...(world.monsters||[]).filter(v=>v.active&&!bossSanctuaryStaging(v)).map(value=>({kind:'monster',value})),
+  ...(world.monsters||[]).filter(v=>v.active&&!drawingSanctuaryStaging(v)).map(value=>({kind:'monster',value})),
   ...actors.filter(v=>v.role==='fighter'&&artworkWorkDamageRatio(world,world.profiles[v.key],now)>0&&!insideSafeZone(v.position)).map(value=>({kind:'player',value}))];
  for(const fx of attacks){
   // The primary cast owns the endpoint; each borrowed skill retains its own
@@ -4373,18 +4495,20 @@ function tickPersistentAttacks(world,actors,now,rng){
  return changed||world.persistentAttacks.length!==old;
 }
 
-function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.monster,hitPosition=null,guardHit=!!profile?.guard,drawnSource=null,drawnOwner=null,drawnBossLevel=0){
+function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.monster,hitPosition=null,guardHit=!!profile?.guard,drawnSource=null,drawnOwner=null,drawnBossLevel=0,drawnWildLevel=0){
  const bossLevel=monster?.paperBrain?.owner?attackingBossLevel(world,profile,drawnSource,drawnBossLevel):0;
+ const wildLevel=monster?.paperBrain?.owner&&!bossLevel?attackingWildLevel(world,profile,drawnSource,drawnWildLevel):0;
  const winner=drawnSource||profile?.key;
  if(profile?.guard){profile=world.profiles[profile.guard.owner];kind='monster';}
  if(monster?.paperBrain?.owner){
   if(insideArtSanctuary(monster.position)||monster.paperBrain.owner===profile?.key||sameCombatTeam(world,monster.paperBrain.owner,profile?.key))return null;
   if(profile?.ambientNpc)profile=null;
  }
- if(!monster?.active||bossSanctuaryStaging(monster)||profile?.focusMode===true||profile?.ambientNpc===true)return null;
+ if(!monster?.active||drawingSanctuaryStaging(monster)||profile?.focusMode===true||profile?.ambientNpc===true)return null;
  if(monster.paperBrain)amount/=levelAttributeScale(monster.level);
  amount*=1+(effectActive(monster,'expose',now)?.power||0);amount*=1+(effectActive(monster,'soaked',now)?.power||0);
  if(bossLevel)amount=balancedBossDamage(monster,amount,now,bossLevel,true);
+ else if(wildLevel)amount=balancedWildDamage(monster,amount,now,wildLevel,true);
  const hpLost=Math.min(monster.hp,amount);monster.hp=Math.max(0,monster.hp-hpLost);recordTempleDamage(world,{amount,kind,position:hitPosition||[monster.position[0],monster.position[1]+ENEMY_HEIGHT*.6,monster.position[2]],owner:profile?.key,target:monster.id,guardHit},now);monster.lastHitAt=now;
  // Damage credit still belongs to the owner, but aggro must identify the
  // physical source of the hit. A later status tick keeps the same paper ID.

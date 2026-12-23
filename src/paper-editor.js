@@ -14,6 +14,31 @@ const labels=['軀幹','頭','下顎','左臂／前腳','右臂／前腳','左�
 const labelsEn=['Torso','Head','Jaw','Left arm / foreleg','Right arm / foreleg','Left leg / hind leg','Right leg / hind leg','Tail'];
 const colors=['#ffd33f','#67d6ff','#fe7891','#4ae384','#ac88ff','#ff8a36','#26ddd5','#eb64e5'];
 const hex=n=>Math.round(n).toString(16).padStart(2,'0');
+// Atlases retain the original artwork at its original 256px canvas
+// coordinates. Merge duplicate seam texels by strongest alpha, not blending,
+// so an administrative rig edit never accumulates the overlap or repaints art.
+export function restorePaperAtlas(atlas){
+ if(atlas.length!==1024*512*4)throw Error('Invalid source atlas dimensions');
+ const flat=new Uint8ClampedArray(256*256*4);
+ for(let tile=0;tile<8;tile++){
+  const ox=(tile%4)*256,oy=(tile>>2)*256;
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+   const source=4*((oy+y)*1024+ox+x),target=4*(y*256+x);
+   if(atlas[source+3]>flat[target+3])for(let k=0;k<4;k++)flat[target+k]=atlas[source+k];
+  }
+ }
+ return flat;
+}
+export function restorePaperBones(paper){
+ if(typeof paper.bones==='string'&&/^[0-9a-f]{64}$/.test(paper.bones)){
+  return Array.from({length:8},(_,i)=>Array.from({length:4},(_,j)=>parseInt(paper.bones.slice(i*8+j*2,i*8+j*2+2),16)));
+ }
+ const defaults=paper.worm?wormBones:paper.quad?animal:human,points=paper.pivots.match(/../g).map(x=>parseInt(x,16)),clip=x=>Math.max(0,Math.min(255,x));
+ // Legacy atlases contain pivots but no endpoint metadata. Preserve the
+ // pivots exactly and start with the original rig template's endpoint vector.
+ return defaults.map(([a,b,c,d],i)=>[points[i*2],points[i*2+1],clip(points[i*2]+c-a),clip(points[i*2+1]+d-b)]);
+}
+
 function drawingContext(canvas){
  let ctx;try{ctx=canvas.getContext('2d',{willReadFrequently:true});}catch{}
  if(ctx)return ctx;
@@ -52,7 +77,7 @@ export function bake(ctx,bones,quad,trace){
  if(alpha<7){atlas.canvas.width=atlas.canvas.height=0;throw Error('請先畫出底面');}
  atlas.putImageData(image,0,0);
  return {canvas:atlas.canvas,sample,evaluation,bounds:limits.flatMap(r=>r[0]>r[2]?[0,0,0,0]:r).map(hex).join(''),
-  pivots:bones.flatMap(b=>b.slice(0,2)).map(hex).join('')};
+  pivots:bones.flatMap(b=>b.slice(0,2)).map(hex).join(''),bonePoints:bones.flat().map(hex).join('')};
 }
 
 // Validate the encoded file before uploading or spending a scroll. Reuse the
@@ -90,7 +115,7 @@ function showDrawingReview(result){
  dialog.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  dialog.addEventListener('keydown',e=>e.stopPropagation());dialog.showModal();
 }
-export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false}){
+export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,rig=null}){
  if(document.getElementById('paper-editor'))return;
  const english=uiLanguage()!=='zh-Hant',t=(en,zh)=>english?en:zh;
  const dlg=document.createElement('dialog');dlg.id='paper-editor';dlg.className='wanted-window';dlg.lang=english?'en':'zh-Hant';
@@ -114,7 +139,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  #paper-editor [data-sheet]{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transform-origin:center;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
- <div data-scroll><header><b>${boss?t('BOSS scroll','BOSS 卷軸'):redeem?monsterIcon:t('GM / Paper enemy','GM ／ 紙片敵人')}</b><select data-type><option>${t('Biped','雙足')}</option><option>${t('Quadruped + tail','四足＋尾巴')}</option><option>${t('Wriggling / worm','蠕動／蟲型')}</option></select>
+ <div data-scroll><header><b>${rig?t('GM / Edit skeleton','GM ／ 編輯骨架'):boss?t('BOSS scroll','BOSS 卷軸'):redeem?monsterIcon:t('GM / Paper enemy','GM ／ 紙片敵人')}</b><select data-type><option>${t('Biped','雙足')}</option><option>${t('Quadruped + tail','四足＋尾巴')}</option><option>${t('Wriggling / worm','蠕動／蟲型')}</option></select>
  <label>${t('Name ','名字 ')}<input data-name maxlength=32 required placeholder="${t('Monster name','怪物名稱')}"></label><span>${uiLanguage()==='zh-Hant'?'AI 將評分怪物的藝術性':'AI will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">${t('Close','關閉')}</button></header>
  <nav><button data-tab=0>${t('1 Outline','1 輪廓')}</button><button data-tab=3>${t('2 Base color','2 底色')}</button><button data-tab=1>${t('3 Texture','3 紋理')}</button><button data-tab=2>${t('4 Skeleton','4 骨架')}</button><button data-tab=4>${t('5 Size','5 尺寸')}</button><button data-undo disabled>${t('Undo','復原')}</button><button data-redo disabled>${t('Redo','重做')}</button><button type="button" data-flip="x">${english?'Flip left/right':'左右翻轉'}</button><button type="button" data-flip="y">${english?'Flip up/down':'上下翻轉'}</button></nav>
  <div data-pens><label>${t('Color ','顏色 ')}<span data-chip><input data-color type=color value="#ff0000"></span></label><label>${t('Brush width ','筆寬 ')}<input type=range min=.5 max=60 step=.5 value=5 data-size></label><span data-width></span> <button data-erase>${t('Eraser','橡皮擦')}</button> <button data-pick>${t('Eyedropper','吸色')}</button><span data-outline><label><input type=checkbox data-fill-closed>${english?'Fill closed outlines':'線條閉合後填上底色'}</label></span></div>
@@ -157,7 +182,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
  const history=[],redo=[],snapshotPool=[];
  let quad=false,worm=false,bones=structuredClone(human),tab=0,erase=false,drag=null,cached=null,busy=false,sx=1,sy=1;
  const slot=boss?'boss':redeem?'scroll':'gm',owner=ui.self?.key??ui.world?.profile?.key;
- const draft=drafts.get(slot);
+ const draft=rig?null:drafts.get(slot);
  const trace=draft&&owner===draft.owner&&draft.trace?draft.trace:createDrawingTrace();
  let submitted=false,dirty=false;
  let zoom=1,panX=0,panY=0,pinch=null,gestureConsumed=false,firstTouch=null;
@@ -189,6 +214,23 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    const el=$('[data-'+id+']');if(el)el[el.type==='checkbox'?'checked':'value']=value;
   }
   dirty=true;
+ }
+ if(rig){
+  if(rig.image.naturalWidth!==1024||rig.image.naturalHeight!==512)throw Error(t('Invalid original atlas','原始圖檔尺寸不符'));
+  const atlas=layer(1024,512);
+  try{
+   atlas.drawImage(rig.image,0,0);
+   const pixels=restorePaperAtlas(atlas.getImageData(0,0,1024,512).data);
+   if(!pixels.some((value,i)=>i%4===3&&value>=7))throw Error(t('Original artwork is empty','原始圖檔為空'));
+   base.putImageData(new ImageData(pixels,256,256),0,0);
+  }finally{atlas.canvas.width=atlas.canvas.height=0;}
+  ({quad}=rig.paper);worm=rig.paper.worm===true;bones=restorePaperBones(rig.paper);tab=2;
+  $('[data-type]').selectedIndex=worm?2:Number(quad);
+  $('[data-name]').value=rig.name||'';$('[data-name]').readOnly=true;
+  for(const b of dlg.querySelectorAll('[data-tab]:not([data-tab="2"]),[data-flip],fieldset,[data-skills],header>span'))b.hidden=true;
+  $('[data-save]').textContent=t('Save skeleton only','僅儲存骨架');
+  const note=document.createElement('small');note.textContent=rig.paper.bones?t('Artwork, level, stats and owner will remain unchanged.','原始畫作、等級、素質及擁有者皆不變。'):t('Older data stores joint positions only. Endpoint defaults are estimated; adjust them manually.','舊版資料僅保存關節位置；末端依預設推估，可手動調整。');
+  $('[data-save]').before(note);
  }
  // Retain a prior draft until initialization has actually completed.
  const point=(e,r=canvas.getBoundingClientRect())=>{
@@ -615,8 +657,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
    if(drag&&pens[tab]){drag.ended=true;drag.complete=false;}
    else if(drag)commitSnapshot(drag);
    trace.finish();drag=null;flushQueuedPaint();
-   if(submitted)drafts.delete(slot);
-   else if(dirty){
+   if(!rig&&submitted)drafts.delete(slot);
+   else if(!rig&&dirty){
     const controls={};
     for(const id of ['name','lock','fill-closed','path']){
      const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
@@ -646,20 +688,25 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false})
   if(busy||drag||gestureConsumed)return;
   flushQueuedPaint();
   const status=$('[data-status]'),name=$('[data-name]').value.trim();
-  if(!name){status.textContent=t('Name your monster first','請先為怪物取名');$('[data-name]').focus();return;}
-  busy=true;dlg.inert=true;status.textContent=t('Spawning…','生成中…');
+  if(!rig&&!name){status.textContent=t('Name your monster first','請先為怪物取名');$('[data-name]').focus();return;}
+  busy=true;dlg.inert=true;status.textContent=rig?t('Saving skeleton…','儲存骨架中…'):t('Spawning…','生成中…');
   try{
    if(!cached){
-    const {canvas:atlas,pivots,bounds,sample,evaluation}=bake(flat,bones,quad,trace);
-    const blob=await new Promise(resolve=>atlas.toBlob(resolve,'image/webp',.9));
+    const {canvas:atlas,pivots,bounds,bonePoints,sample,evaluation}=bake(rig?base:flat,bones,quad,rig?null:trace);
+    const blob=await new Promise(resolve=>atlas.toBlob(resolve,rig?'image/png':'image/webp',.9));
     atlas.width=atlas.height=0;
     if(!blob)throw Error(t('Unable to export image','無法輸出圖像'));
     await verifyDrawing(blob,atlas,sample);
     const media=await uploadEncodedMedia(network,blob);
-    cached={media,pivots,bounds,evaluation};
+    cached={media,pivots,bounds,bonePoints,evaluation};
    }
-   const {media,pivots,bounds,evaluation}=cached;
-   const result=await sendAction(boss?'redeem-boss-scroll':redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:boss||!redeem||$('[data-wild]').checked,quad,...(worm?{worm:true}:{}),pivots,bounds,sx,sy,
+   const {media,pivots,bounds,bonePoints,evaluation}=cached;
+   if(rig){
+    const result=await sendAction('gm-drawn-monster-rig',{id:rig.id,kind:rig.kind,expectedMedia:rig.paper.media,expectedName:rig.name,media,paper:{quad,worm,pivots,bounds,bones:bonePoints},gmWildControlsV451:true},{throwOnError:true});
+    if(!result?.ok||result.monsterAdminId!==rig.id)throw Error(t('Skeleton save was not confirmed','伺服器未確認骨架儲存'));
+    submitted=true;dlg.close();ui.emit?.('gm-monster-admin-updated',{id:rig.id});return;
+   }
+   const result=await sendAction(boss?'redeem-boss-scroll':redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:boss||!redeem||$('[data-wild]').checked,quad,...(worm?{worm:true}:{}),pivots,bounds,bones:bonePoints,sx,sy,
     path:$('[data-path]').value,evaluation},media},{throwOnError:true});
    if(!result)throw Error(t('Please reconnect','請重新連線'));
    submitted=true;drafts.delete(slot);dlg.close();ui.closePanel();

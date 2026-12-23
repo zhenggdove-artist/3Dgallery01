@@ -39,9 +39,9 @@ export function createPaperEditorLoader({mark=()=>{},load=()=>import('./paper-ed
 // opens (or spends) the wrong editor.
 export function bindPaperEditorEntry(ui,{canOpen,options,mark=()=>{},loadEditor=createPaperEditorLoader({mark}),language=()=> 'en'}){
  let pending=false;
- const open=async({boss=false,redeem=true}={})=>{
-  const mode=boss?2:redeem?1:0,panel=ui.panelName,owner=ui.self?.key;
-  const request={boss,redeem,panel,owner};
+ const open=async({boss=false,redeem=true,rig=null}={})=>{
+  const mode=rig?3:boss?2:redeem?1:0,panel=ui.panelName,owner=ui.self?.key;
+  const request={boss,redeem,panel,owner,rig};
   if(pending||ui.paperEditorActive||!canOpen(request))return;
   pending=true;let stage=1;
   mark('paper-entry-attempt',mode);
@@ -49,7 +49,7 @@ export function bindPaperEditorEntry(ui,{canOpen,options,mark=()=>{},loadEditor=
    const openEditor=await loadEditor();
    stage=2;
    if(ui.panelName!==panel||ui.self?.key!==owner||!canOpen(request))return;
-   openEditor({...options(),redeem,boss});
+   openEditor({...options(),redeem,boss,...(rig?{rig}:{})});
    if(ui.paperEditorActive)mark('paper-editor-ready',mode);
   }catch(error){
    const zh=language()==='zh-Hant',canvas=error?.code==='PAPER_CANVAS_UNAVAILABLE';

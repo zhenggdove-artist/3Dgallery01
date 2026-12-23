@@ -40,7 +40,7 @@ test('BOSS simultaneous contact allowance is bounded across skills, statuses, se
  assert.ok(balancedBossDamage(strong,10,now,20)>balancedBossDamage(weak,10,now,1));
 });
 
-test('authoritative player damage applies mitigation only to BOSS sources, and shields still absorb',()=>{
+test('authoritative damage distinguishes BOSS and wild from other sources, and shields still absorb',()=>{
  const {w,p,player,boss}=fixture();
  const hit=()=>damagePlayer(w,null,player,10000,now,'monster',boss.position,'normal',null,false,false,false,false,boss);
  const max=p.maxHp;
@@ -53,7 +53,10 @@ test('authoritative player damage applies mitigation only to BOSS sources, and s
  const shielded=hit();assert.ok(p.shield&&p.shield.hp<p.shield.maxHp,'shield absorbs bounded BOSS damage');assert.ok(shielded.damage<=max*.18);
  delete p.equipment.shield;delete p.bossDamageBudget;p.hp=max;
  const other={...boss,boss:false};damagePlayer(w,null,player,10000,now,'monster',boss.position,'normal',null,false,false,false,false,other);
- assert.equal(p.hp,0,'ordinary wild attacks retain exact old rule');
+ assert.ok(p.hp>=max*.92-1e-8&&p.hp<max,'ordinary drawn wild attacks have a lower cap');
+ delete p.wildDamageBudget;p.hp=max;
+ damagePlayer(w,null,player,10000,now,'monster',boss.position);
+ assert.equal(p.hp,0,'unrelated native damage retains its old rule');
 });
 
 for(const skills of [['giraffe','goldfish','saber-5'],['ember-5','frost-5','pan-5'],['telephone','jellybrella','swatter-5']]){

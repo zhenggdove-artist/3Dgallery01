@@ -487,14 +487,23 @@ test('WRITE allows guard patrol, recall, crossing the boundary and returning wit
  const gap=Math.hypot(m.position[0],m.position[2]);
  assert.ok(gap>2&&gap<7);assert.equal(m.skills.length,0);assert.ok(!m.paperAim);
 });
-test('wild scroll drawn in WRITE spawns outside the protected area',()=>{
- const {w,player,body,now}=setup([]);
+test('wild scroll drawn in WRITE appears near the author, then leaves the protected area without combat',()=>{
+ const {w,player,body,now,tick}=setup([]);
  player.position=[4,0,3];w.profiles.visitor.monsterScrolls=1;
  body.paper.wild=true;body.action='redeem-monster-scroll';
  const result=applyAction(w,player,body,{now});
- assert.ok(result.monsterId);assert.match(result.notice,/已在地圖上生成/);
+ assert.ok(result.monsterId);assert.match(result.notice,/正離開藝術區/);
  const m=w.monsters.at(-1);
- assert.ok(Math.hypot(m.position[0],m.position[2])>=60);assert.ok(!m.paperBrain.owner);
+ assert.ok(Math.hypot(m.position[0]-4,m.position[2]-3)<=18);assert.ok(!m.paperBrain.owner);
+ assert.equal(m.wildSanctuaryRevealUntil,now);
+ const hp=m.hp;
+ for(let t=500;t<=40000&&m.wildSanctuaryRevealUntil;t+=500){
+  const p=[...m.position];tick(t);
+  assert.ok(Math.hypot(m.position[0]-p[0],m.position[2]-p[2])<=1.60001);
+  assert.equal(m.hp,hp);assert.equal(m.skills.length,0);
+ }
+ assert.ok(Math.hypot(m.position[0],m.position[2])>=60);
+ assert.equal(m.wildSanctuaryRevealUntil,undefined);
 });
 test('atlas load retries only once and stow cancels late callbacks',async()=>{
  const {createPaperModel}=await import('../src/paper-model.js');
@@ -610,7 +619,7 @@ test('the monster XP progress bar uses the player XP curve and shows the remaini
  }finally{globalThis.document=before;}
 });
 
-test('wild species preserve exact atlas and combat traits on respawn, have 10x base stats, and GM controls are private',()=>{
+test('wild species preserve exact atlas and combat traits on respawn, have rebalanced wild base stats, and GM controls are private',()=>{
  const {w,body,now,player,gm}=setup([]);
  const playerProfile=w.profiles[player.key];
  playerProfile.monsterScrolls=2;
@@ -618,7 +627,7 @@ test('wild species preserve exact atlas and combat traits on respawn, have 10x b
  const wild=summon(true);assert.ok(wild.monsterId,wild.error);
  const instance=w.monsters.at(-1),guard=summon(false);assert.ok(guard.monsterId,guard.error);
  const tame=w.monsters.at(-1);
- assert.equal(instance.level,tame.level);assert.equal(instance.maxHp,tame.maxHp*10);assert.equal(instance.damage,tame.damage*10);
+ assert.equal(instance.level,tame.level);assert.equal(instance.maxHp,tame.maxHp*2);assert.equal(instance.damage,tame.damage*1.5);
  const all=worldView(w,gm.key,now).profile.wildMonsterSpawns;
  assert.deepEqual(all,[{id:wild.wildSpawnId,name:'Ink',respawnSeconds:300,enabled:true,nextSpawnAt:0,active:true}]);
  assert.equal(worldView(w,player.key,now).profile.wildMonsterSpawns,undefined);
