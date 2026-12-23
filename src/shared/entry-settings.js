@@ -1,17 +1,35 @@
 // Shared, versioned settings for the public entry screens; no image bytes in world snapshots.
 export const ENTRY_GUIDE_DEFAULT="《GGTEMPLE》 是一座自由的虛擬藝廊。\n在這裡您可以點選 BUILD 功能上傳您的作品自由參與展出，\n或透過點選PAINT在周邊建築物上塗鴉。\n您可以將地圖上其他人的作品盜賣給地圖上的藏家快速賺取金錢\n接著在右上的功能欄位點選SHOP 可購買各種商品\n如果您還喜歡這個空間可以點選SUPPORT贊助GGdove NT$30，\n贊助後您的帳號可獲得一雙能自由塗鴉造型的永久翅膀。\nＡ鍵：攻擊／長按蓄氣／拿起／投擲物品";
 export const ENTRY_GUIDE_EN_DEFAULT="GGTEMPLE is an open virtual gallery.\nUse BUILD to upload your work and exhibit freely.\nUse PAINT to leave graffiti on surrounding buildings.\nYou can steal and sell other people's artworks to collectors on the map to earn money quickly.\nOpen SHOP from the menu at the top right to buy items.\nIf you enjoy this space, you can support GGdove with NT$30 through SUPPORT.\nYour account will receive a permanent pair of wings that you can customise by drawing.\nA button: Attack / Hold to charge / Pick up / Throw items";
-export const DRAWING_GUIDE_DEFAULT=Object.freeze({
+const LEGACY_DRAWING_GUIDE=Object.freeze({
  zh:'點選綠色禮物盒繪製一隻怪物加入這場鬧劇吧！\n點選紅色禮物盒替自己繪製一雙夢想ㄉ翅膀吧！',
  en:'Tap the green gift box to draw a monster and join the chaos!\nTap the red gift box to draw your dream wings!',
  color:'#111111',size:17
 });
+const MASK_GUIDE_LINE=Object.freeze({zh:'點選藍色禮物盒繪製自己的頭飾面具吧！',en:'Tap the blue gift box to draw your own headwear mask!'});
+export const DRAWING_GUIDE_DEFAULT=Object.freeze({...LEGACY_DRAWING_GUIDE,zh:LEGACY_DRAWING_GUIDE.zh+'\n'+MASK_GUIDE_LINE.zh,en:LEGACY_DRAWING_GUIDE.en+'\n'+MASK_GUIDE_LINE.en});
 export const DRAWING_GUIDE_MAX=240;
 export const DRAWING_GUIDE_SIZE_MIN=11,DRAWING_GUIDE_SIZE_MAX=30;
 const validDrawingCopy=v=>typeof v==='string'&&v.length<=DRAWING_GUIDE_MAX&&!!v.trim()&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v);
+// The existing GM-authored copy was intentionally shorter and red. Extend
+// precisely that revision, without overwriting any subsequent GM edits.
+const CURRENT_DRAWING_GUIDE_COPY=Object.freeze({
+ zh:'點選綠色/紅色禮物盒繪製一隻怪物/翅膀\n製造一些混沌吧！ᕦ⊙෴⊙ᕤ',
+ en:'Tap the Green/Red gift box to draw a Monster/Wings and join the chaos!ᕦ⊙෴⊙ᕤ'
+});
+const UPDATED_DRAWING_GUIDE_COPY=Object.freeze({
+ zh:'點選綠色/紅色/藍色禮物盒繪製怪物/翅膀/頭飾面具\n製造一些混沌吧！ᕦ⊙෴⊙ᕤ',
+ en:'Tap the Green/Red/Blue gift box to draw a Monster/Wings/Headwear Mask and join the chaos!ᕦ⊙෴⊙ᕤ'
+});
+function drawingGuideCopy(value,locale){
+ const copy=validDrawingCopy(value)?value.replace(/\r\n?/g,'\n').trim():null;
+ if(!copy||copy===LEGACY_DRAWING_GUIDE[locale])return DRAWING_GUIDE_DEFAULT[locale];
+ if(copy===CURRENT_DRAWING_GUIDE_COPY[locale])return UPDATED_DRAWING_GUIDE_COPY[locale];
+ return copy;
+}
 export function normalizeDrawingGuide(value){
  const v=value||{},d=DRAWING_GUIDE_DEFAULT;
- return {zh:validDrawingCopy(v.zh)?v.zh.replace(/\r\n?/g,'\n').trim():d.zh,en:validDrawingCopy(v.en)?v.en.replace(/\r\n?/g,'\n').trim():d.en,
+ return {zh:drawingGuideCopy(v.zh,'zh'),en:drawingGuideCopy(v.en,'en'),
   color:guideColor(v.color)||d.color,size:bounded(v.size,d.size,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX)};
 }
 export const MONSTER_GUILD_BOOK_MAX=4000;

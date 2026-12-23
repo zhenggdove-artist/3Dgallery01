@@ -819,3 +819,19 @@ body.panel-wing-painter .mask-painter .mask-name-field label{display:block;font:
 body.panel-wing-painter #panel .mask-painter .mask-name-field input{display:block;width:100%;max-width:none;height:34px;min-height:34px;min-width:0;margin:0;padding:4px 5px;font:16px/1.25 system-ui,sans-serif;touch-action:manipulation}
 body.panel-wing-painter .mask-painter .wing-outline-note{margin:2px 0;overflow-wrap:anywhere;white-space:normal}
 body.panel-wing-painter .mask-painter [data-mask-status]{margin:0;overflow-wrap:anywhere}
+
+
+/* V487: the same animated perimeter as the monster scroll, on the existing
+   full-screen drawing panel. Keep the border outside the controls/canvas. */
+body.panel-wing-painter #panel.drawing-scroll-window{--wanted-edge:18px;box-sizing:border-box;padding:var(--wanted-edge)!important}
+#panel.drawing-scroll-window .wanted-perimeter{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+body.panel-wing-painter #panel.drawing-scroll-window>header{height:42px;min-height:42px;padding:3px 6px;box-sizing:border-box}
+body.panel-wing-painter #panel.drawing-scroll-window #panel-kicker{display:none}
+body.panel-wing-painter #panel.drawing-scroll-window #panel-title{display:flex;align-items:center;gap:5px;line-height:1.1}
+#panel.drawing-scroll-window #panel-title :is(.wing-canvas-note,.drawing-scroll-icon){width:40px!important;height:28px!important;object-fit:contain;flex:none;pointer-events:none}
+#panel.drawing-scroll-window #panel-title .wing-canvas-note svg{width:100%;height:100%}
+body.panel-wing-painter #panel.drawing-scroll-window .wing-painter-tools{overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain}
+body.panel-wing-painter #panel.drawing-scroll-window .wing-painter-tools>*{flex-shrink:0}
+body.panel-wing-painter #panel.drawing-scroll-window .wing-painter-checker{max-height:calc(100dvh - 150px)!important;width:min(100%,calc((100dvh - 150px)*1.2))!important}
+body.panel-wing-painter #panel.drawing-scroll-window .mask-draw-stage{width:min(100%,512px,calc(100dvh - 145px))!important}
+@media(max-width:700px) and (orientation:portrait){body.panel-wing-painter #panel.drawing-scroll-window .mask-draw-stage{width:min(100%,calc(62dvh - 110px))!important}}

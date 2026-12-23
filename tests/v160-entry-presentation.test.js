@@ -100,3 +100,9 @@ test('published Loading artwork follows the March poster, preserving the GM uplo
  assert.equal(imageUrl(base,later),base+'/api/entry-background/'+later);
  assert.equal(imageUrl(base,null),'');
 });
+
+test('V487 keeps the currently saved GM welcome style and extends the copy to the blue mask gift',()=>{
+ const old=normalizeEntrySettings({drawingGuide:{zh:'點選綠色/紅色禮物盒繪製一隻怪物/翅膀\n製造一些混沌吧！ᕦ⊙෴⊙ᕤ',en:'Tap the Green/Red gift box to draw a Monster/Wings and join the chaos!ᕦ⊙෴⊙ᕤ',color:'#ff0000',size:14}}).drawingGuide;
+ assert.match(old.zh,/藍色.*頭飾面具/);assert.match(old.en,/Blue.*Headwear Mask/);assert.equal(old.color,'#ff0000');assert.equal(old.size,14);
+ assert.deepEqual(normalizeEntrySettings({drawingGuide:old}).drawingGuide,old);
+});

@@ -15,7 +15,7 @@ import {patchBagNode,reconcileBagGrid} from './bag-dom.js';
 import {renderArtistListingDetail,showGuardStats,artistCredit,artistCreditMarkup} from './artist-market-ui.js';
 import {canListArtistWing} from './shared/artist-market.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const paintedMaskScrollIcon=new URL('../assets/mask-scroll-icon.svg?v=483',import.meta.url).href;
+export const paintedMaskScrollIcon=new URL('../assets/mask-scroll-icon.svg?v=483',import.meta.url).href;
 const guildBookIcon=new URL('../assets/monster-guild-book.svg',import.meta.url).href;
 const guildBookLabel=()=>uiLanguage()==='zh-Hant'?'怪物 Guild Book':'Monster Guild Book';
 function guildBookCell(){const label=guildBookLabel();return `<button type="button" class="bag-cell monster-guild-book-cell" data-bag-key="monster-guild-book" data-monster-guild-book aria-label="${esc(label)}" title="${esc(label)}"><img src="${esc(guildBookIcon)}" alt="" draggable="false"></button>`;}
