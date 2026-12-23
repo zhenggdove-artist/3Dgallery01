@@ -529,7 +529,15 @@ export function shareIdenticalRubbleBoxes(root,cache){
  root.traverse(o=>{const g=o.geometry;if(g?.type!=='BoxGeometry'||!g.parameters)return;const p=g.parameters,key=JSON.stringify([p.width,p.height,p.depth,p.widthSegments,p.heightSegments,p.depthSegments]);const old=cache.get(key);if(old&&old!==g){o.geometry=old;g.dispose();}else if(!old)cache.set(key,g);});
 }
 export class OuterCity{
- constructor(scene,{mobile=false,renderer=null}={}){
+ constructor(scene,{mobile=false,renderer=null,deferEntry=false}={}){
+  const initialization=this.initialize(scene,mobile,renderer);
+  if(deferEntry)this.entryInitialization=initialization;else for(const _ of initialization){}
+ }
+ async finishEntry(onStage=()=>{}){
+  const initialization=this.entryInitialization;if(!initialization)return;
+  let index=0;try{for(const _ of initialization)await onStage(++index);}finally{this.entryInitialization=null;}
+ }
+ *initialize(scene,mobile,renderer){
   this.scene=scene;this.mobile=mobile;this.root=new THREE.Group();
   this.root.name='High-density ruined city, solid collision and staged destruction';scene.add(this.root);
   this.lots=CITY_LOTS;this.lotById=new Map(this.lots.map(lot=>[lot.id,lot]));this.damage={};this.lastDamage=null;this.hidden=new Set();this.flashes=[];this.debris=[];this.chunks=new Map();
@@ -560,9 +568,10 @@ export class OuterCity{
    const batch=instance(packed.geometry,this.rubbleMaterial,32,'Instanced chipped facade fragments');
    batch.count=0;batch.visible=false;this.scrapBatches.push(batch);template.userData.batch=batch;this.root.add(batch);
   }
+  yield;
   // Outer district is covered by GrassField's continuous living grass canopy.
-  this.walls=batchGeometry(this.lots,mobile,renderer?.capabilities?.isWebGL2===true&&useStablePaintPixels());this.facade=installFacadeCracks(this.walls);
-  this.signs=buildShopSigns(this.lots,renderer?.capabilities?.isWebGL2===true&&useStablePaintPixels());this.graffiti=buildWallGraffiti(this.lots);
+  this.walls=batchGeometry(this.lots,mobile,renderer?.capabilities?.isWebGL2===true&&useStablePaintPixels());yield;this.facade=installFacadeCracks(this.walls);yield;
+  this.signs=buildShopSigns(this.lots,renderer?.capabilities?.isWebGL2===true&&useStablePaintPixels());yield;this.graffiti=buildWallGraffiti(this.lots);yield;
    installAttachedFlash(this.signs,this.facade.texture);installRooftopSignLighting(this.signs.material,{batched:true});installAttachedFlash(this.graffiti,this.facade.texture);
   this.gpuPose=cityDeformationTexture(this.lots);
   for(const mesh of [this.walls,this.signs,this.graffiti]){
@@ -573,10 +582,10 @@ export class OuterCity{
     installDeformation(mesh,this.gpuPose);
    }
   // Before any GPU submission: preserve the exact authored vertex colors.
-  if(useStablePaintPixels())installCityColorPalette(this.walls,renderer);
+  if(useStablePaintPixels())installCityColorPalette(this.walls,renderer);yield;
   this.visibilityBatches=[this.walls,this.signs,this.graffiti].map(mesh=>new CityVisibleIndices(mesh.geometry,mesh,mobile&&!mesh.material.transparent));
   this.wires=wires(this.lots);this.root.add(this.walls,this.signs,this.graffiti,this.wires);
-  this.wallPaint=new CityWallPaint(this.root,this);
+  this.wallPaint=new CityWallPaint(this.root,this);yield;
   const rand=random(78142),bins=mobile?16:30;
   this.dumpsters=instance(new THREE.CylinderGeometry(.5,.47,1.1,7),new THREE.MeshStandardMaterial({color:'#4b615a'}),bins,'Open foul dumpsters');
   this.bags=instance(new THREE.IcosahedronGeometry(.3,0),new THREE.MeshStandardMaterial({color:'#202426'}),mobile?75:150,'Scattered black rubbish bags');
@@ -611,7 +620,7 @@ export class OuterCity{
   const flyGeo=new THREE.BufferGeometry();flyGeo.setAttribute('position',new THREE.BufferAttribute(positions,3));
   this.flies=new THREE.Points(flyGeo,new THREE.PointsMaterial({color:'#22211f',size:.12}));
   this.flies.name='Buzzing dumpster flies';this.root.add(this.flies);
-  this.update(0,0);
+  this.update(0,0);yield;
  }
  // The generated sign atlas is immutable and used only by the world renderer.
  async archiveSignPixels(renderer,wait){if(!useStablePaintPixels())return 0;return archiveStaticTexture(this.signs.material.map,renderer,wait);}

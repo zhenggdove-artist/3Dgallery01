@@ -101,3 +101,8 @@ dw/dk **不得**寫入 repository、AGENTS.md、workflow、Actions log、URL que
 - Signature warmup retains the same original effect samples/reserves, with
   two-instance bounded GPU completion groups; other optional native stages
   wait for a real restore before submission rather than repeatedly failing.
+
+## V479 Preview entry
+- The isolated Preview does not gate authentication on the complete custom exhibition archive. Mobile/desktop Preview use the existing bounded native installation queue after room entry with nearest-first ordering and original media. Formal low-peak prefetch policy is not modified by this candidate.
+- `entry-build-stage` is a numeric initial-scene milestone: 1=arena, 2=grass, 3=city, 11–18=city construction stages. The Preview yields between original allocations while entry remains disabled; scene geometry, materials, gameplay and collision remain identical. These are start markers, not an estimate of native GPU memory.
+- 2026-12-23: actual V478 Preview manifest had 59 exhibition records; mobile-emulated Chromium crossed the early arena stage with a ~5s main-thread gap, then continued. No fresh physical-phone diagnostic receipt was provided with the reported 6% stall; do not claim physical iPhone verification.
