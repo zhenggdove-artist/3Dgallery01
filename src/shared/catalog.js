@@ -1,3 +1,4 @@
+import {MASK_SCROLL_ITEM_ID,MASK_SCROLL_DROP_RATE} from './painted-headgear.js';
 import {EQUIPMENT,DEFAULT_WEAPON,attackStats as reletterAttackStats} from '../reletter/equipment-catalog.js';
 import {SNIPER_RANGE,JELLYBRELLA_ULTIMATE_DAMAGE_SCALE} from './combat-balance.js';
 import {normalMeleeFootprint} from './melee-contact.js';
@@ -158,12 +159,14 @@ export const COMFORT_ITEMS=Object.freeze([
  {id:'comfort-dollar-100',name:'Comfort Cash · $100',slot:'consumable',category:'Comfort for the Soul',denomination:100,healFraction:1,cooldownMs:3000,price:700,tier:5,rarity:'relic',color:'#e36c68',description:'Give me more!'}
 ].map(item=>Object.freeze({...item,sell:Math.floor(item.price*.25)})));
 export const ITEMS = Object.freeze([...RELETTER_ITEMS,...COMFORT_ITEMS]);
-const INDEX = new Map([...ITEMS,...ARMOR].map(item=>[item.id,item]));
+// A non-shop drop token. It is never in ITEMS, so boot preview warmup is unchanged.
+export const MASK_SCROLL_ITEM=Object.freeze({id:MASK_SCROLL_ITEM_ID,name:'Mask drawing scroll',slot:'scroll',tier:3,rarity:'rare',color:'#efb7d0',notForSale:true,price:0,sell:0});
+const INDEX = new Map([...ITEMS,...ARMOR,MASK_SCROLL_ITEM].map(item=>[item.id,item]));
 const CUSTOM_IDS=new Set();
 // Rehydrate custom GM wings from authoritative room data before equipment lookup.
 export function registerCustomWings(wings=[]){
  for(const id of CUSTOM_IDS)INDEX.delete(id);CUSTOM_IDS.clear();
- for(const item of wings){if(!item?.id||!/^gm-wing-[0-9a-f-]{36}$/i.test(item.id)||item.design!=='painted-wing')continue;
+ for(const item of wings){if(!item?.id||!(item.design==='painted-wing'&&/^gm-wing-[0-9a-f-]{36}$/i.test(item.id)||item.design==='painted-mask'&&item.slot==='head'&&/^painted-mask-[0-9a-f-]{36}$/i.test(item.id)))continue;
   INDEX.set(item.id,Object.freeze({...item}));CUSTOM_IDS.add(item.id);
  }
 }
@@ -234,7 +237,8 @@ const withRelisted=(pool,relisted,slots)=>{
  const ids=new Set(pool.map(item=>item.id));
  return [...pool,...SHOP_ITEMS.filter(item=>Object.hasOwn(relisted,item.id)&&slots.includes(item.slot)&&!ids.has(item.id))];
 };
-export function groundDropRoll(rng=Math.random,excluded={},relisted={}){
+export function groundDropRoll(rng=Math.random,excluded={},relisted={},maskScrolls=false){
+ if(maskScrolls&&rng()<MASK_SCROLL_DROP_RATE)return {kind:'mask-scroll',itemId:MASK_SCROLL_ITEM_ID};
  const allowed=item=>!Object.hasOwn(excluded,item.id);
  // Only coins and equippable gear may spawn. Former material weight is
  // redistributed to the gear categories rather than creating dead pickups.

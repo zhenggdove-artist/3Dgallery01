@@ -14,11 +14,11 @@ try{
    catch{return route.abort();}
   });
   await page.route('**/__social-fixture',r=>r.fulfill({contentType:'text/html',body:`<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/fidelity-ui.css"><style>html,body{margin:0}#game{position:absolute;width:100%;height:100%;touch-action:none}</style><canvas id="game"></canvas><div id="hud"><div id="map-cluster" style="position:absolute;right:0;top:0;width:60px;height:100px"></div></div><button id="function-toggle" hidden></button><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script><script type="module">
-import * as THREE from 'three';import {bindPlayerSocial} from '/src/player-social.js';import {bindArtworkComments} from '/src/artwork-comments.js';
+import * as THREE from 'three';import {bindPlayerSocial} from '/src/player-social.js';import {bindArtworkComments} from '/src/artwork-comments.js';import {setUiLanguage} from '/src/ui-language.js';setUiLanguage('en');
 const canvas=document.getElementById('game'),camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.1,100);camera.position.z=5;camera.updateMatrixWorld(true);
 const root=new THREE.Group();root.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshBasicMaterial()));root.updateMatrixWorld(true);
 const other={key:'bob',name:'Bob',level:4,kills:2,deaths:1,online:true,wanted:{name:'Artist Bob',quote:'A public statement',website:'https://example.com',avatar:null},equip:{equipment:{},fusion:{},level:4,xp:20,stats:{maxHp:112,maxMana:112}}};
-const makeMonster=(id,x,y,wild=false)=>{const root=new THREE.Group(),mesh=new THREE.Mesh(new THREE.PlaneGeometry(.36,.36),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));root.add(mesh);root.userData.paperMesh=mesh;root.position.set(x,y,0);root.updateMatrixWorld(true);return {root,state:{id,name:id,drawn:true,active:true,wild,level:1,xp:0,hp:100,maxHp:100}};};
+const makeMonster=(id,x,y,wild=false)=>{const root=new THREE.Group(),mesh=new THREE.Mesh(new THREE.PlaneGeometry(.36,.36),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));root.add(mesh);root.userData.paperMesh=mesh;root.position.set(x,y,0);root.updateMatrixWorld(true);return {root,state:{id,name:id,artistName:'Author of '+id,drawn:true,active:true,wild,level:1,xp:0,hp:100,maxHp:100}};};
 const monsters=[makeMonster('Other guard',.76,-.7),makeMonster('Own guard',-.76,-.7),makeMonster('Wild',.76,.7,true)];
 const arena={artworks:new Map(),islandEnemies:{extraLive:monsters}};
 const ui=new EventTarget();ui.self={key:'alice'};ui.world={wantedSettings:{zalgo:{speed:70}},profile:{guards:[{id:'Own guard',equipped:true}]},monsters:monsters.map(m=>m.state)};ui.emit=(type,detail)=>{actions.push({type,...detail});ui.dispatchEvent(new CustomEvent(type,{detail}));};ui.hud=document.querySelector('#hud');ui.toast=()=>{};
@@ -55,10 +55,10 @@ window.socialFixture={ui,network,invite(){incoming={id:'invite-1',sender:other,e
   // guardian. Own guardian healing and unowned wild monsters stay unchanged.
   const comments=page.locator('.art-comment-window');
   const double=async id=>{const [x,y]=await page.evaluate(id=>monsterPoint(id),id);await page.mouse.dblclick(x,y);};
-  await double('Own guard');assert.ok(await page.evaluate(()=>actions.some(a=>a.type==='server-action'&&a.action==='guard-pet'&&a.guardId==='Own guard')));
+  await double('Own guard');assert.match(await page.locator('aside[aria-label=怪物資訊] .artist-credit').innerText(),/Author of Own guard/);assert.ok(await page.evaluate(()=>actions.some(a=>a.type==='server-action'&&a.action==='guard-pet'&&a.guardId==='Own guard')));
   assert.equal(await comments.isVisible(),false);
-  await double('Wild');assert.equal(await comments.isVisible(),false);
-  await double('Other guard');await comments.waitFor({state:'visible'});assert.match(await comments.locator('header strong').innerText(),/Other guard/);
+  await double('Wild');assert.match(await page.locator('aside[aria-label=怪物資訊] .artist-credit').innerText(),/Author of Wild/);assert.equal(await comments.isVisible(),false);
+  await double('Other guard');assert.match(await page.locator('aside[aria-label=怪物資訊] .artist-credit').innerText(),/Author of Other guard/);await comments.waitFor({state:'visible'});assert.match(await comments.locator('header strong').innerText(),/Other guard/);
   await comments.locator('textarea').fill('<em>Excellent creature</em>');
   await comments.getByRole('button',{name:'POST'}).click();
   await comments.getByText('<em>Excellent creature</em>',{exact:true}).waitFor();assert.equal(await comments.locator('.art-comment-list em').count(),0);

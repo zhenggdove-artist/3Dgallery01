@@ -155,7 +155,7 @@ test('packed guard is private, preserves hp, cannot be duplicated or stolen',()=
  const {monsterId:id}=applyAction(w,player,body,{now,rng:()=>.1});
  assert.equal(send(player,'guard-stow',id).guardId,id);
  const view=()=>worldView(w,player.key,now);
- assert.deepEqual(view().profile.guards,[{id,name:'Ink',media:body.media.id,level:3,xp:0,equipped:false,price:0,readyAt:0}]);
+ assert.deepEqual(view().profile.guards,[{id,name:'Ink',artistName:w.profiles.visitor.name,media:body.media.id,level:3,xp:0,equipped:false,price:0,readyAt:0}]);
  assert.ok(!JSON.stringify(worldView(w,gm.key,now)).includes(id));
  assert.ok(!view().monsters.some(m=>m.id===id));
  assert.ok(send(gm,'guard-equip',id).error);
@@ -629,7 +629,7 @@ test('wild species preserve exact atlas and combat traits on respawn, have rebal
  const tame=w.monsters.at(-1);
  assert.equal(instance.level,tame.level);assert.equal(instance.maxHp,tame.maxHp*2);assert.equal(instance.damage,tame.damage*1.5);
  const all=worldView(w,gm.key,now).profile.wildMonsterSpawns;
- assert.deepEqual(all,[{id:wild.wildSpawnId,name:'Ink',respawnSeconds:300,enabled:true,nextSpawnAt:0,active:true}]);
+ assert.deepEqual(all,[{id:wild.wildSpawnId,name:'Ink',artistName:playerProfile.name,respawnSeconds:300,enabled:true,nextSpawnAt:0,active:true}]);
  assert.equal(worldView(w,player.key,now).profile.wildMonsterSpawns,undefined);
  const publicMob=worldView(w,player.key,now).monsters.find(m=>m.id===instance.id);
  assert.equal(publicMob.wild,true);assert.equal(publicMob.xp,undefined);

@@ -1,5 +1,6 @@
+import {grantPreviewMaskScroll} from '../src/shared/painted-headgear.js';
 import {persistRuins,readRuins} from './ruins.js';
-import {ARTIST_MARKET_ACTIONS,guardMarketPage} from '../src/shared/artist-market.js';
+import {ARTIST_MARKET_ACTIONS,guardMarketPage,migrateDrawingArtists} from '../src/shared/artist-market.js';
 import {grantWelcomeWing,grantWelcomeMonster} from '../src/shared/collect-reward.js';
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
 import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persistCollectSales} from './collect.js';
@@ -19,7 +20,7 @@ import {reconcileGuardPresence,guardDetails,applyAction,createInitialWorld,ensur
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
 import {playerStats} from '../src/shared/player-stats.js';
-import {SHOP_CATALOG_REVISION,SHOP_CATALOG_IDS} from '../src/shared/catalog.js';
+import {SHOP_CATALOG_REVISION,SHOP_CATALOG_IDS,registerCustomWings} from '../src/shared/catalog.js';
 import {CITY_LAYOUT_SIGNATURE,CITY_BUILDING_COUNT} from '../src/shared/city-layout.js';
 import {changedWorldFields,createWorldPatch} from '../src/shared/world-patch.js';
 import {isRealtimeAction} from '../src/shared/realtime-actions.js';
@@ -39,7 +40,7 @@ const ROOM_ID='temple-main-v1',SESSION_MS=24*60*60*1000,SAVE_ALPHABET='ABCDEFGHJ
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
-    if(url.pathname==='/health')return withCors(request,json({ok:true,service:'Temple',room:ROOM_ID,database:'durable-object-sqlite',realtime:'websocket',apiVersion:7,inventoryCapacity:3000,shopCatalogIds:SHOP_CATALOG_IDS,cityLayoutSignature:CITY_LAYOUT_SIGNATURE,cityBuildingCount:CITY_BUILDING_COUNT,features:{monsterCommentsV445:true,guardianCapV445:true,ambientNpcsV405:true,ambientNpcsV404:true,ambientNpcsV403:true,starterWeaponChoiceV361:true,starterWeaponChoiceV360:true,artworkCreditV348:true,houseContactV347:true,artworkRenderV309:true,wantedCreditLinkV205:true,playerSocialV174:true,socialWindowsV172:true,artworkOnlyBuildV171:true,wantedUploadGateV170:true,gmArtworkManagerV168:true,artworkPipelineV166:true,artworkGifDeleteV164:true,bilingualGuideV163:true,entryPresentationV160:true,combatBuildingV082:true,castAlignmentV081:true,contextualSignArtV080:true,portraitSignsV079:true,signArtPaintV077:true,rooftopPaintV100:true,spacePaintV102:true,spacePaintV103:true,spacePaintHistoryV104:true,spacePaintAccessV105:true,spacePaintUnlimitedV106:true,paintOwnershipV115:true,paintOwnershipSyncV117:true,paintArchiveV118:true,paintArchiveDeployV119:true,paintFlight2DV120:true,pickupHotPathV124:true,instantPickupV125:true,levelGrowthV126:true,authoritativeEquipV127:true,combatAttributesV128:true,shopAssetRemovalV131:true,shopGroupRemovalV132:true,performancePassV135:true,interactiveMeadowV136:true,meadowSoilChatV137:true,renderMemoryV138:true,fogResidencyV139:true,losslessResidencyV140:true,spacePaintSuspensionV141:true,fogColorMemoryV142:true,fluidMemoryV144:true,colaTranslucencyV145:true,wearableLifecycleV146:true,webkitResidencyV147:true,textureLifecycleV148:true,unifiedRenderOwnersV149:true,staffBalanceV150:true,streetPropsV151:true,fullNoodleBowlV152:true,gmGiftV153:true,foodPropsV154:true,operationPromptV101:true,houseSignAllClearanceV075:true,houseSignClearanceV074:true,houseSignsV073:true,gmHouseV070:true,shopRelistV069:true,sessionChatV067:true,gmChatArchiveV067:true,artworkPromptPositionV067:true,shopRecallV066:true,discGraffitiV066:true,pickupAscensionV066:true,streetOutfitsV065:true,wantedPerimeterV062:true,terrainStyleV061:true,wantedStyleV060:true,wantedListV059:true,wantedBackgroundCropV058:true,wantedListV057:true,wantedListV056:true,bagStableDomV055:true,chatThreeStageV054:true,sustainedSpellBalanceV053:true,fireChannelContactV052:true,normalOnlySniperV051:true,scopeOnlySniperV050:true,restorativeGroundDropV049:true,qualitySkillScaling:true,muttonSignOutfit:true,linkedQualityTuning:true,independentRestorativeCooldowns:true,ultimateManaTuning:true,equipmentTuning:true,exponentialShotgun:true,multiWingContours:true,offlineWingGift:true,wingSaveReceipt:true,mana:true,shotgunDistanceFalloff:true,gmPlayerLevel:true,gmWingCanvas:true,restorativeCooldown:true,artMediaUpload:true,artBombPlace:true,gmReset:true,worldPatch:true,compactCombat:true,combatSocketActions:true,fastActionsV087:true,fastCastV089:true,instantAttackV090:true,v35CombatV091:true,combatLatencyV092:true,contactFastV093:true,v35ContactV094:true,impactFeedbackV095:true,contactLedgerV097:true,motionAuthority:true,guestLogin:true,artworkCoordinateRecovery:true,fighterOverflow:false,freeFighterJoinV394:true,bossNearbySpawnV449:true,gmWildControlsV451:true,gmMonsterAdminV476:true,drawnKillerNameV452:true,bossLootV453:true,artworkFirstImpactV456:true,artworkFastV457:true,spectatorWrite:true,gmSpectatorPreview:true,bulkSell:true,gmCollectorRepeatSales:true,wingScaleHandles:true,wingMultiAbility:true,personalWingDust:true,wearableCatalog:SHOP_CATALOG_REVISION,supportCheckout:paymentMode(env)==='production'}}),env);
+    if(url.pathname==='/health')return withCors(request,json({ok:true,service:'Temple',room:ROOM_ID,database:'durable-object-sqlite',realtime:'websocket',apiVersion:7,inventoryCapacity:3000,shopCatalogIds:SHOP_CATALOG_IDS,cityLayoutSignature:CITY_LAYOUT_SIGNATURE,cityBuildingCount:CITY_BUILDING_COUNT,features:{maskDrawingV483:true,monsterCommentsV445:true,guardianCapV445:true,ambientNpcsV405:true,ambientNpcsV404:true,ambientNpcsV403:true,starterWeaponChoiceV361:true,starterWeaponChoiceV360:true,artworkCreditV348:true,houseContactV347:true,artworkRenderV309:true,wantedCreditLinkV205:true,playerSocialV174:true,socialWindowsV172:true,artworkOnlyBuildV171:true,wantedUploadGateV170:true,gmArtworkManagerV168:true,artworkPipelineV166:true,artworkGifDeleteV164:true,bilingualGuideV163:true,entryPresentationV160:true,combatBuildingV082:true,castAlignmentV081:true,contextualSignArtV080:true,portraitSignsV079:true,signArtPaintV077:true,rooftopPaintV100:true,spacePaintV102:true,spacePaintV103:true,spacePaintHistoryV104:true,spacePaintAccessV105:true,spacePaintUnlimitedV106:true,paintOwnershipV115:true,paintOwnershipSyncV117:true,paintArchiveV118:true,paintArchiveDeployV119:true,paintFlight2DV120:true,pickupHotPathV124:true,instantPickupV125:true,levelGrowthV126:true,authoritativeEquipV127:true,combatAttributesV128:true,shopAssetRemovalV131:true,shopGroupRemovalV132:true,performancePassV135:true,interactiveMeadowV136:true,meadowSoilChatV137:true,renderMemoryV138:true,fogResidencyV139:true,losslessResidencyV140:true,spacePaintSuspensionV141:true,fogColorMemoryV142:true,fluidMemoryV144:true,colaTranslucencyV145:true,wearableLifecycleV146:true,webkitResidencyV147:true,textureLifecycleV148:true,unifiedRenderOwnersV149:true,staffBalanceV150:true,streetPropsV151:true,fullNoodleBowlV152:true,gmGiftV153:true,foodPropsV154:true,operationPromptV101:true,houseSignAllClearanceV075:true,houseSignClearanceV074:true,houseSignsV073:true,gmHouseV070:true,shopRelistV069:true,sessionChatV067:true,gmChatArchiveV067:true,artworkPromptPositionV067:true,shopRecallV066:true,discGraffitiV066:true,pickupAscensionV066:true,streetOutfitsV065:true,wantedPerimeterV062:true,terrainStyleV061:true,wantedStyleV060:true,wantedListV059:true,wantedBackgroundCropV058:true,wantedListV057:true,wantedListV056:true,bagStableDomV055:true,chatThreeStageV054:true,sustainedSpellBalanceV053:true,fireChannelContactV052:true,normalOnlySniperV051:true,scopeOnlySniperV050:true,restorativeGroundDropV049:true,qualitySkillScaling:true,muttonSignOutfit:true,linkedQualityTuning:true,independentRestorativeCooldowns:true,ultimateManaTuning:true,equipmentTuning:true,exponentialShotgun:true,multiWingContours:true,offlineWingGift:true,wingSaveReceipt:true,mana:true,shotgunDistanceFalloff:true,gmPlayerLevel:true,gmWingCanvas:true,restorativeCooldown:true,artMediaUpload:true,artBombPlace:true,gmReset:true,worldPatch:true,compactCombat:true,combatSocketActions:true,fastActionsV087:true,fastCastV089:true,instantAttackV090:true,v35CombatV091:true,combatLatencyV092:true,contactFastV093:true,v35ContactV094:true,impactFeedbackV095:true,contactLedgerV097:true,motionAuthority:true,guestLogin:true,artworkCoordinateRecovery:true,fighterOverflow:false,freeFighterJoinV394:true,bossNearbySpawnV449:true,gmWildControlsV451:true,gmMonsterAdminV476:true,drawnKillerNameV452:true,bossLootV453:true,artworkFirstImpactV456:true,artworkFastV457:true,spectatorWrite:true,gmSpectatorPreview:true,bulkSell:true,gmCollectorRepeatSales:true,wingScaleHandles:true,wingMultiAbility:true,personalWingDust:true,wearableCatalog:SHOP_CATALOG_REVISION,supportCheckout:paymentMode(env)==='production'}}),env);
     if(url.pathname.startsWith('/api/wing-pay/'))return env.TEMPLE_ROOM.getByName(ROOM_ID).fetch(request);
     if(url.pathname.startsWith('/api/'))return env.TEMPLE_ROOM.getByName(ROOM_ID).fetch(request);
     return env.ASSETS.fetch(request);
@@ -99,7 +100,12 @@ export class TempleRoom extends DurableObject{
    this.paintExternal=world.spacePaintExternalV118===true;
    return this.paintExternal?this.paintArchiveStore.restore(world):world;
   }
-  world(){return migrateWorld(this.combatStateCache?JSON.parse(this.combatStateCache.payload):this.persistedWorld());}
+  migrateDrawingWorld(raw){
+   const world=migrateWorld(raw);
+   if(migrateDrawingArtists(world,media=>this.sql.exec('SELECT owner FROM plant_media WHERE id=?',media).toArray()[0]?.owner))registerCustomWings(world.customWings);
+   return world;
+  }
+  world(){return this.migrateDrawingWorld(this.combatStateCache?JSON.parse(this.combatStateCache.payload):this.persistedWorld());}
   readWorld(){return this.readSnapshot??=this.world();}
   // Only payloads committed by this instance are eligible; cold starts and
   // noncombat mutations still go through the full versioned repair path.
@@ -109,7 +115,7 @@ export class TempleRoom extends DurableObject{
    // Capture the exact durable baseline BEFORE migration/attack mutations.
    // The first contact after a pickup or cold restart can use the delta too.
    this.combatRows=combatRows(persisted,null,true);
-   return migrateWorld(persisted);
+   return this.migrateDrawingWorld(persisted);
   }
   save(world,encodedPayload=null){
    const payload=encodedPayload??externalPaintCheckpoint(world);
@@ -327,6 +333,7 @@ export class TempleRoom extends DurableObject{
     if(pendingStarter)prepareStarterChoice(profile);
     grantWelcomeWing(profile,now); // Persisted atomically with the authenticated join below.
     grantWelcomeMonster(profile,!existing&&!saved);
+    if(this.env.TEMPLE_PREVIEW==='true')grantPreviewMaskScroll(profile);
     if(admin&&!profile.wanted?.useName)profile.name='Ely';
     for(const row of this.sql.exec('SELECT id FROM sessions WHERE profile_key=?',profileKey).toArray())
       this.disconnectSession(row.id,false);
@@ -341,7 +348,7 @@ export class TempleRoom extends DurableObject{
     // Spawn the real uncle / flower rigs before the first world response.
     // Waiting for a later socket tick can leave a freshly joined arena empty.
     if(role==='fighter'){
-      tickWorld(world,{now,activeFighters:1,actors:[]});this.save(world);
+      tickWorld(world,{now,activeFighters:1,actors:[],maskScrollDrops:true});this.save(world);
     }
     this.broadcastRoster();await this.armAlarm();
     return json({
@@ -542,7 +549,7 @@ export class TempleRoom extends DurableObject{
     const contactDamage=body.action==='attack'?this.damagePacket(world,previousDamageSequence):null;
     const contactStructures=body.action==='attack'?this.structurePacket([...(result.structureHits||(result.structureHit?[result.structureHit]:[])),...contactVisuals.filter(v=>v.kind==='structure-hit').map(v=>v.event)],[...(result.structureDestroyedEvents||(result.structureDestroyed?[result.structureDestroyed]:[])),...contactVisuals.filter(v=>v.kind==='structure-destroyed').map(v=>v.event)],world):null;
     const response={ok:true,...result,...(contactDamage?{contactDamage}:{}),...(contactStructures&&(contactStructures.hits.length||contactStructures.broken.length)?{contactStructures}:{}),...(compactGmWild?{worldRevision:world.revision,gmWildControls:{wildMonsterSpawns:wildMonsterAdminView(world),bossHpMultiplier:Number.isFinite(world.bossHpMultiplier)?world.bossHpMultiplier:3}}:(compactArtworkSave||compact||body.action==='paint-space-surface'||paintMutation&&body.paintDeltaV118===true)?{worldRevision:world.revision}:
-      {world:worldView(world,session.profile_key,Date.now(),['gm-wing-publish','gm-wing-update','gm-wing-remove','gm-wing-set-rate','redeem-wing-design'].includes(body.action),deltaMutation)})};
+      {world:worldView(world,session.profile_key,Date.now(),['gm-wing-publish','gm-wing-update','gm-wing-remove','gm-wing-set-rate','redeem-wing-design','create-preview-mask'].includes(body.action),deltaMutation)})};
     // Reuse the exact paint revision the caller already has, without changing other response fields.
     if(response.world&&body.paintDeltaV118===true){if(Number.isFinite(body.paintGeometryRevision)&&body.paintGeometryRevision===world.spacePaintRevision)delete response.world.spacePaint;if(Number.isFinite(body.paintSurfaceRevision)&&body.paintSurfaceRevision===world.spacePaintSurfaceRevision)delete response.world.spacePaintSurface;}
     if(result.artistListedWingId&&response.world)response.world.customWings=world.customWings.filter(w=>w.id===result.artistListedWingId);
@@ -578,6 +585,7 @@ export class TempleRoom extends DurableObject{
       this.broadcast('chat-reset',{time:Date.now()});
     }
     if(result.artistListedWingId)this.broadcast('wing-catalog',{revision:world.revision,wings:world.customWings.filter(w=>w.id===result.artistListedWingId)});
+     else if(result.personalMaskId)this.broadcast('wing-catalog',{revision:world.revision,wings:world.customWings.filter(w=>w.id===result.personalMaskId)});
      else if(result.publishedWingId||result.unpublishedWingId||result.updatedWingId||result.personalWingId)
       this.broadcast('wing-catalog',{revision:world.revision,wings:world.customWings||[]});
     // Attack presentation is independent of the heavyweight world patch.
@@ -890,7 +898,7 @@ export class TempleRoom extends DurableObject{
    const previousCollectSaleId=current.lastCollectorSale?.id;
    const ambientStep=stepAmbientNpcs(world,actors,now);
    let paperEvents;
-   const worldChanged=tickWorld(world,{now:Date.now(),activeFighters:realActors.length,actors,alreadyMigrated:true,emitPaperAttack:event=>(paperEvents??=[]).push(event),collectorCommentCount:id=>artworkCreditCount(this.sql,id)});
+   const worldChanged=tickWorld(world,{now:Date.now(),activeFighters:realActors.length,actors,alreadyMigrated:true,maskScrollDrops:true,emitPaperAttack:event=>(paperEvents??=[]).push(event),collectorCommentCount:id=>artworkCreditCount(this.sql,id)});
    detachAmbientProfiles(world);
    if(worldChanged||ambientChanged||ambientStep.changed||guardPresenceChanged){
     // Artwork impacts are created by the authoritative time-stepped flight,

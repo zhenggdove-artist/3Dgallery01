@@ -4,9 +4,9 @@ import * as T from 'three';
 import {OuterCity} from '../src/outer-city.js';
 import {translateUi,loadUiLanguage,uiLanguage,setUiLanguage} from '../src/ui-language.js';
 import {ITEMS} from '../src/shared/catalog.js';
-test('V227 English default, local persistence, Chinese built-in equipment and collector dialogue',()=>{
+test('V483 Traditional Chinese default, explicit local persistence, Chinese built-in equipment and collector dialogue',()=>{
  const data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
- assert.equal(loadUiLanguage(storage),'en');
+ assert.equal(loadUiLanguage(storage),'zh-Hant');
  assert.equal(setUiLanguage('zh-Hant',storage),'zh-Hant');assert.equal(loadUiLanguage(storage),'zh-Hant');
  assert.equal(uiLanguage(),'zh-Hant');
  assert.equal(translateUi('Collector'),'收藏家');
@@ -22,7 +22,8 @@ test('V227 English default, local persistence, Chinese built-in equipment and co
  assert.deepEqual(untranslated,[]);
  assert.equal(setUiLanguage('en',storage),'en');assert.equal(loadUiLanguage(storage),'en');
  assert.equal(translateUi('White Cat SMG'),'White Cat SMG');
- assert.equal(loadUiLanguage({getItem(){throw Error('denied');}}),'en');
+ assert.equal(loadUiLanguage({getItem(){throw Error('denied');}}),'zh-Hant');
+ assert.equal(loadUiLanguage({getItem(){return 'invalid locale';}}),'zh-Hant');
 });
 test('V227 ambient instance culling preserves exact matrices and submits fewer off-camera objects',()=>{
  const rows=Array.from({length:72},(_,i)=>({x:Math.cos(i*Math.PI/36)*55,z:Math.sin(i*Math.PI/36)*55,phase:i*.37}));

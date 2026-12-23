@@ -25,6 +25,7 @@ try{
  await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click({timeout:180000});
  await page.locator('#starter-weapon-confirm').click();
  await page.locator('#starter-weapon-dialog').waitFor({state:'hidden',timeout:30000});
+ await page.locator('#entry-drawing-guide-dismiss').click({position:{x:8,y:8},timeout:30000});
  await page.waitForFunction(()=>templeTest?.ambientDiagnostics().records.length>=5,null,{timeout:60000});
  const initial=await page.evaluate(()=>templeTest.ambientDiagnostics());
  assert.ok(initial.records.length<=10);assert.ok(spawn?.length>=5&&spawn.length<=10);

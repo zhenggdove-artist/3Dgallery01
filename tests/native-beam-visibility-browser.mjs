@@ -94,6 +94,7 @@ try{
  await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click({timeout:180000});
  await page.locator('#starter-weapon-confirm').click();
  await page.locator('#starter-weapon-dialog').waitFor({state:'hidden'});
+ await page.locator('#entry-drawing-guide-dismiss').click({position:{x:8,y:8},timeout:30000});
  await page.waitForFunction(()=>!document.querySelector('#hud')?.hidden&&templeTest.controller()?.enabled,null,{timeout:22000});
  const reticleOffset=await page.evaluate(()=>{
   const r=document.getElementById('crosshair').getBoundingClientRect();

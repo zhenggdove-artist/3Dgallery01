@@ -37,8 +37,8 @@ export class ReletterPresentation{
   constructor(scene){this.scene=scene;this.players=new Set();this.bursts=[];this.ultimates=[];this.restore=[];this.restorePool={position:[],quaternion:[]};this.seen=new Set();this.charge=null;this.odd=[];this.guardians=[];this.echoes=[];this.fusionEchoLast=new Map();this.vfx=new WeaponVFX(scene);}
   equipment(root,equipment={}){
     const d=root.userData;this.players.add(root);d.equipment=equipment;
-    const wing=itemById(equipment.wings);
-    const next=[equipment.weapon||null,equipment.head||null,equipment.outfit||null,
+    const wing=itemById(equipment.wings),head=itemById(equipment.head);
+    const next=[equipment.weapon||null,head?.id||null,equipment.outfit||null,
       equipment.wings||null,wing?.updatedAt||0,equipment.shield||null];
     const last=d.equipmentVisualSlots||[];
     if(next.every((value,i)=>value===last[i]))return;
@@ -47,7 +47,7 @@ export class ReletterPresentation{
      if(d.blade)disposeVisual(d.blade);d.blade=null;if(weapon&&(weapon.exotic||weapon.id==='chiang-token'||meleeFamilies.includes(weapon.family)||isSpellWeapon(weapon))){d.blade=isSpellWeapon(weapon)?makeSpellEquipment(weapon):makeHeldWeapon(weapon);d.blade.scale.multiplyScalar(.30);d.blade.userData.heldScale=.30;root.add(d.blade);}d.weaponId=weapon?.id;d.staffRaise=0;d.localSwing=null;
     }
     if(next[1]!==last[1]){
-     if(d.headgear)disposeHeadgear(d.headgear);d.headgear=equipment.head?attachHeadgear(THREE,d.model,itemById(equipment.head)):null;
+     if(d.headgear)disposeHeadgear(d.headgear);d.headgear=head?attachHeadgear(THREE,d.model,head):null;
     }
     if(next[2]!==last[2]||(equipment.outfit&&Boolean(next[1])!==Boolean(last[1]))){
      if(d.outfit)disposeOutfit(d.outfit);d.outfit=equipment.outfit?attachOutfit(THREE,d.model,itemById(equipment.outfit),{hood:!equipment.head,sharedBodies:d.ambientNpc?(this.ambientBodies??=new SharedRenderResources('sharedGeometry')):null}):null;

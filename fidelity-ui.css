@@ -1503,9 +1503,11 @@ body #panel .equip-position.equipped-guards .bag-cell{width:36px;height:36px;mar
 }
 #starter-weapon-dialog .starter-keep{display:block;text-align:center}
 
-/* The note is deliberately non-modal: any pointer click dismisses it without
-   absorbing the first real game action. Only its arrow targets get CSS marks. */
+/* The transparent first-entry tap shield dismisses without triggering the
+   covered HUD or scene. The gift arrows appear once it closes. */
 .entry-drawing-guide-window{--wanted-edge:18px;position:relative;width:max-content;max-width:100%;box-sizing:border-box;padding:calc(var(--wanted-edge) + 9px) calc(var(--wanted-edge) + 12px);background-color:rgba(192,192,192,.70);color:var(--drawing-guide-color,#111111);border:2px solid;border-color:#fff #404040 #404040 #fff;border-radius:0;box-shadow:2px 2px #0009;pointer-events:none;outline:0;font:700 var(--drawing-guide-size,17px)/1.55 Tahoma,Arial,sans-serif}
+#entry-drawing-guide-dismiss{position:fixed;inset:0;z-index:10499;display:block;width:100%;height:100%;margin:0;padding:0;background:transparent!important;border:0!important;box-shadow:none!important;outline:0;pointer-events:auto;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#entry-drawing-guide-dismiss[hidden]{display:none}
 #entry-drawing-guide{position:fixed;inset:0;margin:auto;height:max-content;z-index:10500;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}
  .entry-drawing-guide-window p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .entry-drawing-guide-preview-stage{display:flex;justify-content:center;padding:12px;background:#748d68;max-width:375px;margin:4px 0 12px;box-sizing:border-box}
@@ -1555,3 +1557,8 @@ body.panel-open #panel:has(.original-bag #bag-detail[data-guard-inspection]){
 .monster-guild-book-title{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#000080;color:#fff;padding:4px 6px;font-weight:bold}
 .monster-guild-book-title button{width:28px;height:26px;flex:none;padding:0;background:#c0c0c0;color:#111;border:2px outset #eee;border-radius:0;font:bold 18px/1 Tahoma,Arial,sans-serif;cursor:pointer}
 .monster-guild-book-copy{margin-top:5px;padding:8px;background:#eee;border:2px inset #ddd;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:min(68dvh,500px);touch-action:pan-y;overscroll-behavior:contain}
+
+/* V482: Creator credits are separate from seller/current owner, including traded items. */
+.artist-credit{display:block;font-size:11px;line-height:1.25;overflow-wrap:anywhere;font-weight:normal}
+.artist-credit[hidden]{display:none!important}
+#panel .equipment-layout .artist-credit{max-width:100%;font-size:9px;line-height:1.2}

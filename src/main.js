@@ -519,7 +519,8 @@ async function warmPlayableScene(){
 function startEntryGallery(){
  entryWarmFence=null;
  iphoneDiag?.mark('room-gallery-start');
- const records=lowPeakGalleryEntry()?world.customArtworks:orderArtworkEntry(world.customArtworks,world.artworkLayout,localRoot?.position||camera.position);
+ const records=lowPeakGalleryEntry()&&!window.TEMPLE_CONFIG?.preview?world.customArtworks:orderArtworkEntry(world.customArtworks,world.artworkLayout,localRoot?.position||camera.position);
+ if(window.TEMPLE_CONFIG?.preview){arena.artworkRenderEnabled=false;arena.lodAvailability=new Map(records.filter(a=>typeof a.lodV1==='boolean').map(a=>[a.mediaId,a.lodV1]));}
  void arena.loadCustomArtworks(records,network.base,{background:true,layouts:world.artworkLayout}).catch(error=>ui.toast(error.message));
 }
 function lowPeakGalleryEntry(){return useStablePaintPixels()||matchMedia('(pointer:coarse)').matches;}
@@ -570,12 +571,16 @@ async function boot(){
   // Preserve the low-peak Apple/touch path. Desktop already streams full-quality
   // artworks after entry; prefetching the entire archive first only blocks login
   // on transfers, cache space and failed media unrelated to the playable scene.
+  // Preview snapshots can contain an entire exhibition. Never let cold encoded
+  // downloads block an isolated test login; the existing native artwork queue
+  // installs the exact original media after room entry. Formal entry is unchanged.
+  const prefetchGallery=lowPeak&&!window.TEMPLE_CONFIG?.preview;
   let media=0,assets=0,mediaLabel='',assetLabel='';
   const retry=document.getElementById('loading-gallery-retry');
-  const showProgress=()=>ui.setLoading(lowPeak ? .40*media+.59*assets : .99*assets,
-    lowPeak&&(!retry.hidden||assets===1||!assetLabel)?mediaLabel:assetLabel);
+  const showProgress=()=>ui.setLoading(prefetchGallery ? .40*media+.59*assets : .99*assets,
+    prefetchGallery&&(!retry.hidden||assets===1||!assetLabel)?mediaLabel:assetLabel);
   const setBootProgress=(value,label)=>{assets=Math.max(assets,value);assetLabel=label;showProgress();};
-  const galleryReady=lowPeak?prepareInitialGallery(timings,{encodedOnly:true,start:0,end:1,
+  const galleryReady=prefetchGallery?prepareInitialGallery(timings,{encodedOnly:true,start:0,end:1,
    report:(value,label)=>{media=value;mediaLabel=label;showProgress();}
   }).then(()=>{timings.galleryMs=performance.now()-started;}):null;
   const removedAssetsRequest=network.request('/api/shop-assets',{auth:false,timeoutMs:5000}).catch(error=>{console.warn('Shop asset manifest unavailable',error);return null;});const [published,layout]=await Promise.all([fetch('./temple-layout.json').then(r=>r.ok?r.json():{}),fetch('./temple-artwork-layout.json').then(r=>r.json())]);Object.assign(settings,published.settings||{},loadEditorSettings());arena.defaultLayout=layout.artworkLayout||{};timings.configMs=performance.now()-started;const assetStart=performance.now();iphoneDiag?.mark('assets-hud-start');await Promise.all([arena.load((value,label)=>setBootProgress(value,label)),document.fonts.load('bold 48px GoldenGirdle')]);iphoneDiag?.mark('hud-context-start');vitalModels=new VitalModels(arena.coinMesh.geometry,arena.coinMesh.material);iphoneDiag?.mark('hud-context-created');try{await vitalModels.warm();}catch(error){console.warn('HUD shader preparation incomplete',error);}timings.assetsMs=performance.now()-assetStart;iphoneDiag?.mark('assets-hud-done',timings.assetsMs);setBootProgress(.9,'Preparing 00GameDevs weapon effects');const warmStart=performance.now();iphoneDiag?.mark('vfx-warm-start');timings.effects=await arena.presentation.vfx.warm(renderer,camera);timings.effectsMs=performance.now()-warmStart;iphoneDiag?.mark('vfx-warm-done',timings.effectsMs);setBootProgress(.905,'Pre-rendering complete equipment for SHOP and BAG');setOutfitPreviewCharacter(arena.characterAsset?.scene);const assetManifest=await removedAssetsRequest;if(assetManifest?.removedShopAssets&&typeof assetManifest.removedShopAssets==='object')setRemovedPreviewAssets(assetManifest.removedShopAssets);iphoneDiag?.mark('item-preview-start');timings.previews=await warmItemPreviews(ITEMS,(done,total)=>setBootProgress(.905+.032*done/Math.max(1,total),'Pre-rendering full equipment '+done+'/'+total));iphoneDiag?.mark('item-preview-done');setBootProgress(.94,'Prewarming all monster jump and dash animations');try{timings.monsterRigs=await arena.islandEnemies.warmModels(renderer,camera,awaitNativeWarmGpu);}catch(error){console.warn('Monster rig prewarm incomplete',error);}iphoneDiag?.mark('monster-rigs-done');setBootProgress(.95,'Prewarming monster landing shockwaves');try{await arena.islandEnemies.attackEffects.warm(renderer,camera);}catch(error){console.warn('Monster VFX shader prewarm incomplete',error);}applyEditorSettings({pixelRatio:settings.pixelRatio||(coarse?1:1.35),fog:settings.fog??.0008,artFloat:settings.artFloat??.17});camera.position.set(0,13,30);camera.lookAt(0,2,0);arena.prepareRoomArtworks();iphoneDiag?.mark('artwork-warm-start');setBootProgress(.98,'Preparing artwork textures');timings.artworkTextures=await arena.warmArtworkTextures();if(arena.pendingEntryImages?.length){const total=arena.pendingEntryImages.length;iphoneDiag?.mark('room-images-start',total);await arena.prepareEntryImages((done,count)=>setBootProgress(.98+.009*done/Math.max(1,count),`Preparing built-in gallery ${done}/${count}`));timings.artworkTextures+=total;arena.prepareRoomArtworks();iphoneDiag?.mark('room-images-ready',renderer.info.memory.textures);}iphoneDiag?.mark('artwork-warm-done');setBootProgress(.99,'Preparing scene shaders');const compileStart=performance.now();iphoneDiag?.mark('scene-compile-start');const finishWallArchive=lowPeak?arena.outerCity?.trackWallAttributeUploads():null;await vhs.prepareWorld(scene,camera);try{await levelUp.warm(renderer,camera);}catch(error){console.warn('Level up shader warmup',error);}await chargePreview.warm(renderer,camera);try{await arena.warmGroundDropPrograms(renderer,camera);}catch(error){console.warn('Ground loot shader prewarm incomplete',error);}try{await statusVisuals.warmModelTints(renderer,camera,scene,[...arena.islandEnemies.models.values(),arena.characterAsset.scene]);}catch(error){console.warn('Elemental filter shader prewarm incomplete',error);}try{await arena.outerCity?.warmEffects(renderer,camera);}finally{if(finishWallArchive)try{await finishWallArchive(renderer,awaitNativeWarmGpu);}catch(error){console.warn('City vertex archive unavailable',error);}}if(lowPeak)try{await arena.outerCity?.archiveSignPixels(renderer,awaitNativeWarmGpu);}catch(error){console.warn('City atlas archive unavailable; original pixels retained',error);}setBootProgress(.995,'Preparing live scene render buffers');const liveStart=performance.now();iphoneDiag?.mark('scene-compile-done');if(!lowPeak){iphoneDiag?.mark('vhs-warm-start');await warmPlayableScene();timings.liveRenderWarmMs=performance.now()-liveStart;iphoneDiag?.mark('vhs-warm-done',timings.liveRenderWarmMs);}timings.sceneCompileMs=performance.now()-compileStart;setBootProgress(1,assetLabel);if(galleryReady)await galleryReady;timings.totalMs=performance.now()-started;ui.setLoading(1,timings.galleryRender?.failed?`100% · Ready · Render unavailable ${timings.galleryRender.failed}`:'100% · Ready');assetsReady=true;ui.ready();iphoneDiag?.mark('entry-ready',timings.totalMs);void initializeGoogleAuth();}
@@ -1174,6 +1179,15 @@ async function confirmSavedWing(result,wingId){
  }
  if(!ready())throw Error(receipt?.inventory?.includes(wingId)?'翅膀已儲存，背包同步未完成；請重新開啟 BAG':'伺服器未確認背包內的翅膀');
 }
+ui.addEventListener('mask-save-request',async event=>{
+ const {mask,requestId,resolve,reject}=event.detail;
+ try{
+  const result=await sendAction('create-preview-mask',{mask,requestId},{throwOnError:true});
+  if(!result?.personalMaskId)throw Error('Mask save was not confirmed');
+  await confirmSavedWing(result,result.personalMaskId);
+  resolve(result);ui.bagCategory='head';ui.openPanel('bag');
+ }catch(e){reject(e);}
+});
 ui.addEventListener('wing-publish-request',async event=>{
  const {wing,wingId,personal,resolve,reject,requestId}=event.detail;
  if(!personal&&!gmEditingEnabled(self?.profile)){reject(new Error('僅 GM 可以上架翅膀'));return;}
@@ -1564,7 +1578,7 @@ let lastPaperVisualAt=0,wingDrawingForeground=false;
 function drawingEditorForeground(){return !!ui.paperEditorActive||wingDrawingForeground;}
 ui.addEventListener('panel',({detail:{open,name}})=>{
  const active=!!(open&&ui.disposeWingPainter&&
-  (name==='wing-painter'||name==='wing-personal-painter'||name==='wing-player-preview'));
+  (name==='wing-painter'||name==='wing-personal-painter'||name==='wing-player-preview'||name==='mask-painter'));
  if(active===wingDrawingForeground)return;
  wingDrawingForeground=active;lastPaperVisualAt=0;
  if(active)pauseDrawingBackground();

@@ -14,7 +14,7 @@ export function validWingDrawRate(value){
  return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=100&&Math.abs(Math.round(value*1000)-value*1000)<1e-7;
 }
 export function totalCustomWingRates(wings=[]){
- return wings.filter(wing=>wing&&wing.retired!==true)
+ return wings.filter(wing=>wing&&wing.design!=='painted-mask'&&wing.retired!==true)
   .reduce((total,wing)=>total+wingDrawRatePercent(wing),0);
 }
 export const MAX_WING_CONTOURS=24;

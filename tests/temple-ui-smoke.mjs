@@ -36,6 +36,7 @@ try{
   }).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['src'],attributeOldValue:true});
  });page.on('console',m=>{if(m.type()==='error'&&/Shader Error|WebGLProgram|shader compilation|ERROR: 0:/i.test(m.text()))errors.push(m.text());});
  await page.addInitScript(()=>localStorage.setItem('temple-backend-url','http://127.0.0.1:8787'));
+ await page.addInitScript(()=>localStorage.setItem('temple-ui-language-v1','en'));
  await page.goto('http://127.0.0.1:8000',{waitUntil:'domcontentloaded'});
  try{await page.waitForFunction(()=>document.body.classList.contains('ready'),null,{timeout:180000});}
  catch(error){
@@ -60,6 +61,7 @@ try{
  await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click({timeout:180000});
  await page.locator('#starter-weapon-confirm').click();
  await page.locator('#starter-weapon-dialog').waitFor({state:'hidden',timeout:30000});
+ await page.locator('#entry-drawing-guide-dismiss').click({position:{x:8,y:8},timeout:30000});
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>window.templeTest?.controller()&&JSON.parse(window.render_game_to_text()).connected);
  // Startup must initialize the actual live scene buffers before entry.

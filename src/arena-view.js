@@ -111,7 +111,7 @@ export class TempleArena{
   async load(progress=()=>{}){
     const readArt=()=>fetch('./state.min.json').then(r=>{if(!r.ok)throw Error('Artwork state missing');return r.json();});
     let earlyArt=null;if(this.largeArtworkUploads){earlyArt=await readArt();await prepareBuiltinNativeMips(this,(earlyArt.artworks||[]).slice(0,PLATFORMS.length).filter(r=>r.type!=='model').map(r=>artworkDelivery[r.src]||r.src),(done,total)=>progress(.08,`Preparing built-in gallery ${done}/${total}`));}
-    progress(.08,'Building arena');await loadSignPortraits();this.buildEnvironment();
+    progress(.08,'Loading sign portraits');await loadSignPortraits();await this.buildEnvironment(progress);
     const loadArt=()=>Promise.resolve(earlyArt||readArt()).then(state=>this.loadArtworks(state.artworks||[],value=>progress(.1+value*.65,'Loading 13 artworks')));
     const loadCharacter=()=>this.loader.loadAsync('./temple-assets/character.temple.glb');
     const loadCoin=()=>this.loader.loadAsync('./temple-assets/coin_small.temple.glb');
@@ -152,11 +152,17 @@ export class TempleArena{
     try{return await this.loader.parseAsync(buffer,'');}
     finally{this.modelDecodeJobs--;this.releaseIdleModelDecoder();}
   }
-  buildEnvironment(){
+  async buildEnvironment(progress=()=>{}){
+    const staged=globalThis.window?.TEMPLE_CONFIG?.preview===true;
+    // Yield only during isolated Preview startup. Gameplay never observes a
+    // partially built arena; every original geometry and texture is retained.
+    const step=async(value,label,code)=>{progress(value,label);globalThis.templeIphoneDiag?.mark('entry-build-stage',code);if(staged)await new Promise(resolve=>setTimeout(resolve,0));};
+    await step(.081,'Building arena',1);
     this.insects=createPlantInsects(this.scene);
     buildReletterEnvironment(this.scene,this.renderer);
     const rings=new THREE.Mesh(new THREE.RingGeometry(SAFE_ZONE.radius-1,SAFE_ZONE.radius,64),new THREE.MeshBasicMaterial({color:'#b9ac70',transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false,forceSinglePass:true}));rings.rotation.x=-Math.PI/2;rings.position.y=.025;this.scene.add(rings);
-    this.buildPlatforms();this.buildDust();this.grass=new GrassField(this.scene,{mobile:touch,lod:touch,stable:touch,stableInner:true,distantMeadow:true,groupedMeadow:touch,denseGroundCover:true});this.outerCity=new OuterCity(this.scene,{mobile:touch,renderer:this.renderer});
+    this.buildPlatforms();this.buildDust();await step(.084,'Building grass field',2);this.grass=new GrassField(this.scene,{mobile:touch,lod:touch,stable:touch,stableInner:true,distantMeadow:true,groupedMeadow:touch,denseGroundCover:true});await step(.087,'Building city',3);this.outerCity=new OuterCity(this.scene,{mobile:touch,renderer:this.renderer,deferEntry:staged});
+    if(staged)await this.outerCity.finishEntry((index)=>step(.087+.012*index/8,'Building city '+index+'/8',10+index));
     for(let i=0;i<(touch?3:5);i++){const light=new THREE.PointLight('#e6d49a',0,18,2);this.scene.add(light);this.lightPool.push(light);}
   }
   buildCentralPlant(){
