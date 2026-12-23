@@ -616,11 +616,15 @@ export class LargeArtworkUploads{
   if(!member.lod&&source.data&&this.generation===0&&!(Number.isFinite(this.budgetBytes)&&member.liveVisibility))return true;
   // Do not keep queueing a guard upload which cannot fit even if all
   // external memory disappeared. Visible demand always bypasses this hint.
+  // When the shared scene baseline is already over budget, guard-only
+  // requests cannot fit. Do not repeatedly enqueue/dispatch them merely to
+  // run another full scene allocation estimate. Visible demand is unchanged.
+  if(priority<2&&this.scenePressure())return false;
   if(priority<2&&!member.restoreJob&&Number.isFinite(this.guardCapacity)&&
      this.guardCapacity<(member.guardBytes??=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps)))return false;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation,queuedAt=globalThis.templeIphoneDiag?this.clock():0;
-   const livePriority=()=>{if(member.removed||generation!==this.generation||this.lost)return 0;const rank=liveRank?liveRank():needed()?this.visibility(member):0;if(!rank||this.mipUsable(member))return 0;return rank>=2?VISIBLE_ARTWORK_PRIORITY:rank;};
+   const livePriority=()=>{if(member.removed||generation!==this.generation||this.lost)return 0;const rank=liveRank?liveRank():needed()?this.visibility(member):0;if(!rank||this.mipUsable(member)||rank<2&&this.scenePressure())return 0;return rank>=2?VISIBLE_ARTWORK_PRIORITY:rank;};
    const job=queue.enqueue(member,async(_wait,dispatch)=>{const current=livePriority();globalThis.templeIphoneDiag?.mark('image-restore-queue-ms',member.texture.id,this.clock()-queuedAt,current);if(!current)return;const speculative=current<VISIBLE_ARTWORK_PRIORITY;if(speculative&&dispatch?.nativeWait)return;let cancelled=false;const stillNeeded=()=>{const valid=livePriority()>=(speculative?1:VISIBLE_ARTWORK_PRIORITY);if(!valid)cancelled=true;return valid;};if(!await this.upload(member,{speculative,stillNeeded,allowOptionalTail:()=>false})){if(cancelled)return;if(speculative){member.speculativeRetryAt=performance.now()+500;return;}if(member.lod){member.retryAt=performance.now()+1000;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0,livePriority);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member,priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);

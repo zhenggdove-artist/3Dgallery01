@@ -575,3 +575,17 @@ test('a full static budget skips repeat predictions, but a turn or retirement im
  m.restoreJob=null;u.budgetSnapshot=snapshot;u.noteRetirement();u.observe(m,true,queue,{priority:1});
  assert.equal(queue.count,2);releaseOriginalImageSource(f.source);
 });
+
+test('V489 shared scene pressure suppresses repeat guard predictions and cancels queued speculative work, visible demand remains',async()=>{
+ const f=await fixture(),m=f.add(),u=f.uploads;
+ u.strictScenePressure=true;u.peakBudgetBytes=384*1024*1024;u.lastExternal=596*1024*1024;
+ m.liveVisibility=()=>1;u.parkUnseen(m);let count=0,rank=null;
+ const queue={enqueue(_m,_fn,_p,_save,live){count++;rank=live;return new Promise(()=>{});},prioritize(){}};
+ for(let i=0;i<60;i++)u.observe(m,true,queue,{priority:1,liveRank:()=>1});
+ assert.equal(count,0);
+ u.lastExternal=200*1024*1024;let visible=1;
+ u.observe(m,true,queue,{priority:1,liveRank:()=>visible});assert.equal(count,1);assert.ok(rank()>0);
+ u.lastExternal=596*1024*1024;assert.equal(rank(),0);visible=2;
+ u.observe(m,true,queue,{priority:2,liveRank:()=>visible});assert.ok(rank()>1);
+ m.restoreJob=null;releaseOriginalImageSource(f.source);
+});
