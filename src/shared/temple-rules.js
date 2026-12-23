@@ -1550,13 +1550,12 @@ export function applyAction(world,actor,body,context={}){
   // Public gacha has been permanently retired; old clients cannot draw.
   if(['wing-draw','gm-wing-draw'].includes(body.action))return {error:'Wing gacha has been removed'};
   if(body.action==='create-preview-mask'){
-   if(context.previewMask!==true)return {error:'Mask drawing is preview-only'};
    if(actor.role!=='fighter'||profile.hp<=0||profile.deadUntil>now)return {error:'Enter the arena as a living fighter first'};
    if(!(profile.maskScrolls>0))return {error:'No mask drawing scroll available'};
    if(profile.inventory.length>=inventoryCapacity(profile))return {error:'Inventory full'};
    world.customWings??=[];
-   if(world.customWings.filter(w=>w.design==='painted-mask').length>=200)return {error:'Preview mask archive is full'};
-   if(world.customWings.filter(w=>w.design==='painted-mask'&&w.ownerKey===actor.key).length>=12)return {error:'Maximum 12 preview masks'};
+   if(world.customWings.filter(w=>w.design==='painted-mask').length>=200)return {error:'Mask archive is full'};
+   if(world.customWings.filter(w=>w.design==='painted-mask'&&w.ownerKey===actor.key).length>=12)return {error:'Maximum 12 masks'};
    let mask;
    try{mask=normalizePaintedHeadgear(body.mask,'painted-mask-'+crypto.randomUUID(),actor.key,now);}catch(error){return {error:error.message};}
    const evaluation=body.mask?.evaluation;

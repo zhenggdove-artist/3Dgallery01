@@ -1,7 +1,7 @@
 // Presentation-only localization. English catalog IDs, server receipts and
 // user-authored names/messages remain unchanged. No network or frame callback.
 const KEY='temple-ui-language-v1';
-export function loadUiLanguage(storage){try{return (storage??globalThis.localStorage).getItem(KEY)==='zh-Hant'?'zh-Hant':'en';}catch{return 'en';}}
+export function loadUiLanguage(storage){try{return (storage??globalThis.localStorage).getItem(KEY)==='en'?'en':'zh-Hant';}catch{return 'zh-Hant';}}
 let language=loadUiLanguage();
 export const uiLanguage=()=>language;
 const pairs=`Language|介面語言
@@ -918,7 +918,7 @@ function syncEntryLanguage(){
  if(!entryLanguageBindings.has(button)){entryLanguageBindings.add(button);button.addEventListener('click',()=>setUiLanguage(language==='zh-Hant'?'en':'zh-Hant'));}
 }
 export function initUiLanguage(){if(typeof document==='undefined')return;document.documentElement.lang=language;syncEntryLanguage();start();}
-export function setUiLanguage(value,storage){const next=value==='zh-Hant'?'zh-Hant':'en';if(next===language)return language;stop();language=next;try{(storage??globalThis.localStorage).setItem(KEY,next);}catch{}if(typeof document!=='undefined'){document.documentElement.lang=next;syncEntryLanguage();start();document.dispatchEvent(new Event('temple-language-change'));}return language;}
+export function setUiLanguage(value,storage){const next=value==='zh-Hant'?'zh-Hant':'en';try{(storage??globalThis.localStorage).setItem(KEY,next);}catch{}if(next===language)return language;stop();language=next;if(typeof document!=='undefined'){document.documentElement.lang=next;syncEntryLanguage();start();document.dispatchEvent(new Event('temple-language-change'));}return language;}
 
 // Explicit drawing-editor receipts, including server strings that predate the
 // language switch. Never translate artwork/monster names or action IDs.

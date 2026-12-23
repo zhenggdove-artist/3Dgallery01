@@ -64,15 +64,20 @@ export function bindStarterWeaponWindow({world,choose,lock}){
  return {sync};
 }
 
-// This welcome note never intercepts a click intended for an existing control.
-// Clicking either gift closes both pointers and records the chosen gift.
+// The first tap dismisses this welcome note without activating the covered
+// game controls. Once dismissed, either real gift click closes both arrows.
 export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefined}){
  const note=document.createElement('aside');
  note.id='entry-drawing-guide';note.className='entry-drawing-guide-window';note.hidden=true;note.tabIndex=-1;
- note.setAttribute('role','dialog');note.setAttribute('aria-label','首次登入教學');
+ note.setAttribute('role','dialog');note.setAttribute('aria-modal','true');note.setAttribute('aria-label','首次登入教學');
  note.setAttribute('aria-describedby','entry-drawing-guide-copy');
  note.innerHTML='<p id="entry-drawing-guide-copy" data-i18n-ignore></p>';
- document.body.append(note);
+ // A native button provides a real tap target even on iOS Safari, where
+ // underlying movement/attack controls cancel touchstart and omit click.
+ const dismissSurface=document.createElement('button');dismissSurface.type='button';
+ dismissSurface.id='entry-drawing-guide-dismiss';dismissSurface.hidden=true;dismissSurface.tabIndex=-1;
+ dismissSurface.setAttribute('aria-hidden','true');
+ document.body.append(dismissSurface,note);
  const gifts={wing:document.getElementById('wing-gift-button'),monster:document.getElementById('monster-gift-button')};
  const fields={dismiss:'dismissed',wing:'wingClicked',monster:'monsterClicked'};
  let owner=null,local=new Set(),lastSettings,lastLanguage;
@@ -91,7 +96,7 @@ export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefine
    }
   }
   if(note.hidden===visible){
-   note.hidden=!visible;
+   note.hidden=dismissSurface.hidden=!visible;
    if(visible){mountEntryDrawingGuideFrame(note);note.focus({preventScroll:true});}
    else stopWantedFrame(note);
   }
@@ -112,11 +117,17 @@ export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefine
   }).catch(()=>{});
  }
  document.addEventListener('click',event=>{
-  if(!note.hidden)ack('dismiss');
+  if(!note.hidden){
+   event.preventDefault();event.stopImmediatePropagation();ack('dismiss');return;
+  }
   for(const [kind,button] of Object.entries(gifts)){
    if(button&&!button.hidden&&button.contains(event.target))ack(kind);
   }
  },true);
+ // Let the native button synthesize click, but don't send the preceding
+ // pointer or touch gesture to the game. Keep the shield up until click.
+ for(const type of ['pointerdown','pointerup','touchstart','touchend','mousedown','mouseup'])
+  dismissSurface.addEventListener(type,event=>event.stopPropagation());
  document.addEventListener('temple-language-change',sync);
  note.addEventListener('keydown',event=>{
   if(!['Enter',' ','Escape'].includes(event.key))return;

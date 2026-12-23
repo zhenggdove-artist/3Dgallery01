@@ -5,7 +5,8 @@ import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 const bundle=await build({entryPoints:[fileURLToPath(new URL('../cloudflare/worker.js',import.meta.url))],bundle:true,write:false,format:'esm',target:'es2022',external:['cloudflare:workers'],logLevel:'error'});
-const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'v482-mask-fixture',modules:[{type:'ESModule',path:'worker.mjs',contents:bundle.outputFiles[0].text}],compatibilityDate:'2026-10-13',bindings:{TEMPLE_ADMIN_KEY:'local-fixture-only',SPACE_PAINT_SUSPENDED:'true',TEMPLE_PREVIEW:'true',PREVIEW_SHA:'fixture'},durableObjects:{TEMPLE_ROOM:{className:'TempleRoom',useSQLite:true}}}],host:'127.0.0.1',port:0}));
+const production=process.env.MASK_PRODUCTION_FIXTURE==='1';
+const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'v482-mask-fixture',modules:[{type:'ESModule',path:'worker.mjs',contents:bundle.outputFiles[0].text}],compatibilityDate:'2026-10-13',bindings:{TEMPLE_ADMIN_KEY:'local-fixture-only',SPACE_PAINT_SUSPENDED:'true',...(!production?{TEMPLE_PREVIEW:'true',PREVIEW_SHA:'fixture'}:{})},durableObjects:{TEMPLE_ROOM:{className:'TempleRoom',useSQLite:true}}}],host:'127.0.0.1',port:0}));
 let socket;
 try{
  const base=await mf.ready;
@@ -23,6 +24,12 @@ try{
  await until(()=>events.some(x=>x.type==='state-ack'&&x.data.seq===1));
  const action=(user,action,args={},status=200,requestId=crypto.randomUUID())=>call('/api/action',{action,requestId,...args},user.token,status);
  const mask={name:'Little Face',artistName:'Fake',ownerKey:buyer.self.key,strokes:[{tool:'brush',size:4,opacity:1,color:'#ff2299',points:[[.2,.2],[.7,.7]]}]};
+ const status=await call('/health',undefined);assert.equal(status.features.maskDrawingV483,true);
+ if(production){
+  const before=await call('/api/world',undefined,artist.token);assert.equal(before.world.profile.maskScrolls,0);
+  const denied=await action(artist,'create-preview-mask',{mask},400);assert.match(denied.error,/No mask drawing scroll available/);
+  console.log('V483_MASK_PRODUCTION_WORKER_OK: production feature enabled; no free preview credit, scroll authority enforced');
+ }else{
  const req=crypto.randomUUID(),saved=await action(artist,'create-preview-mask',{mask},200,req);
  assert.equal(saved.savedWing.artistName,'Mask Author');assert.equal(saved.savedWing.ownerKey,artist.self.key);
  const duplicate=await action(artist,'create-preview-mask',{mask},200,req);assert.equal(duplicate.personalMaskId,saved.personalMaskId);
@@ -37,4 +44,5 @@ try{
  const b=await call('/api/world',undefined,buyer.token),a=await call('/api/world',undefined,artist.token);
  assert.equal(b.world.profile.equipment.head,id);assert.equal(b.world.customWings.find(x=>x.id===id).artistName,'Mask Author');assert.ok(a.world.profile.inventory.includes(id));assert.equal(a.world.profile.artistMarketGift.coins,123);
  console.log('V482_MASK_MARKET_WORKER_OK: actual local authenticated Worker creation receipt replay, listing, purchase, authorization, equip and earnings');
+ }
 }finally{socket?.close();await mf.dispose();}

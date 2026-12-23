@@ -19,7 +19,8 @@ try{
    const mask=(n,owner,listed)=>({id:'painted-mask-00000000-0000-4000-8000-00000000000'+n,name:'Artist Mask '+n,design:'painted-mask',slot:'head',rarity:'rare',tier:3,color:'#abcdef',ownerKey:owner,personalMask:true,artistName:'Mask Creator '+n+' <x>',createdAt:n,bonuses:{hp:1},strokes:[{tool:'brush',size:3,opacity:1,color:'#ff0033',points:[[.2,.2],[.5,.4],[.8,.2]]}],...(listed?{artistListing:{price:100,seller:'Mask Seller '+n,updatedAt:n}}:{})});
    const ownMask=mask(5,'me',false),otherMask=mask(6,'another',true),soldMask=mask(7,'other',false);
    const wings=[own,other,unlisted,available,ownMask,otherMask,soldMask];registerCustomWings(wings);
-   const profile={key:'me',name:'Me',inventory:[own.id,other.id,unlisted.id,'wings-42',ownMask.id,soldMask.id],equipment:{},fusion:{},fusionByInstance:{},wallet:10000,wingDesignCredits:0,level:1};
+   window.TEMPLE_CONFIG={preview:false};
+   const profile={maskScrolls:1,key:'me',name:'Me',inventory:[own.id,other.id,unlisted.id,'wings-42',ownMask.id,soldMask.id],equipment:{},fusion:{},fusionByInstance:{},wallet:10000,wingDesignCredits:0,level:1};
    profile.inventoryInstances=profile.inventory.map((itemId,i)=>({itemId,uid:'uid-'+i,viewed:true,acquiredAt:i}));
    const ui=Object.create(TempleUI.prototype),actions=[];
    Object.assign(ui,{panel,content,panelName:'shop',shopTab:'head',self:{key:'me',profile},world:{profile,customWings:wings,shopPrices:{}},isGM:()=>false,toast:message=>{throw Error(message);},openPanel:name=>actions.push({open:name}),renderPanel:()=>ui.panelName==='shop'?ui.renderShop(profile):renderOriginalBag(ui,profile),emit:(name,d)=>{actions.push({name,action:d.action,data:d.data});d.resolve?.(name==='guard-detail'?{level:4,xp:0,hp:100,maxHp:100,damage:8,defense:0,skills:['stomp'],drive:50,path:'direct',pace:1}:d.action==='artist-list'?{artistListedWingId:d.data.wingId}:{artistPurchasedWingId:d.data.wingId});}});
@@ -51,6 +52,8 @@ try{
    check(content.querySelector('.shop-detail .artist-credit').textContent==='Artist: Origin artist','Original monster author missing in Artist Stuff');
    check(content.querySelector('.shop-detail').textContent.includes('Seller: Current owner'),'Monster seller misidentified as artist');
    ui.panelName='bag';ui.bagCategory='all';renderOriginalBag(ui,profile);
+   check(content.querySelector('[data-mask-painter]'),'Production mask scroll missing from bag');
+   content.querySelector('[data-mask-painter]').click();check(actions.some(a=>a.open==='mask-painter'),'Production mask painter entry not dispatched');
    content.querySelector('[data-bag-item="'+soldMask.id+'"]').click();
    check(content.querySelector('#bag-detail .artist-credit').textContent==='Artist: Mask Creator 7 <x>','Bought mask inventory mislabels author');
    content.querySelector('[data-bag-item="'+other.id+'"]').click();

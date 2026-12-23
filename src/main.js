@@ -1181,7 +1181,6 @@ async function confirmSavedWing(result,wingId){
 }
 ui.addEventListener('mask-save-request',async event=>{
  const {mask,requestId,resolve,reject}=event.detail;
- if(!window.TEMPLE_CONFIG?.preview){reject(Error('Preview only'));return;}
  try{
   const result=await sendAction('create-preview-mask',{mask,requestId},{throwOnError:true});
   if(!result?.personalMaskId)throw Error('Mask save was not confirmed');

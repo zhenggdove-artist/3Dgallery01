@@ -96,6 +96,7 @@ try{
    await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click();
    await page.locator('#starter-weapon-confirm').click();
    await page.locator('#starter-weapon-dialog').waitFor({state:'hidden'});
+   await page.locator('#entry-drawing-guide-dismiss').click({position:{x:8,y:8},timeout:30000});
    await page.evaluate(()=>{
     const ui=templeTest.ui;
     ui.setSelf({...ui.self,profile:{...ui.self.profile,admin:true}});
@@ -143,6 +144,7 @@ try{
    await picker.locator('[data-starter-weapon="black-cat"]').click();
    await picker.locator('#starter-weapon-confirm').click();
    await picker.waitFor({state:'hidden'});
+   await page.locator('#entry-drawing-guide-dismiss').click({position:{x:8,y:8},timeout:30000});
    assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.equipment.weapon),'black-cat');
    assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),1);
   }

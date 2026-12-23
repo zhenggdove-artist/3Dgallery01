@@ -12,12 +12,14 @@ try{
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(base=>localStorage.setItem('temple-backend-url',base),process.env.TEMPLE_BACKEND||'http://127.0.0.1:8787');
+ await page.addInitScript(()=>localStorage.setItem('temple-ui-language-v1','en'));
  await page.goto(process.env.TEMPLE_SITE||'http://127.0.0.1:8000',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.body.classList.contains('ready')&&window.templeTest,null,{timeout:180000});
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'Y2KVisualCI',color:'#6fe7e3',backendUrl:window.TEMPLE_CONFIG.backendUrl}));
  await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click({timeout:180000});
  await page.locator('#starter-weapon-confirm').click();
  await page.locator('#starter-weapon-dialog').waitFor({state:'hidden',timeout:30000});
+ await page.locator('#entry-drawing-guide-dismiss').tap({position:{x:8,y:8},timeout:30000});
  await page.locator('#hud').waitFor({state:'visible'});
  await page.waitForFunction(()=>templeTest.controller()&&JSON.parse(window.render_game_to_text()).connected,null,{timeout:25000});
  await page.locator('#function-toggle').click();

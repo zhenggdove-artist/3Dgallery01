@@ -14,7 +14,7 @@ try{
    catch{return route.abort();}
   });
   await page.route('**/__social-fixture',r=>r.fulfill({contentType:'text/html',body:`<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/fidelity-ui.css"><style>html,body{margin:0}#game{position:absolute;width:100%;height:100%;touch-action:none}</style><canvas id="game"></canvas><div id="hud"><div id="map-cluster" style="position:absolute;right:0;top:0;width:60px;height:100px"></div></div><button id="function-toggle" hidden></button><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script><script type="module">
-import * as THREE from 'three';import {bindPlayerSocial} from '/src/player-social.js';import {bindArtworkComments} from '/src/artwork-comments.js';
+import * as THREE from 'three';import {bindPlayerSocial} from '/src/player-social.js';import {bindArtworkComments} from '/src/artwork-comments.js';import {setUiLanguage} from '/src/ui-language.js';setUiLanguage('en');
 const canvas=document.getElementById('game'),camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.1,100);camera.position.z=5;camera.updateMatrixWorld(true);
 const root=new THREE.Group();root.add(new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshBasicMaterial()));root.updateMatrixWorld(true);
 const other={key:'bob',name:'Bob',level:4,kills:2,deaths:1,online:true,wanted:{name:'Artist Bob',quote:'A public statement',website:'https://example.com',avatar:null},equip:{equipment:{},fusion:{},level:4,xp:20,stats:{maxHp:112,maxMana:112}}};

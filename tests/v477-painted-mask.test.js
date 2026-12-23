@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {createInitialWorld,ensureProfile,applyAction,worldView,migrateWorld} from '../src/shared/temple-rules.js';
+import {createInitialWorld,ensureProfile,applyAction,worldView,migrateWorld,tickWorld} from '../src/shared/temple-rules.js';
 import {itemById,registerCustomWings,groundDropRoll,groundDropVisualKind} from '../src/shared/catalog.js';
 import {playerStats} from '../src/shared/player-stats.js';
 import {normalizePaintedHeadgear,grantPreviewMaskScroll,maskScoreBonuses,MASK_SCROLL_ITEM_ID} from '../src/shared/painted-headgear.js';
@@ -9,13 +9,13 @@ import {createHeadgear,attachHeadgear,disposeHeadgear} from '../src/reletter/hea
 import {wearableResourceSnapshot,outfitTextureResources} from '../src/shared-render-resources.js';
 import {totalCustomWingRates} from '../src/shared/custom-wings.js';
 const now=1000000,actor={key:'guest:mask',name:'Mask test',color:'#abcdef',role:'fighter',position:[0,0,10]},mask={name:'Hand-painted face',strokes:[{tool:'brush',size:14,opacity:1,color:'#ff0033',points:[[.2,.2],[.5,.4],[.8,.2]]}]};
-test('preview only: authenticated fighter receives one authoritative cosmetic head item, not a wing or a paid credit change',()=>{
+test('Production: authenticated fighter receives one authoritative head item using a real mask scroll, not paid wing credit',()=>{
  const world=createInitialWorld(now),profile=ensureProfile(world,actor.key,actor.name,actor.color,now,false),credits=profile.wingDesignCredits,inventory=profile.inventory.length;
  let result=applyAction(world,actor,{action:'create-preview-mask',mask},{now});
- assert.match(result.error,/preview-only/);assert.equal(world.customWings.length,0);
- assert.match(applyAction(world,actor,{action:'create-preview-mask',mask},{now,previewMask:true}).error,/No mask drawing scroll/);
+ assert.match(result.error,/No mask drawing scroll/);assert.equal(world.customWings.length,0);
+ assert.match(applyAction(world,actor,{action:'create-preview-mask',mask},{now}).error,/No mask drawing scroll/);
  assert.equal(grantPreviewMaskScroll(profile),true);assert.equal(grantPreviewMaskScroll(profile),false);
- result=applyAction(world,actor,{action:'create-preview-mask',mask:{...mask,bonuses:{attack:99999},tier:5}},{now,previewMask:true});
+ result=applyAction(world,actor,{action:'create-preview-mask',mask:{...mask,bonuses:{attack:99999},tier:5}},{now});
  assert.equal(result.error,undefined);assert.equal(profile.inventory.length,inventory+1);assert.equal(profile.equipment.head,result.personalMaskId);assert.equal(profile.wingDesignCredits,credits);
  const item=itemById(result.personalMaskId);assert.equal(item.slot,'head');assert.deepEqual(item.bonuses,maskScoreBonuses(0));assert.equal(profile.maskScrolls,0);assert.equal(result.drawingScore,0);assert.equal(item.tier,1);assert.equal(totalCustomWingRates(world.customWings),0);
  assert.equal(worldView(world,actor.key,now).customWings[0].id,item.id);
@@ -53,9 +53,18 @@ test('preview scroll spawns through existing drop lane, is picked up once, then 
  assert.ok(applyAction(w,actor,{action:'pickup-drop',dropId:'scroll'},{now}).error);assert.equal(p.maskScrolls,1);
  const statsBefore=playerStats(w,p,now);
  const drawing={name:'careful face',strokes:Array.from({length:25},(_,j)=>({...mask.strokes[0],size:5+j,points:Array.from({length:81},(_,k)=>[k/80,j/25])})),evaluation:{version:2,trace:{steps:2000,strokes:25,activeMs:160000,slowMs:70000,fastMs:10000,short:10,long:10,length:3200,lengthSq:800000,changes:12,colorChanges:6,sizeChanges:6,erasures:3,undos:3,pauses:8,cellVisits:300},pixels:{coverage:.35,grid:14,balance:.9,hues:7,dominant:.25,edges:.1}}};
- const result=applyAction(w,actor,{action:'create-preview-mask',mask:drawing},{now,previewMask:true});
+ const result=applyAction(w,actor,{action:'create-preview-mask',mask:drawing},{now});
  assert.equal(result.error,undefined);assert.ok(result.drawingScore>60);assert.equal(p.maskScrolls,0);assert.deepEqual(result.savedWing.bonuses,maskScoreBonuses(result.drawingScore));assert.ok(result.drawingComment);
  const stats=playerStats(w,p,now);assert.ok(stats.maxHp>statsBefore.maxHp);assert.ok(stats.attack>statsBefore.attack);assert.ok(stats.defense<statsBefore.defense);
  assert.ok(stats.speed>statsBefore.speed);assert.ok(stats.jump>statsBefore.jump);
- assert.match(applyAction(w,actor,{action:'create-preview-mask',mask:drawing},{now,previewMask:true}).error,/No mask drawing scroll/);
+ assert.match(applyAction(w,actor,{action:'create-preview-mask',mask:drawing},{now}).error,/No mask drawing scroll/);
+});
+
+test('production ground spawn uses the existing random drop lane and no free credit',()=>{
+ const w=createInitialWorld(now),p=ensureProfile(w,actor.key,actor.name,actor.color,now,false);
+ assert.equal(p.maskScrolls,0);w.nextGroundDropAt=now;
+ tickWorld(w,{now,activeFighters:1,actors:[],rng:()=>.01,maskScrollDrops:true});
+ const drop=w.groundDrops.find(d=>d.itemId===MASK_SCROLL_ITEM_ID);assert.ok(drop);
+ const nearby={...actor,position:drop.position};assert.equal(applyAction(w,nearby,{action:'pickup-drop',dropId:drop.id},{now}).error,undefined);
+ assert.equal(p.maskScrolls,1);const result=applyAction(w,nearby,{action:'create-preview-mask',mask},{now});assert.equal(result.error,undefined);assert.equal(p.maskScrolls,0);
 });

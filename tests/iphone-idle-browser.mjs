@@ -25,9 +25,8 @@ try{
   return b.parentElement.matches('.temple-win98-titlebar')&&r.height<=24&&r.top>=outer.top+edge-1&&r.right<=outer.right-edge+1
     &&r.width>=32&&r.width<=54&&left>=3&&right>=3&&left<=7&&right<=7&&Math.abs(left-right)<=1;
  }),true,'compact language selector must fit inside the frame, outside Zalgo bands');
- await locale.click();
  await page.waitForFunction(()=>document.getElementById('entry').lang==='zh-Hant'&&document.querySelector('#guest-form h2').textContent==='以訪客身分遊玩');
- assert.equal(await page.evaluate(()=>localStorage.getItem('temple-ui-language-v1')),'zh-Hant');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('temple-ui-language-v1')),null);
  assert.equal(await page.locator('.temple-entry-privacy [lang=zh-Hant]').isVisible(),true);
  assert.equal(await page.locator('.temple-entry-privacy [lang=en]').isVisible(),false);
  await locale.click();
@@ -36,7 +35,7 @@ try{
  assert.equal(await page.locator('.temple-entry-privacy [lang=en]').isVisible(),true);
  assert.equal(await page.locator('.temple-entry-privacy [lang=zh-Hant]').isVisible(),false);
  const tutorialLocale=engine==='webkit'?'zh-Hant':'en';
- if(tutorialLocale==='zh-Hant')await locale.click();
+ if(tutorialLocale==='zh-Hant'){await locale.click();assert.equal(await page.evaluate(()=>localStorage.getItem('temple-ui-language-v1')),'zh-Hant');}
  await page.evaluate(()=>templeTest.ui.emit('join',{name:'IdleCI',color:'#43b59a',backendUrl:'http://127.0.0.1:8787'}));
  await page.locator('#starter-weapon-dialog [data-starter-weapon="tide-2"]').click({timeout:180000});
  await page.locator('#starter-weapon-confirm').click();
@@ -54,7 +53,7 @@ try{
  await page.waitForFunction(prior=>{const c=document.querySelector('#entry-drawing-guide canvas.wanted-perimeter');return Number(c?.dataset.offset)>0&&c.dataset.offset!==prior;},firstOffset,{timeout:10000});
  const first=await snapshot('first-world-frame');await wait(90000);const last=await snapshot('room-90s');
  assert.ok(last.submission>first.submission+60000,'world submissions stopped advancing');
- await guide.press('Escape');
+ await page.touchscreen.tap(8,8);
  await guide.waitFor({state:'hidden'});
  assert.deepEqual(await edge.evaluate(c=>[c.width,c.height]),[1,1],'dismissed guide retained its canvas backing store');
 }finally{await browser.close();}
