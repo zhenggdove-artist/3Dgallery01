@@ -21,6 +21,9 @@ test('actual BOSS kill emits one authoritative rainbow marker; recall and normal
  boss.hp=1;player.position=[...boss.position];
  boss.effects={burn:{owner:player.key,power:10,next:now,until:now+1000}};
  tickWorld(world,{now,actors:[player],activeFighters:0,rng:()=>.2});
+ assert.ok(world.groundDrops.length>0&&world.groundDrops.every(d=>d.bossReward===true));
+ const bossDropIds=new Set(world.groundDrops.map(d=>d.id));
+ assert.ok(worldView(world,player.key,now).groundDrops.every(d=>d.bossReward===true));
  const deaths=worldView(world,player.key,now).monsterDeathEvents;
  assert.equal(deaths.length,1);assert.equal(deaths[0].monsterId,boss.id);assert.equal(deaths[0].boss,true);
  assert.equal(deaths[0].time,now);assert.equal(p.bossScrolls,before+1);
@@ -39,6 +42,8 @@ test('actual BOSS kill emits one authoritative rainbow marker; recall and normal
  mob.effects={burn:{owner:player.key,power:10,next:now+300,until:now+1000}};
  player.position=[...mob.position];
  tickWorld(world,{now:now+300,actors:[player],activeFighters:0,rng:()=>.2});
+ assert.ok(world.groundDrops.some(d=>!bossDropIds.has(d.id)&&d.bossReward===undefined));
+ assert.ok(world.groundDrops.filter(d=>!bossDropIds.has(d.id)).every(d=>d.bossReward===undefined));
  const ordinary=world.monsterDeathEvents.at(-1);
  assert.equal(ordinary.monsterId,mob.id);assert.equal(ordinary.boss,undefined);
  assert.equal(worldView(world,player.key,now+8100).monsterDeathEvents.some(e=>e.boss),false);

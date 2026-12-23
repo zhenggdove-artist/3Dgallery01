@@ -1408,7 +1408,7 @@ export function applyAction(world,actor,body,context={}){
    return {monsterId:result.monster.id,...(custom?{level:custom.level,drawingScore:custom.paper.drawingScore,drawingComment:custom.paper.drawingComment}:{}),notice:outside?'野生怪物已在留言區外圍生成':custom?'Paper enemy spawned':'Test Art Master spawned'};
   }
   if(SPACE_PAINT_ACTIONS.includes(body.action))return applySpacePaint(world,actor,body,context);
-  if(body.allPlayers===true&&['gm-gift-item','gm-monster-scroll','gm-wing-canvas'].includes(body.action)){
+  if(body.allPlayers===true&&['gm-gift-item','gm-monster-scroll','gm-mask-scroll','gm-wing-canvas'].includes(body.action)){
    if(actor.admin!==true||starterProfile?.admin!==true)return {error:'GM only'};
    const item=body.action==='gm-gift-item'?giftItem(world,body):null;
    if(item?.error)return item;
@@ -1418,7 +1418,7 @@ export function applyAction(world,actor,body,context={}){
     if(target.ambientNpc||target.key.startsWith('guest:')&&!context.activeProfileKeys?.has(target.key))continue;
     if(item){
      if(!grantItem(target,item)){full++;continue;}
-    }else grantDrawing(target,body.action,time);
+    }else if(!grantDrawing(target,body.action,time)){full++;continue;}
     delivered++;
    }
    if(delivered)world.revision++;
@@ -1455,16 +1455,18 @@ export function applyAction(world,actor,body,context={}){
   }
   if(profile.focusMode===true&&(['throw-artwork','pickup-artwork','destroy','monster-hit'].includes(body.action)||(body.action==='attack'&&body.phase!=='channel-stop')))return {error:'Combat is disabled in Focus mode'};
   if(artworkWorkProtected(profile,now)&&(['throw-artwork','pickup-artwork','destroy','monster-hit'].includes(body.action)||(body.action==='attack'&&body.phase!=='channel-stop')))return {error:'Finish artwork work before fighting'};
-  if(['gm-player-level','gm-wing-canvas','gm-monster-scroll'].includes(body.action)){
+  if(['gm-player-level','gm-wing-canvas','gm-monster-scroll','gm-mask-scroll'].includes(body.action)){
    if(!profile.admin||actor.admin!==true)return {error:'GM only'};
    const target=world.profiles[String(body.targetKey||'')];
-   if(!target)return {error:'Player not found'};
+   if(!target||body.action==='gm-mask-scroll'&&target.ambientNpc)return {error:'Player not found'};
+   if(body.action==='gm-mask-scroll'&&target.key.startsWith('guest:')&&!context.activeProfileKeys?.has(target.key))return {error:'Guest must be online to receive a mask scroll'};
    if(body.action==='gm-player-level'){
     if(!Number.isSafeInteger(body.level)||body.level<1||body.level>999)return {error:'Level must be 1–999'};
     target.level=body.level;target.xp=0;refreshStats(world,target,now);
     if(target.hp>0)target.hp=target.maxHp;target.mana=target.maxMana;target.manaAt=now;
    }else{
-    grantDrawing(target,body.action,now);
+    if(!grantDrawing(target,body.action,now))return {error:'Scroll balance is full'};
+    if(body.action==='gm-mask-scroll'){world.revision++;return {notice:'MASK SCROLL GRANTED · '+target.name};}
     if(body.action==='gm-monster-scroll'){
      world.revision++;return {notice:'MONSTER SCROLL GRANTED · '+target.name};
     }
@@ -2039,14 +2041,16 @@ function throwArtwork(world,profile,actor,body,context,now){
 // Reuse the authoritative catalog, unique inventory instances and bag limits.
 // Callers authorize GM gifts or a verified server-side BOSS defeat.
 function grantDrawing(target,action,now,source='gm'){
- const monster=action==='gm-monster-scroll',boss=action==='gm-boss-scroll';
- if(boss)target.bossScrolls=(target.bossScrolls||0)+1;
+ const monster=action==='gm-monster-scroll',boss=action==='gm-boss-scroll',mask=action==='gm-mask-scroll';
+ if(mask){const count=Number.isSafeInteger(target.maskScrolls)?Math.max(0,target.maskScrolls):0;if(count>=Number.MAX_SAFE_INTEGER)return false;target.maskScrolls=count+1;}
+ else if(boss)target.bossScrolls=(target.bossScrolls||0)+1;
  else if(monster)target.monsterScrolls=(target.monsterScrolls||0)+1;
  else{
   target.wingDesignCredits=(Number(target.wingDesignCredits)||0)+1;
   if(target.key.startsWith('guest:'))target.gmGuestWingCredits=(Number(target.gmGuestWingCredits)||0)+1;
  }
- target.lastWingCanvasGrant={id:id(),time:now,quantity:1,source,...(boss?{reward:'boss'}:monster?{reward:'monster'}:{})};
+ target.lastWingCanvasGrant={id:id(),time:now,quantity:1,source,...(boss?{reward:'boss'}:monster?{reward:'monster'}:mask?{reward:'mask'}:{})};
+ return true;
 }
 function giftItem(world,body){
  const base=SHOP_ITEMS.find(item=>item.id===body.itemId&&!isDelisted(world,item.id));
@@ -4553,8 +4557,8 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
   Math.floor(ECONOMY.monsterCoinMin+rng()*(ECONOMY.monsterCoinMax-ECONOMY.monsterCoinMin+1));
  const gear=boss?bossWeaponDrop(world,monster.level,rng):
   (monster.paperBrain&&!keeper?wildWeaponDrop(world,rng):null)??monsterDropRoll(rng,world.delistedShopItems,world.relistedShopItems);
- world.groundDrops.push({id:id(),kind:'coin',amount:coin,position:[monster.position[0]-1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
- if(gear)world.groundDrops.push({id:id(),...gear,position:[monster.position[0]+1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
+ world.groundDrops.push({id:id(),kind:'coin',amount:coin,...(boss?{bossReward:true}:{}),position:[monster.position[0]-1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
+ if(gear)world.groundDrops.push({id:id(),...gear,...(boss?{bossReward:true}:{}),position:[monster.position[0]+1,.4,monster.position[2]],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});
  // Drawing scroll is a persistent entitlement, not a catalog item. Grant
  // it once to the real victorious player (also when their guardian lands
  // the fatal status hit); the normal coin/weapon loot still drops in-world.
@@ -4562,7 +4566,7 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
   const victor=profile&&!profile.ambientNpc?profile:drawnOwner&&world.profiles[drawnOwner];
   if(victor&&!victor.ambientNpc){
    const reward=bossArtistReward(world,monster,rng);
-   if(reward){world.groundDrops.push({id:id(),kind:'artist-boss-reward',itemId:reward.id,position:[monster.position[0],.4,monster.position[2]+1],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.activity.itemsSpawned++;}
+   if(reward){world.groundDrops.push({id:id(),kind:'artist-boss-reward',itemId:reward.id,bossReward:true,position:[monster.position[0],.4,monster.position[2]+1],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.activity.itemsSpawned++;}
    else grantDrawing(victor,'gm-boss-scroll',now,'boss-defeat');
   }
  }

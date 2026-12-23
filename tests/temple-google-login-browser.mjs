@@ -35,7 +35,7 @@ const authModule=`
  export async function signOut(){throw Error('Unexpected forced signOut during sign-in');}
 `;
 
-const browser=await chromium.launch({channel:'chrome',headless:true,
+const browser=await chromium.launch({...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),headless:true,
  args:['--use-gl=angle','--use-angle=swiftshader','--disable-dev-shm-usage','--enable-webgl']});
 try{
  for(const existing of [true,false]){
@@ -114,6 +114,12 @@ try{
     const rect=await button.boundingBox();
     assert.ok(rect&&rect.y>=0&&rect.y+rect.height<=844,action+' must fit the mobile viewport');
    }
+    const giftMask=controls.locator('[data-gm-action="player-mask"]');
+    assert.equal(await giftMask.isVisible(),true,'GM mask scroll gift must be mounted');
+    assert.equal(await controls.locator('[data-gm-action="player-all-mask"]').isVisible(),true);
+    await page.evaluate(()=>{const ui=templeTest.ui;ui.gmTargetKey=ui.self.key;ui.refreshGmPlayerTargets();const old=ui.emit.bind(ui);ui.emit=(name,data)=>{if(name==='server-action'&&data.action==='gm-mask-scroll'){window.__gmUiActions.push(data);return;}return old(name,data);};});
+    await giftMask.click();
+    assert.ok(await page.evaluate(()=>window.__gmUiActions.some(d=>d.action==='gm-mask-scroll'&&d.targetKey===templeTest.ui.self.key)),'GM mask scroll action must target selected player');
     assert.equal(await page.locator('[data-gm-action="copy-runtime"]').isVisible(),true,'GM-only diagnostic copy button is mounted');
    await page.screenshot({path:'output-gm-player-controls.png'});
    await page.evaluate(()=>templeTest.ui.closePanel());

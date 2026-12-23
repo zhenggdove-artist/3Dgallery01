@@ -19,12 +19,21 @@ export function grantWelcomeWing(profile,now=Date.now()){
  return true;
 }
 
-// New entrants get one monster scroll alongside the existing welcome wing.
+// New entrants get three monster scrolls alongside the existing welcome wing.
 export function grantWelcomeMonster(profile,firstEntry){
  if(!profile||firstEntry!==true||profile.welcomeMonsterGrantedV1===true)return false;
  const count=Number.isSafeInteger(profile.monsterScrolls)?Math.max(0,profile.monsterScrolls):0;
- if(count===Number.MAX_SAFE_INTEGER)return false;
- profile.monsterScrolls=count+1;
+ if(count>Number.MAX_SAFE_INTEGER-3)return false;
+ profile.monsterScrolls=count+3;
  profile.welcomeMonsterGrantedV1=true;
  return true;
+}
+
+// One first-login grant, never replenished on a saved-account reconnect or
+// after spending them. Existing profiles retain their exact balances.
+export function grantWelcomeMask(profile,firstEntry){
+ if(!profile||firstEntry!==true||profile.welcomeMaskGrantedV484===true)return false;
+ const count=Number.isSafeInteger(profile.maskScrolls)?Math.max(0,profile.maskScrolls):0;
+ if(count>Number.MAX_SAFE_INTEGER-3)return false;
+ profile.maskScrolls=count+3;profile.welcomeMaskGrantedV484=true;return true;
 }

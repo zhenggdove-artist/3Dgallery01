@@ -69,3 +69,55 @@ export class GoldenBursts{
  remove(e){const index=this.active.indexOf(e);if(index<0)return;releaseWearable(e.mesh,()=>{e.mesh.removeFromParent();e.mesh.material.dispose();});this.active.splice(index,1);}
  update(dt,height){for(let i=this.active.length-1;i>=0;i--){const e=this.active[i];e.age+=dt;if(e.age>=(e.boss?BOSS_VICTORY_SECONDS:5.5)){this.remove(e);continue;}e.mesh.material.uniforms.age.value=e.age;e.mesh.material.uniforms.viewport.value=height;}}
 }
+
+const bossGlowMatrix=new THREE.Matrix4();
+// One instanced, camera-facing golden beacon batch for authoritative boss drops.
+// It needs no texture, lights, particles, timers, per-drop materials or animation.
+export function syncBossRewardGlows(scene,previous,drops,time,hidden=()=>false){
+ const records=drops.filter(d=>d.bossReward===true&&Array.isArray(d.position)&&!hidden(d.id));
+ const signature=records.map(d=>d.id+':'+d.position.join(',')).join('|');
+ if(previous?.userData.signature===signature)return previous;
+ const dispose=mesh=>{if(mesh)releaseWearable(mesh,()=>{mesh.removeFromParent();mesh.dispose();mesh.geometry.dispose();mesh.material.dispose();});};
+ if(!records.length){dispose(previous);return null;}
+ let mesh=previous;
+ if(!mesh||mesh.instanceMatrix.count<records.length){
+  dispose(mesh);
+  const geometry=new THREE.PlaneGeometry(1,1),material=new THREE.ShaderMaterial({
+   uniforms:{time:{value:time}},transparent:true,depthWrite:false,depthTest:true,blending:THREE.AdditiveBlending,toneMapped:false,
+   vertexShader:`
+    varying vec2 vUV;
+    void main(){
+     vUV=uv;
+     vec4 center=modelViewMatrix*instanceMatrix*vec4(0.0,0.0,0.0,1.0);
+     // Screen-facing world-scale plane, raised just above the pickup.
+     center.xy+=position.xy*vec2(3.2,5.0);
+     gl_Position=projectionMatrix*center;
+    }`,
+   fragmentShader:`
+    uniform float time;
+    varying vec2 vUV;
+    void main(){
+     vec2 p=(vUV-vec2(.5,.30))*vec2(2.,2.);
+     float r=length(p*vec2(1.,1.7));
+     float halo=exp(-r*r*8.);
+     float core=exp(-r*r*48.);
+     float beam=exp(-p.x*p.x*38.)*smoothstep(.0,.13,vUV.y)*(1.-smoothstep(.25,.99,vUV.y));
+     float flare=exp(-abs(p.x)*8.-abs(p.y)*72.)+exp(-abs(p.x)*69.-abs(p.y)*7.);
+     float pulse=.82+.18*sin(time*3.1);
+     vec3 gold=vec3(1.,.58,.06);
+     vec3 warm=vec3(1.,.90,.44);
+     float alpha=clamp((halo*.65+core+beam*.54+flare*.35)*pulse,0.,1.);
+     gl_FragColor=vec4(mix(gold,warm,clamp(core+flare*.24,0.,1.)),alpha);
+    }`
+  });
+  mesh=registerRenderOwner(new THREE.InstancedMesh(geometry,material,2**Math.ceil(Math.log2(records.length))),'pickup');
+  mesh.name='BOSS reward · golden beacon batch';mesh.frustumCulled=false;scene.add(mesh);
+ }
+ mesh.count=records.length;
+ for(let i=0;i<records.length;i++){
+  const p=records[i].position;
+  bossGlowMatrix.makeTranslation(p[0],p[1]+1.65,p[2]);mesh.setMatrixAt(i,bossGlowMatrix);
+ }
+ mesh.instanceMatrix.needsUpdate=true;mesh.userData.signature=signature;
+ return mesh;
+}

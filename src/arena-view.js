@@ -15,6 +15,7 @@ import {artworkVideoOwners,parkArtworkVideo,setArtworkVideoPlaying,updateArtwork
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {registerRenderOwner} from './shared-render-resources.js';
+import {syncBossRewardGlows} from './golden-burst.js';
 import {farMesh,updateResidency,residencyView} from './render-residency.js';
 import {GrassField} from './grass-field.js';
 import {OuterCity} from './outer-city.js';
@@ -568,7 +569,7 @@ export class TempleArena{
    for(const prior of previous?.groundDrops||[]){
     if(!active.has(prior.id)&&receipts.has(prior.id)&&!this.pickupPreviews.has('pickup-drop',prior.id))this.spawnDropCoinFlight(prior);
    }
-   this.syncHearts();this.syncDrops();
+   this.syncHearts();this.syncDrops();this.syncBossRewardGlows();
   }
   this.pickupPreviews.reconcile(world);
   if(!previous||previous.structures!==world.structures)this.syncStructures();
@@ -584,7 +585,7 @@ export class TempleArena{
   else this.islandEnemies.cityDamage=world.cityDamage||EMPTY_CITY_DAMAGE;
   }
   beginPickupPreview(action,id){
-   return this.pickupPreviews.begin(action,id,this.world,()=>{
+   const entry=this.pickupPreviews.begin(action,id,this.world,()=>{
     if(action==='pickup-coin'){
      const p=PLATFORMS.find(p=>p.id===id);if(!p||!this.coinMesh||this.coinFlights.has(id))return null;
      const flight={age:0,y:p.coinPosition[1]+Math.sin(this.clock*1.7+p.index)*.18};
@@ -593,6 +594,8 @@ export class TempleArena{
     const drop=this.world?.groundDrops?.find(d=>d.id===id);
     return drop?this.spawnDropCoinFlight(drop):null;
    });
+   if(entry&&action==='pickup-drop')this.syncBossRewardGlows();
+   return entry;
   }
   cancelPickupPreview(entry){
    if(entry.action==='pickup-coin'){
@@ -602,7 +605,7 @@ export class TempleArena{
    const index=this.dropCoinFlights.indexOf(entry.visual);
    if(index>=0){const fly=this.dropCoinFlights[index];this.dropCoinFlights.splice(index,1);fly.mesh.removeFromParent();fly.dispose();}
    // Authority still contains the object; restore only its representation.
-   this.syncHearts();this.adventure.syncLoot(this.world);
+   this.syncHearts();this.adventure.syncLoot(this.world);this.syncBossRewardGlows();
   }
   spawnDropCoinFlight(drop){
    if(!this.coinMesh||!Array.isArray(drop.position))return;
@@ -660,6 +663,9 @@ export class TempleArena{
     if(!ready)for(const material of keepers)material.dispose();
     renderer.setRenderTarget(before);target.dispose();
    }
+  }
+  syncBossRewardGlows(){
+   this.bossRewardGlow=syncBossRewardGlows(this.scene,this.bossRewardGlow,this.world?.groundDrops||[],this.clock,id=>this.pickupPreviews.has('pickup-drop',id));
   }
   syncDrops(){
    const drops=(this.world?.groundDrops||[]).filter(d=>['coin','cash'].includes(groundDropVisualKind(d))),signature=drops.map(d=>d.id+':'+d.kind+':'+(d.itemId||'')+':'+d.position.join(',')).join('|');
@@ -799,7 +805,7 @@ export class TempleArena{
   syncMonster(){this.islandEnemies.cityDamage=this.world?.cityDamage||{};this.islandEnemies.sync(this.world?.monster,this.world?.monsters||[],this.world?.paperRigs);this.monster=this.islandEnemies.current;}
   update(dt,time,camera,playerRoots=new Map(),viewerRoot=null,vitalFor=null,animationDt=dt,mediaSuspended=false){
     this.presentation.beforeAnimation();const frameNow=performance.now(),wallNow=Date.now();for(const root of playerRoots.values())if(!root.userData.ambientOffscreen||root.userData.hitColors?.size)updateHitFlash(root,frameNow);
-    this.clock=time;this.displayPlatforms?.update(time);this.scene.userData.moonlitSky?.update(camera,time);this.grass?.update(time,playerRoots);this.outerCity?.syncDamage(this.world?.cityDamage||EMPTY_CITY_DAMAGE,this.world?.revision??-1);this.outerCity?.update(time,dt,camera,mediaSuspended,this.largeArtworkUploads?.scenePressure());for(const mixer of this.mixers){if(mixer.templeAmbientRoot&&!mixer.templeAmbientRoot.visible)continue;if(mixer.templeCollectorRoot&&!mixer.templeCollectorRoot.visible){mixer.templeDeferredDt=(mixer.templeDeferredDt||0)+animationDt;continue;}const deferred=mixer.templeDeferredDt||0;if(deferred)mixer.templeDeferredDt=0;mixer.update(animationDt+deferred);
+    this.clock=time;if(this.bossRewardGlow)this.bossRewardGlow.material.uniforms.time.value=time;this.displayPlatforms?.update(time);this.scene.userData.moonlitSky?.update(camera,time);this.grass?.update(time,playerRoots);this.outerCity?.syncDamage(this.world?.cityDamage||EMPTY_CITY_DAMAGE,this.world?.revision??-1);this.outerCity?.update(time,dt,camera,mediaSuspended,this.largeArtworkUploads?.scenePressure());for(const mixer of this.mixers){if(mixer.templeAmbientRoot&&!mixer.templeAmbientRoot.visible)continue;if(mixer.templeCollectorRoot&&!mixer.templeCollectorRoot.visible){mixer.templeDeferredDt=(mixer.templeDeferredDt||0)+animationDt;continue;}const deferred=mixer.templeDeferredDt||0;if(deferred)mixer.templeDeferredDt=0;mixer.update(animationDt+deferred);
       // Three computes the conservative sphere lazily after world matrices
       // reflect this pose. Equipment and name sprites keep their own bounds.
       if(mixer.templeSkins)for(const mesh of mixer.templeSkins)mesh.boundingSphere=null;

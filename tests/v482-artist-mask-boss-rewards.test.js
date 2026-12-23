@@ -40,7 +40,7 @@ for(const type of ['mask','wing','none'])test('boss reward '+type+': author iden
  const drops=w.groundDrops.filter(d=>d.kind==='artist-boss-reward');assert.equal(drops.length,artifact?1:0);assert.equal(p.bossScrolls,before+(artifact?0:1));assert.ok(w.groundDrops.some(d=>d.kind==='coin'));assert.ok(w.groundDrops.some(d=>d.materials));
  const revived=act(gm,'gm-wild-monster-respawn',{id:m.wildSpawnId},w,now+10000);assert.ok(revived.monsterId,revived.error);assert.equal(w.monsters.find(x=>x.id===revived.monsterId).artistName,artist.name);
  if(!artifact)return;
- assert.equal(drops[0].itemId,artifact.id);assert.notEqual(drops[0].itemId,unrelated.id);assert.equal(groundDropVisualKind(drops[0]),'equipment');
+ assert.equal(drops[0].itemId,artifact.id);assert.notEqual(drops[0].itemId,unrelated.id);assert.equal(drops[0].bossReward,true);assert.equal(groundDropVisualKind(drops[0]),'equipment');
  const reload=migrateWorld(structuredClone(w),now+1);assert.ok(reload.groundDrops.some(d=>d.id===drops[0].id));assert.ok(!act(buyer,'pickup-drop',{dropId:drops[0].id},reload,now+2).error);assert.ok(reload.profiles.buyer.inventory.includes(artifact.id));assert.equal(itemById(artifact.id).artistName,artist.name);assert.ok(act(buyer,'pickup-drop',{dropId:drops[0].id},reload,now+3).error);
 });
 test('guardian listing, purchase copy, equip and stow keep original artist credit; legacy atlas owner is authoritative',()=>{
