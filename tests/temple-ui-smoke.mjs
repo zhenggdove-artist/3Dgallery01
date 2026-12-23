@@ -694,7 +694,7 @@ try{
  assert.equal(support.oneCheckout,1,support);
  assert.equal(support.gachaCount,0,support);
  assert.ok(support.buttonVisible,support);
- assert.equal(support.title,'Buy extra wing or monster canvases');
+ assert.equal(support.title,'Buy extra wing or monster drawing scrolls');
  assert.deepEqual(support.canvasOptions,[['wing','true',true],['monster','false',true]]);
  assert.equal(support.canvasDropdowns,0);
  await page.screenshot({path:output+'/win98-support-personal-wing.png'});
