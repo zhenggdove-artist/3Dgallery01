@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {grantWelcomeWing,grantWelcomeMonster} from '../src/shared/collect-reward.js';
+import {grantWelcomeWing,grantWelcomeMonster,grantWelcomeMask} from '../src/shared/collect-reward.js';
 import {normalizeEntrySettings,normalizeGuideFormats,replaceGuideFormat,adjustGuideFormats,updateEntrySettings} from '../src/shared/entry-settings.js';
 import {validControlLayout} from '../src/shared/control-layout.js';
 import {readFileSync} from 'node:fs';
@@ -32,14 +32,14 @@ test('new guest and account entrants receive each scroll once, including consume
   const fresh={key};
   assert.equal(grantWelcomeWing(fresh,100),true);
   assert.equal(grantWelcomeMonster(fresh,true),true);
-  assert.equal(fresh.wingDesignCredits,1);assert.equal(fresh.monsterScrolls,1);
+  assert.equal(grantWelcomeMask(fresh,true),true);assert.equal(fresh.wingDesignCredits,1);assert.equal(fresh.monsterScrolls,3);assert.equal(fresh.maskScrolls,3);
   assert.equal(fresh.gmGuestWingCredits,key.startsWith('guest:')?1:undefined);
-  const old=JSON.parse(JSON.stringify(fresh));old.wingDesignCredits=old.monsterScrolls=0;
+  const old=JSON.parse(JSON.stringify(fresh));old.wingDesignCredits=old.monsterScrolls=old.maskScrolls=0;
   assert.equal(grantWelcomeWing(old,200),false);assert.equal(grantWelcomeMonster(old,true),false);
-  assert.equal(old.wingDesignCredits,0);assert.equal(old.monsterScrolls,0);
+  assert.equal(grantWelcomeMask(old,true),false);assert.equal(old.wingDesignCredits,0);assert.equal(old.monsterScrolls,0);assert.equal(old.maskScrolls,0);
  }
  const existing={key:'firebase:old',wingDesignCredits:2,monsterScrolls:4,welcomeWingGrantedV1:true};
- assert.equal(grantWelcomeMonster(existing,false),false);assert.equal(existing.monsterScrolls,4);
+ assert.equal(grantWelcomeMonster(existing,false),false);assert.equal(existing.monsterScrolls,4);assert.equal(grantWelcomeMask(existing,false),false);assert.equal(existing.maskScrolls,undefined);
 });
 
 test('new drawing tutorial is private, waits for weapon confirmation and saves each gesture separately',()=>{
@@ -62,5 +62,5 @@ test('new drawing tutorial is private, waits for weapon confirmation and saves e
  assert.deepEqual(worldView(world,actor.key,now).profile.entryDrawingGuide,{dismissed:true,wingClicked:false,monsterClicked:true});
  assert.equal(run('wing').drawingGuideAcknowledged,'wing');
  assert.deepEqual(worldView(JSON.parse(JSON.stringify(world)),actor.key,now).profile.entryDrawingGuide,{dismissed:true,wingClicked:true,monsterClicked:true});
- assert.deepEqual([profile.wingDesignCredits,profile.monsterScrolls],[1,1]);
+ assert.deepEqual([profile.wingDesignCredits,profile.monsterScrolls],[1,3]);
 });

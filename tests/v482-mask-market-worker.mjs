@@ -25,11 +25,13 @@ try{
  const action=(user,action,args={},status=200,requestId=crypto.randomUUID())=>call('/api/action',{action,requestId,...args},user.token,status);
  const mask={name:'Little Face',artistName:'Fake',ownerKey:buyer.self.key,strokes:[{tool:'brush',size:4,opacity:1,color:'#ff2299',points:[[.2,.2],[.7,.7]]}]};
  const status=await call('/health',undefined);assert.equal(status.features.maskDrawingV483,true);
- if(production){
-  const before=await call('/api/world',undefined,artist.token);assert.equal(before.world.profile.maskScrolls,0);
-  const denied=await action(artist,'create-preview-mask',{mask},400);assert.match(denied.error,/No mask drawing scroll available/);
-  console.log('V483_MASK_PRODUCTION_WORKER_OK: production feature enabled; no free preview credit, scroll authority enforced');
- }else{
+ const before=await call('/api/world',undefined,artist.token);
+ assert.equal(before.world.profile.maskScrolls,3);assert.equal(before.world.profile.monsterScrolls,3);
+ const gm=await call('/api/join',{mode:'guest',name:'Ely',color:'#43b59a',...(production?{memoryCode:'local-fixture-only'}:{previewGmKey:'local-fixture-only'})});
+ assert.equal(gm.self.profile.admin,true);
+ await action(buyer,'gm-mask-scroll',{targetKey:artist.self.key},400);
+ const giftId=crypto.randomUUID();await action(gm,'gm-mask-scroll',{targetKey:artist.self.key},200,giftId);await action(gm,'gm-mask-scroll',{targetKey:artist.self.key},200,giftId);
+ const gifted=await call('/api/world',undefined,artist.token);assert.equal(gifted.world.profile.maskScrolls,4);assert.equal(gifted.world.profile.lastWingCanvasGrant.reward,'mask');
  const req=crypto.randomUUID(),saved=await action(artist,'create-preview-mask',{mask},200,req);
  assert.equal(saved.savedWing.artistName,'Mask Author');assert.equal(saved.savedWing.ownerKey,artist.self.key);
  const duplicate=await action(artist,'create-preview-mask',{mask},200,req);assert.equal(duplicate.personalMaskId,saved.personalMaskId);
@@ -43,6 +45,11 @@ try{
  await action(buyer,'equip',{itemId:id});
  const b=await call('/api/world',undefined,buyer.token),a=await call('/api/world',undefined,artist.token);
  assert.equal(b.world.profile.equipment.head,id);assert.equal(b.world.customWings.find(x=>x.id===id).artistName,'Mask Author');assert.ok(a.world.profile.inventory.includes(id));assert.equal(a.world.profile.artistMarketGift.coins,123);
- console.log('V482_MASK_MARKET_WORKER_OK: actual local authenticated Worker creation receipt replay, listing, purchase, authorization, equip and earnings');
+ assert.equal(a.world.profile.maskScrolls,3);assert.equal(a.world.profile.monsterScrolls,3);
+ if(production){
+  const code=await call('/api/save-code',{},artist.token);
+  const returning=await call('/api/join',{mode:'guest',name:'Mask Author',color:'#43b59a',memoryCode:code.code});
+  assert.equal(returning.self.key,artist.self.key);assert.equal(returning.self.profile.maskScrolls,3);assert.equal(returning.self.profile.monsterScrolls,3);
  }
+ console.log('V484_MASK_MARKET_WORKER_OK: welcome grants, authorized GM gift replay, creation/listing/purchase/equip/earnings; production='+production);
 }finally{socket?.close();await mf.dispose();}
