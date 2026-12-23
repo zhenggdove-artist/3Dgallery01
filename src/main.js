@@ -1186,7 +1186,7 @@ ui.addEventListener('mask-save-request',async event=>{
   const result=await sendAction('create-preview-mask',{mask,requestId},{throwOnError:true});
   if(!result?.personalMaskId)throw Error('Mask save was not confirmed');
   await confirmSavedWing(result,result.personalMaskId);
-  resolve();ui.bagCategory='head';ui.openPanel('bag');
+  resolve(result);ui.bagCategory='head';ui.openPanel('bag');
  }catch(e){reject(e);}
 });
 ui.addEventListener('wing-publish-request',async event=>{

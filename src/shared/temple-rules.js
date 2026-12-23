@@ -1,4 +1,4 @@
-import {normalizePaintedHeadgear} from './painted-headgear.js';
+import {normalizePaintedHeadgear,maskScoreBonuses,maskScoreTier,MASK_SCROLL_ITEM_ID} from './painted-headgear.js';
 import {evaluateDrawing,traitsForDrawing,selectDrawingReview} from './monster-drawing-score.js';
 import {recordRuin} from './ruin-record.js';
 import {validControlLayout,CONTROL_DEVICES} from './control-layout.js';
@@ -20,7 +20,7 @@ import {saberWaveCrest} from './saber-wave.js';
 import {artworkLanding,artworkPosition} from './artwork-flight.js';
 import {publishArtBomb,resizeArtBomb,updateArtBombAppearance,resetPlayerArtworks,projectileHitsActor,artBombDamage,artworkBlastHits,ARTWORK_BLAST_RADIUS} from './art-bomb.js';
 import {addArtwork,artworkDefinitions,artworkPickupReach,validateAppearance,isArtwork22,labelStyleOnly,LABEL_STYLE_BATCH_FIELDS,ARTWORK_MAX_SCALE,ARTWORK_LAYOUT_BOUNDS} from './artwork-library.js';
-import {ECONOMY,ITEMS,SHOP_ITEMS,STARTER_LOADOUT,isStarterWeaponChoice,EQUIPPABLE_SLOTS,attackStats,itemById,shopWeaponVariant,inventoryCapacity,isRetiredHeadgear,shopPrice,shopPriceKey,shopPurchaseVariant,shopResalePrice,registerCustomWings,groundDropRoll,monsterDropRoll,isRestorativeDrop} from './catalog.js';
+import {ECONOMY,ITEMS,SHOP_ITEMS,STARTER_LOADOUT,isStarterWeaponChoice,EQUIPPABLE_SLOTS,attackStats,itemById,shopWeaponVariant,inventoryCapacity,RARITIES,isRetiredHeadgear,shopPrice,shopPriceKey,shopPurchaseVariant,shopResalePrice,registerCustomWings,groundDropRoll,monsterDropRoll,isRestorativeDrop} from './catalog.js';
 import {ARENA_RADIUS,GROUND_DROP_POINTS,MONSTER_SPAWNS,PLATFORMS,PLAYER_SPAWNS,SAFE_ZONE,distance2d,insideArena,insideSafeZone} from './arena.js';
 import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityGroundHeight,cityBlocked,cityWallPoint,roofPaintSurface,roofPaintPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
 import layoutDefaults from '../../temple-artwork-layout.json' with {type:'json'};
@@ -172,7 +172,7 @@ export function createProfile(key,name,color,now=Date.now(),admin=false,pendingS
   return {key,name:String(name||'Pilgrim').slice(0,24),color:validColor(color)?color:'#43b59a',admin:!!admin,
     wallet:1000,level:1,xp:0,hp:100,maxHp:100,mana:100,maxMana:100,manaAt:now,restorativeCooldowns:{health:0,mana:0},consumableCooldownUntil:0,deadUntil:0,starterChoicePending,starterWeaponId:starter,inventory:admin?ITEMS.filter(item=>item.slot!=='armor'&&!isRetiredHeadgear(item)).map(item=>item.id):starter?[starter]:[],quickSlots:[null,null,null],equipment:{...STARTER_LOADOUT,weapon:starter,wings:null},gmWingsInitialized:!!admin,gmInvincible:admin?true:undefined,focusMode:false,
     gmAllItemsGranted:!!admin,gmKnownCustomWingIds:[],collectorSoldArtworks:{},
-    fusion:{},wingTrialDraws:0,wingPaidDraws:0,monsterScrolls:0,bossScrolls:0,wingDesignCredits:0,createdAt:now,updatedAt:now,lastAttackAt:0};
+    fusion:{},wingTrialDraws:0,wingPaidDraws:0,monsterScrolls:0,maskScrolls:0,bossScrolls:0,wingDesignCredits:0,createdAt:now,updatedAt:now,lastAttackAt:0};
 }
 
 // Rebuild the authoritative safe-zone spawn on every revival, including
@@ -204,6 +204,7 @@ export function ensureProfile(world,key,name,color,now=Date.now(),admin=false,pe
   current.wingTrialDraws=Number.isFinite(current.wingTrialDraws)?Math.max(0,Math.min(FREE_WING_TRIAL_LIMIT,Math.floor(current.wingTrialDraws))):0;
   current.wingPaidDraws=Number.isSafeInteger(current.wingPaidDraws)?Math.max(0,Math.min(100000,Math.floor(current.wingPaidDraws))):0;
   current.monsterScrolls=Number.isSafeInteger(current.monsterScrolls)?Math.max(0,current.monsterScrolls):0;
+  current.maskScrolls=Number.isSafeInteger(current.maskScrolls)?Math.max(0,current.maskScrolls):0;
   current.bossScrolls=Number.isSafeInteger(current.bossScrolls)?Math.max(0,current.bossScrolls):0;
   current.wingDesignCredits=Number.isSafeInteger(current.wingDesignCredits)?Math.max(0,current.wingDesignCredits):0;
   if(!current.collectorSoldArtworks||typeof current.collectorSoldArtworks!=='object'||Array.isArray(current.collectorSoldArtworks))
@@ -315,7 +316,7 @@ function visibleCombatEffects(effects){
 }
 export function publicProfile(profile,spacePaintSuspended=false){
   return {key:profile.key,name:profile.name,color:profile.color,wallet:profile.admin?'∞':profile.wallet,hp:profile.hp,maxHp:profile.maxHp,
-    level:profile.level,xp:profile.xp,mana:profile.mana??manaCapacity(profile.level),maxMana:manaCapacity(profile.level),consumableCooldownUntil:0,restorativeCooldowns:clone(profile.restorativeCooldowns||{health:profile.consumableCooldownUntil||0,mana:profile.consumableCooldownUntil||0}),lastWingCanvasGrant:clone(profile.lastWingCanvasGrant||null),wingTrialDraws:profile.wingTrialDraws||0,wingPaidDraws:Math.max(0,Number(profile.wingPaidDraws)||0),monsterScrolls:profile.monsterScrolls||0,bossScrolls:profile.bossScrolls||0,wingDesignCredits:Math.max(0,Number(profile.wingDesignCredits)||0),deadUntil:profile.deadUntil,lastRespawnAt:profile.lastRespawnAt||0,
+    level:profile.level,xp:profile.xp,mana:profile.mana??manaCapacity(profile.level),maxMana:manaCapacity(profile.level),consumableCooldownUntil:0,restorativeCooldowns:clone(profile.restorativeCooldowns||{health:profile.consumableCooldownUntil||0,mana:profile.consumableCooldownUntil||0}),lastWingCanvasGrant:clone(profile.lastWingCanvasGrant||null),wingTrialDraws:profile.wingTrialDraws||0,wingPaidDraws:Math.max(0,Number(profile.wingPaidDraws)||0),monsterScrolls:profile.monsterScrolls||0,maskScrolls:profile.maskScrolls||0,bossScrolls:profile.bossScrolls||0,wingDesignCredits:Math.max(0,Number(profile.wingDesignCredits)||0),deadUntil:profile.deadUntil,lastRespawnAt:profile.lastRespawnAt||0,
     respawnPosition:clone(profile.respawnPosition||null),
     spawnProtectedUntil:profile.spawnProtectedUntil||0,focusMode:profile.focusMode===true,artworkProtectedUntil:profile.focusMode===true?(profile.artworkWork?.until||0):0,lastKilledBy:profile.lastKilledBy||null,equipment:clone(profile.equipment),shield:clone(profile.shield||null),hitReaction:profile.hitReaction||null,whipPull:profile.whipPull||null,tidePush:profile.tidePush||null,vortexSpin:profile.vortexSpin||null,effects:clone(visibleCombatEffects(profile.effects)||{}),admin:profile.admin,spacePaintEnabled:canSpacePaint(profile,spacePaintSuspended),spacePaintEpoch:profile.spacePaintEpoch||0,gmInvincible:profile.admin&&profile.gmInvincible!==false,gmFusionChance:profile.admin?(Number.isFinite(profile.gmFusionChance)?profile.gmFusionChance:1):undefined};
 }
@@ -1547,18 +1548,27 @@ export function applyAction(world,actor,body,context={}){
   if(['wing-draw','gm-wing-draw'].includes(body.action))return {error:'Wing gacha has been removed'};
   if(body.action==='create-preview-mask'){
    if(context.previewMask!==true)return {error:'Mask drawing is preview-only'};
-   if(actor.role!=='fighter')return {error:'Enter the arena first'};
+   if(actor.role!=='fighter'||profile.hp<=0||profile.deadUntil>now)return {error:'Enter the arena as a living fighter first'};
+   if(!(profile.maskScrolls>0))return {error:'No mask drawing scroll available'};
    if(profile.inventory.length>=inventoryCapacity(profile))return {error:'Inventory full'};
    world.customWings??=[];
    if(world.customWings.filter(w=>w.design==='painted-mask').length>=200)return {error:'Preview mask archive is full'};
    if(world.customWings.filter(w=>w.design==='painted-mask'&&w.ownerKey===actor.key).length>=12)return {error:'Maximum 12 preview masks'};
    let mask;
    try{mask=normalizePaintedHeadgear(body.mask,'painted-mask-'+crypto.randomUUID(),actor.key,now);}catch(error){return {error:error.message};}
+   const evaluation=body.mask?.evaluation;
+   // Reuse the bounded artistic rubric; constrain movement counters to the
+   // canonical submitted vector drawing, never accept a claimed score/stats.
+   const stepCap=mask.strokes.reduce((n,s)=>n+Math.max(0,s.points.length-1),0),strokeCap=mask.strokes.length;
+   const trace=evaluation?.trace?{...evaluation.trace,steps:Math.min(stepCap,Number(evaluation.trace.steps)||0),strokes:Math.min(strokeCap,Number(evaluation.trace.strokes)||0)}:null;
+   const {score,comment}=evaluateDrawing(trace?{version:evaluation.version,trace,pixels:evaluation.pixels}:null);
+   const tier=maskScoreTier(score);
+   Object.assign(mask,{drawingScore:score,drawingComment:selectDrawingReview(world.monsterDrawingReviews,score,comment,mask.id),bonuses:maskScoreBonuses(score),tier,rarity:RARITIES[tier-1].id});
    world.customWings.push(mask);registerCustomWings(world.customWings);
    appendInventoryInstance(profile,mask.id,'grant');
    if(!selectEquipmentInstance(profile,'head',profile.inventory.length-1))throw Error('Mask inventory transaction failed');
-   profile.updatedAt=now;refreshStats(world,profile,now);world.revision++;
-   return {personalMaskId:mask.id,savedWing:clone(mask),notice:'Mask saved and equipped',profile:publicProfile(profile)};
+   profile.maskScrolls--;profile.updatedAt=now;refreshStats(world,profile,now);world.revision++;
+   return {personalMaskId:mask.id,savedWing:clone(mask),drawingScore:mask.drawingScore,drawingComment:mask.drawingComment,notice:'Mask saved and equipped',profile:publicProfile(profile)};
   }
   if(body.action==='redeem-wing-design'){
    if(typeof actor.key!=='string'||!actor.key.startsWith('firebase:')&&!(actor.key.startsWith('guest:')&&profile.gmGuestWingCredits>0))return {error:'Google sign-in required'};
@@ -1970,12 +1980,14 @@ function pickupDrop(world,profile,actor,body,now){
     return {error:'Obsolete material drops can no longer be collected'};
    if(drop.itemId&&itemById(drop.itemId)?.slot==='wings'&&!Object.hasOwn(world.relistedShopItems||{},drop.itemId))
     return {error:'Wings are exclusive to premium shop; ground pickup disabled'};
-   if(drop.itemId&&profile.inventory.length>=inventoryCapacity(profile))return {error:'Inventory full'};
+   if(drop.kind!=='mask-scroll'&&drop.itemId&&profile.inventory.length>=inventoryCapacity(profile))return {error:'Inventory full'};
    if(!near(actor,drop.position,3.2))return {error:'Move closer to the drop'};
   if(drop.owner===actor.key&&now<drop.ownerLockedUntil)return {error:'Drop is still settling'};
+  if(drop.kind==='mask-scroll'&&profile.ambientNpc)return {error:'Mask scrolls are for players'};
+  if(drop.kind==='mask-scroll'&&(drop.itemId!==MASK_SCROLL_ITEM_ID||profile.maskScrolls>=Number.MAX_SAFE_INTEGER))return {error:'Invalid mask scroll'};
   const wasFullHeart=drop.kind==='heart'&&profile.hp>=profile.maxHp;
-  world.groundDrops.splice(index,1);if(drop.kind==='coin')earn(profile,drop.amount,world);else if(drop.kind==='heart'){const nominal=drop.amount||25;profile.hp=Math.min(profile.maxHp,profile.hp+nominal);recordTempleDamage(world,{amount:nominal,kind:'heal',restorative:true,position:[actor.position[0],actor.position[1]+1.5,actor.position[2]],owner:profile.key,target:profile.key},now);}else{addItem(profile,drop.itemId);if(drop.materials?.length)upgradeWildDrop(world,profile,drop);const item=itemById(drop.itemId);if(item&&EQUIPPABLE_SLOTS.includes(item.slot)&&!profile.equipment[item.slot])selectEquipmentInstance(profile,item.slot,profile.inventory.length-1);}
-  if(drop.itemId){profile.itemOrigins??={};profile.itemOrigins[drop.itemId]='monster';}world.pickupReceipts??=[];world.pickupReceipts.push({id:drop.id,time:now});if(world.pickupReceipts.length>64)world.pickupReceipts.shift();world.activity.itemsClaimed++;return wasFullHeart?{}:{notice:drop.kind==='coin'?`+${drop.amount} coins`:drop.kind==='heart'?'Health restored':`Picked up ${itemById(drop.itemId)?.name}${drop.materials?.length?' +'+drop.materials.length:''}`};
+  world.groundDrops.splice(index,1);if(drop.kind==='mask-scroll')profile.maskScrolls=(profile.maskScrolls||0)+1;else if(drop.kind==='coin')earn(profile,drop.amount,world);else if(drop.kind==='heart'){const nominal=drop.amount||25;profile.hp=Math.min(profile.maxHp,profile.hp+nominal);recordTempleDamage(world,{amount:nominal,kind:'heal',restorative:true,position:[actor.position[0],actor.position[1]+1.5,actor.position[2]],owner:profile.key,target:profile.key},now);}else{addItem(profile,drop.itemId);if(drop.materials?.length)upgradeWildDrop(world,profile,drop);const item=itemById(drop.itemId);if(item&&EQUIPPABLE_SLOTS.includes(item.slot)&&!profile.equipment[item.slot])selectEquipmentInstance(profile,item.slot,profile.inventory.length-1);}
+  if(drop.itemId&&drop.kind!=='mask-scroll'){profile.itemOrigins??={};profile.itemOrigins[drop.itemId]='monster';}world.pickupReceipts??=[];world.pickupReceipts.push({id:drop.id,time:now});if(world.pickupReceipts.length>64)world.pickupReceipts.shift();world.activity.itemsClaimed++;return wasFullHeart?{}:{notice:drop.kind==='coin'?`+${drop.amount} coins`:drop.kind==='heart'?'Health restored':`Picked up ${itemById(drop.itemId)?.name}${drop.materials?.length?' +'+drop.materials.length:''}`};
 }
 
 function pickupArtwork(world,actor,body,now,rng=Math.random){
@@ -3017,7 +3029,7 @@ export function advanceCombatContacts(world,actors,now=Date.now(),rng=Math.rando
  changed=tickTidalChannels(world,actors,now,rng,sources)||changed;
  return changed;
 }
-export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0,actors=[],alreadyMigrated=false,emitPaperAttack=null,collectorCommentCount=null}={}){
+export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0,actors=[],alreadyMigrated=false,emitPaperAttack=null,collectorCommentCount=null,maskScrollDrops=false}={}){
   // Apply damage strictly when the server-observed artwork touches a collider.
   const artworkChanged=tickArtworkFlights(world,actors,now,rng);
   if(!alreadyMigrated)migrateWorld(world,now);
@@ -3056,7 +3068,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
     (owner==='monster'||world.monster?.id===owner||(world.monsters||[]).some(m=>m.id===owner))?'monster':'status',target.position,'normal',null,false,false,false,guardHit,owner,drawnOwner,drawnName,drawnBossLevel,drawnWildLevel);})||changed;}
   if(world.groundDrops.some(drop=>!(drop.expiresAt>now)))world.groundDrops=world.groundDrops.filter(drop=>drop.expiresAt>now);if(world.groundDrops.length>ECONOMY.maxGroundDrops)world.groundDrops.splice(0,world.groundDrops.length-ECONOMY.maxGroundDrops);
   if(activeFighters>0){changed=replenishHearts(world,now)||changed;changed=spawnMonsterPack(world,now,rng)||changed;changed=tickWildDrawingSpawns(world,now,rng,actors)||changed;}
-  if(activeFighters>0&&now>=world.nextGroundDropAt&&world.groundDrops.length<ECONOMY.maxGroundDrops){const point=GROUND_DROP_POINTS[Math.floor(rng()*GROUND_DROP_POINTS.length)],rolled=groundDropRoll(rng,world.delistedShopItems,world.relistedShopItems);world.groundDrops.push({id:id(),...rolled,position:[...point],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.nextGroundDropAt=now+ECONOMY.groundSpawnMinMs+rng()*(ECONOMY.groundSpawnMaxMs-ECONOMY.groundSpawnMinMs);world.activity.itemsSpawned++;changed=true;}
+  if(activeFighters>0&&now>=world.nextGroundDropAt&&world.groundDrops.length<ECONOMY.maxGroundDrops){const point=GROUND_DROP_POINTS[Math.floor(rng()*GROUND_DROP_POINTS.length)],rolled=groundDropRoll(rng,world.delistedShopItems,world.relistedShopItems,maskScrollDrops);world.groundDrops.push({id:id(),...rolled,position:[...point],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.nextGroundDropAt=now+ECONOMY.groundSpawnMinMs+rng()*(ECONOMY.groundSpawnMaxMs-ECONOMY.groundSpawnMinMs);world.activity.itemsSpawned++;changed=true;}
   if(activeFighters>0&&!world.monster.active&&now>=world.monster.nextSpawnAt){const spawn=MONSTER_SPAWNS[Math.floor(rng()*MONSTER_SPAWNS.length)],variant=['warden','drowned','signal'][Math.floor(rng()*3)],maxHp={warden:420,drowned:520,signal:360}[variant];world.monster={active:true,id:id(),variant,position:[...spawn],hp:maxHp,maxHp,generation:(world.monster.generation||0)+1,spawnedAt:now,nextAttackAt:now+2_000,nextSpawnAt:now+ECONOMY.monsterIntervalMs};changed=true;}
   // Only equipped guards enter the existing target list. Never register them as players.
   let guards,guardGroups;

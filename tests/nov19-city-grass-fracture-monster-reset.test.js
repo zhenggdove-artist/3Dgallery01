@@ -72,5 +72,5 @@ test('GM command menu and live server clear messages and restore houses for ever
  assert.match(main,/reset-buildings/);assert.match(main,/reset-messages/);
  assert.match(main,/chat-reset/);
  assert.match(worker,/this\.broadcast\('chat-reset'/);
- assert.match(worker,/tickWorld\(world,\{now,activeFighters:1,actors:\[\]\}\)/);
+ assert.match(worker,/tickWorld\(world,\{now,activeFighters:1,actors:\[\],maskScrollDrops:this.env.TEMPLE_PREVIEW==='true'\}\)/);
 });

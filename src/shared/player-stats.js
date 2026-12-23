@@ -30,6 +30,12 @@ export function playerStats(world,profile,now=Date.now()){
   // Only equipped items contribute to traits. Do not rebuild every owned
   // inventory instance on each movement frame or combat broadcast.
   const scale=levelAttributeScale(profile.level),key=profile.key,traits=traitStats(originalEquipmentGame(profile,world,true),key,now);
+  const mask=itemById(profile.equipment?.head);
+  if(mask?.personalMask&&mask.ownerKey===key&&profile.inventory.includes(mask.id)){
+   const b=mask.bonuses||{};traits.hp+=Number(b.hp)||0;
+   for(const k of ['attack','speed','jump'])traits[k]*=1+(Number(b[k])||0);
+   traits.defense*=1-(Number(b.defense)||0);
+  }
   let fusedAttack=0,fusedDefense=0;
   for(const [slot,id] of Object.entries(profile.equipment||{})){
     const base=itemById(id),stats=profile.fusion?.[id]?.templeStats;

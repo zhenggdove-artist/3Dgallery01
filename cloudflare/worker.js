@@ -1,3 +1,4 @@
+import {grantPreviewMaskScroll} from '../src/shared/painted-headgear.js';
 import {persistRuins,readRuins} from './ruins.js';
 import {ARTIST_MARKET_ACTIONS,guardMarketPage} from '../src/shared/artist-market.js';
 import {grantWelcomeWing,grantWelcomeMonster} from '../src/shared/collect-reward.js';
@@ -327,6 +328,7 @@ export class TempleRoom extends DurableObject{
     if(pendingStarter)prepareStarterChoice(profile);
     grantWelcomeWing(profile,now); // Persisted atomically with the authenticated join below.
     grantWelcomeMonster(profile,!existing&&!saved);
+    if(this.env.TEMPLE_PREVIEW==='true')grantPreviewMaskScroll(profile);
     if(admin&&!profile.wanted?.useName)profile.name='Ely';
     for(const row of this.sql.exec('SELECT id FROM sessions WHERE profile_key=?',profileKey).toArray())
       this.disconnectSession(row.id,false);
@@ -341,7 +343,7 @@ export class TempleRoom extends DurableObject{
     // Spawn the real uncle / flower rigs before the first world response.
     // Waiting for a later socket tick can leave a freshly joined arena empty.
     if(role==='fighter'){
-      tickWorld(world,{now,activeFighters:1,actors:[]});this.save(world);
+      tickWorld(world,{now,activeFighters:1,actors:[],maskScrollDrops:this.env.TEMPLE_PREVIEW==='true'});this.save(world);
     }
     this.broadcastRoster();await this.armAlarm();
     return json({
@@ -891,7 +893,7 @@ export class TempleRoom extends DurableObject{
    const previousCollectSaleId=current.lastCollectorSale?.id;
    const ambientStep=stepAmbientNpcs(world,actors,now);
    let paperEvents;
-   const worldChanged=tickWorld(world,{now:Date.now(),activeFighters:realActors.length,actors,alreadyMigrated:true,emitPaperAttack:event=>(paperEvents??=[]).push(event),collectorCommentCount:id=>artworkCreditCount(this.sql,id)});
+   const worldChanged=tickWorld(world,{now:Date.now(),activeFighters:realActors.length,actors,alreadyMigrated:true,maskScrollDrops:this.env.TEMPLE_PREVIEW==='true',emitPaperAttack:event=>(paperEvents??=[]).push(event),collectorCommentCount:id=>artworkCreditCount(this.sql,id)});
    detachAmbientProfiles(world);
    if(worldChanged||ambientChanged||ambientStep.changed||guardPresenceChanged){
     // Artwork impacts are created by the authoritative time-stepped flight,

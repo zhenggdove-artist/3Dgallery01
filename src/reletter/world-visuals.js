@@ -146,7 +146,7 @@ const retiredLootTextures=new WeakSet();
 function createLootTexture(item){
  const t=new THREE.Texture();t.colorSpace=THREE.SRGBColorSpace;
  const load=url=>{if(!url||retiredLootTextures.has(t))return;new THREE.ImageLoader().load(url,image=>{if(retiredLootTextures.has(t))return;t.image=image;t.needsUpdate=true;});};
- if(item.creature)void itemPreview(item).then(load);else load(itemIcon(item));return t;
+ if(item.id==='mask-drawing-scroll')load(new URL('../../assets/mask-scroll-icon.svg',import.meta.url).href);else if(item.creature)void itemPreview(item).then(load);else load(itemIcon(item));return t;
 }
 function disposeLootTexture(t){retiredLootTextures.add(t);t.dispose();t.image=null;}
 function lootGlow(color){if(!lootHalo){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),g=x.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,'#ffffffaa');g.addColorStop(.35,'#ffffff55');g.addColorStop(1,'#ffffff00');x.fillStyle=g;x.fillRect(0,0,128,128);lootHalo=new THREE.CanvasTexture(c);lootHalo.userData.sharedGarden=true;}return new THREE.Sprite(new THREE.SpriteMaterial({map:lootHalo,color,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));}
