@@ -78,9 +78,40 @@ export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefine
  dismissSurface.id='entry-drawing-guide-dismiss';dismissSurface.hidden=true;dismissSurface.tabIndex=-1;
  dismissSurface.setAttribute('aria-hidden','true');
  document.body.append(dismissSurface,note);
- const gifts={wing:document.getElementById('wing-gift-button'),monster:document.getElementById('monster-gift-button')};
- const fields={dismiss:'dismissed',wing:'wingClicked',monster:'monsterClicked'};
- let owner=null,local=new Set(),lastSettings,lastLanguage;
+ const gifts={wing:document.getElementById('wing-gift-button'),monster:document.getElementById('monster-gift-button'),mask:document.getElementById('mask-gift-button')},cluster=document.getElementById('map-cluster');
+ const fields={dismiss:'dismissed',wing:'wingClicked',monster:'monsterClicked',mask:'maskClicked'};
+ let owner=null,local=new Set(),lastSettings,lastLanguage,arrowLayout='';
+ const intersects=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+ // Only on visibility/position or viewport changes: do not read layouts
+ // every world update. Work from the actual compacted HUD coordinates.
+ function layoutArrows(show){
+  if(!show&&arrowLayout==='off')return;
+  const buttons=Object.values(gifts).filter(Boolean),controls=[...cluster?.children||[]].filter(el=>el.matches('button,svg'));
+  const stamp=show?JSON.stringify([innerWidth,innerHeight,cluster?.getAttribute('style'),cluster?.hasAttribute('data-notice-layout-editing'),controls.map(el=>[el.hidden,(el.getAttribute('style')||'').replace(/--guide-arrow-[^:]+:[^;]+;?/g,'').trim()])]):'off';
+  if(stamp===arrowLayout)return;arrowLayout=stamp;
+  for(const button of buttons)button.classList.remove('entry-drawing-gift-arrow');
+  if(!show)return;
+  const obstacles=controls.filter(el=>!el.hidden).map(el=>({el,rect:el.getBoundingClientRect()})).filter(({rect:r})=>r.width&&r.height);
+  const placed=[];
+  // From below, the lowest visible gift intercepts the arrow first.
+  // If that direction is blocked, try an unobstructed side; never cross a box.
+  const targets=obstacles.filter(({el})=>buttons.includes(el)).sort((a,b)=>b.rect.bottom-a.rect.bottom||a.rect.left-b.rect.left);
+  for(const {el,rect:r} of targets){
+   const cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2;
+   const options=[
+    {x:0,y:r.height/2+20,rotation:0,box:{left:cx-12,right:cx+12,top:r.bottom+1,bottom:r.bottom+42}},
+    {x:-r.width/2-20,y:0,rotation:90,box:{left:r.left-42,right:r.left-1,top:cy-12,bottom:cy+12}},
+    {x:0,y:-r.height/2-20,rotation:180,box:{left:cx-12,right:cx+12,top:r.top-42,bottom:r.top-1}},
+    {x:r.width/2+20,y:0,rotation:270,box:{left:r.right+1,right:r.right+42,top:cy-12,bottom:cy+12}}
+   ];
+   const pos=options.find(({box:b})=>b.left>=0&&b.top>=0&&b.right<=innerWidth&&b.bottom<=innerHeight&&!obstacles.some(o=>o.el!==el&&intersects(b,o.rect))&&!placed.some(p=>intersects(b,p)));
+   if(!pos)continue;placed.push(pos.box);
+   el.style.setProperty('--guide-arrow-x',pos.x+'px');el.style.setProperty('--guide-arrow-y',pos.y+'px');el.style.setProperty('--guide-arrow-rotate',pos.rotation+'deg');
+   el.classList.add('entry-drawing-gift-arrow');
+  }
+  // Our own CSS variables are excluded from the next layout fingerprint.
+ }
+
  const done=(kind,state)=>state?.[fields[kind]]===true||local.has(kind);
  function sync(){
   const p=profile(),state=p?.entryDrawingGuide,key=p?.key||null;
@@ -100,9 +131,8 @@ export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefine
    if(visible){mountEntryDrawingGuideFrame(note);note.focus({preventScroll:true});}
    else stopWantedFrame(note);
   }
-  const showArrows=enabled&&!visible&&!done('wing',state)&&!done('monster',state);
-  for(const button of Object.values(gifts))
-   button?.classList.toggle('entry-drawing-gift-arrow',showArrows&&!button.hidden);
+  const showArrows=enabled&&!visible&&!done('wing',state)&&!done('monster',state)&&!done('mask',state);
+  layoutArrows(showArrows);
  }
  function ack(kind){
   const state=profile()?.entryDrawingGuide;
@@ -129,6 +159,7 @@ export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefine
  for(const type of ['pointerdown','pointerup','touchstart','touchend','mousedown','mouseup'])
   dismissSurface.addEventListener(type,event=>event.stopPropagation());
  document.addEventListener('temple-language-change',sync);
+ window.addEventListener('resize',()=>{arrowLayout='';sync();},{passive:true});
  note.addEventListener('keydown',event=>{
   if(!['Enter',' ','Escape'].includes(event.key))return;
   event.preventDefault();event.stopPropagation();ack('dismiss');

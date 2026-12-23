@@ -78,11 +78,11 @@ function createFrame(panel){
  function layout(){const width=panel.clientWidth,height=panel.clientHeight,pixelRatio=Math.min(drawingGuide?1.25:2,window.devicePixelRatio||1),band=parseFloat(getComputedStyle(panel).getPropertyValue('--wanted-edge'))||18;if(!width||!height)return false;
   if(width!==w||height!==h||dpr!==pixelRatio||band!==edge||!path){w=width;h=height;dpr=pixelRatio;edge=band;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);path=roundedPerimeter(w,h,edge/2,style.radius);const count=Math.max(1,Math.min(420,Math.round(path.total/style.spacing)));slots=Array.from({length:count},()=>({id:Math.floor(Math.random()*sprites.length),next:Math.random()}));}
   return true;}
- function draw(now){if(!active||!panel.isConnected||panel.hidden||!(drawingGuide||panel.classList.contains('wanted-window')||panel.classList.contains('art-comment-window')||panel.classList.contains('player-social-window')||panel.classList.contains('entry-zalgo-window')&&!panel.closest('#entry')?.hidden&&document.body.classList.contains('ready'))){stop();return;}raf=0;
+ function draw(now){if(!active||!panel.isConnected||panel.hidden||!(drawingGuide||panel.classList.contains('wanted-window')||panel.classList.contains('drawing-scroll-window')||panel.classList.contains('art-comment-window')||panel.classList.contains('player-social-window')||panel.classList.contains('entry-zalgo-window')&&!panel.closest('#entry')?.hidden&&document.body.classList.contains('ready'))){stop();return;}raf=0;
   if(!document.hidden&&ctx&&(now-lastPaint>=32||!lastPaint)){if(spritePending){spritePending=false;buildSprites();}if(sprites.length&&layout()){const dt=last?Math.min(.12,(now-last)/1000):0;last=now;lastPaint=now;if(!reduced)offset=(offset+dt*style.speed)%path.total;
    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
    // Paint only the continuous border; keep controls and artwork list legible.
-   const contentTop=(drawingGuide||panel.classList.contains('entry-zalgo-window'))?edge:34;
+   const contentTop=(drawingGuide||panel.classList.contains('drawing-scroll-window')||panel.classList.contains('entry-zalgo-window'))?edge:34;
    ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);ctx.rect(edge,contentTop,Math.max(0,w-2*edge),Math.max(0,h-contentTop-edge));ctx.clip('evenodd');
    const spacing=path.total/slots.length;
    for(let i=0;i<slots.length;i++){const slot=slots[i];if(!reduced&&style.mutation>0){slot.next-=dt*style.mutation;if(slot.next<=0){let next=Math.floor(Math.random()*sprites.length);if(next===slot.id)next=(next+1)%sprites.length;slot.id=next;slot.next=.5+Math.random();mutations++;}}

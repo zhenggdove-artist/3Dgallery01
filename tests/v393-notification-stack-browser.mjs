@@ -39,3 +39,7 @@ try{
  for(const c of result){assert.deepEqual(c.actual,c.expected,JSON.stringify(c));assert.equal(c.noOverlap,true,JSON.stringify(c));}
  console.log('V486 all notification visibility/layout combinations passed: '+result.length);
 }finally{await browser.close();}
+
+// V487: run the real guide and scroll windows as part of the existing HUD gate.
+await import("./v487-scroll-frames-browser.mjs");
+await import("./v483-entry-guide-browser.mjs");
