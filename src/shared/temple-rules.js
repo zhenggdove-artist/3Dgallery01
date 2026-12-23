@@ -19,7 +19,7 @@ import {discGroundHeight} from './artwork-discs.js';
 import {saberWaveCrest} from './saber-wave.js';
 import {artworkLanding,artworkPosition} from './artwork-flight.js';
 import {publishArtBomb,resizeArtBomb,updateArtBombAppearance,resetPlayerArtworks,projectileHitsActor,artBombDamage,artworkBlastHits,ARTWORK_BLAST_RADIUS} from './art-bomb.js';
-import {addArtwork,artworkDefinitions,artworkPickupReach,validateAppearance,isArtwork22,labelStyleOnly,LABEL_STYLE_BATCH_FIELDS,ARTWORK_MAX_SCALE,ARTWORK_LAYOUT_BOUNDS} from './artwork-library.js';
+import {addArtwork,artworkDefinitions,artworkPickupReach,validateAppearance,isArtwork22,labelStyleOnly,LABEL_STYLE_BATCH_FIELDS,ARTWORK_MAX_SCALE,ARTWORK_LAYOUT_BOUNDS,insideArtworkNoPlacementZone,ARTWORK_CENTRAL_ZONE_ERROR} from './artwork-library.js';
 import {ECONOMY,ITEMS,SHOP_ITEMS,STARTER_LOADOUT,isStarterWeaponChoice,EQUIPPABLE_SLOTS,attackStats,itemById,shopWeaponVariant,inventoryCapacity,RARITIES,isRetiredHeadgear,shopPrice,shopPriceKey,shopPurchaseVariant,shopResalePrice,registerCustomWings,groundDropRoll,monsterDropRoll,isRestorativeDrop} from './catalog.js';
 import {ARENA_RADIUS,GROUND_DROP_POINTS,MONSTER_SPAWNS,PLATFORMS,PLAYER_SPAWNS,SAFE_ZONE,distance2d,insideArena,insideSafeZone} from './arena.js';
 import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityGroundHeight,cityBlocked,cityWallPoint,roofPaintSurface,roofPaintPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
@@ -1910,7 +1910,7 @@ export function applyAction(world,actor,body,context={}){
   switch(body.action){
     case 'pickup-coin':result=pickupCoin(world,profile,actor,body,now);break;
     case 'pickup-drop':result=pickupDrop(world,profile,actor,body,now);break;
-    case 'publish-art-bomb':if(profile.wanted?.name&&body.artwork&&!String(body.artwork.author||'').trim())body.artwork.author=profile.wanted.name;if(!canPlaceArtworkAt(world,actor.position,body.artwork?.position))return {error:'Move outside the central WRITE zone and place artwork within 12 metres'};result=publishArtBomb(world,profile,actor,body,now);break;
+    case 'publish-art-bomb':if(profile.wanted?.name&&body.artwork&&!String(body.artwork.author||'').trim())body.artwork.author=profile.wanted.name;if(insideArtworkNoPlacementZone(body.artwork?.position))return {error:ARTWORK_CENTRAL_ZONE_ERROR};if(!canPlaceArtworkAt(world,actor.position,body.artwork?.position))return {error:'Place artwork within the arena and within 12 metres'};result=publishArtBomb(world,profile,actor,body,now);break;
     case 'resize-art-bomb':result=resizeArtBomb(world,actor,body,now);break;
     case 'update-art-bomb-appearance':result=updateArtBombAppearance(world,actor,body,now);break;
     case 'pickup-artwork':result=pickupArtwork(world,actor,body,now,rng);break;
@@ -2253,6 +2253,8 @@ export function setArtworkLayout(world,profile,body,now=Date.now(),actor=null){
   if(!layout||!vec(layout.position)||!vec(layout.rotation)||!vec(layout.scale))return {error:'Invalid transform'};
   if(Math.hypot(layout.position[0],layout.position[2])>ARTWORK_LAYOUT_BOUNDS.radius||layout.position[1]<ARTWORK_LAYOUT_BOUNDS.minY||layout.position[1]>ARTWORK_LAYOUT_BOUNDS.maxY||layout.scale.some(v=>v<.05||v>ARTWORK_MAX_SCALE)||layout.rotation.some(v=>Math.abs(v)>Math.PI*8))return {error:'Transform exceeds bounds'};
   if((world.customArtworks||[]).some(a=>a.id===platform.id&&a.bomb)&&layout.scale.some(v=>v<1))return {error:`Player artwork scale must remain within 1–${ARTWORK_MAX_SCALE}×, even in GM editor`};
+  const priorPosition=current?.position||platform.position;
+  if(insideArtworkNoPlacementZone(layout.position)&&(!priorPosition||distance2d(layout.position,priorPosition)>1e-6))return {error:ARTWORK_CENTRAL_ZONE_ERROR};
   const appearance=validateAppearance(layout.appearance||current?.appearance);if(!appearance)return {error:'Invalid appearance settings'};
   const original=PLATFORMS.some(p=>p.id===platform.id);
   const uploadedRecord=(world.customArtworks||[]).find(a=>a.id===platform.id);
@@ -2701,7 +2703,7 @@ function build(world,profile,actor,body,now,rng,actors){
   if(!spend(profile,cost,world))return {error:'Not enough coins'};const structure={id:id(),kind,surface:typeof body.surface==='string'?body.surface:null,...(stuff&&body.stuff===true?{stuff:true,variant:0,...(seeded?{seed}:{})}:{variant:Math.floor(rng()*4)}),position:position.map(n=>+n.toFixed(2)),rotation:+(Number(body.rotation)||0).toFixed(3),owner:actor.key,hp:kind==='house'?220:kind==='tree'?90:140,maxHp:kind==='house'?220:kind==='tree'?90:140,createdAt:now};world.structures.push(structure);
   return {notice:`Built ${kind}`,structure};
 }
-function destroy(world,profile,actor,body,now){if(insideSafeZone(actor.position))return {error:'Combat is disabled in the central WRITE zone'};const structure=world.structures.find(entry=>entry.id===body.structureId);if(!structure)return {error:'Structure is gone'};if(structure.house?.bookstore)return {error:'Bookstore is protected'};if(distance2d(actor.position,structure.position)>12)return {error:'Move closer to the structure'};if(isDelisted(world,profile.equipment.weapon||STARTER_LOADOUT.weapon))return {error:'Weapon is delisted'};const weapon=itemById(profile.equipment.weapon)||itemById(STARTER_LOADOUT.weapon);if(now-profile.lastAttackAt<weapon.cooldown)return {error:'Weapon is recovering'};profile.lastAttackAt=now;const damage=Math.max(8,(equippedItem(profile,weapon).damage+(profile.fusion[weapon.id]?.bonus||0))*playerStats(world,profile,now).attack);structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;setStructureHealth(world,structure,Math.max(0,structure.hp-damage));const structureHit={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage,time:now};let structureDestroyed=null;if(structure.hp<=0){structureDestroyed=structureEvent(structure,now,world);retireStructure(world,structure);}return {notice:structureDestroyed?'Structure destroyed':`${Math.ceil(structure.hp)} structure HP`,structureDestroyed,structureHit,attackEvent:{id:id(),owner:actor.key,origin:actor.position,direction:normalDirection(body.direction)||[0,0,-1],weapon:weapon.id,time:now}};}
+function destroy(world,profile,actor,body,now){if(insideSafeZone(actor.position))return {error:'Combat is disabled in the central WRITE zone'};const structure=world.structures.find(entry=>entry.id===body.structureId);if(!structure)return {error:'Structure is gone'};if(structure.house?.bookstore)return {error:'Bookstore is protected'};if(distance2d(actor.position,structure.position)>12)return {error:'Move closer to the structure'};if(isDelisted(world,profile.equipment.weapon||STARTER_LOADOUT.weapon))return {error:'Weapon is delisted'};const weapon=itemById(profile.equipment.weapon)||itemById(STARTER_LOADOUT.weapon);if(now-profile.lastAttackAt<weapon.cooldown)return {error:'Weapon is recovering'};profile.lastAttackAt=now;const damage=Math.max(8,(equippedItem(profile,weapon).damage+(profile.fusion[weapon.id]?.bonus||0))*playerStats(world,profile,now).attack);structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;const limited=setStructureHealth(world,structure,Math.max(0,structure.hp-damage),actor.key,now);const structureHit={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage:limited??damage,time:now};let structureDestroyed=null;if(structure.hp<=0){structureDestroyed=structureEvent(structure,now,world);retireStructure(world,structure);}return {notice:structureDestroyed?'Structure destroyed':`${Math.ceil(structure.hp)} structure HP`,structureDestroyed,structureHit,attackEvent:{id:id(),owner:actor.key,origin:actor.position,direction:normalDirection(body.direction)||[0,0,-1],weapon:weapon.id,time:now}};}
 
 // Structures are stored in build order. Only recompute elevated bases at a
 // support change, bottom first. No parent IDs, physics bodies or frame tick.
@@ -2713,12 +2715,42 @@ function settleHomes(world){
   if(next!==y)s.position=[x,next,z];
  }
 }
-function setStructureHealth(world,s,hp){
- const old=s.hp;s.hp=hp;
- if(hp>0&&s.stuff&&s.kind==='house'&&cityDamageTier(old,s.maxHp)!==cityDamageTier(hp,s.maxHp))settleHomes(world);
+// Ambient construction pays for demolition, not for hits on humans. Two
+// confirmed houses buy one collapse; never stockpile more than one collapse.
+// At the existing 60-house ceiling, one NPC-owned house can be replaced,
+// preserving churn without eating the original city or a real player's house.
+export const NPC_MAX_STANDING_HOUSES=60;
+const ambientHouseOwner=key=>typeof key==='string'&&key.startsWith('ambient-npc:');
+export const npcMayRaid=world=>(world.ambientNpcs?.houseBuildCredit||0)>=2;
+export function recordNpcHouseBuilt(world){
+ const room=world.ambientNpcs;if(room)room.houseBuildCredit=Math.min(2,(room.houseBuildCredit||0)+1);
+}
+function expediteNpcReplacement(world,now){
+ const room=world.ambientNpcs;if(room&&Number.isFinite(now))room.nextBuildAt=Math.min(room.nextBuildAt??now+2500,now+2500);
+}
+export function npcHouseHp(world,previous,proposed,source,owner=null,now=undefined){
+ if(previous<=0||proposed>0)return proposed;
+ const room=world.ambientNpcs,owned=ambientHouseOwner(owner);
+ if(!ambientHouseOwner(source)){if(room&&owned)room.houseAtCap=false;expediteNpcReplacement(world,now);return proposed;}
+ if(!room)return Math.min(1,previous);
+ const credit=room.houseBuildCredit||0;
+ if(credit>=2){room.houseBuildCredit=credit-2;if(owned)room.houseAtCap=false;expediteNpcReplacement(world,now);return proposed;}
+ // The one cap-replacement permit is granted by the already-existing builder
+ // count, then consumed on a collapse (or invalidated by any owner removal).
+ // No additional house scans on attacks, including repeated hits at 1 HP.
+ if(owned&&room.houseAtCap){room.houseAtCap=false;expediteNpcReplacement(world,now);return proposed;}
+ // The NPC can visibly damage a house but can't deliver a destructive
+ // last hit without credit. Real players can always finish it.
+ return Math.min(1,previous);
+}
+function setStructureHealth(world,s,hp,source=null,now=undefined){
+ const old=s.hp,next=s.kind==='house'?npcHouseHp(world,old,hp,source,s.owner,now):hp;s.hp=next;
+ if(next>0&&s.stuff&&s.kind==='house'&&cityDamageTier(old,s.maxHp)!==cityDamageTier(next,s.maxHp))settleHomes(world);
+ return next!==hp?Math.max(0,old-next):null;
 }
 // Retired shells are scenery. They have no HP, owner slot, collider or tick.
 function retireStructure(world,s){
+ if(s.kind==='house'&&ambientHouseOwner(s.owner)&&world.ambientNpcs)world.ambientNpcs.houseAtCap=false;
  world.structures.splice(world.structures.indexOf(s),1);
  if(world.wallPaint?.[s.id]){
   // Combat snapshots share an immutable archive. Copy only its outer map
@@ -2895,9 +2927,9 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
    if(structure.house?.bookstore||structure.owner==='temple'||tracked('hitStructures',structure.id))return;
    mark('hitStructures',structure.id);
    structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;
-   setStructureHealth(world,structure,Math.max(0,structure.hp-damage));
+   const limited=setStructureHealth(world,structure,Math.max(0,structure.hp-damage),event.owner,now);
    const hit={id:id(),structureId:structure.id,kind:structure.kind,
-    position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage,time:now};
+    position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage:limited??damage,time:now};
    world.pendingArtworkVisualEvents.push({kind:'structure-hit',event:hit});changed=true;
    if(structure.hp<=0){const destroyed=structureEvent(structure,now,world);
     world.pendingArtworkVisualEvents.push({kind:'structure-destroyed',event:destroyed});
@@ -2906,7 +2938,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
   const hitCity=(lot,point)=>{
    if(tracked('hitCity',lot.id)||(world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0)return;
    mark('hitCity',lot.id);
-   const result=damageCityLot(world,lot,'masonry',damage,now,point);
+   const result=damageCityLot(world,lot,'masonry',damage,now,point,event.owner);
    if(!result)return;
    world.pendingArtworkVisualEvents.push({kind:'structure-hit',event:result.event});
    if(result.destroyed)world.pendingArtworkVisualEvents.push({kind:'structure-destroyed',event:result.destroyed});
@@ -3256,7 +3288,7 @@ function structureHeight(structure){if(seededHouse(structure))return stuffHeight
 function structureEvent(structure,now,world){return {id:structure.id,...(structure.stuff?{stuff:true,ruined:structure.hp<=0,...(structure.hp<=0&&structure.kind==='house'?{ruinOrdinal:world.ruinCount||0}:{}),...(seededHouse(structure)?{seed:structure.seed}:{})}:{}),kind:structure.kind,variant:structure.variant||0,position:[...structure.position],rotation:structure.rotation||0,surface:structure.surface||null,time:now};}
 // The Worker owns every city's health and four independent component pools.
 const CITY_PART_HEALTH=Object.freeze({windows:36,pillars:74,sheets:48,sign:SIGN_HP,masonry:105});
-function damageCityLot(world,lot,part,damage,now,position=null){
+function damageCityLot(world,lot,part,damage,now,position=null,source=null){
  world.cityDamage??={};
  const previous=world.cityDamage[lot.id];
  if(previous?.hp===0)return null;
@@ -3268,9 +3300,12 @@ function damageCityLot(world,lot,part,damage,now,position=null){
  const kind=Object.hasOwn(CITY_PART_HEALTH,base)?String(part):'masonry';
  state.parts??={};
  const hp=state.parts[kind]??CITY_PART_HEALTH[base in CITY_PART_HEALTH?base:'masonry'];
+ const proposed=Math.max(0,state.hp-(kind.startsWith('sign-')?0:damage));
+ const next=kind.startsWith('sign-')?proposed:npcHouseHp(world,state.hp,proposed,source,null,now);
+ if(next!==proposed){damage=Math.max(0,state.hp-next);if(!damage)return null;}
  const partDestroyed=hp>0&&hp<=damage;
  state.parts[kind]=Math.max(0,hp-damage);
- state.hp=Math.max(0,state.hp-(kind.startsWith('sign-')?0:damage));
+ state.hp=next;
  if(buildingPreviewCopies.has(world))Object.defineProperty(world.cityDamage,lot.id,{value:state,writable:true,configurable:true,enumerable:true});
  else world.cityDamage[lot.id]=state;
  const stage=cityStage(state.hp,CITY_MAX_HP);
@@ -3419,15 +3454,15 @@ function persistentBuildingContacts(world,fx,now,contact,damage,interval=Infinit
  const amount=Math.max(1,Math.round(damage));let changed=false;
  for(const s of [...(world.structures||[])]){
   if(!destructibleStructure(s)||!due(s.id)||!(s.kind==='house'?housePoint(structureBoxes(s)):intersects(structureBoxes(s))))continue;
-  mark(s.id);if(s.house?.bookstore){queueBuildingHit(world,shopContact(s,now));changed=true;continue;}s.maxHp??=s.kind==='house'?220:s.kind==='tree'?90:140;setStructureHealth(world,s,Math.max(0,s.hp-amount));
-  const hit={id:id(),structureId:s.id,kind:s.kind,position:[...s.position],hp:s.hp,maxHp:s.maxHp,damage:amount,time:now};
+  mark(s.id);if(s.house?.bookstore){queueBuildingHit(world,shopContact(s,now));changed=true;continue;}s.maxHp??=s.kind==='house'?220:s.kind==='tree'?90:140;const limited=setStructureHealth(world,s,Math.max(0,s.hp-amount),fx.owner,now);
+  const hit={id:id(),structureId:s.id,kind:s.kind,position:[...s.position],hp:s.hp,maxHp:s.maxHp,damage:limited??amount,time:now};
   queueBuildingHit(world,hit,s.hp===0?structureEvent(s,now,world):null);
   if(s.hp===0)retireStructure(world,s);changed=true;
  }
  for(const lot of cityCollisionCandidates(at[0],at[2],reach+8)){
   if((world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0||!due(lot.id))continue;
   const point=housePoint(cityBoxes(lot,world));if(!point)continue;
-  mark(lot.id);const result=damageCityLot(world,lot,'masonry',amount,now,point);
+  mark(lot.id);const result=damageCityLot(world,lot,'masonry',amount,now,point,fx.owner);
   if(result){queueBuildingHit(world,result.event,result.destroyed);changed=true;}
  }
  // Sign damage uses its own part HP and cooldown, so a sign cannot shield
@@ -3441,7 +3476,7 @@ function persistentBuildingContacts(world,fx,now,contact,damage,interval=Infinit
    for(const sign of citySignSpecs(lot)){
     const key=lot.id+':'+sign.id,point=signWorldPosition(lot,sign);
     if(!due(key)||(world.cityDamage?.[lot.id]?.parts?.[sign.id]??SIGN_HP)<=0||!insideChargedArea(area,point,Math.hypot(sign.width,sign.height,sign.depth)/2))continue;
-    mark(key);const result=damageCityLot(world,lot,sign.id,amount,now,point);
+    mark(key);const result=damageCityLot(world,lot,sign.id,amount,now,point,fx.owner);
     if(result){queueBuildingHit(world,result.event);changed=true;}
    }
   }
@@ -3454,7 +3489,7 @@ function sweptBuildingContacts(world,fx,now,a,b,radius,damage,interval=Infinity)
 }
 // Non-house builds retain the V035 cast-time path. Houses use this same damage
 // resolver from their swept contact tick, never from local cast-time prediction.
-function immediateStructureDamage(world,weapon,stats,area,origin,direction,charge,bonus,tuningRatio,now,houseMode='all',due=()=>true,elapsed=Infinity,offset=0,totalRange=stats.range){
+function immediateStructureDamage(world,weapon,stats,area,origin,direction,charge,bonus,tuningRatio,now,houseMode='all',due=()=>true,elapsed=Infinity,offset=0,totalRange=stats.range,sourceKey=null){
  const hitScale=isBalancedStaff(weapon)&&weapon.family==='fire'?1/3:1,structuralPower=stats.damage/hitScale+bonus*.1*tuningRatio;
  const deferredStructures=stats.ultimate&&(weapon.id==='jellybrella'||weapon.id==='goldfish'||weapon.id==='fan'||returningStructureWeapon(weapon));
  const returningGiraffe=weapon.id==='giraffe'&&stats.ultimate,waveVortex=weapon.family==='wave'&&stats.ultimate;
@@ -3480,15 +3515,15 @@ function immediateStructureDamage(world,weapon,stats,area,origin,direction,charg
    }
    const structure=previewWritableStructure(world,source);
    structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;
-   setStructureHealth(world,structure,Math.max(0,structure.hp-damage));
-   const event={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage,time:now};
+   const limited=setStructureHealth(world,structure,Math.max(0,structure.hp-damage),sourceKey,now);
+   const event={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],hp:structure.hp,maxHp:structure.maxHp,damage:limited??damage,time:now};
    structureHit??=event;structureHits.push(event);
    if(structure.hp===0){const destroyed=structureEvent(structure,now,world);structureDestroyed??=destroyed;structureDestroyedEvents.push(destroyed);retireStructure(world,structure);}
   }
   // The city's structural impact follows weapon damage and charged strength,
   // without changing PvP damage or displaying health numbers on the building.
   const structuralDamage=tuningRatio===0?0:Math.max(8,Math.round(structuralPower*(charge>=1?1.5:1.1)))*hitScale;
-  const city=houseMode==='nonhouse'||deferredStructures||returningGiraffe||waveVortex||!structuralDamage?{hits:[],destroyed:[]}:cityWeaponHits(world,origin,direction,stats.range,area,structuralDamage,now,weapon.pattern==='scatter',stats.radius,due,elapsed,offset,totalRange);
+  const city=houseMode==='nonhouse'||deferredStructures||returningGiraffe||waveVortex||!structuralDamage?{hits:[],destroyed:[]}:cityWeaponHits(world,origin,direction,stats.range,area,structuralDamage,now,weapon.pattern==='scatter',stats.radius,due,elapsed,offset,totalRange,sourceKey);
  for(const impact of city.hits){structureHit??=impact;structureHits.push(impact);}
  for(const fallen of city.destroyed){structureDestroyed??=fallen;structureDestroyedEvents.push(fallen);}
 
@@ -3571,7 +3606,7 @@ export function previewActorContacts(data,targets,fromMs,toMs){
  return contact;
 }
 
-function cityWeaponHits(world,origin,direction,range,area,damage,now,scatter=false,radius=0,due=()=>true,elapsed=Infinity,offset=0,totalRange=range){
+function cityWeaponHits(world,origin,direction,range,area,damage,now,scatter=false,radius=0,due=()=>true,elapsed=Infinity,offset=0,totalRange=range,sourceKey=null){
  const impactDamage=point=>scatter?Math.round(damage*shotgunDistanceScale(Math.max(0,offset+project(origin,direction,point)),totalRange)):damage;
  const hits=[],destroyed=[];
  if(area&&['area','sector'].includes(area.mode)){
@@ -3579,9 +3614,9 @@ function cityWeaponHits(world,origin,direction,range,area,damage,now,scatter=fal
   for(const lot of cityCollisionCandidates(center[0],center[2],(area.mode==='sector'||area.shape==='ice-line'?area.range:area.radius)+8)){
    if(!due(lot.id)||(world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0)continue;
    const point=cityBoxes(lot,world).map(b=>areaBoxPoint(area,b,elapsed)).find(Boolean);if(!point)continue;
-   const result=damageCityLot(world,lot,'masonry',impactDamage(point),now,point);
+   const result=damageCityLot(world,lot,'masonry',impactDamage(point),now,point,sourceKey);
    if(result){hits.push(result.event);if(result.destroyed)destroyed.push(result.destroyed);}
-   if(result&&!result.destroyed&&area.shape!=='ice-line')for(const sign of citySignSpecs(lot)){const p=signWorldPosition(lot,sign);if((world.cityDamage[lot.id]?.parts?.[sign.id]??SIGN_HP)>0&&insideChargedArea(area,p,0)){const hit=damageCityLot(world,lot,sign.id,impactDamage(p),now,p);if(hit)hits.push(hit.event);}}
+   if(result&&!result.destroyed&&area.shape!=='ice-line')for(const sign of citySignSpecs(lot)){const p=signWorldPosition(lot,sign);if((world.cityDamage[lot.id]?.parts?.[sign.id]??SIGN_HP)>0&&insideChargedArea(area,p,0)){const hit=damageCityLot(world,lot,sign.id,impactDamage(p),now,p,sourceKey);if(hit)hits.push(hit.event);}}
   }
  }else{
   const at=origin.map((v,i)=>v+direction[i]*range*.5);
@@ -3605,7 +3640,7 @@ function cityWeaponHits(world,origin,direction,range,area,damage,now,scatter=fal
     if(distance!==null&&(!target||distance<target.distance))target={lot,distance,part:sign.id,position:signWorldPosition(lot,sign)};
    }
   }
-  if(target){const result=damageCityLot(world,target.lot,target.part,impactDamage(target.position),now,target.position);if(result){hits.push(result.event);if(result.destroyed)destroyed.push(result.destroyed);}}
+  if(target){const result=damageCityLot(world,target.lot,target.part,impactDamage(target.position),now,target.position,sourceKey);if(result){hits.push(result.event);if(result.destroyed)destroyed.push(result.destroyed);}}
  }
  return {hits,destroyed};
 }
@@ -3615,7 +3650,7 @@ function advancePrimaryHouseContacts(world,fx,weapon,now,prev,next,flight,panBla
  const area=fx.area,seen=fx.houseContactIds??=[],due=key=>!seen.includes(key),fire=fx.channel&&weapon.family==='fire'&&!weapon.exotic;
  let changed=false;
  const resolve=(origin,direction,range,radius,footprint=null,offset=0)=>{
-  const result=immediateStructureDamage(world,weapon,{...primary,range,radius,ultimate:fx.charge>=1},footprint,origin,direction,fx.charge,primary.bonus,primary.tuningRatio,now,'house',due,now-fx.createdAt,offset,fx.range);
+  const result=immediateStructureDamage(world,weapon,{...primary,range,radius,ultimate:fx.charge>=1},footprint,origin,direction,fx.charge,primary.bonus,primary.tuningRatio,now,'house',due,now-fx.createdAt,offset,fx.range,fx.owner);
   for(const event of result.structureHits){const key=event.part?.startsWith('sign-')?event.structureId+':'+event.part:event.structureId;if(!seen.includes(key))seen.push(key);queueBuildingHit(world,event);changed=true;}
   for(const event of result.structureDestroyedEvents){world.pendingArtworkVisualEvents??=[];world.pendingArtworkVisualEvents.push({kind:'structure-destroyed',event});}
  };
@@ -3692,7 +3727,7 @@ export function prismDamageMultiplier(durationMs){
  // compounded as requested, with an absolute 5x ceiling.
  return Math.min(5,1.2**Math.max(0,Math.floor((Number(durationMs)||0)/1000)));
 }
-function guidedHousePulse(world,weapon,params,endpoints,now){
+function guidedHousePulse(world,weapon,params,endpoints,now,sourceKey){
  const pulse=params.housePulse;if(!pulse||pulse.done||pulse.tuningRatio===0)return false;
  pulse.done=true;
  const start=pulse.origin,seen=new Set();let changed=false;
@@ -3706,7 +3741,7 @@ function guidedHousePulse(world,weapon,params,endpoints,now){
    const d=b.map((v,i)=>v-a[i]),range=Math.hypot(...d);if(range<1e-6)continue;
    // The luminous Tide core is 0.36m; Prism uses its native beam radius.
    const radius=weapon.family==='water'?.36:channelVisualRadius(weapon);
-   const result=immediateStructureDamage(world,weapon,{damage:pulse.damage,range,radius,ultimate:true},null,a,d.map(v=>v/range),1,pulse.bonus,pulse.tuningRatio,now,'house',key=>!seen.has(key));
+   const result=immediateStructureDamage(world,weapon,{damage:pulse.damage,range,radius,ultimate:true},null,a,d.map(v=>v/range),1,pulse.bonus,pulse.tuningRatio,now,'house',key=>!seen.has(key),Infinity,0,range,sourceKey);
    for(const event of result.structureHits){seen.add(event.kind==='house-sign'?event.structureId+':'+event.part:event.structureId);queueBuildingHit(world,event);changed=true;}
    for(const event of result.structureDestroyedEvents)world.pendingArtworkVisualEvents.push({kind:'structure-destroyed',event});
    a=b;
@@ -3744,7 +3779,7 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random,so
    targets.find(t=>t.kind==='monster'&&t.key===profile.wildAggroTarget&&wildGuardianTarget(t.value)):null;
   const target=retaliation||targets.find(t=>prior?.targetKey===t.key&&prior?.kind===t.kind)||
     targets.sort((a,b)=>a.distance-b.distance)[0];
-  changed=guidedHousePulse(world,weapon,params,target?[target.point]:[],now)||changed;
+  changed=guidedHousePulse(world,weapon,params,target?[target.point]:[],now,caster.key)||changed;
   if(!target){
    if(prior){delete locks[caster.key];changed=true;}
    continue;
@@ -3840,7 +3875,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random,so
    if(!selected.some(t=>t.key===candidate.key&&t.kind===candidate.kind))
     selected.push(candidate);
   }
-  changed=guidedHousePulse(world,weapon,stats,selected.slice(0,3).map(t=>t.point),now)||changed;
+  changed=guidedHousePulse(world,weapon,stats,selected.slice(0,3).map(t=>t.point),now,caster.key)||changed;
   if(!selected.length){
    if(locks[caster.key]){delete locks[caster.key];changed=true;}
    continue;
@@ -4357,9 +4392,9 @@ function tickPersistentAttacks(world,actors,now,rng){
       if(structure.house?.bookstore){queueBuildingHit(world,shopContact(structure,now));changed=true;continue;}
       structure.maxHp??=structure.kind==='house'?220:structure.kind==='tree'?90:140;
       const damage=Math.max(8,Math.round(fx.damage*.5));
-      setStructureHealth(world,structure,Math.max(0,structure.hp-damage));
+      const limited=setStructureHealth(world,structure,Math.max(0,structure.hp-damage),fx.owner,now);
       const hit={id:id(),structureId:structure.id,kind:structure.kind,position:[...structure.position],
-       hp:structure.hp,maxHp:structure.maxHp,damage,time:now};
+       hp:structure.hp,maxHp:structure.maxHp,damage:limited??damage,time:now};
       world.pendingArtworkVisualEvents??=[];
       world.pendingArtworkVisualEvents.push({kind:'structure-hit',event:hit});
       if(structure.hp<=0){
@@ -4378,7 +4413,7 @@ function tickPersistentAttacks(world,actors,now,rng){
        point[1]<-fx.radius||point[1]>cityRoofHeightAtHp(lot,hp)+fx.radius)continue;
       const hitPoint=nearestBoxContact(cityBoxes(lot,world),point,[0,0,1],0,fx.radius)?.position;if(!hitPoint)continue;
       citySeen.push(lot.id);
-      const impact=damageCityLot(world,lot,'masonry',Math.max(8,Math.round(fx.damage*.5)),now,hitPoint);
+      const impact=damageCityLot(world,lot,'masonry',Math.max(8,Math.round(fx.damage*.5)),now,hitPoint,fx.owner);
       if(impact){
        world.pendingArtworkVisualEvents??=[];
        world.pendingArtworkVisualEvents.push({kind:'structure-hit',event:impact.event});

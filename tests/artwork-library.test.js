@@ -3,11 +3,11 @@ import {createInitialWorld,ensureProfile,applyAction,worldView,migrateWorld,tick
 import {validateAppearance} from '../src/shared/artwork-library.js';
 test('GM artwork upload requires verified media; appearance and custom IDs survive save/reload',()=>{
  const world=createInitialWorld(1000),actor={key:'gm',name:'Ely',admin:true,role:'fighter',position:[0,0,0]};
- const body={action:'add-artwork',artwork:{title:'Transparent PNG',position:[2,2,0]},verifiedArtMedia:{id:'test-file',type:'image/png'}};
+ const body={action:'add-artwork',artwork:{title:'Transparent PNG',position:[12,2,0]},verifiedArtMedia:{id:'test-file',type:'image/png'}};
  assert.equal(applyAction(world,{...actor,admin:false},body,{now:1000}).error,'GM only');
  assert.ok(applyAction(world,actor,{...body,verifiedArtMedia:null},{now:1000}).error);
  const added=applyAction(world,actor,body,{now:1000});assert.ok(added.artwork.id);const id=added.artwork.id;
- const result=applyAction(world,actor,{action:'set-artwork-layout',platformId:id,expectedRevision:1,layout:{position:[2,3,0],rotation:[0,1,0],scale:[1,2,1],appearance:{depth:.4,brightness:1.2,contrast:.8,saturation:.6,blackPoint:.1,tint:'#abcdef'}}},{now:2000});assert.ok(!result.error,result.error);
+ const result=applyAction(world,actor,{action:'set-artwork-layout',platformId:id,expectedRevision:1,layout:{position:[12,3,0],rotation:[0,1,0],scale:[1,2,1],appearance:{depth:.4,brightness:1.2,contrast:.8,saturation:.6,blackPoint:.1,tint:'#abcdef'}}},{now:2000});assert.ok(!result.error,result.error);
  const restored=migrateWorld(JSON.parse(JSON.stringify(world)));assert.equal(worldView(restored,'gm').customArtworks[0].id,id);assert.equal(restored.artworkLayout[id].appearance.depth,.4);
  assert.equal(validateAppearance({brightness:NaN}),null);assert.equal(validateAppearance({depth:-1}),null);assert.equal(validateAppearance({tint:'url(evil)'}),null);
 });

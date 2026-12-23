@@ -2,7 +2,7 @@
 import {SHOP_ITEMS,attackStats,itemById} from '../src/shared/catalog.js';
 import {isOfficialShopItem} from '../src/shared/artist-market.js';
 import {isDelisted} from '../src/shared/shop-retirement.js';
-import {createProfile,applyAction,canPlaceStuff,validateState} from '../src/shared/temple-rules.js';
+import {createProfile,applyAction,canPlaceStuff,validateState,NPC_MAX_STANDING_HOUSES,npcMayRaid,recordNpcHouseBuilt} from '../src/shared/temple-rules.js';
 import {isChannelStaff} from '../src/shared/weapon-abilities.js';
 import {artworkPickupReach} from '../src/shared/artwork-library.js';
 import {refreshStats} from '../src/shared/player-stats.js';
@@ -11,7 +11,7 @@ import {ARENA_RADIUS,insideArena,insideSafeZone,nearbySnapshotRows,gmHouseBlocke
 import {CITY_LOTS,cityBlocked,cityWallPoint,paintPointInReach,cityStage,CITY_MAX_HP,cityCollisionCandidates} from '../src/shared/city-layout.js';
 
 export const AMBIENT_PREFIX='ambient-npc:';
-export const MAX_AMBIENT_NPCS=10,MAX_NPC_HOUSES=60,MAX_NPC_STROKES=64;
+export const MAX_AMBIENT_NPCS=10,MAX_NPC_HOUSES=NPC_MAX_STANDING_HOUSES,MAX_NPC_STROKES=64;
 const AMBIENT_SEAT_BUDGET=25;
 export const ambientNpcLimit=realFighters=>Math.max(0,Math.min(MAX_AMBIENT_NPCS,AMBIENT_SEAT_BUDGET-Math.max(0,Math.floor(Number(realFighters)||0))));
 const NAME_GROUPS=[
@@ -348,14 +348,14 @@ function runArt(w,a,actor,actors,now,r,out){
 }
 function decide(w,a,actors,now,r){
  const target=nearbyTarget(w,a,actors,now),chance=r(),p=a.personality;
- // Dedicated builders commit early. Other roles do not forfeit an art run,
- // paint action or discretionary fight just because construction is available.
- if((p===2||p===5)&&startNpcBuild(w,a,actors,now,r))return;
+ // Give the existing single construction slot first refusal on an idle
+ // decision. Real retaliation, ongoing fights and art carries still run.
+ if(startNpcBuild(w,a,actors,now,r))return;
  if(target&&(p===0||p===3||p===4||chance<.08)){
   a.mode='fight';a.target=target.key;a.goal=null;a.nextThink=now+between(r,2600,5400);return;
  }
  if(now>=w.ambientNpcs.artAt&&(p===0||p===4||p===1||chance<.25)&&planArt(w,a,now,r))return;
- if((p===3||chance>.86)&&now>=(w.ambientNpcs.raidAt||0)){
+ if(npcMayRaid(w)&&(p===3||chance>.86)&&now>=(w.ambientNpcs.raidAt||0)){
   w.ambientNpcs.raidAt=now+25000;
   const wall=paintGoal(w,a,r);
   if(wall){
@@ -365,7 +365,6 @@ function decide(w,a,actors,now,r){
  if((p===1||chance<.12)&&now>=w.ambientNpcs.nextPaintAt){
   const paint=paintGoal(w,a,r);if(paint){a.mode='paint';a.paint=paint;a.goal=paint.goal;a.nextThink=now+45000;return;}
  }
- if((chance<.26||now-w.ambientNpcs.nextBuildAt>12000)&&startNpcBuild(w,a,actors,now,r))return;
  if(chance<.2){a.mode='idle';a.goal=null;a.animation='idle';a.nextThink=now+between(r,2500,6500);return;}
  const direction=between(r,-Math.PI,Math.PI),distance=between(r,9,30);
  const next=[a.position[0]+Math.cos(direction)*distance,0,a.position[2]+Math.sin(direction)*distance];
@@ -387,8 +386,8 @@ function startNpcBuild(w,a,actors,now,r){
  const room=w.ambientNpcs;
  if(now<room.nextBuildAt||room.builderKey&&room.builderKey!==a.key&&room.builderUntil>now)return false;
  if(a.buildRetryAt>now)return false;
- const houses=activeNpcHouses(w);
- if(houses.length>=MAX_NPC_HOUSES){room.nextBuildAt=now+6000;return false;}
+ const houses=activeNpcHouses(w);room.houseAtCap=houses.length>=MAX_NPC_HOUSES;
+ if(room.houseAtCap){room.nextBuildAt=now+6000;return false;}
  const overdue=now-room.nextBuildAt;let anchor=nearestNpcHouse(houses,a.position);
  // Grow an existing accessible cluster first. A new pocket starts only if
  // nobody is near one, or several local building sites proved unusable.
@@ -411,8 +410,8 @@ function finishNpcBuild(room,a,now,r){
  a.mode='idle';a.goal=null;a.buildAnchor=null;a.animation='idle';a.nextThink=now+between(r,2500,5500);
 }
 function buildNpc(w,a,actors,now,r){
- const room=w.ambientNpcs,houses=activeNpcHouses(w);
- if(houses.length>=MAX_NPC_HOUSES){room.nextBuildAt=now+6000;return false;}
+ const room=w.ambientNpcs,houses=activeNpcHouses(w);room.houseAtCap=houses.length>=MAX_NPC_HOUSES;
+ if(room.houseAtCap){room.nextBuildAt=now+6000;return false;}
  const actor=actors.find(v=>v.key===a.key);if(!actor)return false;
  const local=houses.filter(h=>dist2(a.position,h.position)<=NPC_BUILD_REACH*NPC_BUILD_REACH);
  const anchor=local.find(h=>h.id===a.buildAnchor)||nearestNpcHouse(local,a.position);
@@ -451,7 +450,8 @@ function buildNpc(w,a,actors,now,r){
  }
  if(built){
   room.buildMisses=0;
-  room.nextBuildAt=now+(houses.length<4?between(r,11000,17000):between(r,20000,33000));
+  recordNpcHouseBuilt(w);room.houseAtCap=houses.length+1>=MAX_NPC_HOUSES;
+  room.nextBuildAt=now+(houses.length<30?between(r,8000,12000):houses.length<55?between(r,13000,20000):between(r,20000,33000));
  }else{
   room.buildMisses=Math.min(4,(room.buildMisses||0)+1);room.nextBuildAt=now+between(r,2800,5000);
   a.buildRetryAt=now+7000;

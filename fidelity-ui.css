@@ -1562,3 +1562,10 @@ body.panel-open #panel:has(.original-bag #bag-detail[data-guard-inspection]){
 .artist-credit{display:block;font-size:11px;line-height:1.25;overflow-wrap:anywhere;font-weight:normal}
 .artist-credit[hidden]{display:none!important}
 #panel .equipment-layout .artist-credit{max-width:100%;font-size:9px;line-height:1.2}
+
+#central-artwork-notice{width:min(400px,calc(100vw - 32px));box-sizing:border-box;padding:3px;background:#c0c0c0;color:#111;border:2px solid;border-color:#fff #404040 #404040 #fff;box-shadow:3px 3px #000;cursor:pointer;font:700 17px/1.45 Tahoma,Arial,sans-serif}
+#central-artwork-notice::backdrop{background:#0008;cursor:pointer}
+#central-artwork-notice>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 8px;background:#000080;color:#fff}
+#central-artwork-notice button{cursor:pointer;color:#111;background:#c0c0c0;border:2px outset #eee}
+#central-artwork-notice>p,#central-artwork-notice>small{display:block;margin:12px}
+#central-artwork-notice>small{font-size:12px}

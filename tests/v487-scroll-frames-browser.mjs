@@ -8,11 +8,11 @@ const html=`<!doctype html><html><meta name="viewport" content="width=device-wid
 <body><div id="hud"><div id="map-cluster"><button id="monster-gift-button"></button><button id="wing-gift-button"></button><button id="artist-gift-button" hidden></button><button id="mask-gift-button"></button><button id="player-mail-new" hidden></button><button id="function-toggle"></button></div></div>
 <aside id="panel" hidden><header><div><small id="panel-kicker">GGTEMPLE</small><h2 id="panel-title"></h2></div><button id="panel-close">×</button></header><div id="panel-content"></div></aside>
 <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><script type="module">
-import {TempleUI} from '/src/ui.js';import {bindEntryDrawingGuide} from '/src/starter-weapon-window.js';import {setUiLanguage} from '/src/ui-language.js';
+import {showCentralArtworkNotice} from '/src/action-feedback.js';import {TempleUI} from '/src/ui.js';import {bindEntryDrawingGuide} from '/src/starter-weapon-window.js';import {setUiLanguage} from '/src/ui-language.js';
 const ui=Object.create(TempleUI.prototype);Object.assign(ui,{hud:document.getElementById('hud'),panel:document.getElementById('panel'),content:document.getElementById('panel-content'),self:{role:'fighter'},world:{profile:{key:'test',wingDesignCredits:1,maskScrolls:1}},panelName:'',buildFloat:{},isGM:()=>false,emit(){},layoutArtworkPrompt(){}});
 let profile=null,active=false;const log=[];
 const guide=bindEntryDrawingGuide({profile:()=>profile,active:()=>active,send:async kind=>{log.push(kind);profile.entryDrawingGuide[{dismiss:'dismissed',wing:'wingClicked',monster:'monsterClicked',mask:'maskClicked'}[kind]]=true;return {drawingGuideAcknowledged:kind};}});
-window.fixture={begin(mask){profile={key:'test'+mask,entryDrawingGuide:{dismissed:true}};active=true;guide.sync()},end(){active=false;guide.sync()},show(){profile={key:'new',entryDrawingGuide:{dismissed:false}};active=true;guide.sync()},ui,setUiLanguage,log,guide};window.ready=true;
+window.fixture={begin(mask){profile={key:'test'+mask,entryDrawingGuide:{dismissed:true}};active=true;guide.sync()},end(){active=false;guide.sync()},show(){profile={key:'new',entryDrawingGuide:{dismissed:false}};active=true;guide.sync()},ui,setUiLanguage,log,guide,showCentralArtworkNotice};window.ready=true;
 </script></body></html>`;
 try{
  for(const viewport of [{width:1280,height:800},{width:390,height:844},{width:844,height:390}]){
@@ -46,7 +46,17 @@ try{
   for(const c of masks){assert.ok(c.valid,JSON.stringify(c));if(c.mask&16)assert.ok(c.arrows.includes('mask-gift-button'),JSON.stringify(c));}
   await page.evaluate(()=>{fixture.end();fixture.begin(99)});await page.locator('#mask-gift-button').click();
   assert.ok(await page.evaluate(()=>fixture.log.includes('mask')));assert.equal(await page.locator('.entry-drawing-gift-arrow').count(),0);
+  // The V488 central placement warning is a real modal; outside taps must
+  // dismiss it without activating the game or requiring the tiny close button.
+  for(const locale of ['zh-Hant','en']){
+   await page.evaluate(locale=>fixture.showCentralArtworkNotice(locale),locale);
+   const warning=page.locator('#central-artwork-notice');await warning.waitFor({state:'visible'});
+   assert.match(await warning.textContent(),locale==='en'?/respawn area/:/玩家重生/);
+   await page.mouse.click(3,3);assert.equal(await warning.isVisible(),false);
+   await page.evaluate(locale=>fixture.showCentralArtworkNotice(locale),locale);
+   await warning.locator('p').click();assert.equal(await warning.isVisible(),false);
+  }
   assert.deepEqual(errors,[]);await page.close();
  }
- console.log('V487_SCROLL_FRAMES_OK animated shared frame, bilingual icons, close disposal, all 31 gift combinations, blue gift acknowledgement');
+ console.log('V487_SCROLL_FRAMES_OK animated shared frame, bilingual icons, close disposal, all 31 gift combinations, blue gift acknowledgement, central artwork warning inside/outside close');
 }finally{await browser.close();}
