@@ -67,7 +67,20 @@ Choose monster|選擇怪物
 Monster unavailable|怪物已不在場上或無法評論
 Invalid comment request|無效的評論請求
 Comment request already used|這次評論請求已使用
-Monster scroll|怪物繪製卷
+Monster scroll|怪物繪卷
+Monster drawing scroll|怪物繪卷
+Wing canvas|翅膀繪卷
+Wing drawing scroll|翅膀繪卷
+Mask scroll|頭飾繪卷
+Mask drawing scroll|頭飾繪卷
+Headwear drawing scroll|頭飾繪卷
+BOSS scroll|BOSS繪卷
+BOSS drawing scroll|BOSS繪卷
+Picked up Headwear drawing scroll|已拾取頭飾繪卷
+Picked up Mask drawing scroll|已拾取頭飾繪卷
+No mask drawing scroll available|沒有可用的頭飾繪卷
+Mask scrolls are for players|頭飾繪卷僅供玩家使用
+Invalid mask scroll|無效的頭飾繪卷
 You can summon up to 3 guardian monsters. Stow one first.|最多同時召喚 3 隻守護怪物，請先收回一隻。
 Only 3 guardian monsters may be summoned. New monster saved to your bag.|目前已有 3 隻守護怪物，新怪物已儲存至背包。
 No summoned guardian monsters.|尚未召喚守護怪物。
@@ -206,7 +219,8 @@ Double tap to assign|雙擊指定快捷欄
 Equipped · Double tap to remove|已裝備 · 雙擊卸除
 Double tap to equip|雙擊裝備
 Double tap to draw wings|雙擊繪製翅膀
-WING CANVAS · Double tap to design your own wings|翅膀畫布 · 雙擊設計自己的翅膀
+WING CANVAS · Double tap to design your own wings|翅膀繪卷 · 雙擊設計自己的翅膀
+Wing drawing scroll · Double tap to design your own wings|翅膀繪卷 · 雙擊設計自己的翅膀
 Fixed shop stats. Random 3–15% affixes are exclusive to ground loot.|商店裝備為固定數值。隨機 3–15% 詞條僅出現在地面掉落物。
 SHOP ITEMS|商店商品
 UPLOAD|上傳
@@ -845,6 +859,8 @@ export function translateUi(value,locale=language,detail=false){
  const clean=value.trim(),exact=dict.get(clean.toLowerCase());
  if(exact)return value.replace(clean,exact);
  // Only recognized, fixed game-generated templates and equipment fields.
+ const grantReceipt=clean.match(/^(WING CANVAS|MONSTER SCROLL|MASK SCROLL|BOSS SCROLL) GRANTED · (.+)$/i);
+ if(grantReceipt)return '已贈送'+dict.get(grantReceipt[1].toLowerCase())+' · '+grantReceipt[2];
  if(/^COMMENTS · /i.test(clean))return value.replace(/^\s*COMMENTS · /i,'留言 · ');
  if(/^KILLED BY /i.test(clean))return value.replace(/^\s*KILLED BY /i,'擊倒者：').replace(/：COLLECTOR$/i,'：收藏家').replace(/：Art Master$/i,'：藝術大師');
  if(/^LV\.? \d+/.test(clean))return value.replace(/^\s*LV\.? /,'等級 ');
@@ -923,11 +939,12 @@ export function setUiLanguage(value,storage){const next=value==='zh-Hant'?'zh-Ha
 // Explicit drawing-editor receipts, including server strings that predate the
 // language switch. Never translate artwork/monster names or action IDs.
 const drawingMessages=[
- ['No monster scroll available','沒有可用的怪物繪製卷'],
+ ['No monster scroll available','沒有可用的怪物繪卷'],
+ ['No mask drawing scroll available','沒有可用的頭飾繪卷'],
  ['GM only','僅限 GM'],
  ['Enter the Temple as a living fighter first','請先以存活的玩家角色進入遊戲'],
  ['Invalid drawing or skills','無效的繪圖或技能'],
- ['Wild monster capacity reached; your scroll was not consumed','野生怪物已達安全上限，繪製卷未扣除'],
+ ['Wild monster capacity reached; your scroll was not consumed','野生怪物已達安全上限，繪卷未扣除'],
  ['BOSS is leaving the art zone and can be attacked once outside','BOSS 正離開藝術區，出區後即可攻擊'],
  ['BOSS spawned near you','BOSS 已在你附近生成'],
  ['Wild monster spawned on the map','野生怪物已在地圖上生成'],
@@ -951,7 +968,7 @@ const drawingMessages=[
  ['Invalid paper atlas','無效的怪物圖像資料'],
  ['Google sign-in required','需要使用 Google 登入'],
  ['Enter the arena to equip your wing','請先進入遊戲才能裝備翅膀'],
- ['No paid wing design credit remains','沒有剩餘的翅膀繪製權限'],
+ ['No paid wing design credit remains','沒有剩餘的翅膀繪卷'],
  ['Inventory full','背包已滿'],
  ['Wing archive is full','翅膀檔案已滿'],
  ['Wing archive is full (160 records)','翅膀檔案已滿（160 筆）'],
@@ -981,7 +998,7 @@ const drawingMessages=[
  ['Server did not respond','伺服器未回應'],
  ['Not connected to the Temple','尚未連線至 Temple'],
  ['Only GM can list wings','僅 GM 可以上架翅膀'],
- ['No paid drawing credit acquired','未取得已付款的繪圖權限'],
+ ['No paid drawing credit acquired','未取得已付款的翅膀繪卷'],
  ['The server has not confirmed your personal wing save','伺服器尚未確認個人翅膀已儲存'],
  ['The server has not confirmed the wing update','伺服器尚未確認原翅膀的編輯更新'],
  ['The server has not confirmed the listing and automatic equip','伺服器沒有確認翅膀已上架並自動裝備'],

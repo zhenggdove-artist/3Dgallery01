@@ -15,7 +15,8 @@ test('HUD gift slots follow camera, settings and mail and are editable',()=>{
  const css=readFileSync(new URL('../wing-atelier.css',import.meta.url),'utf8');
  assert.match(css,/#map-cluster #wing-gift-button\{position:absolute;top:144px/);
  assert.match(css,/#map-cluster #artist-gift-button\{position:absolute;top:180px/);
- const r={x:.6,y:.3,w:.1,h:.1};assert.ok(validControlLayout({guide:r,photo:r,graphics:r,wingGift:r,artistGift:r,mail:r}));
+ assert.match(css,/#map-cluster #mask-gift-button\{position:absolute;top:216px/);
+ const r={x:.6,y:.3,w:.1,h:.1};assert.ok(validControlLayout({guide:r,photo:r,graphics:r,wingGift:r,artistGift:r,maskGift:r,mail:r}));
 });
 test('guide ranges are validated, split, remapped and persisted per language',()=>{
  const style={color:'#ff0000',background:'#ffee00',bold:true,italic:true};

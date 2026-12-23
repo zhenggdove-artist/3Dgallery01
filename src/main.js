@@ -1191,7 +1191,7 @@ ui.addEventListener('mask-save-request',async event=>{
 ui.addEventListener('wing-publish-request',async event=>{
  const {wing,wingId,personal,resolve,reject,requestId}=event.detail;
  if(!personal&&!gmEditingEnabled(self?.profile)){reject(new Error('僅 GM 可以上架翅膀'));return;}
- if(personal&&!world?.profile?.wingDesignCredits){reject(new Error('未取得已付款的繪圖權限'));return;}
+ if(personal&&!world?.profile?.wingDesignCredits){reject(new Error('未取得已付款的翅膀繪卷'));return;}
  try{
   const updating=!!wingId&&!personal;
   const result=await sendAction(personal?'redeem-wing-design':updating?'gm-wing-update':'gm-wing-publish',{wing,wingId,...(requestId?{requestId}:{})},{throwOnError:true});
@@ -1298,7 +1298,7 @@ ui.addEventListener('server-action',event=>{const {action,...data}=event.detail;
   ui.setGmPlayerActionState(true,'正在儲存…');
   void sendAction(action,data,{throwOnError:true}).then(result=>{
    if(!result)throw Error('伺服器未確認');
-   ui.setGmPlayerActionState(false,result.distribution?result.notice:result.gift?(result.gift.targetName+' · 已贈送 '+(result.gift.itemName?result.gift.itemName+' ×'+result.gift.quantity:result.gift.amount.toLocaleString()+' 金幣')):action==='gm-player-level'?'等級已更新':action==='gm-boss-scroll'?'BOSS 卷軸已贈送':action==='gm-mask-scroll'?'頭飾繪製卷已贈送':action==='gm-monster-scroll'?'怪物繪製卷已贈送':action==='gm-wing-canvas'?'翅膀畫布已贈送':action==='gm-space-paint-clear'?'已移除 '+result.spacePaintCleared+' 段 3D 筆跡':result.spacePaintAccess?'已開通 3D 畫筆':'已回收 3D 畫筆');
+   ui.setGmPlayerActionState(false,result.distribution?result.notice:result.gift?(result.gift.targetName+' · 已贈送 '+(result.gift.itemName?result.gift.itemName+' ×'+result.gift.quantity:result.gift.amount.toLocaleString()+' 金幣')):action==='gm-player-level'?'等級已更新':action==='gm-boss-scroll'?'BOSS繪卷已贈送':action==='gm-mask-scroll'?'頭飾繪卷已贈送':action==='gm-monster-scroll'?'怪物繪卷已贈送':action==='gm-wing-canvas'?'翅膀繪卷已贈送':action==='gm-space-paint-clear'?'已移除 '+result.spacePaintCleared+' 段 3D 筆跡':result.spacePaintAccess?'已開通 3D 畫筆':'已回收 3D 畫筆');
    if(ui.panelName==='gm'){ui.renderGm();ui.refreshGmPlayerTargets();if(action.startsWith('gm-space-paint-')||action==='gm-player-level')ui.requestGmPresence();}
    if(action==='gm-gift-item'&&ui.panelName==='shop'&&ui.shopGift){ui.shopGift=null;ui.renderShop(world.profile);}
   }).catch(error=>{ui.setGmPlayerActionState(false,error.message||'操作失敗');ui.toast(error.message||'操作失敗');});

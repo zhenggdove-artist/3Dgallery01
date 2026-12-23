@@ -1,5 +1,5 @@
 import {createDrawingTrace,analyzeDrawingPixels,DRAWING_SCORE_VERSION,drawingComment} from './shared/monster-drawing-score.js';
-import {uiLanguage} from './ui-language.js';
+import {uiLanguage,translateUi} from './ui-language.js';
 import {MASK_SIZE,MASK_MAX_STROKES,MASK_MAX_POINTS,MASK_MAX_WIDTH} from './shared/painted-headgear.js';
 import {drawMaskStroke,renderMaskCanvas} from './reletter/painted-mask-art.js';
 // One on-demand drawing canvas, no renderer/RAF or network work per stroke.
@@ -46,7 +46,7 @@ export function mountMaskPainter(ui){
   }catch(e){return report(e.message);}finally{sample.width=sample.height=0;}
   const payload=JSON.stringify(mask);if(saveRequest?.payload!==payload)saveRequest={payload,id:crypto.randomUUID()};
   saving=true;save.disabled=true;report(t('Saving…','儲存中…'));
-  ui.emit('mask-save-request',{mask:JSON.parse(payload),requestId:saveRequest.id,resolve:result=>{showMaskDrawingReview(result);if(!disposed){saving=false;save.disabled=false;report(t('Saved and equipped!','已儲存並裝備！'));}},reject:e=>{if(!disposed){saving=false;save.disabled=false;report(String(e?.message||e));}}});
+  ui.emit('mask-save-request',{mask:JSON.parse(payload),requestId:saveRequest.id,resolve:result=>{showMaskDrawingReview(result);if(!disposed){saving=false;save.disabled=false;report(t('Saved and equipped!','已儲存並裝備！'));}},reject:e=>{if(!disposed){saving=false;save.disabled=false;report(translateUi(String(e?.message||e)));}}});
  };
  ui.disposeWingPainter=()=>{disposed=true;finish();canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=null;canvas.width=canvas.height=0;};
 }

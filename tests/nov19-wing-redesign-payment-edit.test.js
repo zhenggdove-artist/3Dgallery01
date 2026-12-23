@@ -78,8 +78,8 @@ test('authentic native rays, floating +1 and separate secure payment remain wire
  assert.match(main,/staffChannel\?\.ready/);
  assert.match(ui,/data-wing-edit/);
  assert.match(ui,/data-wing-checkout/);
- assert.match(ui,/Buy extra wing or monster canvases/);
- assert.match(ui,/Both canvas types cost NT\$/);
+ assert.match(ui,/Buy extra wing or monster drawing scrolls/);
+ assert.match(ui,/Both drawing scroll types cost NT\$/);
  const shop=ui.slice(ui.indexOf('  renderShop(profile){'),ui.indexOf('  renderWingShop(profile){'));
  assert.doesNotMatch(shop,/wing-shop-link/);
 });

@@ -280,6 +280,7 @@ export class TempleUI extends EventTarget{
      else if(p?.bossScrolls>0)this.emit('use-monster-scroll',{boss:true});
      else if(p?.monsterScrolls>0)this.emit('use-monster-scroll');
     };
+    $('mask-gift-button').onclick=()=>{if(this.photoMode||this.operationPrompts?.editor||this.controlLayout?.editor||this.self?.gmSpectatorPreview||!(this.world?.profile?.maskScrolls>0))return;this.openPanel('mask-painter');};
     $('panel-close').onclick=()=>this.closePanel();document.getElementById('dock').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.panel)this.openPanel(button.dataset.panel);else if(button.id==='wing-gift-button')this.openPanel('wing-personal-painter');else if(button.dataset.action)this.emit(button.dataset.action);});
     $('build-confirm').onclick=()=>this.emit('build-confirm');$('build-rotate').onclick=()=>this.emit('build-rotate');$('build-cancel').onclick=()=>this.emit('build-cancel');
     this.content.addEventListener('click',event=>this.panelClick(event));this.content.addEventListener('submit',event=>this.panelSubmit(event));
@@ -347,7 +348,7 @@ export class TempleUI extends EventTarget{
        if(this.gmPlayerActionPending)return;
        const gift=action==='player-all-item'?this.shopGift:null;
        if(action==='player-all-item'&&(!gift||this.panelName!=='shop'))return;
-       const label=gift?gift.name+' ×'+gift.quantity:action==='player-all-canvas'?'翅膀畫布 ×1':action==='player-all-mask'?'頭飾繪製卷 ×1':'怪物繪製卷 ×1';
+       const label=gift?gift.name+' ×'+gift.quantity:action==='player-all-canvas'?'翅膀繪卷 ×1':action==='player-all-mask'?'頭飾繪卷 ×1':'怪物繪卷 ×1';
        if(!confirm('普發「'+label+'」給所有存檔玩家與在線訪客？'+(gift?'背包空間不足者會跳過。':'')))return;
        this.emit('server-action',{action:gift?'gm-gift-item':action==='player-all-canvas'?'gm-wing-canvas':action==='player-all-mask'?'gm-mask-scroll':'gm-monster-scroll',allPlayers:true,
         ...(gift?{itemId:gift.itemId,qualityTier:gift.qualityTier||undefined,quantity:gift.quantity}:{})});
@@ -526,6 +527,8 @@ export class TempleUI extends EventTarget{
     if(gift){const hidden=!(Number(profile?.wingDesignCredits)||0);if(gift.hidden!==hidden)gift.hidden=hidden;}
     const monsterGift=$('monster-gift-button'),hideMonster=!(profile?.monsterScrolls>0||profile?.bossScrolls>0);
     if(monsterGift&&monsterGift.hidden!==hideMonster)monsterGift.hidden=hideMonster;
+    const maskGift=$('mask-gift-button'),hideMask=!(profile?.maskScrolls>0);
+    if(maskGift&&maskGift.hidden!==hideMask)maskGift.hidden=hideMask;
     this.showCanvasGrant(profile);updateArtistGift(this,profile);
     renderSummonedGuardVitals($('monster-hud'),profile,this.world?.monsters,uiLanguage());}
   showCanvasGrant(profile){
@@ -538,7 +541,7 @@ export class TempleUI extends EventTarget{
    if(!(boss?profile.bossScrolls>0:monster?profile.monsterScrolls>0:mask?profile.maskScrolls>0:profile.wingDesignCredits>0))return;
    document.querySelector('.canvas-grant-celebration')?.remove();
    const el=document.createElement('div');el.className='canvas-grant-celebration';el.setAttribute('role','status');
-   el.innerHTML=`<strong>${grant.source==='boss-defeat'?'BOSS DEFEATED!':'THANK YOU!'}</strong><span>${boss?'BOSS SCROLL':monster?monsterIcon:mask?(uiLanguage()==='zh-Hant'?'頭飾繪製卷':'MASK SCROLL'):'WING CANVAS'} ×${Number(grant.quantity)||1}</span><small>${grant.source==='boss-defeat'?'BOSS drawing scroll earned':grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
+   el.innerHTML=`<strong>${grant.source==='boss-defeat'?'BOSS DEFEATED!':'THANK YOU!'}</strong><span>${boss?translateUi('BOSS drawing scroll'):monster?monsterIcon+' '+translateUi('Monster drawing scroll'):mask?translateUi('Headwear drawing scroll'):translateUi('Wing drawing scroll')} ×${Number(grant.quantity)||1}</span><small>${grant.source==='boss-defeat'?(uiLanguage()==='zh-Hant'?'已獲得BOSS繪卷':'BOSS drawing scroll earned'):grant.source==='gm'?'A gift from GGTEMPLE':grant.source==='collect'?'Collection milestone completed':grant.source==='welcome'?'Your one-time welcome wing':'Thank you for supporting GGTEMPLE'}</small>`;
    document.body.append(el);setTimeout(()=>el.remove(),3600);
   }
   renderQuickBar(profile){
@@ -894,8 +897,8 @@ export class TempleUI extends EventTarget{
        <label for="gm-target-player">指定玩家</label>
        ${this.gmRosterMarkup(saved['player-search']||'',saved['player-filter']||'all')}
        <div class="gm-player-row"><input data-gm-level aria-label="指定玩家等級" type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(target?(selectedLevel??target.level):1)}"><button type="button" data-gm-action="player-level" ${disabled}>調整玩家等級</button></div>
-       <button class="gm-canvas-gift" type="button" data-gm-action="player-canvas" ${disabled}>贈送翅膀畫布 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-canvas">普發翅膀畫布 ×1</button>
-       <button class="gm-canvas-gift" type="button" data-gm-action="player-monster" ${disabled}>贈送怪物繪製卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-monster">普發怪物繪製卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-mask" ${disabled}>贈送頭飾繪製卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-mask">普發頭飾繪製卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-boss" ${disabled}>贈送 BOSS 卷軸 ×1</button>
+       <button class="gm-canvas-gift" type="button" data-gm-action="player-canvas" ${disabled}>贈送翅膀繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-canvas">普發翅膀繪卷 ×1</button>
+       <button class="gm-canvas-gift" type="button" data-gm-action="player-monster" ${disabled}>贈送怪物繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-monster">普發怪物繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-mask" ${disabled}>贈送頭飾繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-mask">普發頭飾繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-boss" ${disabled}>贈送 BOSS繪卷 ×1</button>
        <small>商店商品請直接在 SHOP 選擇品質與數量後按「贈送」。</small>
        <label>贈送金幣</label><div class="gm-player-row"><input data-gm-gift-coins type="number" inputmode="numeric" min="1" step="1" value="${escape(saved['gift-coins']??'')}" placeholder="金幣數量" aria-label="金幣數量"><button type="button" data-gm-action="player-gift-coins" ${disabled}>贈送金幣</button></div>
 ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使用（全服）</small>':`       <div class="gm-player-row"><button type="button" data-gm-action="player-3d-grant" ${disabled}>開通 3D PAINT</button><button type="button" data-gm-action="player-3d-revoke" ${disabled}>回收 3D PAINT</button></div>
@@ -1242,31 +1245,31 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
    const draft=this.wingSupportDraft??={quantity:1,extra:'',reward:'wing'};
    const zh=uiLanguage()==='zh-Hant',t=(en,tw)=>zh?tw:en;
    const options={
-    wing:{label:t('Wing canvas','翅膀畫布'),icon:wingCanvasIcon},
-    monster:{label:t('Monster scroll','怪物繪製卷'),icon:monsterIcon}
+    wing:{label:t('Wing drawing scroll','翅膀繪卷'),icon:wingCanvasIcon},
+    monster:{label:t('Monster drawing scroll','怪物繪卷'),icon:monsterIcon}
    };
    const quantity=Math.min(maxQuantity,Math.max(1,Number(draft.quantity)||1));
    this.content.innerHTML=`<section class="wing-shop-panel wing-support-app wing-design-support" aria-label="${t('Support GGTEMPLE','贊助 GGTEMPLE')}">
     <div class="y2k-shell-header"><strong>▣ &nbsp; GGTEMPLE — SUPPORT.EXE</strong>${stage?`<small>${t('TEST MODE','測試模式')}</small>`:''}</div>
     <div class="wing-support-controls" data-i18n-ignore>
      <header class="wing-shop-hero"><div>
-      <h3>${t('Buy extra wing or monster canvases','購買額外的翅膀畫布或怪物畫布')}</h3>
-      <p>${t('Choose a canvas to draw your own wings or a monster, and support GGTEMPLE.','選一種畫布，就能畫自己的翅膀或怪物，同時支持 GGTEMPLE。')}</p>
+      <h3>${t('Buy extra wing or monster drawing scrolls','購買額外的翅膀繪卷或怪物繪卷')}</h3>
+      <p>${t('Choose a drawing scroll to draw your own wings or a monster, and support GGTEMPLE.','選一種繪卷，就能畫自己的翅膀或怪物，同時支持 GGTEMPLE。')}</p>
      </div></header>
-     <div class="wing-design-options" role="group" aria-label="${t('Choose a canvas','選擇畫布類型')}">
+     <div class="wing-design-options" role="group" aria-label="${t('Choose a drawing scroll','選擇繪卷類型')}">
       ${Object.entries(options).map(([reward,item])=>`<button type="button" data-design-reward="${reward}" aria-pressed="${(draft.reward||'wing')===reward}" ${busy?'disabled':''}><span aria-hidden="true">${item.icon}</span><strong>${item.label}</strong><small>NT$${amount}</small></button>`).join('')}
      </div>
      <section class="wing-payment-preview">
       <div class="wing-order-line"><span data-design-unit></span><strong><label>${t('Qty','數量')} <select data-wing-order-quantity aria-label="${t('Quantity','購買數量')}" ${!flexible||busy?'disabled':''}>${Array.from({length:maxQuantity},(_,i)=>`<option value="${i+1}" ${quantity===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label></strong></div>
       <div class="wing-order-line"><label for="wing-extra-support">${t('Custom total (optional)','自訂總金額（選填）')}</label><input id="wing-extra-support" data-wing-order-amount type="number" inputmode="numeric" min="${quantity*amount}" max="${maxAmount}" step="1" placeholder="NT$${quantity*amount}" value="${escape(draft.extra)}" ${!flexible||busy?'disabled':''} style="width:8em;max-width:45%;min-height:32px"></div>
-      <small>${t('Both canvas types cost NT$'+amount+' each. Any amount above the order total is additional support.','兩種畫布皆為每份 NT$'+amount+'。超出訂單金額的部分為額外贊助。')}</small>
+      <small>${t('Both drawing scroll types cost NT$'+amount+' each. Any amount above the order total is additional support.','兩種繪卷皆為每份 NT$'+amount+'。超出訂單金額的部分為額外贊助。')}</small>
       <div class="wing-order-line" aria-live="polite"><span data-wing-order-summary></span><strong data-wing-order-total></strong></div>
       <button type="button" class="panel-button wing-support-pay" data-wing-checkout ${ready&&!busy?'':'disabled'}>${busy?t('Opening checkout…','正在開啟結帳…'):ready?stage?t('Open test checkout','開啟測試結帳'):t('Continue to ECPay ↗','前往綠界結帳 ↗'):status?t('Checkout unavailable','暫時無法結帳'):t('Checking availability…','正在確認付款狀態…')}</button>
       <small class="wing-payment-hint" role="status">${busy?t('Preparing your order.','正在準備訂單。'):ready?stage?t('Test mode · no real charge.','測試模式，不會實際扣款。'):t('Payment takes place on ECPay.','付款將在綠界完成。'):status?t('Online checkout is not available right now.','目前無法線上付款。'):t('Checking payment status.','正在確認付款狀態。')}</small>
       ${status?.requestFailed&&!busy?`<button type="button" class="panel-button" data-wing-status-retry>${t('Retry payment status','重新確認付款狀態')}</button>`:''}
-      ${profile.bossScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-boss-scroll>${monsterIcon} ${t('Use a BOSS scroll','使用 BOSS 卷軸')} ×${profile.bossScrolls}</button>`:''}
-      ${profile.monsterScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-monster-scroll>${monsterIcon} ${t('Use a monster scroll','使用怪物繪製卷')} ×${profile.monsterScrolls}</button>`:''}
-      ${credits>0?`<button type="button" class="panel-button wing-gift-action" data-open-gift>${wingCanvasIcon} ${t('Use a wing canvas','使用翅膀畫布')} ×${credits}</button>`:''}
+      ${profile.bossScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-boss-scroll>${monsterIcon} ${t('Use a BOSS drawing scroll','使用 BOSS繪卷')} ×${profile.bossScrolls}</button>`:''}
+      ${profile.monsterScrolls>0?`<button type="button" class="panel-button wing-gift-action" data-monster-scroll>${monsterIcon} ${t('Use a monster drawing scroll','使用怪物繪卷')} ×${profile.monsterScrolls}</button>`:''}
+      ${credits>0?`<button type="button" class="panel-button wing-gift-action" data-open-gift>${wingCanvasIcon} ${t('Use a wing drawing scroll','使用翅膀繪卷')} ×${credits}</button>`:''}
      </section>
     </div>
     <footer class="y2k-taskbar"><span>${t('DRAWING STUDIO','繪製工作室')}</span><span>${t('One-time purchase','單次購買')}</span></footer>

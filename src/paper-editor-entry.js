@@ -56,7 +56,7 @@ export function bindPaperEditorEntry(ui,{canOpen,options,mark=()=>{},loadEditor=
    mark('paper-entry-failed',mode,stage,canvas?4:importFailureCode(error));
    console.warn('Paper editor open failed',error);
    ui.toast(zh
-    ?(stage===1?'繪圖模組暫時無法載入，請再點一次繪製卷；若仍失敗，請重新進入遊戲。':canvas?'繪圖資源暫時不足，請稍候再點繪製卷。':'繪圖視窗開啟失敗，請再點一次繪製卷。')
+    ?(stage===1?'繪圖模組暫時無法載入，請再點一次繪卷；若仍失敗，請重新進入遊戲。':canvas?'繪圖資源暫時不足，請稍候再點繪卷。':'繪圖視窗開啟失敗，請再點一次繪卷。')
     :(stage===1?'Drawing module could not load. Tap the scroll again; if it still fails, reopen the game.':canvas?'Drawing resources are temporarily unavailable. Wait a moment and tap the scroll again.':'Drawing window could not open. Tap the scroll again.'));
   }finally{pending=false;}
  };

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
+import {guardFace} from '../src/monster-scroll-icon.js';
 
 const read=name=>readFile(new URL('../'+name,import.meta.url),'utf8');
 const [ui,bag,...styles]=await Promise.all(['src/ui.js','src/bag-view.js','styles.css','fidelity-ui.css','wing-atelier.css'].map(read));
@@ -12,20 +13,22 @@ try{
   const page=await browser.newPage({viewport:{width,height:780},isMobile:width===320,hasTouch:width===320});
   await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><body class="panel-wing-shop"><main id="panel"><div id="panel-content"></div></main>');
   for(const content of styles)await page.addStyleTag({content});
-  await page.evaluate(({section,icons,locale})=>{
-   const create=Function('uiLanguage','escape',icons+';return {'+section+'};');
+  await page.evaluate(({section,icons,locale,guardFace})=>{
+   const create=Function('uiLanguage','escape','guardFace',icons+';return {'+section+'};');
    window.subject={
-    ...create(()=>locale,value=>String(value).replace(/[<>&"]/g,'')),
+    ...create(()=>locale,value=>String(value).replace(/[<>&"]/g,''),guardFace),
     content:document.getElementById('panel-content'),
     wingPaymentStatus:{checkoutEnabled:true,checkoutMode:'stage-only',amount:30,flexibleAmount:true,maxQuantity:10,maxAmount:20000}
    };
    document.getElementById('panel').hidden=false;document.getElementById('panel').style.display='block';
    window.subject.renderWingShop({wingDesignCredits:1,monsterScrolls:1});
-  },{section,icons,locale});
+  },{section,icons,locale,guardFace});
   const wing=page.locator('button[data-design-reward="wing"]'),monster=page.locator('button[data-design-reward="monster"]');
   const pay=page.locator('[data-wing-checkout]');
   assert.equal(await page.locator('select[data-design-reward]').count(),0);
   assert.equal(await wing.getAttribute('aria-pressed'),'true');
+  assert.equal(await wing.locator('strong').textContent(),locale==='en'?'Wing drawing scroll':'翅膀繪卷');
+  assert.equal(await monster.locator('strong').textContent(),locale==='en'?'Monster drawing scroll':'怪物繪卷');
   assert.equal(await wing.locator('svg').count(),1);
   assert.equal(await monster.locator('svg[role=img]').count(),1);
   const a=await wing.boundingBox(),b=await monster.boundingBox();
@@ -35,7 +38,7 @@ try{
   assert.equal(await wing.getAttribute('aria-pressed'),'false');
   assert.deepEqual(await page.evaluate(()=>window.subject.wingSupportSelection),{quantity:1,amount:30,reward:'monster'});
   await page.locator('[data-wing-order-quantity]').selectOption('2');
-  assert.equal(await page.locator('[data-wing-order-summary]').textContent(),locale==='en'?'2 × Monster scroll':'2 × 怪物繪製卷');
+  assert.equal(await page.locator('[data-wing-order-summary]').textContent(),locale==='en'?'2 × Monster drawing scroll':'2 × 怪物繪卷');
   await page.locator('[data-wing-order-amount]').fill('59');
   assert.equal(await pay.isDisabled(),true);
   await page.locator('[data-wing-order-amount]').fill('80');
