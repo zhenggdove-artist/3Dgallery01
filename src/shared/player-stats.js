@@ -31,7 +31,7 @@ export function playerStats(world,profile,now=Date.now()){
   // inventory instance on each movement frame or combat broadcast.
   const scale=levelAttributeScale(profile.level),key=profile.key,traits=traitStats(originalEquipmentGame(profile,world,true),key,now);
   const mask=itemById(profile.equipment?.head);
-  if(mask?.personalMask&&mask.ownerKey===key&&profile.inventory.includes(mask.id)){
+  if(mask?.personalMask&&profile.inventory.includes(mask.id)){
    const b=mask.bonuses||{};traits.hp+=Number(b.hp)||0;
    for(const k of ['attack','speed','jump'])traits[k]*=1+(Number(b[k])||0);
    traits.defense*=1-(Number(b.defense)||0);

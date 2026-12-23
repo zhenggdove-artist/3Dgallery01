@@ -10,7 +10,7 @@ try{
  const html=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">${['styles.css','src/reletter/fonts.css','reletter-theme.css','gun.css','sketch-hud.css','fidelity-ui.css','wing-atelier.css','wall-paint.css','wanted-list.css'].map(f=>'<link rel="stylesheet" href="/'+f+'">').join('')}<body class="panel-open"><aside id="panel" class="glass-card"><header><div data-gm-panel-drag><small id="panel-kicker">GGTEMPLE</small><h2 id="panel-title">BAG</h2></div><button id="panel-close">×</button></header><div id="panel-content"></div></aside><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><script type="module">
  import {renderOriginalBag,refreshBagGuardInspection} from '/src/bag-view.js';
  import {showMonsterGuildBook} from '/src/entry-presentation.js';
- const profile={inventory:[],inventoryInstances:[],equipment:{},guards:[{id:'ink',name:'Ink',media:'ink-a',level:7,xp:100,equipped:true,price:0},{id:'cat',name:'Cat',media:'cat-a',level:4,xp:50,equipped:false,price:0}]};
+ const profile={inventory:[],inventoryInstances:[],equipment:{},guards:[{id:'ink',name:'Ink',artistName:'Original artist <ink>',media:'ink-a',level:7,xp:100,equipped:true,price:0},{id:'cat',name:'Cat',artistName:'Other artist',media:'cat-a',level:4,xp:50,equipped:false,price:0}]};
  window.requests=[];window.actions=[];
  window.ui={content:document.getElementById('panel-content'),world:{profile,monsters:[{id:'ink',active:true,hp:100,maxHp:470,damage:13}]},bagCategory:'monsters',emit(type,data){if(type==='guard-detail')requests.push(data);if(type==='server-action')actions.push(data);if(type==='monster-guild-book-open')showMonsterGuildBook(ui);}};
  window.render=()=>renderOriginalBag(ui,ui.world.profile);
@@ -45,7 +45,7 @@ try{
  assert.ok(await page.evaluate(()=>bookCanvas.width===1&&bookCanvas.height===1));
  await page.evaluate(()=>{ui.world.profile={...ui.world.profile,guards:originalGuards};render();});assert.equal(await page.evaluate(()=>actions.length),0);
  const ink=page.locator('[data-guard-item=ink]'),details=page.locator('#bag-detail'),bar=details.locator('progress');
- await ink.tap();assert.equal(await bar.evaluate(n=>n.value),100);
+ await ink.tap();assert.match(await details.locator('.artist-credit').innerText(),/Original artist <ink>/);assert.equal(await bar.evaluate(n=>n.value),100);
  await page.evaluate(()=>{const p=structuredClone(ui.world.profile);p.guards[0].xp=350;window.originalDetail=document.querySelector('[data-guard-stats]');update(p,true);});
  assert.equal(await bar.evaluate(n=>n.value),350);
  assert.equal(await details.locator('[data-guard-stats]').evaluate(n=>n===window.originalDetail),true);
@@ -69,7 +69,7 @@ try{
  // Switch selection while a request is outstanding: old callback must not
  // modify the new selection; a second tap still performs the original action.
  await page.locator('[data-guard-item=cat]').tap();
- assert.match(await details.innerText(),/Cat/);assert.equal(await bar.evaluate(n=>n.value),50);
+ assert.match(await details.locator('.artist-credit').innerText(),/Other artist/);assert.match(await details.innerText(),/Cat/);assert.equal(await bar.evaluate(n=>n.value),50);
  await page.evaluate(()=>{stats(1,statPayload(8,40,['beam']));stats(2,statPayload(4,50,['venom']));});
  assert.match(await details.innerText(),/技能 毒液/);
  await page.locator('[data-guard-item=cat]').evaluate(el=>{el.click();el.click();});

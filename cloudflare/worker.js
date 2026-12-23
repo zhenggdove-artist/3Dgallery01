@@ -1,6 +1,6 @@
 import {grantPreviewMaskScroll} from '../src/shared/painted-headgear.js';
 import {persistRuins,readRuins} from './ruins.js';
-import {ARTIST_MARKET_ACTIONS,guardMarketPage} from '../src/shared/artist-market.js';
+import {ARTIST_MARKET_ACTIONS,guardMarketPage,migrateDrawingArtists} from '../src/shared/artist-market.js';
 import {grantWelcomeWing,grantWelcomeMonster} from '../src/shared/collect-reward.js';
 import {initializePlayerSocial,playerSocialApi,disconnectPlayerSocial,teamMembershipMap} from './player-social.js';
 import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persistCollectSales} from './collect.js';
@@ -20,7 +20,7 @@ import {reconcileGuardPresence,guardDetails,applyAction,createInitialWorld,ensur
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
 import {playerStats} from '../src/shared/player-stats.js';
-import {SHOP_CATALOG_REVISION,SHOP_CATALOG_IDS} from '../src/shared/catalog.js';
+import {SHOP_CATALOG_REVISION,SHOP_CATALOG_IDS,registerCustomWings} from '../src/shared/catalog.js';
 import {CITY_LAYOUT_SIGNATURE,CITY_BUILDING_COUNT} from '../src/shared/city-layout.js';
 import {changedWorldFields,createWorldPatch} from '../src/shared/world-patch.js';
 import {isRealtimeAction} from '../src/shared/realtime-actions.js';
@@ -100,7 +100,12 @@ export class TempleRoom extends DurableObject{
    this.paintExternal=world.spacePaintExternalV118===true;
    return this.paintExternal?this.paintArchiveStore.restore(world):world;
   }
-  world(){return migrateWorld(this.combatStateCache?JSON.parse(this.combatStateCache.payload):this.persistedWorld());}
+  migrateDrawingWorld(raw){
+   const world=migrateWorld(raw);
+   if(migrateDrawingArtists(world,media=>this.sql.exec('SELECT owner FROM plant_media WHERE id=?',media).toArray()[0]?.owner))registerCustomWings(world.customWings);
+   return world;
+  }
+  world(){return this.migrateDrawingWorld(this.combatStateCache?JSON.parse(this.combatStateCache.payload):this.persistedWorld());}
   readWorld(){return this.readSnapshot??=this.world();}
   // Only payloads committed by this instance are eligible; cold starts and
   // noncombat mutations still go through the full versioned repair path.
@@ -110,7 +115,7 @@ export class TempleRoom extends DurableObject{
    // Capture the exact durable baseline BEFORE migration/attack mutations.
    // The first contact after a pickup or cold restart can use the delta too.
    this.combatRows=combatRows(persisted,null,true);
-   return migrateWorld(persisted);
+   return this.migrateDrawingWorld(persisted);
   }
   save(world,encodedPayload=null){
    const payload=encodedPayload??externalPaintCheckpoint(world);

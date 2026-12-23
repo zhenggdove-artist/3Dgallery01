@@ -1555,3 +1555,8 @@ body.panel-open #panel:has(.original-bag #bag-detail[data-guard-inspection]){
 .monster-guild-book-title{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#000080;color:#fff;padding:4px 6px;font-weight:bold}
 .monster-guild-book-title button{width:28px;height:26px;flex:none;padding:0;background:#c0c0c0;color:#111;border:2px outset #eee;border-radius:0;font:bold 18px/1 Tahoma,Arial,sans-serif;cursor:pointer}
 .monster-guild-book-copy{margin-top:5px;padding:8px;background:#eee;border:2px inset #ddd;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:min(68dvh,500px);touch-action:pan-y;overscroll-behavior:contain}
+
+/* V482: Creator credits are separate from seller/current owner, including traded items. */
+.artist-credit{display:block;font-size:11px;line-height:1.25;overflow-wrap:anywhere;font-weight:normal}
+.artist-credit[hidden]{display:none!important}
+#panel .equipment-layout .artist-credit{max-width:100%;font-size:9px;line-height:1.2}

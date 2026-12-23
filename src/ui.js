@@ -18,7 +18,7 @@ import {tuningFields,equipmentTuning,tunedEquipment,tuningDamageRatio,weaponMana
 import {FloatingGmEditorPanel} from './gm-floating-panel.js';
 import {renderOriginalBag,refreshBagGuardInspection,monsterIcon,wingCanvasIcon} from './bag-view.js';
 import {isOfficialShopItem,isArtistListing,artistOwner} from './shared/artist-market.js';
-import {buyArtistItem,updateArtistGift,showGuardStats} from './artist-market-ui.js';
+import {buyArtistItem,updateArtistGift,showGuardStats,artistCredit,artistCreditMarkup} from './artist-market-ui.js';
 import {patchShopContent} from './bag-dom.js';
 import {weaponRangeClass} from './reletter/odd-weapons.js';
 import {ART_ACCEPT} from './artwork-upload.js';
@@ -88,7 +88,7 @@ export function inventoryPanelSignature(profile,panel='shop'){
  if(panel==='wing-shop')return (profile?.monsterScrolls||0)+':'+(profile?.bossScrolls||0)+':'+String(Math.max(0,Number(profile?.wingDesignCredits)||0));
  return JSON.stringify([
   profile?.inventory,profile?.equipment,profile?.equippedInstanceIds,panel==='bag'?null:profile?.wallet,profile?.fusion,profile?.inventoryCapacity,profile?.admin,
-  profile?.wingDesignCredits,profile?.monsterScrolls,profile?.bossScrolls,profile?.maskScrolls,panel==='bag'?profile?.guards?.map(({id,name,media,level,equipped,readyAt,price,unnamed})=>[id,name,media,level,equipped,readyAt,price,unnamed]):null,profile?.quickSlots,profile?.level,
+  profile?.wingDesignCredits,profile?.monsterScrolls,profile?.bossScrolls,profile?.maskScrolls,panel==='bag'?profile?.guards?.map(({id,name,media,level,equipped,readyAt,price,unnamed,artistName})=>[id,name,media,level,equipped,readyAt,price,unnamed,artistName]):null,profile?.quickSlots,profile?.level,
   (profile?.inventoryInstances||[]).map(row=>[row.uid,row.itemId,row.shopTier])
  ]);
 }
@@ -1039,7 +1039,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
         list.append(row);
       }
       const {name,active,nextSpawnAt}=data,heading=row.querySelector('[data-gm-wild-name]'),status=row.querySelector('[data-gm-wild-status]');
-      const label=(data.boss?'BOSS · ':'')+String(name||'未命名怪物'),state=active&&!enabled?'在地圖上（已停用重生）':!enabled?'停用重生':active?'在地圖上':nextSpawnAt>0?'預定重生：'+gmDate(nextSpawnAt):'等待生成';
+      const label=(data.boss?'BOSS · ':'')+String(name||'未命名怪物')+(data.artistName?' · '+artistCredit(data):''),state=active&&!enabled?'在地圖上（已停用重生）':!enabled?'停用重生':active?'在地圖上':nextSpawnAt>0?'預定重生：'+gmDate(nextSpawnAt):'等待生成';
       if(heading.textContent!==label)heading.textContent=label;if(status.textContent!==state)status.textContent=state;
       const interval=row.querySelector('[data-gm-wild-seconds]'),toggle=row.querySelector('[data-gm-wild-enabled]');
       if(row.gmWildSeconds===undefined||interval.value===String(row.gmWildSeconds)&&document.activeElement!==interval)interval.value=String(seconds);
@@ -1069,7 +1069,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       const row=document.createElement('article');row.className='gm-presence-row';row.dataset.monsterAdminId=record.id;row.dataset.monsterAdminKind=record.kind;
       const title=document.createElement('strong'),small=document.createElement('small'),tools=document.createElement('div');tools.className='gm-tools';
       title.textContent=(record.boss?'BOSS · ':'')+(record.name||(zh?'未命名怪物':'Unnamed monster'))+' · Lv '+record.level;
-      title.setAttribute('data-i18n-ignore','');small.textContent=(record.ownerName?record.ownerName+' · ':'')+(record.kind==='guard'?(zh?'守護怪物':'Guardian'):record.kind==='legacy'?(zh?'舊版怪物':'Legacy monster'):(zh?'野生怪物':'Wild monster'))+' · '+(record.active?(zh?'場上':'Active'):(zh?'未召喚／已收回':'Stored / recalled'))+' · #'+String(record.id).slice(-8);
+      title.setAttribute('data-i18n-ignore','');small.textContent=(record.artistName?artistCredit(record)+' · ':'')+(record.ownerName?record.ownerName+' · ':'')+(record.kind==='guard'?(zh?'守護怪物':'Guardian'):record.kind==='legacy'?(zh?'舊版怪物':'Legacy monster'):(zh?'野生怪物':'Wild monster'))+' · '+(record.active?(zh?'場上':'Active'):(zh?'未召喚／已收回':'Stored / recalled'))+' · #'+String(record.id).slice(-8);
       for(const [key,label] of [['gm-monster-rig',zh?'編輯骨架':'Edit skeleton'],['gm-monster-delete',zh?'永久刪除':'Delete permanently']]){const b=document.createElement('button');b.type='button';b.setAttribute('data-'+key,'');b.textContent=label;b.disabled=pending;tools.append(b);}
       row.append(title,small,tools);list.append(row);
     }
@@ -1169,7 +1169,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      if(artist&&selected.token){
       const price=selected.artistListing.price,affordable=Number(profile.admin?profile.artistMarketWallet:profile.wallet)>=price;
       const wait=selected.readyAt>Date.now()?' · 冷卻至 '+new Date(selected.readyAt).toLocaleTimeString():'';
-      return `<article class="guard-offer"><strong>${escape(selected.name)} · Lv ${selected.level}</strong>${guardThumbnail(selected.media,256)}<div data-guard-stats></div><small>${escape(selected.artistListing.seller)}${escape(wait)}</small><div class="shop-purchase"><button type="button" data-artist-buy="${escape(selected.id)}" data-guard-token="${escape(selected.token)}" data-artist-price="${price}" ${selected.own||!affordable||this.artistMarketPending?'disabled':''}>${selected.own?'YOUR WORK':!affordable?'NOT ENOUGH COINS':'BUY'} · ${price} COINS</button></div></article>`;
+      return `<article class="guard-offer"><strong>${escape(selected.name)} · Lv ${selected.level}</strong>${guardThumbnail(selected.media,256)}<div data-guard-stats></div><small data-i18n-ignore>${uiLanguage()==='zh-Hant'?'賣家：':'Seller: '}${escape(selected.artistListing.seller)}${escape(wait)}</small><div class="shop-purchase"><button type="button" data-artist-buy="${escape(selected.id)}" data-guard-token="${escape(selected.token)}" data-artist-price="${price}" ${selected.own||!affordable||this.artistMarketPending?'disabled':''}>${selected.own?'YOUR WORK':!affordable?'NOT ENOUGH COINS':'BUY'} · ${price} COINS</button></div></article>`;
      }
      const ownedIndices=ownedIndicesFor(selected),ownedCount=ownedIndices.length;
      const equippedUid=profile.equippedInstanceIds?.[selected.slot];
@@ -1181,7 +1181,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      if(artist){
       const price=selected.artistListing.price,own=artistOwner(selected)===profile.key,owned=ownedCount>0,affordable=Number(profile.admin?profile.artistMarketWallet:profile.wallet)>=price,room=(profile.inventory?.length||0)<inventoryCapacity(profile);
       const label=own?'YOUR WORK':owned?'ALREADY OWNED':!room?'BAG FULL':!affordable?'NOT ENOUGH COINS':'BUY ×1 · '+price.toLocaleString('en-US')+' COINS';
-      return itemCard(selected,`<div class="shop-purchase"><small>ARTIST · ${escape(selected.artistListing.seller)}</small><div class="shop-unit-price">UNIT PRICE · ${price.toLocaleString('en-US')} COINS</div><button type="button" data-artist-buy="${escape(selected.id)}" data-artist-price="${price}" ${own||owned||!room||!affordable||this.artistMarketPending?'disabled':''}>${label}</button></div>`);
+      return itemCard(selected,`<div class="shop-purchase"><small data-i18n-ignore>${uiLanguage()==='zh-Hant'?'賣家：':'Seller: '}${escape(selected.artistListing.seller)}</small><div class="shop-unit-price">UNIT PRICE · ${price.toLocaleString('en-US')} COINS</div><button type="button" data-artist-buy="${escape(selected.id)}" data-artist-price="${price}" ${own||owned||!room||!affordable||this.artistMarketPending?'disabled':''}>${label}</button></div>`);
      }
      const quantity=this.shopQuantities[key]??1;
      const valid=Number.isSafeInteger(quantity)&&quantity>=1&&quantity<=99;
@@ -1219,7 +1219,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       const item=g.variants.find(v=>String(v.shopTier??v.id)===this.shopVariantChoice[g.key])||g.variants.find(v=>v.shopTier===3)||g.base;
       const label=shopOutfitCollection(item)||g.base.name;
       const color=RARITIES.find(v=>v.id===item.rarity)?.color||'#eadcf4';
-      return `<button type="button" class="bag-cell shop-cell ${g===chosen?'selected':''}" data-shop-select="${escape(g.key)}" data-rarity="${escape(item.rarity)}" style="--rarity:${color}" aria-pressed="${g===chosen}" title="${escape(label)}">${artist&&item.token?guardThumbnail(item.media):previewMarkup(item,{defer:true})+('<span class="shop-cell-name">'+escape(label)+'</span>')}</button>`;
+      return `<button type="button" class="bag-cell shop-cell ${g===chosen?'selected':''}" data-shop-select="${escape(g.key)}" data-rarity="${escape(item.rarity)}" style="--rarity:${color}" aria-pressed="${g===chosen}" title="${escape([label,artistCredit(item)].filter(Boolean).join(' · '))}">${artist&&item.token?guardThumbnail(item.media):previewMarkup(item,{defer:true})+('<span class="shop-cell-name">'+escape(label)+'</span>')}</button>`;
      }).join('')||'<p>There are no items in this category.</p>'}</div>
      <div class="shop-detail">${chosen?'<button type="button" class="shop-close-detail" data-close-shop-detail>BACK TO ITEMS</button>':''}${cards.join('')||'<p>Select an item to inspect its stats, quality and price.</p>'}</div></div>`;
     patchShopContent(this.content,shopMarkup);
@@ -1621,4 +1621,4 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
 }
 
 function option(item){return `<option value="${item.id}">${escape(item.name)}</option>`;}
-function itemCard(item,action){const rarity=RARITIES.find(entry=>entry.id===item.rarity)||RARITIES[0],stats=item.slot==='weapon'?`PvP ${+(pvpShotDamage(item,attackStats(item,0),weaponQuality(item))*(item.gmDamageRatio??1)).toFixed(2)} / HIT · ${attackStats(item,0).range}m · CD ${item.cooldown}ms${item.id==='black-cat'?' · SCOPE ONLY':` · CHARGE ${item.chargeMs}ms · ${weaponManaLabel(item.manaQuote||weaponManaQuote(null,item))}`}`:item.slot==='consumable'?item.category+' · RECOVER '+Math.round((item.manaFraction||item.healFraction)*100)+(item.manaFraction?'% MAX MP':'% MAX HP')+' · CD '+(item.cooldownMs/1000)+'s':item.description||item.slot.toUpperCase();return `<article class="item" draggable="true" data-bag-item="${item.id}" style="border-color:${rarity.color}88"><h3>${escape(item.name)}</h3><div class="shop-buy-controls">${action}</div>${previewMarkup(item)}<small class="rarity">${escape(rarity.name)} · T${item.tier||1}</small><small>${escape(stats)}</small><p class="equipment-description">${escape(explainEquipment(item))}</p>${item.slot==='weapon'?'<small class="weapon-enchantment-hint">Fixed shop stats. Random 3–15% affixes are exclusive to ground loot.</small>':''}</article>`;}
+function itemCard(item,action){const rarity=RARITIES.find(entry=>entry.id===item.rarity)||RARITIES[0],stats=item.slot==='weapon'?`PvP ${+(pvpShotDamage(item,attackStats(item,0),weaponQuality(item))*(item.gmDamageRatio??1)).toFixed(2)} / HIT · ${attackStats(item,0).range}m · CD ${item.cooldown}ms${item.id==='black-cat'?' · SCOPE ONLY':` · CHARGE ${item.chargeMs}ms · ${weaponManaLabel(item.manaQuote||weaponManaQuote(null,item))}`}`:item.slot==='consumable'?item.category+' · RECOVER '+Math.round((item.manaFraction||item.healFraction)*100)+(item.manaFraction?'% MAX MP':'% MAX HP')+' · CD '+(item.cooldownMs/1000)+'s':item.description||item.slot.toUpperCase();return `<article class="item" draggable="true" data-bag-item="${item.id}" style="border-color:${rarity.color}88"><h3>${escape(item.name)}</h3>${artistCreditMarkup(item)}<div class="shop-buy-controls">${action}</div>${previewMarkup(item)}<small class="rarity">${escape(rarity.name)} · T${item.tier||1}</small><small>${escape(stats)}</small><p class="equipment-description">${escape(explainEquipment(item))}</p>${item.slot==='weapon'?'<small class="weapon-enchantment-hint">Fixed shop stats. Random 3–15% affixes are exclusive to ground loot.</small>':''}</article>`;}

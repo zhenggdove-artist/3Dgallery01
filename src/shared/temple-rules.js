@@ -49,7 +49,7 @@ import {samplePanBlastPosition,PAN_BLAST_DETONATION_ADVANCE_MS} from './pan-blas
 import {initialCollector,tickCollectors,collectorOffer} from './collector.js';
 import {drawGmWing,drawWing,FREE_WING_TRIAL_LIMIT} from './wing-shop.js';
 import {MAX_PAINTED_WINGS,normalizePaintedWing,validWingDrawRate,totalCustomWingRates} from './custom-wings.js';
-import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMarket,isOfficialShopItem,stableGuardRows,rememberGuardOrder} from './artist-market.js';
+import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMarket,isOfficialShopItem,stableGuardRows,rememberGuardOrder,publicArtistName,stampDrawingArtist,bossArtistReward,isArtistWearable} from './artist-market.js';
 
 export const WORLD_VERSION=1;
 export const ARTWORK_RESPAWN_MS=30_000;
@@ -160,7 +160,7 @@ export function migrateWorld(raw,now=Date.now()){
   // original drop lifetime has not expired.
   world.groundDrops=world.groundDrops.filter(drop=>
    drop.kind!=='material'&&(drop.kind!=='consumable'||isRestorativeDrop(drop))&&(!drop.itemId||
-    (itemById(drop.itemId)&&(itemById(drop.itemId).slot!=='material'&&(itemById(drop.itemId).slot!=='wings'||Object.hasOwn(world.relistedShopItems||{},drop.itemId))))));
+    (itemById(drop.itemId)&&(itemById(drop.itemId).slot!=='material'&&(itemById(drop.itemId).slot!=='wings'||drop.kind==='artist-boss-reward'&&isArtistWearable(itemById(drop.itemId))||Object.hasOwn(world.relistedShopItems||{},drop.itemId))))));
   for(const drop of world.groundDrops)if(isRestorativeDrop(drop))drop.kind='consumable';
   world.persistentAttacks=world.persistentAttacks.filter(fx=>fx.weapon!=='fan'&&fx.kind!=='fan');
   world.delistedShopItems??={};world.relistedShopItems??={};world.removedShopAssets??={};for(const [id,at] of Object.entries(world.removedShopAssets)){world.delistedShopItems[id]??=at;delete world.relistedShopItems[id];}world.discPaint??={};world.spacePaint??=[];world.spacePaintRevision??=0;world.spacePaintSurface??={};world.spacePaintSurfaceRevision??=0;world.pickupReceipts??=[];world.groundDrops=world.groundDrops.filter(d=>!isDelisted(world,d.itemId));
@@ -546,7 +546,7 @@ function readPaper(world,body,rng){
 }
 function publicMonster(m){
  if(!m?.paperBrain)return m;
- const {paperBrain,paper,artistListing,bossExitRoute,bossExitRetryAt,bossDamageBudget,wildDamageBudget,...visible}=m;visible.drawn=true;visible.wild=!paperBrain.owner;if(visible.wild)delete visible.xp;if(visible.effects)visible.effects=visibleCombatEffects(visible.effects);return visible;
+ const {paperBrain,paper,artistListing,artistKey,bossExitRoute,bossExitRetryAt,bossDamageBudget,wildDamageBudget,...visible}=m;visible.drawn=true;visible.wild=!paperBrain.owner;if(visible.wild)delete visible.xp;if(visible.effects)visible.effects=visibleCombatEffects(visible.effects);return visible;
 }
 const paperProfiles=new WeakMap();
 const WILD_DEFAULT_SECONDS=300,WILD_MIN_SECONDS=10,WILD_MAX_SECONDS=86400;
@@ -583,7 +583,7 @@ function wildMapSlots(world){
 }
 export function wildMonsterAdminView(world){
  const live=new Set((world.monsters||[]).filter(m=>m.active&&m.wildSpawnId).map(m=>m.wildSpawnId));
- return wildSpawns(world).map(({id,name,respawnSeconds,enabled,nextSpawnAt,boss})=>({id,name,respawnSeconds,enabled,nextSpawnAt,active:live.has(id),...(boss?{boss:true}:{})}));
+ return wildSpawns(world).map(({id,name,artistName,respawnSeconds,enabled,nextSpawnAt,boss})=>({id,name,...(artistName?{artistName}:{}),respawnSeconds,enabled,nextSpawnAt,active:live.has(id),...(boss?{boss:true}:{})}));
 }
 function isOpenWildGround(world,p,radius){
  return insideArena(p,-4)&&Math.hypot(p[0],p[2])>57&&!insideArtSanctuary(p)&&
@@ -726,7 +726,7 @@ function spawnWildDrawing(world,entry,now,rng,author=null){
  const position=firstAuthor?(author?.key===firstAuthor?drawingInitialSite(world,entry.paper,author,entry.boss):null):wildSpawnSite(world,entry.paper,rng);
  if(!position)return null;
  const model=ISLAND_ENEMIES[0],level=entry.level,maxHp=wildMaxHp(world,level,entry.boss);
- const monster={id:crypto.randomUUID(),wildSpawnId:entry.id,...(entry.boss?{boss:true}:{}),gmTest:true,active:true,name:entry.name,level,model,variant:model,position,hp:maxHp,maxHp,
+ const monster={id:crypto.randomUUID(),wildSpawnId:entry.id,...(entry.boss?{boss:true}:{}),gmTest:true,active:true,name:entry.name,...(entry.artistKey?{artistKey:entry.artistKey}:{}),artistName:entry.artistName||'',level,model,variant:model,position,hp:maxHp,maxHp,
   damage:wildBaseDamage(level,entry.boss),bodyHeight:ENEMY_HEIGHT*entry.paper.sy,bodyRadius:ENEMY_RADIUS*entry.paper.sx,
   attackRadius:4.5,skills:[],generation:(entry.generation||0)+1,spawnedAt:now,nextAttackAt:now+1800,attackStyles:true,
   paper:{...entry.paper},paperBrain:{...entry.paperBrain,skills:[...entry.paperBrain.skills],cursor:0}};
@@ -824,7 +824,7 @@ const drawnAdminRows=world=>{
   if(record.paper?.media&&!guardIds.has(record.id)){rows.push({kind:'guard',record,owner,active:false});guardIds.add(record.id);}
  return rows;
 };
-const drawnAdminSummary=({kind,record,owner,active})=>({kind,id:record.id,name:record.name||'',ownerName:owner?.name||'',level:record.level||1,boss:!!record.boss,active,media:record.paper.media,quad:!!record.paper.quad,worm:!!record.paper.worm});
+const drawnAdminSummary=({kind,record,owner,active})=>({kind,id:record.id,name:record.name||'',artistName:record.artistName||'',ownerName:owner?.name||'',level:record.level||1,boss:!!record.boss,active,media:record.paper.media,quad:!!record.paper.quad,worm:!!record.paper.worm});
 function validPaperBones(bones,pivots){
  return typeof bones==='string'&&/^[0-9a-f]{64}$/.test(bones)&&Array.from({length:8},(_,i)=>bones.slice(i*8,i*8+4)).join('')===pivots;
 }
@@ -882,10 +882,10 @@ function gmDrawnMonsterMutation(world,actor,body,context){
 // Only one authoritative copy: packed in the owner's inventory OR live in the pack.
 function guardItems(world,profile){
  const pack=world.monsters;
- let items=profile.guardStorage?.map(({id,name,level,xp,readyAt,lastHitAt,artistListing,paper})=>({id,xp:xp||0,media:paper.media,...(name?{name}:{name:'未命名 '+id.slice(0,5),unnamed:true}),level,equipped:false,readyAt:guardReadyAt({readyAt,lastHitAt}),price:artistListing?.price||0}));
+ let items=profile.guardStorage?.map(({id,name,level,xp,readyAt,lastHitAt,artistListing,paper,artistName})=>({id,artistName:artistName||'',xp:xp||0,media:paper.media,...(name?{name}:{name:'未命名 '+id.slice(0,5),unnamed:true}),level,equipped:false,readyAt:guardReadyAt({readyAt,lastHitAt}),price:artistListing?.price||0}));
  for(let i=(pack?.length||0)-1;i>=0;i--){
   const m=pack[i];
-  if(m?.active&&m.paperBrain?.owner===profile.key)(items??=[]).push({id:m.id,media:m.paper.media,...(m.name?{name:m.name}:{name:'未命名 '+m.id.slice(0,5),unnamed:true}),level:m.level,xp:m.xp||0,equipped:true,price:m.artistListing?.price||0});
+  if(m?.active&&m.paperBrain?.owner===profile.key)(items??=[]).push({id:m.id,artistName:m.artistName||'',media:m.paper.media,...(m.name?{name:m.name}:{name:'未命名 '+m.id.slice(0,5),unnamed:true}),level:m.level,xp:m.xp||0,equipped:true,price:m.artistListing?.price||0});
  }
  return items?stableGuardRows(profile,items):null;
 }
@@ -897,13 +897,13 @@ export function guardDetails(world,key,id,token){
   world.monsters?.find(g=>g.active&&g.id===id&&g.paperBrain?.owner===owner);
  if(!m)return null;
  const {skills,drive,path,pace}=m.paperBrain;
- return {level:m.level,xp:m.xp||0,xpRequired:levelXpRequired(m.level),hp:m.hp,maxHp:m.maxHp,damage:m.damage,defense:+((1-1/levelAttributeScale(m.level))*100).toFixed(1),skills,drive,path,pace,...(Number.isInteger(m.paper?.drawingScore)?{drawingScore:m.paper.drawingScore,drawingComment:m.paper.drawingComment}:{})};
+ return {artistName:m.artistName||'',level:m.level,xp:m.xp||0,xpRequired:levelXpRequired(m.level),hp:m.hp,maxHp:m.maxHp,damage:m.damage,defense:+((1-1/levelAttributeScale(m.level))*100).toFixed(1),skills,drive,path,pace,...(Number.isInteger(m.paper?.drawingScore)?{drawingScore:m.paper.drawingScore,drawingComment:m.paper.drawingComment}:{})};
 }
 function guardRecord(m,now){
- const {id,paper,name,level,xp,hp,maxHp,damage,paperBrain:b}=m;
+ const {id,paper,name,artistKey,artistName,level,xp,hp,maxHp,damage,paperBrain:b}=m;
  const {skills,cursor,drive,path,pace}=b;
  const lastCombat=Math.max(b.lastCombat||0,m.paperStrike||0,m.skills?.length||b.started||b.until>now?now:0);
- return {id,name,paper,level,xp:xp||0,hp,maxHp,damage,lastHitAt:m.lastHitAt,
+ return {id,name,paper,...(artistKey?{artistKey}:{}),artistName:artistName||'',level,xp:xp||0,hp,maxHp,damage,lastHitAt:m.lastHitAt,
   readyAt:guardReadyAt(m),paperBrain:{skills,cursor,drive,path,pace,lastCombat}};
 }
 const GUARD_RECALL_COOLDOWN_MS=60_000;
@@ -1288,6 +1288,7 @@ export function applyAction(world,actor,body,context={}){
    const {ownerKey,monster:m}=staged.entry,owner=world.profiles?.[ownerKey],now=context.now??Date.now();
    if(m.id!==body.id||m.name!==body.expectedMonsterName||!owner||owner.name!==body.expectedOwnerName)
     return {error:'歷史原件名稱或創作者已變更，請重新整理'};
+   if(!m.artistKey)stampDrawingArtist(m,owner);
    const packed=packGuard(world,owner,m,now,false);
    // Keep a real historical death clock only. No artificial new wait on recovery.
    if(m.hp<=0)packed.readyAt=m.defeatedAt+GUARD_RECALL_COOLDOWN_MS;
@@ -1307,6 +1308,7 @@ export function applyAction(world,actor,body,context={}){
     return {error:'原始畫布的創作者與指定玩家不符，未移動怪物'};
    if(m.artistListing||world.guardOffers?.some(o=>o.id===m.id)||Object.values(world.profiles).some(p=>p.guardStorage?.some(g=>g.id===m.id)))
     return {error:'怪物已上架或已有背包副本，未移動怪物'};
+   if(!m.artistKey)stampDrawingArtist(m,owner);
    const packed=packGuard(world,owner,m,context.now??Date.now(),false);
    // Dead legacy originals retain their death time; an expired recall heals on equip.
    if(defeated)packed.readyAt=m.defeatedAt+GUARD_RECALL_COOLDOWN_MS;
@@ -1369,6 +1371,7 @@ export function applyAction(world,actor,body,context={}){
    if(actor.role!=='fighter'||gm.hp<=0||gm.deadUntil>(context.now??Date.now()))return {error:'Enter the Temple as a living fighter first'};
    const custom=body.paper?readPaper(world,body,context.rng??Math.random):null;
    if(body.paper&&!custom)return {error:'Invalid drawing or skills'};
+   if(custom)stampDrawingArtist(custom,gm);
    const guard=redeem&&!boss&&body.paper.wild!==true;
    if(redeem&&!guard){
     const now=context.now??Date.now(),rng=context.rng??Math.random;
@@ -1563,7 +1566,7 @@ export function applyAction(world,actor,body,context={}){
    const trace=evaluation?.trace?{...evaluation.trace,steps:Math.min(stepCap,Number(evaluation.trace.steps)||0),strokes:Math.min(strokeCap,Number(evaluation.trace.strokes)||0)}:null;
    const {score,comment}=evaluateDrawing(trace?{version:evaluation.version,trace,pixels:evaluation.pixels}:null);
    const tier=maskScoreTier(score);
-   Object.assign(mask,{drawingScore:score,drawingComment:selectDrawingReview(world.monsterDrawingReviews,score,comment,mask.id),bonuses:maskScoreBonuses(score),tier,rarity:RARITIES[tier-1].id});
+   Object.assign(mask,{artistName:publicArtistName(profile),drawingScore:score,drawingComment:selectDrawingReview(world.monsterDrawingReviews,score,comment,mask.id),bonuses:maskScoreBonuses(score),tier,rarity:RARITIES[tier-1].id});
    world.customWings.push(mask);registerCustomWings(world.customWings);
    appendInventoryInstance(profile,mask.id,'grant');
    if(!selectEquipmentInstance(profile,'head',profile.inventory.length-1))throw Error('Mask inventory transaction failed');
@@ -1584,7 +1587,7 @@ export function applyAction(world,actor,body,context={}){
    // tampered client fields from awarding extra stats.
    Object.assign(wing,{
     tier:3,ability:'glide',abilities:['glide','sparkle'],impulse:10.15,gravity:.585,flapMs:300,
-    personalWing:true,ownerKey:actor.key,drawRatePct:0,createdAt:now,
+    personalWing:true,ownerKey:actor.key,artistName:publicArtistName(profile),drawRatePct:0,createdAt:now,
     gmWingExclusive:false,description:'Private commissioned wing · not listed for sale'
    });
    world.customWings.push(wing);
@@ -1610,7 +1613,7 @@ export function applyAction(world,actor,body,context={}){
     return {error:'Wing name already exists'};
    if(totalCustomWingRates(world.customWings)+wing.drawRatePct>100+1e-8)
     return {error:'所有上架翅膀的個別中獎率合計不可超過 100%'};
-   wing.createdAt=now;wing.artistOwnerKey=actor.key;world.customWings.push(wing);registerCustomWings(world.customWings);
+   wing.createdAt=now;wing.artistOwnerKey=actor.key;wing.artistName=publicArtistName(profile);world.customWings.push(wing);registerCustomWings(world.customWings);
    appendInventoryInstance(profile,wing.id,'grant');
    // Grant AND equip in the same authoritative state transaction: no
    // intermediate inventory state that the client could lose on disconnect.
@@ -1978,16 +1981,17 @@ function pickupDrop(world,profile,actor,body,now){
   const drop=world.groundDrops[index];if(isDelisted(world,drop.itemId))return {error:'Item is delisted'};if(drop.expiresAt<=now)return {error:'Drop expired'};
    if(drop.kind==='material'||drop.itemId&&!itemById(drop.itemId))
     return {error:'Obsolete material drops can no longer be collected'};
-   if(drop.itemId&&itemById(drop.itemId)?.slot==='wings'&&!Object.hasOwn(world.relistedShopItems||{},drop.itemId))
+   if(drop.itemId&&itemById(drop.itemId)?.slot==='wings'&&!(drop.kind==='artist-boss-reward'&&isArtistWearable(itemById(drop.itemId)))&&!Object.hasOwn(world.relistedShopItems||{},drop.itemId))
     return {error:'Wings are exclusive to premium shop; ground pickup disabled'};
    if(drop.kind!=='mask-scroll'&&drop.itemId&&profile.inventory.length>=inventoryCapacity(profile))return {error:'Inventory full'};
    if(!near(actor,drop.position,3.2))return {error:'Move closer to the drop'};
   if(drop.owner===actor.key&&now<drop.ownerLockedUntil)return {error:'Drop is still settling'};
+  if(drop.kind==='artist-boss-reward'&&(!isArtistWearable(itemById(drop.itemId))||itemById(drop.itemId)?.retired||profile.ambientNpc))return {error:'Artist reward is for players'};
   if(drop.kind==='mask-scroll'&&profile.ambientNpc)return {error:'Mask scrolls are for players'};
   if(drop.kind==='mask-scroll'&&(drop.itemId!==MASK_SCROLL_ITEM_ID||profile.maskScrolls>=Number.MAX_SAFE_INTEGER))return {error:'Invalid mask scroll'};
   const wasFullHeart=drop.kind==='heart'&&profile.hp>=profile.maxHp;
   world.groundDrops.splice(index,1);if(drop.kind==='mask-scroll')profile.maskScrolls=(profile.maskScrolls||0)+1;else if(drop.kind==='coin')earn(profile,drop.amount,world);else if(drop.kind==='heart'){const nominal=drop.amount||25;profile.hp=Math.min(profile.maxHp,profile.hp+nominal);recordTempleDamage(world,{amount:nominal,kind:'heal',restorative:true,position:[actor.position[0],actor.position[1]+1.5,actor.position[2]],owner:profile.key,target:profile.key},now);}else{addItem(profile,drop.itemId);if(drop.materials?.length)upgradeWildDrop(world,profile,drop);const item=itemById(drop.itemId);if(item&&EQUIPPABLE_SLOTS.includes(item.slot)&&!profile.equipment[item.slot])selectEquipmentInstance(profile,item.slot,profile.inventory.length-1);}
-  if(drop.itemId&&drop.kind!=='mask-scroll'){profile.itemOrigins??={};profile.itemOrigins[drop.itemId]='monster';}world.pickupReceipts??=[];world.pickupReceipts.push({id:drop.id,time:now});if(world.pickupReceipts.length>64)world.pickupReceipts.shift();world.activity.itemsClaimed++;return wasFullHeart?{}:{notice:drop.kind==='coin'?`+${drop.amount} coins`:drop.kind==='heart'?'Health restored':`Picked up ${itemById(drop.itemId)?.name}${drop.materials?.length?' +'+drop.materials.length:''}`};
+  if(drop.itemId&&drop.kind!=='mask-scroll'){profile.itemOrigins??={};profile.itemOrigins[drop.itemId]=drop.kind==='artist-boss-reward'?'boss-artist':'monster';}world.pickupReceipts??=[];world.pickupReceipts.push({id:drop.id,time:now});if(world.pickupReceipts.length>64)world.pickupReceipts.shift();world.activity.itemsClaimed++;return wasFullHeart?{}:{notice:drop.kind==='coin'?`+${drop.amount} coins`:drop.kind==='heart'?'Health restored':`Picked up ${itemById(drop.itemId)?.name}${drop.materials?.length?' +'+drop.materials.length:''}`};
 }
 
 function pickupArtwork(world,actor,body,now,rng=Math.random){
@@ -4557,7 +4561,11 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
  // the fatal status hit); the normal coin/weapon loot still drops in-world.
  if(boss){
   const victor=profile&&!profile.ambientNpc?profile:drawnOwner&&world.profiles[drawnOwner];
-  if(victor&&!victor.ambientNpc)grantDrawing(victor,'gm-boss-scroll',now,'boss-defeat');
+  if(victor&&!victor.ambientNpc){
+   const reward=bossArtistReward(world,monster,rng);
+   if(reward){world.groundDrops.push({id:id(),kind:'artist-boss-reward',itemId:reward.id,position:[monster.position[0],.4,monster.position[2]+1],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.activity.itemsSpawned++;}
+   else grantDrawing(victor,'gm-boss-scroll',now,'boss-defeat');
+  }
  }
  monster.active=false;monster.defeatedAt=now;
  if(keeper)packGuard(world,keeper,monster,now,true);

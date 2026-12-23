@@ -5,12 +5,50 @@ export const ARTIST_MARKET_ACTIONS=Object.freeze(['artist-list','artist-buy','ar
 const officialWingIds=new Set(['wings-42','wings-43','wings-44']);
 export const isOfficialShopItem=item=>item?.slot!=='wings'||officialWingIds.has(item.id);
 export const validArtistPrice=price=>Number.isSafeInteger(price)&&price>=1&&price<=100000000;
-export const artistOwner=wing=>wing?.personalWing===true?wing.ownerKey:wing?.artistOwnerKey;
+export const isArtistWearable=item=>item?.design==='painted-wing'||item?.design==='painted-mask';
+export const artistOwner=wing=>wing?.personalWing===true||wing?.personalMask===true?wing.ownerKey:wing?.artistOwnerKey;
+// Snapshot the public artist identity at creation, not the current wearer or
+// merchant. Never infer an author from a purchased monster's inventory owner.
+export function publicArtistName(profile){const clean=value=>String(value||'').trim().replace(/[<>\x00-\x1f]/g,'').slice(0,100);return clean(profile?.wanted?.name)||clean(profile?.name);}
+export function stampDrawingArtist(record,profile){
+ if(!record||!profile?.key)return record;
+ record.artistKey=profile.key;record.artistName=publicArtistName(profile);return record;
+}
+export function migrateDrawingArtists(world,atlasOwner){
+ if(world.drawingArtistsV482)return false;
+ let changed=false;
+ for(const item of world.customWings||[]){
+  if(!isArtistWearable(item)||item.artistName)continue;
+  const original=world.profiles?.[artistOwner(item)],name=publicArtistName(original)||item.artistListing?.seller;
+  if(name){item.artistName=name;changed=true;}
+ }
+ const mediaOwners=new Map(),records=new Map();
+ const update=record=>{
+  if(!record?.paper?.media)return;
+  const media=record.paper.media;
+  if(!record.artistKey){if(!mediaOwners.has(media))mediaOwners.set(media,atlasOwner?.(media));const key=mediaOwners.get(media);if(key){record.artistKey=key;changed=true;}}
+  if(!record.artistName&&record.artistKey){const name=publicArtistName(world.profiles?.[record.artistKey]);if(name){record.artistName=name;changed=true;}}
+  records.set(record.id,record);
+ };
+ for(const entry of world.wildMonsterSpawns||[])update(entry);
+ for(const m of world.monsters||[])update(m);
+ for(const profile of Object.values(world.profiles||{}))for(const guard of profile.guardStorage||[])update(guard);
+ for(const row of world.guardOffers||[]){const record=records.get(row.id);if(record?.artistName&&!row.artistName){row.artistName=record.artistName;changed=true;}}
+ world.drawingArtistsV482=true;if(changed)world.revision=(world.revision||0)+1;
+ return changed;
+}
+// Called once upon an actual boss defeat, never from the frame/tick loop.
+export function bossArtistReward(world,monster,rng=Math.random){
+ const owner=monster.artistKey||(world.wildMonsterSpawns||[]).find(e=>e.id===monster.wildSpawnId)?.artistKey;
+ if(!owner)return null;
+ const eligible=(world.customWings||[]).filter(item=>isArtistWearable(item)&&!item.retired&&artistOwner(item)===owner&&!Object.hasOwn(world.delistedShopItems||{},item.id)&&!Object.hasOwn(world.removedShopAssets||{},item.id));
+ return eligible.length?eligible[Math.min(eligible.length-1,Math.max(0,Math.floor(rng()*eligible.length)))]:null;
+}
 export function canListArtistWing(profile,wing){
- return !!(profile?.key&&wing?.design==='painted-wing'&&!wing.retired&&artistOwner(wing)===profile.key&&profile.inventory?.includes(wing.id));
+ return !!(profile?.key&&isArtistWearable(wing)&&!wing.retired&&artistOwner(wing)===profile.key&&profile.inventory?.includes(wing.id));
 }
 export function isArtistListing(wing){
- return !!(wing?.design==='painted-wing'&&!wing.retired&&artistOwner(wing)&&validArtistPrice(wing.artistListing?.price));
+ return !!(isArtistWearable(wing)&&!wing.retired&&artistOwner(wing)&&validArtistPrice(wing.artistListing?.price));
 }
 export function artistGiftView(profile){
  const gift=profile?.artistMarketPending;
@@ -83,7 +121,7 @@ function guardTrade(world,profile,body,now,guardRecord){
   setListing(guard,profile,body.price,now);
   const token=crypto.randomUUID();
   world.guardOffers=[{id,token,owner:profile.key,name:guard.name||'未命名 '+id.slice(0,5),
-   level:guard.level,media:guard.paper.media,readyAt:guard.readyAt||0,artistListing:{...guard.artistListing}},...offers.filter(o=>o!==current)];
+   level:guard.level,media:guard.paper.media,artistName:guard.artistName||'',readyAt:guard.readyAt||0,artistListing:{...guard.artistListing}},...offers.filter(o=>o!==current)];
   return {artistListedGuardId:id,notice:'已上架 · '+world.guardOffers[0].name};
  }
  if(body.action!=='artist-buy'||!current||current.token!==body.token||current.artistListing.price!==body.price)
@@ -126,7 +164,7 @@ export function artistMarketAction(world,profile,body,now,guardRecord){
  if(typeof body.guardId==='string')return guardTrade(world,profile,body,now,guardRecord);
  const wing=(world.customWings||[]).find(w=>w.id===body.wingId);
  if(body.action==='artist-list'){
-  if(!canListArtistWing(profile,wing))return {error:'Only your own hand-drawn wings can be listed'};
+  if(!canListArtistWing(profile,wing))return {error:'Only your own hand-drawn wings or masks can be listed'};
   if(body.withdraw===true){
    if(!isArtistListing(wing))return {error:'已下架'};
    wing.artistWithdrawnAt=Math.max(now,(wing.artistListing.updatedAt||0)+1);
@@ -141,7 +179,7 @@ export function artistMarketAction(world,profile,body,now,guardRecord){
  const seller=world.profiles[artistOwner(wing)],price=wing.artistListing.price;
  if(!seller||seller===profile||seller.key===profile.key)return {error:'You cannot buy your own artwork'};
  if(body.price!==price)return {error:'Price changed; reopen Artist Stuff'};
- if(profile.inventory.includes(wing.id))return {error:'You already own these wings'};
+ if(profile.inventory.includes(wing.id))return {error:'You already own this artist item'};
  if(profile.inventory.length>=inventoryCapacity(profile))return {error:'Inventory full'};
  const pending=saleProceeds(profile,seller,price);
  if(pending.error)return pending;

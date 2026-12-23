@@ -6,6 +6,16 @@ import {drawingComment} from './shared/monster-drawing-score.js';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const t=(en,zh)=>uiLanguage()==='zh-Hant'?zh:en;
+// The creator is assigned by the server at drawing time. Never infer it from
+// ownerKey or an offer's seller: a sold guardian may belong to someone else.
+export function artistCredit(item){
+ const name=typeof item?.artistName==='string'?item.artistName.trim():'';
+ return name?t('Artist: ','作者：')+name:item&&(item.drawn===true||item.design==='painted-wing'||item.design==='painted-mask'||item.media&&Number.isFinite(item.level))?t('Artist: not recorded','作者：未記錄'):'';
+}
+export function artistCreditMarkup(item){
+ const credit=artistCredit(item);
+ return credit?'<div class="artist-credit" data-i18n-ignore>'+esc(credit)+'</div>':'';
+}
 const fmt=n=>Number(n).toLocaleString('en-US');
 const request=(ui,action,data)=>new Promise((resolve,reject)=>ui.emit('artist-market-action',{action,data,resolve,reject}));
 function modal(title){
@@ -49,12 +59,14 @@ export function showGuardStats(ui,node,guard,{retry=false}={}){
  const identity=guard.id+'|'+(guard.token||'');
  if(node.guardIdentity!==identity||!node.guardProgress){
   node.guardIdentity=identity;node.guardRequestKey=null;node.guardStats=null;node.guardTextStats=null;node.guardError=false;
+  node.guardArtist=document.createElement('div');node.guardArtist.className='artist-credit';node.guardArtist.setAttribute('data-i18n-ignore','');node.guardArtist.hidden=true;
   node.guardProgress=document.createElement('div');node.guardDetailLine=document.createElement('div');
   node.guardRating=document.createElement('p');node.guardRating.setAttribute('data-i18n-ignore','');node.guardRating.style.margin='5px 0';node.guardRating.hidden=true;
   node.guardDetailLine.textContent='讀取素質…';
-  node.replaceChildren(node.guardProgress,node.guardDetailLine,node.guardRating);
+  node.replaceChildren(node.guardArtist,node.guardProgress,node.guardDetailLine,node.guardRating);
  }
  node.guardCurrent=guard;
+ const credit=artistCredit(guard)||artistCredit(node.guardStats);if(node.guardArtist.textContent!==credit)node.guardArtist.textContent=credit;if(node.guardArtist.hidden===!!credit)node.guardArtist.hidden=!credit;
  // The BAG receipt is the freshest source of XP, even while the detail
  // request is in flight. Never let a delayed reply roll back the bar.
  renderDrawnMonsterProgress(node.guardProgress,Number.isFinite(guard.xp)||!node.guardStats?guard:node.guardStats);
@@ -68,6 +80,7 @@ export function showGuardStats(ui,node,guard,{retry=false}={}){
  ui.emit('guard-detail',{id:guard.id,token:guard.token,resolve:stats=>{
   if(!node.isConnected||node.guardRequest!==request)return;
   const current=node.guardCurrent;node.guardStats=stats;
+  const credit=artistCredit(current)||artistCredit(stats);if(node.guardArtist.textContent!==credit)node.guardArtist.textContent=credit;if(node.guardArtist.hidden===!!credit)node.guardArtist.hidden=!credit;
   if(Number.isFinite(stats.level)&&(!Number.isFinite(current.xp)||!Number.isFinite(current.level)||stats.level>current.level))renderDrawnMonsterProgress(node.guardProgress,stats);
   else renderDrawnMonsterProgress(node.guardProgress,current);
   updateGuardDetailText(ui,node,current,stats);
@@ -82,14 +95,19 @@ export function renderArtistListingDetail(ui,profile){
  if(!wing){
   ui.artistListSelected=null;
   const eligible=profile.guards?.length||(ui.world?.customWings||[]).some(w=>canListArtistWing(profile,w));
-  detail.innerHTML=eligible?esc(t('Select an item to set its price.','選擇物品以設定售價。')):'<p>'+esc(t('Draw a guardian or a wing.','請先繪製守護怪物或翅膀。'))+'</p><button type="button" data-artist-support>'+t('SUPPORT','贊助')+'</button>';
+  detail.innerHTML=eligible?esc(t('Select an item to set its price.','選擇物品以設定售價。')):'<p>'+esc(t('Draw a guardian, wing or mask.','請先繪製守護怪物、翅膀或面具。'))+'</p><button type="button" data-artist-support>'+t('SUPPORT','贊助')+'</button>';
   const support=detail.querySelector('[data-artist-support]');if(support)support.onclick=()=>ui.openPanel('wing-shop');
   return;
  }
  const existing=detail.querySelector('form');
  const price=guard?.price||wing.artistListing?.price||0;
- if(existing?.dataset.artistWing===wing.id&&existing.dataset.price===String(price)&&(!guard||existing.dataset.live===String(guard.equipped)))return;
- detail.innerHTML='<form data-artist-wing="'+esc(wing.id)+'" class="artist-list-price"><strong>'+esc(wing.name)+'</strong><label>'+t('PRICE (COINS)','售價（金幣）')+' <input name="price" type="number" min="1" max="100000000" step="1" inputmode="numeric" required value="'+esc(guard?.price||wing.artistListing?.price||'')+'"></label><button type="submit">'+t('LIST FOR SALE','確認上架')+'</button><small role="status" data-market-error></small></form>';
+ if(existing?.dataset.artistWing===wing.id&&existing.dataset.price===String(price)&&(!guard||existing.dataset.live===String(guard.equipped))){
+  const credit=existing.querySelector('.artist-credit');
+  if(credit){const label=artistCredit(wing);if(credit.textContent!==label)credit.textContent=label;credit.hidden=!label;}
+  if(guard)showGuardStats(ui,detail.querySelector('[data-list-guard-stats]'),guard);
+  return;
+ }
+ detail.innerHTML='<form data-artist-wing="'+esc(wing.id)+'" class="artist-list-price"><strong>'+esc(wing.name)+'</strong>'+(guard?'':'<div class="artist-credit" data-i18n-ignore '+(artistCredit(wing)?'':'hidden')+'>'+esc(artistCredit(wing))+'</div>')+'<label>'+t('PRICE (COINS)','售價（金幣）')+' <input name="price" type="number" min="1" max="100000000" step="1" inputmode="numeric" required value="'+esc(guard?.price||wing.artistListing?.price||'')+'"></label><button type="submit">'+t('LIST FOR SALE','確認上架')+'</button><small role="status" data-market-error></small></form>';
  const form=detail.querySelector('form'),input=form.elements.price,button=form.querySelector('button'),status=form.querySelector('[data-market-error]');
  form.dataset.price=price;
  if(guard){
@@ -97,7 +115,7 @@ export function renderArtistListingDetail(ui,profile){
   const title=form.querySelector('strong');
   title.textContent+=' · Lv '+guard.level;
   status.textContent=t('You keep your guardian after sale.','售出後仍保留自己的怪物。');
-  const stats=document.createElement('div');form.before(stats);stats.before(title);
+  const stats=document.createElement('div');stats.dataset.listGuardStats='';form.before(stats);stats.before(title);
   showGuardStats(ui,stats,guard);
  }
  if(price){
