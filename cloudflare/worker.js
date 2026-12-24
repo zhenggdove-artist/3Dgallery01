@@ -470,6 +470,7 @@ export class TempleRoom extends DurableObject{
     if(body.action==='build')body.stuff=true;
     if(SPACE_PAINT_ACTIONS.includes(body.action)&&this.readWorld().environment?.spacePaintSuspended===true)return json({error:'3D PAINT temporarily disabled'},403);
     const receipt=this.sql.exec('SELECT response FROM request_receipts WHERE session_id=? AND request_id=?',session.id,requestId).toArray()[0];if(receipt){const result=JSON.parse(readActionReceipt(this.sql,session.id,requestId,receipt.response));if(this.readWorld().environment?.spacePaintSuspended===true){if(result.world){result.world.spacePaint=[];result.world.spacePaintSurface={};result.world.environment={...result.world.environment,spacePaintSuspended:true};if(result.world.profile)result.world.profile.spacePaintEnabled=false;}if(result.profile)result.profile.spacePaintEnabled=false;}return json(result);}
+     if(['guard-command-attack','guard-command-back'].includes(body.action)&&!this.consumeRate('guard-command:'+session.profile_key+':'+body.action,5,1000))return json({error:'Please wait before sending again'},429);
      if(['gm-paint-3d','gm-erase-3d','gm-edit-3d'].includes(body.action)&&!this.consumeRate('paint3d:'+session.profile_key,120,60_000))return json({error:'3D painting rate limit reached'},429);
      if(['paint-building','paint-space-surface'].includes(body.action)&&!this.consumeRate('paint:'+session.profile_key,180,60_000))return json({error:'Painting rate limit reached'},429);
     const state=session.state?JSON.parse(session.state):null;
@@ -699,10 +700,7 @@ export class TempleRoom extends DurableObject{
 
   async chat(request,session){
     const body=await readBody(request,4_000),text=String(body.text||'').trim();if(!text||text.length>500)return json({error:'Message must contain 1–500 characters'},400);
-    if(/^\/(?:attack|back)$/i.test(text)){
-      if(!this.consumeRate('guard-command:'+session.profile_key+':'+text.toLowerCase(),5,1000))return json({error:'Please wait before sending again'},429);
-      return this.action(request,session,{action:text.toLowerCase()==='/attack'?'guard-command-attack':'guard-command-back',requestId:crypto.randomUUID()});
-    }
+    if(/^\/(?:attack|back)$/i.test(text))return json({error:'請使用守護怪物血條下方的攻擊／撤退按鈕 · Use the guardian ATTACK / RETREAT buttons'},400);
     // GM commands run on the server and are not stored or broadcast as chat messages.
     if(/^\/enemy\+1$/i.test(text))return this.action(request,session,{action:'gm-enemy-spawn',requestId:crypto.randomUUID()});
     if(text==='/recovery'){

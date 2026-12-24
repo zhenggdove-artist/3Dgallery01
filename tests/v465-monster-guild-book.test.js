@@ -5,7 +5,10 @@ import {entrySettingsApi,publicEntrySettings} from '../cloudflare/entry-settings
 test('Guild Book defaults, partial save, legacy settings preservation',()=>{
  const old=normalizeEntrySettings({revision:12,guide:'Existing',guideEn:'English existing',loadingOpacity:72,loginOpacity:73});
  assert.deepEqual(old.monsterGuildBook,MONSTER_GUILD_BOOK_DEFAULT);
- for(const lang of ['zh','en'])for(const cmd of ['/attack','/back'])assert.ok(old.monsterGuildBook[lang].includes(cmd));
+ assert.match(old.monsterGuildBook.zh,/血條方塊下方.*攻擊.*撤退/s);assert.match(old.monsterGuildBook.en,/below the guardian health bars.*ATTACK.*RETREAT/s);
+ for(const lang of ['zh','en'])assert.doesNotMatch(old.monsterGuildBook[lang],/\/(?:attack|back)/i);
+ const migrated=normalizeEntrySettings({monsterGuildBook:{zh:'【守護怪物指令】\n在 CHAT 輸入並送出：\n/attack — 攻擊模式\n/back — 返回\n保留自訂內容',en:'GUARDIAN COMMANDS\nEnter and send these commands in CHAT:\n/attack — Attack\n/back — Return\nKeep custom text'}});
+ assert.match(migrated.monsterGuildBook.zh,/血條方塊下方.*攻擊.*撤退.*保留自訂內容/s);assert.match(migrated.monsterGuildBook.en,/below the guardian health bars.*ATTACK.*RETREAT.*Keep custom text/s);
  const next=updateEntrySettings(old,{monsterGuildBook:{zh:'中文\r\n<文字>',en:'English\r\n<text>'}});
  assert.deepEqual(next,{...old,revision:13,monsterGuildBook:{zh:'中文\n<文字>',en:'English\n<text>'}});
  const {monsterGuildBook,...legacy}=next;assert.deepEqual(updateEntrySettings(next,legacy).monsterGuildBook,next.monsterGuildBook);

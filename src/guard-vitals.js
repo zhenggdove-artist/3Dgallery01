@@ -35,6 +35,16 @@ export function renderSummonedGuardVitals(root,profile,monsters,language='en'){
  const live=summonedGuardVitals(profile,monsters,language),visible=live.length>0;
  if(root.hidden===visible)root.hidden=!visible;
  setAttribute(root,'aria-label',language==='zh-Hant'?'已召喚守護怪物生命值':'Summoned guardian health');
+ const commands=root.querySelector('.guardian-command-buttons');
+ if(commands){
+  const zh=language==='zh-Hant';
+  setAttribute(commands,'aria-label',zh?'守護怪物指令':'Guardian controls');
+  for(const button of commands.children){
+   const attack=button.dataset.guardianCommand==='guard-command-attack';
+   setText(button,attack?(zh?'攻擊':'ATTACK'):(zh?'撤退':'RETREAT'));
+   setAttribute(button,'title',attack?(zh?'所有守護怪物進入攻擊模式':'All guardians: attack mode'):(zh?'所有守護怪物撤退':'All guardians: retreat'));
+  }
+ }
  let state=rowState.get(root);
  if(!state){if(!visible)return;state=new Map();rowState.set(root,state);}
  // Remove missing IDs first, so deleting a guard never remounts its peers.
@@ -52,4 +62,15 @@ export function renderSummonedGuardVitals(root,profile,monsters,language='en'){
   const critical=guard.hp/guard.max<.25;
   if(e.critical!==critical){e.meter.classList.toggle('critical',critical);e.critical=critical;}
  }
+}
+
+// One listener for both controls; no action is sent for an empty/hidden HUD.
+export function bindGuardianCommands(root,{send,canUse=()=>true}){
+ if(!root)return;
+ root.addEventListener('click',event=>{
+  const button=event.target.closest('[data-guardian-command]');
+  const action=button?.dataset.guardianCommand;
+  if(!['guard-command-attack','guard-command-back'].includes(action)||button.disabled||root.hidden||!canUse())return;
+  event.stopPropagation();send(action);
+ });
 }

@@ -9,13 +9,14 @@ const index=await readFile(new URL('index.html',root),'utf8');
 const hud=index.slice(index.indexOf('<section id="hud"'),index.indexOf('<!-- Purchase status must be outside #hud:')).replace('<section id="hud" hidden>','<section id="hud">');
 const styles=['styles.css','src/reletter/fonts.css','reletter-theme.css','gun.css','sketch-hud.css','fidelity-ui.css','wing-atelier.css','wall-paint.css','wanted-list.css'];
 const html=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${styles.map(path=>'<link rel="stylesheet" href="/'+path+'">').join('')}${hud}<script type="module">
- import {renderSummonedGuardVitals} from '/src/guard-vitals.js';
+ import {renderSummonedGuardVitals,bindGuardianCommands} from '/src/guard-vitals.js';
  const root=document.getElementById('monster-hud'),hud=document.getElementById('hud'),toggle=document.getElementById('function-toggle');
  toggle.onclick=()=>{const open=hud.classList.toggle('functions-open');toggle.setAttribute('aria-expanded',String(open));};
  const guard=(id,opts={})=>({id,name:id,equipped:true,...opts});
  const monster=(id,opts={})=>({id,active:true,hp:200,maxHp:400,...opts});
  window.profile={guards:[guard('stored',{equipped:false}),guard('dead'),guard('long',{name:'<strong>12345678我的非常非常長的名字</strong>'}),guard('ink'),guard('xyz123',{name:'未命名 xyz12',unnamed:true}),guard('fourth')]};
  window.monsters=[monster('other-player'),monster('wild'),monster('stored'),monster('dead',{hp:0}),monster('long'),monster('ink',{hp:80}),monster('xyz123'),monster('fourth')];
+ window.commands=[];bindGuardianCommands(root,{send:action=>commands.push(action)});
  window.paint=(language='en')=>renderSummonedGuardVitals(root,profile,monsters,language);
  paint();
  // Active right-side notifications must not be obscured by the new readout.
@@ -72,6 +73,12 @@ export async function verifyGuardianVitals(browser){
    assert.equal(await panel.locator('[data-guard-vital=ink] progress').evaluate(n=>n.value),80);
    assert.equal(await panel.locator('[data-guard-vital=ink] progress').evaluate(n=>n.max),400);
    await touches(page,'closed',name);
+   const attack=panel.locator('[data-guardian-command="guard-command-attack"]'),retreat=panel.locator('[data-guardian-command="guard-command-back"]');
+   assert.equal(await panel.locator('[data-guardian-command]').count(),2);
+   const last=await panel.locator('[data-guard-vital]').last().boundingBox(),a=await attack.boundingBox(),b=await retreat.boundingBox();
+   assert.ok(last.y+last.height<=a.y+1&&a.y===b.y,'Both controls must be below all health bars');
+   if(device.hasTouch){await attack.tap();await retreat.tap();}else{await attack.click();await retreat.click();}
+   assert.deepEqual(await page.evaluate(()=>commands),['guard-command-attack','guard-command-back']);
    if(process.env.GUARD_VITAL_SCREENSHOT_DIR)await page.screenshot({path:process.env.GUARD_VITAL_SCREENSHOT_DIR+'/'+name+'-closed.png'});
    await page.locator('#function-toggle').click();
    await touches(page,'expanded',name);
@@ -90,6 +97,7 @@ export async function verifyGuardianVitals(browser){
     assert.equal(await panel.locator('[data-guard-vital=ink] progress').evaluate(n=>n.max),450);
     assert.equal(await panel.locator('[data-guard-vital=ink] .guardian-vital-score').textContent(),'300 / 450');
     assert.equal(await panel.locator('[data-guard-vital=xyz123] .guardian-vital-name').textContent(),'未命名 xyz12');
+    assert.equal(await attack.textContent(),'攻擊');assert.equal(await retreat.textContent(),'撤退');
     assert.equal(await panel.evaluate(n=>[...n.children].every((row,i)=>row===savedRows[i])),true);
     await page.evaluate(()=>{monsters.find(m=>m.id==='long').hp=0;profile.guards.find(g=>g.id==='fourth').equipped=false;paint('zh-Hant');});
     assert.equal(await panel.locator('[data-guard-vital]').count(),2,'death immediately hides the guard');
@@ -104,6 +112,7 @@ export async function verifyGuardianVitals(browser){
     assert.equal(await panel.isVisible(),false,'scope remains clear');
     await page.evaluate(()=>{document.body.classList.remove('sniper-scoped');monsters=[];paint();});
     assert.equal(await panel.isVisible(),false,'missing/disconnected guards clear the rail');
+    await attack.evaluate(b=>b.click());assert.deepEqual(await page.evaluate(()=>commands),['guard-command-attack','guard-command-back']);
    }
    assert.deepEqual(errors,[]);
   }finally{await page.close();}

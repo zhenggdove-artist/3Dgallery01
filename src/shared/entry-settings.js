@@ -34,13 +34,19 @@ export function normalizeDrawingGuide(value){
 }
 export const MONSTER_GUILD_BOOK_MAX=4000;
 export const MONSTER_GUILD_BOOK_DEFAULT=Object.freeze({
- zh:'【守護怪物指令】\n在 CHAT 輸入並送出：\n/attack — 攻擊模式。已有交戰對象時，即使你離開戰鬥，守護怪物仍會繼續攻擊，直到對方或自己被消滅。\n/back — 立即脫離戰鬥，返回你身邊。\n\n【如何幫怪物補血】\n關閉專心模式，靠近自己場上的守護怪物。等牠靜止並脫離戰鬥至少 3 秒，雙擊牠即可恢復最多 5% 最大生命值。\n\n【如何繪製怪物】\n點選綠色禮物盒使用怪物繪卷，依序畫輪廓、底色、紋理，調整骨架與尺寸，取名後儲存。勾選「線條閉合後填上底色」才會填色。AI 會評分怪物的藝術性，分數會影響初始素質。保留預設守護模式，最多可同時召喚 3 隻；在背包雙擊怪物圖示即可召喚或收回。守護怪物死亡後冷卻 60 秒才可再召喚。野生怪物則留在地圖上巡邏與重生，不會進入背包。',
- en:'GUARDIAN COMMANDS\nEnter and send these commands in CHAT:\n/attack — Attack mode. If a guardian is fighting an opponent, it keeps attacking even when you leave the fight, until either is defeated.\n/back — Immediately disengage and return to your side.\n\nHOW TO HEAL A GUARDIAN\nTurn off Focus Mode and approach your own summoned guardian. Once it is still and out of combat for at least 3 seconds, double-click or double-tap it to restore up to 5% of its maximum HP.\n\nHOW TO DRAW A MONSTER\nTap the green gift box to use a monster drawing scroll. Draw the outline, base colour and texture, adjust the skeleton and size, then name and save it. Enable “Fill closed outlines” to fill closed shapes. AI rates the artwork and the score affects starting attributes. Keep the default guardian mode; you can summon up to 3 at once. Double-tap a monster in your bag to summon or stow it. A defeated guardian can be summoned again after a 60-second cooldown. Wild monsters patrol and respawn on the map instead of entering your bag.'
+ zh:'【守護怪物操作】\n點選守護怪物血條方塊下方的按鈕（同時指揮所有已召喚的守護怪物）：\n攻擊 — 攻擊模式。已有交戰對象時，即使你離開戰鬥，守護怪物仍會繼續攻擊，直到對方或自己被消滅。\n撤退 — 立即脫離戰鬥，返回你身邊。\n\n【如何幫怪物補血】\n關閉專心模式，靠近自己場上的守護怪物。等牠靜止並脫離戰鬥至少 3 秒，雙擊牠即可恢復最多 5% 最大生命值。\n\n【如何繪製怪物】\n點選綠色禮物盒使用怪物繪卷，依序畫輪廓、底色、紋理，調整骨架與尺寸，取名後儲存。勾選「線條閉合後填上底色」才會填色。AI 會評分怪物的藝術性，分數會影響初始素質。保留預設守護模式，最多可同時召喚 3 隻；在背包雙擊怪物圖示即可召喚或收回。守護怪物死亡後冷卻 60 秒才可再召喚。野生怪物則留在地圖上巡邏與重生，不會進入背包。',
+ en:'GUARDIAN CONTROLS\nUse the buttons below the guardian health bars (controls all summoned guardians):\nATTACK — Attack mode. If a guardian is fighting an opponent, it keeps attacking even when you leave the fight, until either is defeated.\nRETREAT — Immediately disengage and return to your side.\n\nHOW TO HEAL A GUARDIAN\nTurn off Focus Mode and approach your own summoned guardian. Once it is still and out of combat for at least 3 seconds, double-click or double-tap it to restore up to 5% of its maximum HP.\n\nHOW TO DRAW A MONSTER\nTap the green gift box to use a monster drawing scroll. Draw the outline, base colour and texture, adjust the skeleton and size, then name and save it. Enable “Fill closed outlines” to fill closed shapes. AI rates the artwork and the score affects starting attributes. Keep the default guardian mode; you can summon up to 3 at once. Double-tap a monster in your bag to summon or stow it. A defeated guardian can be summoned again after a 60-second cooldown. Wild monsters patrol and respawn on the map instead of entering your bag.'
 });
 const validMonsterBookCopy=v=>typeof v==='string'&&v.length<=MONSTER_GUILD_BOOK_MAX&&!!v.trim()&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v);
 export function normalizeMonsterGuildBook(value){
  const v=value||{},d=MONSTER_GUILD_BOOK_DEFAULT;
- return {zh:validMonsterBookCopy(v.zh)?v.zh.replace(/\r\n?/g,'\n').trim():d.zh,en:validMonsterBookCopy(v.en)?v.en.replace(/\r\n?/g,'\n').trim():d.en};
+ // Migrate the old instructions in persisted GM-authored copies without
+ // replacing other sections, language choices or custom guidance.
+ const migrate=(text,lang)=>text.replace(/\r\n?/g,'\n').trim()
+  .replace(/【守護怪物指令】\n在 CHAT 輸入並送出：/g,'【守護怪物操作】\n點選守護怪物血條方塊下方的按鈕（同時指揮所有已召喚的守護怪物）：')
+  .replace(/GUARDIAN COMMANDS\nEnter and send these commands in CHAT:/g,'GUARDIAN CONTROLS\nUse the buttons below the guardian health bars (controls all summoned guardians):')
+  .replace(/\/attack\b/gi,lang==='zh'?'攻擊':'ATTACK').replace(/\/back\b/gi,lang==='zh'?'撤退':'RETREAT');
+ return {zh:validMonsterBookCopy(v.zh)?migrate(v.zh,'zh'):d.zh,en:validMonsterBookCopy(v.en)?migrate(v.en,'en'):d.en};
 }
 export const ENTRY_DEVICES=Object.freeze(['desktop','mobile']);
 export const ENTRY_IMAGE_MAX=5*1024*1024;
