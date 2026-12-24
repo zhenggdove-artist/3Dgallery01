@@ -13,7 +13,7 @@ import {initUiLanguage,setUiLanguage} from '/src/ui-language.js';
 initUiLanguage();setUiLanguage(innerWidth===390?'zh-Hant':'en');
 window.actions=[];window.requests=0;window.locks=[];
 let active=false;const profile={key:'fixture',entryDrawingGuide:{dismissed:false}};
-const boss={id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',name:'Tod',media:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',artist:{name:'Test artist',quote:'Profile text'},reward:{id:'test-face',name:'Test mask',kind:'headwear',count:1}};
+const boss={id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',name:'Tod',media:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',artist:{name:'Test artist',quote:'Profile text. I’m a Velociraptor named Pigeon. People used a stick and some ice cream, turning me into a dinosaur.',website:'https://www.instagram.com/gg_dove/'},reward:{id:'test-face',name:'Test mask',kind:'headwear',count:1}};
 const world={customWings:[{id:'test-face',design:'painted-mask',strokes:[{tool:'brush',size:10,opacity:1,color:'#ff0033',points:[[.2,.2],[.8,.8]]}]}]};
 const ui=new EventTarget();ui.hud=document.getElementById('hud');
 document.getElementById('attack-button').addEventListener('click',()=>actions.push('attack'));
@@ -29,7 +29,7 @@ window.fixture={begin(){active=true;guide.sync();spot.sync()},end(){active=false
 </script>`;
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
 try{
- for(const viewport of [{width:320,height:568},{width:375,height:628},{width:390,height:844},{width:844,height:390},{width:1280,height:800}]){
+ for(const viewport of [{width:320,height:568},{width:375,height:628},{width:390,height:844},{width:390,height:654},{width:844,height:390},{width:1280,height:800}]){
   const page=await browser.newPage({viewport,hasTouch:true,isMobile:viewport.width<900});const errors=[];let backgroundLoads=0;page.on('pageerror',e=>errors.push(e.message));
   await page.route(origin+'/**',async r=>{const p=new URL(r.request().url()).pathname;if(p==='/')return r.fulfill({contentType:'text/html',body:html});
    if(p==='/art/boss-spotlight-background.jpg'){
@@ -46,16 +46,17 @@ try{
   const dlg=page.locator('#boss-spotlight-dialog');await dlg.waitFor({state:'visible'});
   assert.equal(await page.locator('#entry-drawing-guide').isVisible(),false);
   await page.waitForFunction(()=>document.querySelector('.boss-original-art canvas')?.getContext('2d').getImageData(80,80,1,1).data[0]===255);
-  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.boss-original-art')).backgroundImage.includes('boss-spotlight-background.jpg'));
-  await page.waitForFunction(async()=>{const img=new Image();img.src='/art/boss-spotlight-background.jpg';await img.decode();return img.naturalWidth===1536&&img.naturalHeight===1151});
-  assert.ok(backgroundLoads>0);assert.equal(await page.locator('.boss-original-art').evaluate(e=>getComputedStyle(e).backgroundSize),'cover');
+  await page.waitForFunction(()=>{const img=document.querySelector('.boss-original-backdrop');return img?.complete&&img.naturalWidth===1536&&img.naturalHeight===1151});
+  assert.ok(backgroundLoads>0);
+  const art=await page.locator('.boss-original-art').evaluate(e=>{const i=e.querySelector('img'),c=e.querySelector('canvas'),b=i.getBoundingClientRect(),d=c.getBoundingClientRect();return {ratio:b.width/b.height,expected:i.naturalWidth/i.naturalHeight,fit:getComputedStyle(i).objectFit,frameW:e.clientWidth,frameH:e.clientHeight,w:b.width,h:b.height,canvasW:d.width,canvasH:d.height,dx:Math.abs((b.left+b.right-d.left-d.right)/2),dy:Math.abs((b.top+b.bottom-d.top-d.bottom)/2)};});
+  assert.ok(Math.abs(art.ratio-art.expected)<.005,JSON.stringify(art));assert.equal(art.fit,'contain');assert.ok(Math.abs(art.frameW-art.w)<=1&&Math.abs(art.frameH-art.h)<=1,JSON.stringify(art));assert.ok(art.canvasW<=art.w*.85&&art.canvasH<=art.h*.85&&art.dx<1&&art.dy<1,JSON.stringify(art));
   assert.equal(await page.locator('.boss-headline').textContent(),'The Boss');
   // The actual boss stays a separate transparent canvas above the original background.
   assert.equal(await page.locator('.boss-original-art canvas').evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[3]),0);
   assert.match(await dlg.textContent(),/Test artist.*Profile text.*Tod.*Test mask/s);
   await page.waitForFunction(()=>Number(document.querySelector('.boss-spotlight-window .wanted-perimeter')?.dataset.offset)>0);
   const pos=await page.locator('.boss-spotlight-window').boundingBox();assert.ok(pos.x>=0&&pos.y>=0&&pos.y+pos.height<=viewport.height+1);const reward=await page.locator('.boss-reward-row').boundingBox(),content=await page.locator('.boss-spotlight-content').boundingBox();assert.ok(reward.y+reward.height<=content.y+content.height+1,JSON.stringify({reward,content}));
-  await page.screenshot({path:'/tmp/boss501-'+viewport.width+'.png'});
+  await page.screenshot({path:'/tmp/boss502-'+viewport.width+'x'+viewport.height+'.png'});
   await page.touchscreen.tap(viewport.width-12,viewport.height-12);await dlg.waitFor({state:'hidden'});
   assert.deepEqual(await page.evaluate(()=>actions),[]);
   assert.deepEqual(await page.evaluate(()=>locks),[true,false]);
