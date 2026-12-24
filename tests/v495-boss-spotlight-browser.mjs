@@ -28,7 +28,7 @@ window.fixture={begin(){active=true;guide.sync();spot.sync()},end(){active=false
 </script>`;
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
 try{
- for(const viewport of [{width:390,height:844},{width:844,height:390},{width:1280,height:800}]){
+ for(const viewport of [{width:320,height:568},{width:375,height:628},{width:390,height:844},{width:844,height:390},{width:1280,height:800}]){
   const page=await browser.newPage({viewport,hasTouch:true,isMobile:viewport.width<900});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route(origin+'/**',async r=>{const p=new URL(r.request().url()).pathname;if(p==='/')return r.fulfill({contentType:'text/html',body:html});
    if(!/^\/(?:src|vendor)\/|^\/[^/]+\.css$/.test(p))return r.abort();

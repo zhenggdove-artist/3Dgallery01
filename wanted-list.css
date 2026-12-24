@@ -216,3 +216,10 @@
  .boss-spotlight-empty{grid-column:1/-1}
 }
 @media(prefers-reduced-motion:reduce){.boss-spotlight-dialog{transition:none}}
+/* Short portrait devices need the six left-column menu rows to end before
+   the established compact guardian vitality rail. Keep the right column and
+   its existing interaction positions unchanged. */
+@media(max-width:640px) and (max-height:740px) and (min-height:511px) and (orientation:portrait){
+ #hud.functions-open #dock :is(#paint-button,#shop-button,#player-social-button,#wanted-button,#boss-spotlight-button,#collect-button){top:calc(110px + var(--menu-row)*43px)!important;height:38px!important;min-height:0!important;max-height:none!important}
+ #hud.functions-open #dock #player-social-button{--menu-row:2}
+}
