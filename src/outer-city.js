@@ -12,7 +12,7 @@ import {CityFireField} from './city-fire-field.js';
 import {CitySplinterField} from './city-splinter-field.js';
 import {CityVisibleIndices} from './city-visible-indices.js';
 import {installCityColorPalette} from './city-color-palette.js';
-import {residencyView} from './render-residency.js';
+import {residencyView,visibilityGuard} from './render-residency.js';
 import {archiveStaticTexture,restoreStaticTexture,forgetStaticTexture,staticTextureSavedBytes,trackImmutableAttributeUploads,staticAttributeArchiveInfo,archiveLazyStaticRubbleAttribute} from './static-texture-archive.js';
 
 // All 432 lots remain present on mobile. Simplification changes only geometry
@@ -899,16 +899,16 @@ export class OuterCity{
  // One partial job at a time. A fixed camera does not scan a large
  // invisible backlog every frame. Live and visible ruins precede speculative
  // undamaged-house preparations, but all geometry uses the original builder.
- selectChunkJob(camera,pressure=false){
+ selectChunkJob(camera,pressure=false,liveOnly=false){
   if(!this.chunkBuildQueue.length)return null;
-  if(!camera)return this.chunkBuildQueue.shift();
+  if(!camera){const index=liveOnly?this.chunkBuildQueue.findIndex(job=>job.live):0;return index<0?null:this.chunkBuildQueue.splice(index,1)[0];}
   if(this.rubblePressure!==pressure){this.rubblePressure=pressure;this.rubbleEmptyView=null;}
   const view=residencyView(camera,Infinity,false);
-  if(this.rubbleEmptyView?.equals(view.matrix))return null;
+  if(!liveOnly&&this.rubbleEmptyView?.equals(view.matrix))return null;
   const sphere=this.rubbleJobSphere??=new THREE.Sphere();let best=-1,score=Infinity;
   for(let i=0;i<this.chunkBuildQueue.length;i++){
    const job=this.chunkBuildQueue[i],lot=job.lot;
-   if(pressure&&!job.activate)continue;
+   if(liveOnly&&!job.live||pressure&&!job.activate)continue;
    const distance=Math.hypot(lot.x-view.eye.x,lot.z-view.eye.z);
    sphere.center.set(lot.x,Math.max(1,lot.height*.09),lot.z);
    sphere.radius=Math.hypot(lot.width,lot.depth)*.85+Math.max(5,lot.height*.17);
@@ -922,28 +922,44 @@ export class OuterCity{
    const rank=distance+(visible?0:100)+(job.activate?0:200)-(job.live?300:0);
    if(rank<score){score=rank;best=i;}
   }
-  if(best<0){(this.rubbleEmptyView??=new THREE.Matrix4()).copy(view.matrix);return null;}
+  if(best<0){if(!liveOnly)(this.rubbleEmptyView??=new THREE.Matrix4()).copy(view.matrix);return null;}
   this.rubbleEmptyView=null;return this.chunkBuildQueue.splice(best,1)[0];
  }
- stepChunkPreparation(camera=null,pressure=false){
+ abandonPartialChunk(job){
+  this.disposePreparedChunks(job);job.root=null;job.pieces=[];job.step=0;
+  delete job.descriptions;delete job.random;delete job.boxGeometryCache;delete job.outsideSince;
+  this.chunkBuildCurrent=null;this.chunkBuildQueue.push(job);this.rubbleEmptyView=null;
+ }
+ stepChunkPreparation(camera=null,pressure=false,liveOnly=false,now=performance.now()){
   let job=this.chunkBuildCurrent;
   if(!job||this.preparingChunks.get(job.lot.index)!==job){
-   job=this.selectChunkJob(camera,pressure);this.chunkBuildCurrent=job||null;
+   job=this.selectChunkJob(camera,pressure,liveOnly);this.chunkBuildCurrent=job||null;
   }
   if(!job)return;
-  // A camera turn must not finish a now-invisible historical job during
-  // pressure. Dispose only this private partial root and retain its seed.
+  // Give the first combat submission priority over static historical
+  // sculpture construction. Live demolition retains its original lane.
+  // At most one partial root exists; only a confirmed live collapse may
+  // preempt the partial immediately rather than waiting behind old history.
+  if(liveOnly&&!job.live){
+   if(this.chunkBuildQueue.some(candidate=>candidate.live)){this.abandonPartialChunk(job);this.stepChunkPreparation(camera,pressure,true,now);}
+   return;
+  }
+  // A brief turn or skill camera movement must not throw away already-built
+  // history. Pause without allocating, then drop only after sustained exit.
+  // The same tiny single partial is retained, not a cache of unfinished lots.
   if(camera&&pressure&&!job.live&&job.root){
    const view=residencyView(camera,Infinity,false),lot=job.lot;
    const sphere=this.rubbleJobSphere??=new THREE.Sphere();
    sphere.center.set(lot.x,Math.max(1,lot.height*.09),lot.z);
    sphere.radius=Math.hypot(lot.width,lot.depth)*.85+Math.max(5,lot.height*.17);
    if(!job.activate||!(job.coldBounds?view.guardFrustum.intersectsBox(job.coldBounds):view.guardFrustum.intersectsSphere(sphere))){
-    this.disposePreparedChunks(job);job.root=null;job.pieces=[];job.step=0;
-    delete job.descriptions;delete job.random;delete job.boxGeometryCache;
-    this.chunkBuildCurrent=null;this.chunkBuildQueue.push(job);this.rubbleEmptyView=null;return;
+    job.outsideSince??=now;
+    if(now-job.outsideSince>=1000||this.chunkBuildQueue.some(candidate=>candidate.live)){this.abandonPartialChunk(job);globalThis.templeIphoneDiag?.rare('city-rubble-partial-abandoned');}
+    return;
    }
+   if(job.outsideSince!=null){delete job.outsideSince;globalThis.templeIphoneDiag?.rare('city-rubble-partial-resumed',job.step);}
   }
+  const measuredAt=globalThis.templeIphoneDiag?performance.now():0;
   if(!job.root){
    const lot=job.lot,root=job.root=new THREE.Group();
    root.position.set(lot.x,0,lot.z);root.rotation.y=-lot.yaw;root.name='Solid volumetric collapse '+lot.id;
@@ -975,6 +991,7 @@ export class OuterCity{
    spin:new THREE.Vector3((r()-.5)*1.5,0,(r()-.5)*1.5),
    h,moving:false,settled:true,wasInitiallySettled:true});
   job.step++;
+  if(globalThis.templeIphoneDiag){const elapsed=performance.now()-measuredAt;if(elapsed>=12)globalThis.templeIphoneDiag.rare('city-rubble-work-ms',elapsed,Number(job.live),job.step);}
   if(job.step<job.descriptions.length)return;
   this.chunkBuildCurrent=null;this.preparingChunks.delete(lot.index);
   const effect={root:job.root,pieces:job.pieces,stage:3,age:0,animateStarted:false};
@@ -1236,7 +1253,7 @@ export class OuterCity{
   this.flashes=[];
  }
  blocked(x,z,y=0){return cityBlocked(x,z,y,this.damage);}
- update(time,dt=1/60,camera=null,suspendRubble=false,pressure=false){
+ update(time,dt=1/60,camera=null,suspendRubble=false,pressure=false,combatPriority=false){
   updateRooftopSignClock(time);
   const tmp=this.frameTransform??=new THREE.Object3D();
   // Camera-dependent cosmetic instances are submitted once, using the final
@@ -1315,7 +1332,7 @@ export class OuterCity{
   for(const batch of this.scrapBatches)if(batch.count){batch.instanceMatrix.clearUpdateRanges();batch.instanceMatrix.addUpdateRange(0,batch.count*16);batch.instanceMatrix.needsUpdate=true;}
   // One costly VFX geometry job per frame, including simultaneous AOE hits.
   // Structural tiers, collision, hit tint and smoke still react immediately.
-  if(!suspendRubble&&!this.processEjections())this.stepChunkPreparation(camera,pressure);
+  if(!suspendRubble&&!this.processEjections())this.stepChunkPreparation(camera,pressure,pressure&&combatPriority);
   this.pruneDeformationBasis();
   // Ruined buildings are already grounded; the fragment pools handle all
   // falling motion without iterating through every destroyed house each frame.
@@ -1370,14 +1387,15 @@ export class OuterCity{
   // Observe rubble in the same visibility epoch and with the final render
   // camera. Previously the gameplay update queued it in the OLD epoch,
   // so endVisibilityPass cancelled those retirement jobs before maintenance.
-  this.updateRubbleResidency(camera,frustum,sharedView?.guardFrustum,pressure);
+  const deepGuard=pressure&&this.chunks.size?visibilityGuard(matrix,this.rubbleDeepGuardMatrix??=new THREE.Matrix4(),this.rubbleDeepGuardFrustum??=new THREE.Frustum(),1.35):null;
+  this.updateRubbleResidency(camera,frustum,sharedView?.guardFrustum,pressure,deepGuard);
   // Preserve V214's retained index stream during pauses. Keep the bounded
   // guard for the next turn instead of discarding and re-uploading it.
   if(this.cityLastView?.equals(matrix))return;
   (this.cityLastView??=new THREE.Matrix4()).copy(matrix);
   for(const batch of this.visibilityBatches)batch.prepare(frustum,sharedView?.guardFrustum);
  }
- updateRubbleResidency(camera,frustum=null,guardFrustum=null,pressure=false){
+ updateRubbleResidency(camera,frustum=null,guardFrustum=null,pressure=false,deepGuardFrustum=null){
   if(!camera||!this.chunks.size)return;
   if(!frustum){
    camera.updateMatrixWorld(true);
@@ -1390,18 +1408,24 @@ export class OuterCity{
    if(!effect.staticRubble||!effect.worldBounds)continue;
    const visible=frustum.intersectsBox(effect.worldBounds);
    effect.root.visible=visible;
+   const inDeepGuard=(deepGuardFrustum||guardFrustum)?.intersectsBox(effect.worldBounds);if(visible||inDeepGuard)effect.lastGuardAt=now;
    if(visible){this.memoryManager?.cancelSceneRetirement(effect);effect.lastVisibleAt=now;if(effect.gpuReleased)this.memoryManager?.recordWake('rubble');effect.gpuReleased=false;continue;}
    // Normal cold retirement releases only GPU buffers. During measured
    // pressure the deterministic private rubble can also shed CPU backing.
    const distance=effect.worldBounds.distanceToPoint(camera.position);
    const cold=now-effect.lastVisibleAt>30000&&distance>75;
-   const pressureCold=pressure&&guardFrustum&&!guardFrustum.intersectsBox(effect.worldBounds)&&now-effect.lastVisibleAt>5000&&distance>30;
+   const pressureCold=pressure&&guardFrustum&&!inDeepGuard&&!guardFrustum.intersectsBox(effect.worldBounds)&&now-effect.lastVisibleAt>5000&&distance>30;
    // Permanent indexed rubble is a deterministic function of the lot seed.
    // When genuinely cold under pressure, drop its entire private render
    // representation (including CPU backing), not just GL handles. The
    // authoritative damaged lot, collision and exact sculpted seed survive.
    // Use the existing bounded retirement queue; no extra timer or scan.
-   if(pressureCold&&effect.lot){
+   // Moderate cold pressure frees GL buffers only. Destruction of the
+   // private CPU root is expensive to reverse; require sustained absence
+   // from the wider turn guard and substantial distance. This avoids the
+   // V489 short-turn build/retire/rebuild loop without pinning distant ruins.
+   const seedCold=pressureCold&&!inDeepGuard&&now-(effect.lastGuardAt??effect.lastVisibleAt)>20000&&distance>60;
+   if(seedCold&&effect.lot){
     const lot=effect.lot,index=lot.index;
     const retire=()=>{this.disposePreparedChunks(effect);this.chunks.delete(index);this.prepareChunks(lot);const job=this.preparingChunks.get(index);if(job){job.activate=true;job.cold=true;job.coldBounds=effect.worldBounds;}globalThis.templeIphoneDiag?.rare('city-rubble-seed-parked',this.chunks.size,this.preparingChunks.size);};
     const valid=()=>this.chunks.get(index)===effect&&!!effect.root.parent&&!effect.root.visible;
