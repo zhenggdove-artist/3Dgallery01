@@ -40,7 +40,16 @@ export function migrateDrawingArtists(world,atlasOwner){
 // Derive rewards from the original creator, never the current wearer,
 // monster owner, merchant or an unverified name. Only executed on explicit
 // GM reads/writes, the spotlight request or a BOSS defeat/pickup.
-const bossEntry=(world,boss)=> (world.wildMonsterSpawns||[]).find(e=>e.boss===true&&e.id===(boss.wildSpawnId||boss.id));
+function bossEntry(world,boss){
+ const entries=world.wildMonsterSpawns||[];
+ const exact=entries.find(e=>e.boss===true&&e.id===(boss.wildSpawnId||boss.id));
+ if(exact||boss.wildSpawnId||boss.boss!==true||!boss.paper?.media||!boss.artistKey)return exact;
+ // A previously drawn, still active legacy boss may predate spawn IDs.
+ // Resolve only an unambiguous original atlas and creator, never its title.
+ const matches=entries.filter(e=>e.boss===true&&e.paper?.media===boss.paper.media&&e.artistKey===boss.artistKey);
+ return matches.length===1?matches[0]:undefined;
+}
+export const bossRewardSpawnId=(world,boss)=>bossEntry(world,boss)?.id||boss.wildSpawnId||null;
 const bossAuthor=(world,boss)=>bossEntry(world,boss)?.artistKey||boss.artistKey;
 const wearableKind=item=>item.design==='painted-mask'?'headwear':'wing';
 function eligibleBossWearables(world,boss){
@@ -63,19 +72,21 @@ function eligibleBossMonsters(world,boss){
 }
 const rewardCategory=item=>item.rewardKind==='monster'?'monster':wearableKind(item);
 export function bossRewardOptions(world,boss){
- return [...eligibleBossWearables(world,boss),...eligibleBossMonsters(world,boss)].map(item=>({id:item.id,name:item.name,kind:rewardCategory(item),artistName:item.artistName||publicArtistName(world.profiles?.[bossAuthor(world,boss)])||boss.artistName||'',...(item.rewardKind==='monster'?{media:item.record.paper.media}:{})}));
+ return [...eligibleBossWearables(world,boss),...eligibleBossMonsters(world,boss)].map(item=>({id:item.id,name:item.name,kind:rewardCategory(item),artistName:item.artistName||publicArtistName(world.profiles?.[bossAuthor(world,boss)])||boss.artistName||'',...(item.rewardKind==='monster'?{media:item.record.paper.media}:{artRevision:item.updatedAt||item.createdAt||0})}));
 }
 export function configureBossReward(world,bossId,selection){
  const boss=(world.wildMonsterSpawns||[]).find(m=>m.boss===true&&m.id===bossId);
  if(!boss)throw Error('BOSS not found');
- if(selection===null){delete boss.rewardSelection;return boss;}
+ if(selection===null){if(boss.rewardSelection){delete boss.rewardSelection;boss.rewardRevision=(boss.rewardRevision||0)+1;}return boss;}
  if(!selection||!['wing','headwear','monster'].includes(selection.kind)||typeof selection.id!=='string'||!bossRewardOptions(world,boss).some(v=>v.kind===selection.kind&&v.id===selection.id))throw Error('Reward must be an original drawing by this BOSS artist');
- boss.rewardSelection={kind:selection.kind,id:selection.id};return boss;
+ if(boss.rewardSelection?.kind!==selection.kind||boss.rewardSelection?.id!==selection.id){boss.rewardSelection={kind:selection.kind,id:selection.id};boss.rewardRevision=(boss.rewardRevision||0)+1;}return boss;
 }
 export function bossRewardAdminView(world,bossId){
  const boss=(world.wildMonsterSpawns||[]).find(m=>m.boss===true&&m.id===bossId);
  if(!boss)return null;
- return {bossId:boss.id,bossName:boss.name,artistName:boss.artistName||publicArtistName(world.profiles?.[boss.artistKey]),selection:boss.rewardSelection||null,options:bossRewardOptions(world,boss)};
+ const options=bossRewardOptions(world,boss),effective=bossArtistRewardCandidates(world,boss);
+ const featuredId=world.entrySettings?.seasonBossId||(world.wildMonsterSpawns||[]).findLast(v=>v.boss===true&&v.enabled===true&&typeof v.paper?.media==='string')?.id;
+ return {bossId:boss.id,bossName:boss.name,featured:featuredId===boss.id,active:(world.monsters||[]).some(m=>m.active&&bossRewardSpawnId(world,m)===boss.id),effectiveIds:effective.map(v=>v.id),artistName:boss.artistName||publicArtistName(world.profiles?.[boss.artistKey]),selection:boss.rewardSelection||null,rewardRevision:boss.rewardRevision||0,options};
 }
 export function bossArtistRewardCandidates(world,monster){
  const selection=bossEntry(world,monster)?.rewardSelection;

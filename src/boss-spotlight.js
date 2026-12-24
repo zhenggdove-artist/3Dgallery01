@@ -1,41 +1,11 @@
+import {drawBoss,itemPreview} from './boss-reward-art.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
-import {restorePaperAtlas} from './paper-editor.js';
-import {wingIcon} from './reletter/garden-art.js';
-import {renderMaskCanvas} from './reletter/painted-mask-art.js';
-import {itemById} from './shared/catalog.js';
 import {uiLanguage} from './ui-language.js';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 const t=(zh,en)=>uiLanguage()==='en'?en:zh;
 const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/i.test(id);
 const source=(base,path,id)=>base+path+encodeURIComponent(id);
 
-// The atlas retains the actual original 256px drawing. Reassemble its tiles
-// once on demand using the same lossless overlap rule as the GM rig editor.
-// No second WebGL renderer or persistent decode canvas is created.
-async function drawBoss(canvas,base,id,signal){
- if(!validId(id)||signal.aborted)return;
- const res=await fetch(source(base,'/api/media/',id),{signal});
- if(!res.ok)throw Error('Boss art unavailable');
- const blob=await res.blob();
- const url=URL.createObjectURL(blob),image=new Image();image.src=url;
- const scratch=document.createElement('canvas');
- try{
-  await image.decode();if(signal.aborted||!canvas.isConnected)return;
-  if(image.naturalWidth!==1024||image.naturalHeight!==512)throw Error('Invalid BOSS drawing atlas');
-  scratch.width=1024;scratch.height=512;
-  const ctx=scratch.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);
-  const bytes=restorePaperAtlas(ctx.getImageData(0,0,1024,512).data);
-  const out=canvas.getContext('2d');out.putImageData(new ImageData(bytes,256,256),0,0);
- }finally{scratch.width=scratch.height=0;image.removeAttribute('src');URL.revokeObjectURL(url);}
-}
-function itemPreview(slot,reward,world){
- const item=(world?.customWings||[]).find(v=>v.id===reward.id)||itemById(reward.id);
- if(!item)return;
- try{
-  if(item.design==='painted-wing'){const img=el('img');img.alt=reward.name;img.src=wingIcon(item);slot.replaceChildren(img);}
-  else if(item.design==='painted-mask'){const canvas=el('canvas');canvas.width=canvas.height=256;renderMaskCanvas(canvas,item.strokes||[]);slot.replaceChildren(canvas);}
- }catch{}
-}
 export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
  let modal,panel,content,abort=null,attempted=false,closing=false,session=0,timer=null;
  const isOpen=()=>!!modal?.open;

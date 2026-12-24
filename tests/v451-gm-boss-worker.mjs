@@ -11,7 +11,31 @@ function crc(data){let c=0xffffffff;for(const b of data){c^=b;for(let j=0;j<8;j+
 function chunk(tag,data){const payload=Buffer.concat([Buffer.from(tag),data]),n=Buffer.alloc(4),check=Buffer.alloc(4);n.writeUInt32BE(data.length);check.writeUInt32BE(crc(payload));return Buffer.concat([n,payload,check]);}
 const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(1024,0);ihdr.writeUInt32BE(512,4);ihdr[8]=8;ihdr[9]=6;
 const png=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',ihdr),chunk('IDAT',deflateSync(Buffer.alloc(512*(1+1024*4),0))),chunk('IEND',Buffer.alloc(0))]);
-const bundle=await build({entryPoints:[fileURLToPath(new URL('../cloudflare/worker.js',import.meta.url))],bundle:true,write:false,format:'esm',target:'es2022',external:['cloudflare:workers'],logLevel:'error'});
+const bundle=await build({stdin:{contents:`
+import worker,{TempleRoom as Room} from './worker.js';
+export default worker;
+export class TempleRoom extends Room {
+ async fetch(request){
+ const url=new URL(request.url);
+ // Test-only endpoint deliberately never compiled into the production worker.
+ if(url.pathname==='/api/test-fatal-boss-hit'){
+  const body=await request.json(),session=this.session(body.token);
+  if(!session)return Response.json({error:'Session'}, {status:401});
+  const world=this.world(),mob=world.monsters.find(m=>m.active&&m.wildSpawnId===body.bossId);
+  if(!mob)return Response.json({error:'No live boss'}, {status:400});
+  const now=Date.now();
+  mob.position=[75,0,0];delete mob.bossSanctuaryRevealUntil;mob.hp=1;
+  mob.effects={burn:{owner:session.profile_key,power:30,next:now,until:now+2000}};
+  this.sql.exec('UPDATE sessions SET state=? WHERE id=?',JSON.stringify({position:[75,0,1],rotation:0,animation:'idle',visible:true}),session.id);
+  this.save(world);await this.tick();
+  // Force a cold durable read, not a saved-in-memory result.
+  this.readSnapshot=null;this.combatStateCache=null;this.committedPayload=null;this.combatRows=null;
+  return Response.json({drops:this.world().groundDrops.filter(d=>d.kind==='artist-boss-reward'||d.kind==='artist-boss-monster-reward')});
+ }
+ return super.fetch(request);
+ }
+}
+`,resolveDir:fileURLToPath(new URL('../cloudflare/',import.meta.url)),sourcefile:'boss-test-only.mjs'},bundle:true,write:false,format:'esm',target:'es2022',external:['cloudflare:workers'],logLevel:'error'});
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'v451-boss-fixture',modules:[{type:'ESModule',path:'worker.mjs',contents:bundle.outputFiles[0].text}],compatibilityDate:'2026-10-13',bindings:{TEMPLE_ADMIN_KEY:'local-fixture-only',SPACE_PAINT_SUSPENDED:'true',TEMPLE_PREVIEW:'true',PREVIEW_SHA:'fixture'},durableObjects:{TEMPLE_ROOM:{className:'TempleRoom',useSQLite:true}}}],host:'127.0.0.1',port:0}));
 let socket;
 try{
@@ -61,6 +85,45 @@ try{
  const attack=await call('/api/action',{action:'guard-command-attack',requestId:crypto.randomUUID()},p.token);assert.equal(attack.notice,'Guardians: attack mode.');
  const back=await call('/api/action',{action:'guard-command-back',requestId:crypto.randomUUID()},p.token);assert.equal(back.notice,'Guardians: retreat.');
  await call('/api/chat',{text:'/attack'},p.token,'application/json',400);await call('/api/chat',{text:'/back'},p.token,'application/json',400);assert.ok(!wire.some(m=>m.type==='chat'&&['/attack','/back'].includes(m.data?.text)));
+
+ // A real API save followed by a new world read, combat delta, immediate
+ // defeat, durable reload and pickup. Change an already-saved reward.
+ const rewardPath='/api/gm/boss-reward?id='+id;
+ const rewardView=await call(rewardPath,undefined,gm.token);assert.ok(rewardView.options.some(o=>o.id===guard.monsterId));
+ const otherGuard=await action(gm.token,'gm-monster-scroll',{targetKey:p.self.key});
+ const second=await action(p.token,'redeem-monster-scroll',{media,paper:{name:'Other guardian',wild:false,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),sx:1,sy:1}});
+ await call('/api/gm/boss-reward',{bossId:id,selection:{kind:'monster',id:guard.monsterId}},gm.token);
+ const changed=await call('/api/gm/boss-reward',{bossId:id,selection:{kind:'monster',id:second.monsterId}},gm.token);
+ assert.deepEqual(changed.selection,{kind:'monster',id:second.monsterId});
+ assert.deepEqual((await call(rewardPath,undefined,gm.token)).selection,changed.selection);
+ assert.equal((await call('/api/boss-spotlight',undefined,p.token)).boss.reward.id,second.monsterId);
+ const killed=await call('/api/test-fatal-boss-hit',{token:p.token,bossId:id},p.token);
+ assert.equal(killed.drops.length,1);assert.equal(killed.drops[0].sourceId,second.monsterId);
+ const drop=killed.drops[0];const received=await action(p.token,'pickup-drop',{dropId:drop.id});
+ assert.ok(received.guardId);assert.notEqual(received.guardId,second.monsterId);
+ assert.equal((await call('/api/guard-detail?id='+received.guardId,undefined,p.token)).artistName,'Author');
+ assert.deepEqual((await call(rewardPath,undefined,gm.token)).selection,changed.selection);
+ await action(gm.token,'gm-wild-monster-respawn',{id,gmWildControlsV451:true});
+
+ // Verify cross-category changes from an already-live boss: actual artist
+ // drawing APIs, persistent GM readback, visible reward and exact pickup.
+ await action(gm.token,'gm-mask-scroll',{targetKey:p.self.key});
+ const mask=await action(p.token,'create-preview-mask',{mask:{name:'Author mask',strokes:[{tool:'brush',size:12,opacity:1,color:'#ff0033',points:[[.2,.2],[.8,.8]]}]}});
+ await action(gm.token,'gm-wing-canvas',{targetKey:p.self.key});
+ const wing=await action(p.token,'redeem-wing-design',{wing:{name:'Author wing',drawRatePct:0,tier:3,ability:'guardian',impulse:18,gravity:.2,flapMs:180,color:'#e4a0c0',shape:'freehand',scaleX:1,scaleY:1,outline:[[.1,.3],[.2,.1],[.9,.2],[.85,.8],[.15,.75]],strokes:[]}});
+ for(const [kind,asset] of [['wing',wing.personalWingId],['headwear',mask.personalMaskId]]){
+  const saved=await call('/api/gm/boss-reward',{bossId:id,selection:{kind,id:asset}},gm.token);
+  assert.deepEqual(saved.effectiveIds,[asset]);assert.deepEqual((await call(rewardPath,undefined,gm.token)).selection,{kind,id:asset});
+  assert.equal((await call('/api/boss-spotlight',undefined,p.token)).boss.reward.id,asset);
+  const artwork=await call(rewardPath+'&art='+asset,undefined,gm.token);assert.equal(artwork.art.id,asset);assert.ok(!artwork.art.ownerKey);
+  await call(rewardPath+'&art='+asset,undefined,p.token,'application/json',403);
+  const kill=await call('/api/test-fatal-boss-hit',{token:p.token,bossId:id},p.token);
+  assert.equal(kill.drops.length,1);assert.equal(kill.drops[0].itemId,asset);
+  await action(p.token,'pickup-drop',{dropId:kill.drops[0].id});
+  const player=await call('/api/world',undefined,p.token);
+  assert.ok(player.world.profile.inventory.includes(asset));
+  await action(gm.token,'gm-wild-monster-respawn',{id,gmWildControlsV451:true});
+ }
  const book={monsterGuildBook:{zh:'本機新手冊',en:'Local test book'}};
  await call('/api/gm/entry-settings',book,p.token,'application/json',403);
  const savedBook=await call('/api/gm/entry-settings',book,gm.token);

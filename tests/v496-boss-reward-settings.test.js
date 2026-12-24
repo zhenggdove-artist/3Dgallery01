@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createInitialWorld,ensureProfile,applyAction,tickWorld,migrateWorld,worldView,guardDetails,wildMonsterAdminView} from '../src/shared/temple-rules.js';
-import {registerCustomWings} from '../src/shared/catalog.js';
+import {registerCustomWings,groundDropVisualKind} from '../src/shared/catalog.js';
 import {bossRewardAdminView,configureBossReward,bossArtistRewardCandidates} from '../src/shared/artist-market.js';
 import {bossSpotlightView} from '../src/shared/boss-spotlight.js';
 import {bossRewardSettingsApi} from '../cloudflare/boss-reward-settings.js';
@@ -47,7 +47,7 @@ for(const category of ['wing','headwear','monster','wild'])test('real boss defea
  const pickup=act(buyer,'pickup-drop',{dropId:drop.id},reload,now+2);assert.ok(!pickup.error,pickup.error);assert.match(pickup.notice,/Original artist/);
  assert.ok(act(buyer,'pickup-drop',{dropId:drop.id},reload,now+3).error);
  if(category==='wing'||category==='headwear'){assert.equal(drop.itemId,selected.id);assert.ok(reload.profiles[buyer.key].inventory.includes(selected.id));return;}
- assert.equal(drop.sourceId,selected.id);const acquired=reload.profiles[buyer.key].guardStorage.find(g=>g.id===pickup.guardId);
+ assert.equal(drop.sourceId,selected.id);assert.equal(drop.rewardMedia,selected.paper.media);assert.equal(groundDropVisualKind(drop),'artist-monster');const acquired=reload.profiles[buyer.key].guardStorage.find(g=>g.id===pickup.guardId);
  assert.ok(acquired);assert.notEqual(acquired.id,selected.id);assert.equal(acquired.paper.media,selected.paper.media);assert.equal(acquired.artistKey,artist.key);assert.equal(acquired.artistName,artist.name);
  assert.equal(acquired.readyAt,0);assert.equal(acquired.hp,acquired.maxHp);assert.deepEqual(reload.profiles[artist.key].guardStorage.find(g=>g.id===record.id),original);
  assert.equal(acquired.maxHp,category==='wild'?430:record.maxHp);assert.equal(acquired.damage,12);
@@ -67,4 +67,29 @@ test('authenticated GM endpoint validates both category and item; non-admin deni
  assert.equal((await post({kind:'headwear',id:other.id},'gm')).status,400);assert.equal(saved,0);
  const res=await post({kind:'wing',id:wing.id},'gm');assert.equal(res.status,200);assert.equal(saved,1);assert.equal(broadcast,1);assert.deepEqual((await res.json()).selection,{kind:'wing',id:wing.id});
  assert.deepEqual(migrateWorld(structuredClone(w),now).wildMonsterSpawns.find(x=>x.id===b.id).rewardSelection,{kind:'wing',id:wing.id});
+});
+
+test('saved selection resolves a still-live legacy boss by exact original atlas and creator',()=>{
+ const {w,b,record,defeat}=fixture();
+ configureBossReward(w,b.id,{kind:'monster',id:record.id});
+ const boss=w.monsters.find(m=>m.wildSpawnId===b.id);delete boss.wildSpawnId;
+ assert.equal(bossRewardAdminView(w,b.id).active,true);
+ const drops=defeat();assert.equal(drops.length,1);
+ assert.equal(drops[0].sourceId,record.id);assert.equal(drops[0].bossSpawnId,b.id);
+});
+test('GM receives an error, not a false success, if saved selection cannot be read back',async()=>{
+ const {w,b,wing}=fixture(),stale=structuredClone(w);
+ const room={readWorld:()=>stale,world:()=>w,consumeRate:()=>true,save(){},broadcastWorld(){}};
+ const url=new URL('https://fixture/api/gm/boss-reward?id='+b.id);
+ const res=await bossRewardSettingsApi(room,new Request(url,{method:'POST',body:JSON.stringify({bossId:b.id,selection:{kind:'wing',id:wing.id}})}),{profile_key:'gm'},url);
+ assert.equal(res.status,409);
+});
+
+test('stale GM dialog cannot overwrite the newer exact reward',async()=>{
+ const {w,b,wing,mask}=fixture(),url=new URL('https://fixture/api/gm/boss-reward?id='+b.id);
+ const room={readWorld:()=>w,world:()=>w,consumeRate:()=>true,save(){},broadcastWorld(){}};
+ const post=(selection,expectedRevision)=>bossRewardSettingsApi(room,new Request(url,{method:'POST',body:JSON.stringify({bossId:b.id,selection,expectedRevision})}),{profile_key:'gm'},url);
+ assert.equal((await post({kind:'wing',id:wing.id},0)).status,200);
+ assert.equal((await post({kind:'headwear',id:mask.id},0)).status,409);
+ const newer=await post({kind:'headwear',id:mask.id},1);assert.equal(newer.status,200);assert.equal((await newer.json()).rewardRevision,2);
 });

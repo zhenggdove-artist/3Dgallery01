@@ -1,4 +1,5 @@
-import {registerRenderOwner} from './shared-render-resources.js';
+import {drawBoss} from './boss-reward-art.js';
+import {registerRenderOwner,acquireRootTexture} from './shared-render-resources.js';
 import * as THREE from 'three';
 import {originalWorldVisuals} from './reletter/world-visuals.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
@@ -7,6 +8,22 @@ import {itemById,groundDropVisualKind} from './shared/catalog.js';
 import {makeHeldWeapon} from './reletter/held-weapons.js';
 import {isSpellWeapon,makeSpellEquipment} from './spell-equipment.js';
 
+// One billboard uses the original monster drawing, not a second skeleton
+// or renderer. Older already-existing reward drops still have a readable
+// monster icon. Shared textures abort their decode when the last copy leaves.
+function createMonsterRewardDrop(drop){
+ const root=new THREE.Group(),id=drop.rewardMedia||null;
+ root.name='Artist monster reward: '+(drop.name||'Monster');
+ const texture=acquireRootTexture(root,'boss-monster-reward:'+String(id||'legacy'),()=>{
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#ffcc5b';ctx.fillRect(12,40,232,176);ctx.fillStyle='#482638';ctx.font='bold 26px sans-serif';ctx.textAlign='center';ctx.fillText('MONSTER',128,136);
+  const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
+  const controller=new AbortController();tex.addEventListener('dispose',()=>{controller.abort();canvas.width=canvas.height=0;tex.image=null;},{once:true});
+  if(id)void drawBoss(canvas,globalThis.TEMPLE_CONFIG?.backendUrl||'',id,controller.signal,false).then(()=>{if(!controller.signal.aborted)tex.needsUpdate=true;}).catch(()=>{});
+  return tex;
+ });
+ const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthWrite:false,toneMapped:false}));sprite.scale.set(1.5,1.5,1);root.add(sprite);return registerRenderOwner(root,'pickup');
+}
 function createVisibleDrop(item,original){
  if(item?.slot!=='weapon')return registerRenderOwner(original.createItemDrop(item),'pickup');
  // The original world loot uses a billboard icon and a blurry glow.
@@ -43,8 +60,8 @@ export class AdventureView{
  // GGTEMPLE never supplies fishing sessions. Keep the original model factory
  // for loot art, but do not tick the inactive RELETTER fishing runtime.
  beforeAnimation(){}
- takeLoot(id,drop=null){let mesh=this.loot.get(id);if(mesh)this.loot.delete(id);else if(drop&&itemById(drop.itemId)){mesh=createVisibleDrop(itemById(drop.itemId),this.original);mesh.position.fromArray(drop.position);mesh.position.y+=mesh.userData.weaponDrop?.95:1.2;}return mesh;}
- syncLoot(world=this.world){if(!world)return;this.lootSource=world.groundDrops;this.reconcile(this.loot,(world.groundDrops||[]).filter(d=>groundDropVisualKind(d)==='equipment'&&!this.hidden(d.id)),d=>{const o=createVisibleDrop(itemById(d.itemId),this.original);o.userData.drop=d;this.scene.add(o);return o;});}
+ takeLoot(id,drop=null){let mesh=this.loot.get(id);if(mesh)this.loot.delete(id);else if(drop&&(groundDropVisualKind(drop)==='artist-monster'||itemById(drop.itemId))){mesh=groundDropVisualKind(drop)==='artist-monster'?createMonsterRewardDrop(drop):createVisibleDrop(itemById(drop.itemId),this.original);mesh.position.fromArray(drop.position);mesh.position.y+=mesh.userData.weaponDrop?.95:1.2;}return mesh;}
+ syncLoot(world=this.world){if(!world)return;this.lootSource=world.groundDrops;this.reconcile(this.loot,(world.groundDrops||[]).filter(d=>(groundDropVisualKind(d)==='equipment'||d.kind==='artist-boss-monster-reward')&&!this.hidden(d.id)),d=>{const o=groundDropVisualKind(d)==='artist-monster'?createMonsterRewardDrop(d):createVisibleDrop(itemById(d.itemId),this.original);o.userData.drop=d;this.scene.add(o);return o;});}
  sync(world){const previous=this.world;this.world=world;if(this.revealPlant){const present=world.plants?.some(p=>p.id===this.revealPlant.id);if(present)this.revealPlantSeen=true;else if(this.revealPlantSeen)this.revealPlant=null;}if(previous&&previous.groundDrops===world.groundDrops)return;const active=new Set((world.groundDrops||[]).map(d=>d.id));for(const [id,mesh] of this.loot)if(!active.has(id)){disposeGardenModel(mesh);this.loot.delete(id);}}
  // Keep the confirmed WRITE plant inside the existing 24-model working set.
  // A receipt can precede the world snapshot; never create a persistent duplicate.
