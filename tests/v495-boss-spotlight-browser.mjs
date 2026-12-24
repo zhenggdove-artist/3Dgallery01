@@ -10,7 +10,7 @@ const html=`<!doctype html><html lang="en"><meta name=viewport content="width=de
 import {bindBossSpotlight} from '/src/boss-spotlight.js';
 import {bindEntryDrawingGuide} from '/src/starter-weapon-window.js';
 import {initUiLanguage,setUiLanguage} from '/src/ui-language.js';
-initUiLanguage();setUiLanguage('en');
+initUiLanguage();setUiLanguage(innerWidth===390?'zh-Hant':'en');
 window.actions=[];window.requests=0;window.locks=[];
 let active=false;const profile={key:'fixture',entryDrawingGuide:{dismissed:false}};
 const boss={id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',name:'Tod',media:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',artist:{name:'Test artist',quote:'Profile text'},reward:{id:'test-face',name:'Test mask',kind:'headwear',count:1}};
@@ -48,13 +48,14 @@ try{
   await page.waitForFunction(()=>document.querySelector('.boss-original-art canvas')?.getContext('2d').getImageData(80,80,1,1).data[0]===255);
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.boss-original-art')).backgroundImage.includes('boss-spotlight-background.jpg'));
   await page.waitForFunction(async()=>{const img=new Image();img.src='/art/boss-spotlight-background.jpg';await img.decode();return img.naturalWidth===1536&&img.naturalHeight===1151});
-  assert.ok(backgroundLoads>0);assert.equal(await page.locator('.boss-original-art').evaluate(e=>getComputedStyle(e).backgroundSize),'contain');
+  assert.ok(backgroundLoads>0);assert.equal(await page.locator('.boss-original-art').evaluate(e=>getComputedStyle(e).backgroundSize),'cover');
+  assert.equal(await page.locator('.boss-headline').textContent(),'The Boss');
   // The actual boss stays a separate transparent canvas above the original background.
   assert.equal(await page.locator('.boss-original-art canvas').evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[3]),0);
   assert.match(await dlg.textContent(),/Test artist.*Profile text.*Tod.*Test mask/s);
   await page.waitForFunction(()=>Number(document.querySelector('.boss-spotlight-window .wanted-perimeter')?.dataset.offset)>0);
   const pos=await page.locator('.boss-spotlight-window').boundingBox();assert.ok(pos.x>=0&&pos.y>=0&&pos.y+pos.height<=viewport.height+1);const reward=await page.locator('.boss-reward-row').boundingBox(),content=await page.locator('.boss-spotlight-content').boundingBox();assert.ok(reward.y+reward.height<=content.y+content.height+1,JSON.stringify({reward,content}));
-  await page.screenshot({path:'/tmp/boss500-'+viewport.width+'.png'});
+  await page.screenshot({path:'/tmp/boss501-'+viewport.width+'.png'});
   await page.touchscreen.tap(viewport.width-12,viewport.height-12);await dlg.waitFor({state:'hidden'});
   assert.deepEqual(await page.evaluate(()=>actions),[]);
   assert.deepEqual(await page.evaluate(()=>locks),[true,false]);
