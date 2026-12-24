@@ -270,6 +270,8 @@ jobs:
         run: node tests/temple-mobile-controls.mjs
       - name: Verify featured BOSS profile, exact original art, entry and mobile re-open
         run: node tests/v495-boss-spotlight-browser.mjs
+      - name: Verify GM BOSS reward selection and creator credit
+        run: node tests/v496-boss-reward-browser.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -37,15 +37,63 @@ export function migrateDrawingArtists(world,atlasOwner){
  world.drawingArtistsV482=true;if(changed)world.revision=(world.revision||0)+1;
  return changed;
 }
-// Called once upon an actual boss defeat, never from the frame/tick loop.
-export function bossArtistRewardCandidates(world,monster){
- const owner=monster.artistKey||(world.wildMonsterSpawns||[]).find(e=>e.id===monster.wildSpawnId)?.artistKey;
- if(!owner)return [];
+// Derive rewards from the original creator, never the current wearer,
+// monster owner, merchant or an unverified name. Only executed on explicit
+// GM reads/writes, the spotlight request or a BOSS defeat/pickup.
+const bossEntry=(world,boss)=> (world.wildMonsterSpawns||[]).find(e=>e.boss===true&&e.id===(boss.wildSpawnId||boss.id));
+const bossAuthor=(world,boss)=>bossEntry(world,boss)?.artistKey||boss.artistKey;
+const wearableKind=item=>item.design==='painted-mask'?'headwear':'wing';
+function eligibleBossWearables(world,boss){
+ const owner=bossAuthor(world,boss);if(!owner)return [];
  return (world.customWings||[]).filter(item=>isArtistWearable(item)&&!item.retired&&artistOwner(item)===owner&&!Object.hasOwn(world.delistedShopItems||{},item.id)&&!Object.hasOwn(world.removedShopAssets||{},item.id));
+}
+function eligibleBossMonsters(world,boss){
+ const owner=bossAuthor(world,boss);if(!owner)return [];
+ const results=[],seen=new Set();
+ const add=(record,sourceKind)=>{
+  if(!record?.id||seen.has(record.id)||record.boss||record.paper?.boss||record.artistKey!==owner||!record.paper?.media||!Array.isArray(record.paperBrain?.skills))return;
+  seen.add(record.id);results.push({id:record.id,name:record.name||'Monster',artistName:record.artistName||publicArtistName(world.profiles?.[owner]),rewardKind:'monster',sourceKind,record});
+ };
+ // Original author must still own a guardian. A sold/purchased copy in
+ // someone else's bag is never treated as the artist's original.
+ for(const m of world.profiles?.[owner]?.guardStorage||[])add(m,'guard');
+ for(const m of world.monsters||[]){if(m.active&&m.paperBrain?.owner===owner)add(m,'guard');else if(!m.wildSpawnId&&!m.paperBrain?.owner&&(m.active||m.recalledAt>0))add(m,'wild');}
+ for(const m of world.wildMonsterSpawns||[])add(m,'wild');
+ return results;
+}
+const rewardCategory=item=>item.rewardKind==='monster'?'monster':wearableKind(item);
+export function bossRewardOptions(world,boss){
+ return [...eligibleBossWearables(world,boss),...eligibleBossMonsters(world,boss)].map(item=>({id:item.id,name:item.name,kind:rewardCategory(item),artistName:item.artistName||publicArtistName(world.profiles?.[bossAuthor(world,boss)])||boss.artistName||'',...(item.rewardKind==='monster'?{media:item.record.paper.media}:{})}));
+}
+export function configureBossReward(world,bossId,selection){
+ const boss=(world.wildMonsterSpawns||[]).find(m=>m.boss===true&&m.id===bossId);
+ if(!boss)throw Error('BOSS not found');
+ if(selection===null){delete boss.rewardSelection;return boss;}
+ if(!selection||!['wing','headwear','monster'].includes(selection.kind)||typeof selection.id!=='string'||!bossRewardOptions(world,boss).some(v=>v.kind===selection.kind&&v.id===selection.id))throw Error('Reward must be an original drawing by this BOSS artist');
+ boss.rewardSelection={kind:selection.kind,id:selection.id};return boss;
+}
+export function bossRewardAdminView(world,bossId){
+ const boss=(world.wildMonsterSpawns||[]).find(m=>m.boss===true&&m.id===bossId);
+ if(!boss)return null;
+ return {bossId:boss.id,bossName:boss.name,artistName:boss.artistName||publicArtistName(world.profiles?.[boss.artistKey]),selection:boss.rewardSelection||null,options:bossRewardOptions(world,boss)};
+}
+export function bossArtistRewardCandidates(world,monster){
+ const selection=bossEntry(world,monster)?.rewardSelection;
+ const wearables=eligibleBossWearables(world,monster);
+ // Existing BOSSes keep their original random wearable policy until the
+ // GM explicitly chooses a category and object. An unavailable explicit
+ // reward falls back to a scroll, not a different artist's item.
+ if(!selection)return wearables;
+ if(selection.kind==='monster')return eligibleBossMonsters(world,monster).filter(v=>v.id===selection.id);
+ return wearables.filter(v=>v.id===selection.id&&wearableKind(v)===selection.kind);
 }
 export function bossArtistReward(world,monster,rng=Math.random){
  const eligible=bossArtistRewardCandidates(world,monster);
  return eligible.length?eligible[Math.min(eligible.length-1,Math.max(0,Math.floor(rng()*eligible.length)))]:null;
+}
+export function bossMonsterRewardSource(world,bossId,sourceId){
+ const boss=(world.wildMonsterSpawns||[]).find(m=>m.boss===true&&m.id===bossId);
+ return boss?eligibleBossMonsters(world,boss).find(m=>m.id===sourceId)||null:null;
 }
 export function canListArtistWing(profile,wing){
  return !!(profile?.key&&isArtistWearable(wing)&&!wing.retired&&artistOwner(wing)===profile.key&&profile.inventory?.includes(wing.id));

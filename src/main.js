@@ -1,3 +1,4 @@
+import {bindGmBossRewards} from './gm-boss-rewards.js';
 import {bindBossSpotlight} from './boss-spotlight.js';
 import {insideArtworkNoPlacementZone,ARTWORK_CENTRAL_ZONE_ERROR} from './shared/artwork-library.js';
 import {uiLanguage,drawingUiMessage} from './ui-language.js';
@@ -688,6 +689,7 @@ addEventListener('gm-mobile-preview-beforechange',event=>{
 });
 const playerSocial=bindPlayerSocial({canvas,camera,roots,arena,ui,network,previewMarkup,hydrateItemPreviews,canPick:()=>joined&&!ui.photoMode&&!ui.panelName&&!artEditor.mode&&!artEditor.dirty&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
 const artworkComments=bindArtworkComments({canvas,camera,arena,ui,network,canPick:()=>joined&&!ui.photoMode&&!ui.panelName&&!gmEditingEnabled(self?.profile)&&!artEditor.mode&&!writer.active&&!platformDelete.active&&!wallPainter.active&&!buildPlacement&&!gun.mode});
+bindGmBossRewards(ui,network);
 bindWantedList(ui,network,navigateArtwork,(action,data)=>sendAction(action,data,{throwOnError:true}));
 bindCollect(ui,network,arena);
 const starterWindow=bindStarterWeaponWindow({world:()=>world,choose:id=>sendAction('choose-starter',{itemId:id},{throwOnError:true}),lock:pending=>{if(controller)controller.setEnabled(!pending&&!ui.panelName&&!ui.paperEditorActive&&!wasDead&&!artEditor.mode&&!writer.active&&!platformDelete.active);}});

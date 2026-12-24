@@ -14,5 +14,5 @@ export function bossSpotlightView(world){
  const rewards=bossArtistRewardCandidates(world,boss);
  const reward=rewards[0];
  return {boss:{id:boss.id,name:boss.name,media:boss.paper.media,artist,
-  reward:reward?{id:reward.id,name:reward.name,kind:reward.design==='painted-mask'?'headwear':'wing',count:rewards.length}:null}};
+  reward:reward?{id:reward.id,name:reward.name,kind:reward.rewardKind==='monster'?'monster':reward.design==='painted-mask'?'headwear':'wing',artistName:reward.artistName||artist.name,...(reward.rewardKind==='monster'?{media:reward.record.paper.media}:{}),count:rewards.length}:null}};
 }
