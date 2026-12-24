@@ -94,15 +94,15 @@ async function staticContainer(blob,mime){
  }
  return false;
 }
-export async function prepareOriginalImageSource(source,blob,mime,owner=null,lod=null){
- const image=source.data,w=lod?.width??image.width,h=lod?.height??image.height;if(lod)lod=compactArtworkLOD(lod);
+export async function prepareOriginalImageSource(source,blob,mime,owner=null,lod=null,deferredDimensions=null){
+ const image=source.data,w=lod?.width??deferredDimensions?.width??image.width,h=lod?.height??deferredDimensions?.height??image.height;if(lod)lod=compactArtworkLOD(lod);
  let eligible=false;
  const inspect=mime==='image/png'?isPlainOpaquePNG:mime==='image/jpeg'?isPlainOpaqueJPEG:mime==='image/webp'?isPlainOpaqueWebP:null;
  if(!lod&&!THREE.Cache.enabled&&w*h<=MAX_PIXELS&&inspect&&blob.size<=2*1024*1024){
   try{eligible=inspect(new Uint8Array(await blob.arrayBuffer()));}catch{}
  }
- let large=!!(lod&&owner),jpegKind=0;if(!large&&owner?.manageOriginals&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{const kind=await staticImageKind(blob,mime);if(mime==='image/jpeg')jpegKind=kind;large=kind!==0;}catch{}}
- sources.set(source,{width:w,height:h,mime,eligible,lod,members:new Set(),archive:null,packedBytes:0,blob:large?blob:null,owner:large?owner:null,pins:0,decode:null,released:false,revision:0,counters:{uploads:0,decodes:0,cancels:0,failures:0}});
+ let large=!!((lod||deferredDimensions)&&owner),jpegKind=0;if(!large&&owner?.manageOriginals&&!THREE.Cache.enabled&&w*h>MAX_PIXELS&&blob.size<w*h*4){try{const kind=await staticImageKind(blob,mime);if(mime==='image/jpeg')jpegKind=kind;large=kind!==0;}catch{}}
+ sources.set(source,{width:w,height:h,mime,eligible,lod,deferredNative:!!deferredDimensions,members:new Set(),archive:null,packedBytes:0,blob:large?blob:null,owner:large?owner:null,pins:0,decode:null,released:false,revision:0,counters:{uploads:0,decodes:0,cancels:0,failures:0}});
  globalThis.templeIphoneDiag?.mark('image-native-policy',w,h,Number(large),mime==='image/jpeg'?1:mime==='image/png'?2:mime==='image/webp'?3:0,blob.size,jpegKind);
 }
 export function registerOriginalImageMember(member,owner=undefined){
@@ -269,7 +269,7 @@ export class LargeArtworkUploads{
   const full=near&&this.ready(member)&&member.lodFullGeneration===this.generation&&!member.restoreJob;
   this.selectMip(member,!full);
   if(near&&!full&&visible&&!member.restoreJob){
-   this.observe(member,true,queue,{liveRank:()=>member.removed||!member.liveLODNear?.()?0:2,priority:2,mipChecked:true});
+   this.observe(member,true,queue,{liveRank:()=>member.removed||!member.liveLODNear?.()||member.liveLODVisible?.()===false?0:2,priority:2,mipChecked:true});
   }else if(!near&&this.ready(member)&&!member.restoreJob&&performance.now()>=(member.lodDemoteRetryAt||0)){
    // Distance transition only; never evict a shared original still needed
    // by another near owner. The retained proxy already covers every draw.
@@ -409,7 +409,16 @@ export class LargeArtworkUploads{
   // to zero, just before jumping back to the existing emergency cap. Keep
   // only already-resident bytes (up to the existing uncredited fallback)
   // as an eviction floor, never as speculative or net-growth headroom.
-  const retentionLimit=speculative||baselineOverflow?limit:Math.max(limit,Math.min(this.budgetBytes,this.overflowWorkingSetBytes,snapshot.bytes));
+  // A near LOD promotion already has a usable authored display proxy. It
+  // is not a mandatory original without a fallback. V490 admitted a 55.9MB
+  // GL chain on top of a 41.9MB decode while the external baseline was
+  // 623.6MB: the emergency resident cap did not charge that native staging.
+  // Budget both simultaneously, and never spend the emergency retention
+  // floor on a new optional full allocation. The original Blob survives;
+  // unchanged near demand retries after actual resource retirement.
+  const optionalFull=!!target?.lod&&reserve>0;
+  const stagingLimit=optionalFull&&baselineOverflow?Math.max(0,limit-native-decodeReserve):limit;
+  const retentionLimit=optionalFull?stagingLimit:speculative||baselineOverflow?limit:Math.max(limit,Math.min(this.budgetBytes,this.overflowWorkingSetBytes,snapshot.bytes));
   // Optional mip storage is not an additional admission transaction. Both
   // choices use exactly the same fresh synchronous resource snapshot.
   // Mandatory allocations and all V319 peak/retirement guards are unchanged.
@@ -422,7 +431,15 @@ export class LargeArtworkUploads{
   // Charge BOTH decode and native staging against the fallback for speculative work.
   if(baselineOverflow&&speculative&&(this.strictScenePressure||!credit||native+decodeReserve>credit||projected+native+decodeReserve>limit)){this.pressureDeferrals++;return false;}
   if(baselineOverflow&&credit)globalThis.templeIphoneDiag?.rare('image-verified-headroom',savings,credit,projected,native,decodeReserve,limit,bufferSavings,residentCredit);
-  if(projected<=retentionLimit)return true;
+  // If external resources already consume more than the normal envelope
+  // plus the whole emergency working set, a single large optional upload
+  // cannot be made safe by purging managed neighbours alone. Keep the
+  // preexisting proxy until actual scene relief; smaller promotions still
+  // use their fully charged staging limit. No change to mandatory images.
+  if(optionalFull&&baselineOverflow&&external+native>=this.peakBudgetBytes+this.overflowWorkingSetBytes&&reserve+decodeReserve>=this.overflowWorkingSetBytes*.75){
+   this.pressureDeferrals++;target.promotionPeakDeferred=true;globalThis.templeIphoneDiag?.rare('image-lod-peak-staging-deferred',target.texture.id,external,native,reserve,decodeReserve,this.peakBudgetBytes);return false;
+  }
+  if(projected<=retentionLimit){if(target)target.promotionPeakDeferred=false;return true;}
   if(retentionLimit>limit)globalThis.templeIphoneDiag?.rare('image-budget-retention-floor',limit,retentionLimit,snapshot.bytes,reserve,decodeReserve);
   // Guard uploads may consume unused space only. They cannot evict a
   // resident texture, even one which is currently behind the camera.
@@ -467,7 +484,7 @@ export class LargeArtworkUploads{
     if(regional){this.regionalEvictions++;this.regionFitUntil=0;globalThis.templeIphoneDiag?.mark('image-regional-pressure-retired',e.bytes,this.regionalEvictions);}
    }
   }
-  if(projected<=retentionLimit)return true;
+  if(projected<=retentionLimit){if(target)target.promotionPeakDeferred=false;return true;}
   // A mandatory visible texture must never be refused, even if the complete
   // visible working set alone exceeds the estimated budget.
   if(target?.lod){this.pressureDeferrals++;globalThis.templeIphoneDiag?.rare('image-lod-full-budget-deferred',target.texture.id,projected,retentionLimit,decodeReserve);return false;}
@@ -625,7 +642,7 @@ export class LargeArtworkUploads{
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation,queuedAt=globalThis.templeIphoneDiag?this.clock():0;
    const livePriority=()=>{if(member.removed||generation!==this.generation||this.lost)return 0;const rank=liveRank?liveRank():needed()?this.visibility(member):0;if(!rank||this.mipUsable(member)||rank<2&&this.scenePressure())return 0;return rank>=2?VISIBLE_ARTWORK_PRIORITY:rank;};
-   const job=queue.enqueue(member,async(_wait,dispatch)=>{const current=livePriority();globalThis.templeIphoneDiag?.mark('image-restore-queue-ms',member.texture.id,this.clock()-queuedAt,current);if(!current)return;const speculative=current<VISIBLE_ARTWORK_PRIORITY;if(speculative&&dispatch?.nativeWait)return;let cancelled=false;const stillNeeded=()=>{const valid=livePriority()>=(speculative?1:VISIBLE_ARTWORK_PRIORITY);if(!valid)cancelled=true;return valid;};if(!await this.upload(member,{speculative,stillNeeded,allowOptionalTail:()=>false})){if(cancelled)return;if(speculative){member.speculativeRetryAt=performance.now()+500;return;}if(member.lod){member.retryAt=performance.now()+1000;return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0,livePriority);
+   const job=queue.enqueue(member,async(_wait,dispatch)=>{const current=livePriority();globalThis.templeIphoneDiag?.mark('image-restore-queue-ms',member.texture.id,this.clock()-queuedAt,current);if(!current)return;const speculative=current<VISIBLE_ARTWORK_PRIORITY;if(speculative&&dispatch?.nativeWait)return;let cancelled=false;const stillNeeded=()=>{const valid=livePriority()>=(speculative?1:VISIBLE_ARTWORK_PRIORITY);if(!valid)cancelled=true;return valid;};if(!await this.upload(member,{speculative,stillNeeded,allowOptionalTail:()=>false})){if(cancelled)return;if(speculative){member.speculativeRetryAt=performance.now()+500;return;}if(member.lod){member.retryAt=performance.now()+(member.promotionPeakDeferred?3000:1000);return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0,livePriority);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member,priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);
   return false;
@@ -723,6 +740,7 @@ export function releaseOriginalImageSource(source){
  if(data&&!THREE.Cache.enabled){if(typeof HTMLCanvasElement!=='undefined'&&data instanceof HTMLCanvasElement)data.width=data.height=0;else if(typeof ImageBitmap!=='undefined'&&data instanceof ImageBitmap)data.close();else data.removeAttribute?.('src');}
 }
 export function originalArtworkLOD(texture){return sources.get(texture.source)?.lod||null;}
+export function originalArtworkDeferred(texture){return sources.get(texture.source)?.deferredNative===true;}
 export function originalArtworkDimensions(texture){const state=sources.get(texture.source);return state?.owner?state:null;}
 // RGBA8 storage estimate, not a device-reported VRAM measurement. Count actual ready GPU handles, not JS owners.
 export function rgba8TextureBytes(width,height,mips){let w=width,h=height,bytes=0;while(w>0&&h>0){bytes+=w*h*4;if(!mips||(w===1&&h===1))break;w=Math.max(1,Math.floor(w/2));h=Math.max(1,Math.floor(h/2));}return bytes;}

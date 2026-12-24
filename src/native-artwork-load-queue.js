@@ -8,9 +8,9 @@ const PREEMPTED=Symbol('video-first-frame-preempted');
 export class NativeArtworkLoadQueue {
  constructor(){this.pending=[];this.running=null;this.waiting=null;}
  get active(){return this.running!==null;}
- enqueue(id,run,priority=false,canBypassMedia=null,livePriority=null,{staticInstall=false}={}){
+ enqueue(id,run,priority=false,canBypassMedia=null,livePriority=null,{staticInstall=false,defer=null}={}){
   return new Promise((resolve,reject)=>{
-   const job={id,run,resolve,reject,priority:priority===true?2:Number(priority)||0,canBypassMedia,livePriority,staticInstall};
+   const job={id,run,resolve,reject,priority:priority===true?2:Number(priority)||0,canBypassMedia,livePriority,staticInstall,defer};
    this.pending.push(job);this.drain();
   });
  }
@@ -33,6 +33,9 @@ export class NativeArtworkLoadQueue {
   });
  }
  canDispatch(job,priority){
+  // Only a not-yet-started, offscreen installation may yield. Never defer a
+  // visible restore or a suspended job reacquiring its already-owned lane.
+  if(priority<VISIBLE_ARTWORK_PRIORITY&&job.defer?.())return false;
   const wait=this.waiting;if(!wait)return true;
   // A visible restore is still a native allocation. While a cancellable
   // video decoder is waiting, it must release its source before the image

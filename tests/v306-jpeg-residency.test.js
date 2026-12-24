@@ -589,3 +589,44 @@ test('V489 shared scene pressure suppresses repeat guard predictions and cancels
  u.observe(m,true,queue,{priority:2,liveRank:()=>visible});assert.ok(rank()>1);
  m.restoreJob=null;releaseOriginalImageSource(f.source);
 });
+
+test('V491 reproduces the 2804×3739 V490 peak: optional promotion stays on existing proxy without evicting neighbouring originals',async()=>{
+ const f=await fixture(),u=f.uploads,a=f.add(),M=1024*1024;
+ a.liveVisibility=()=>0;await u.upload(a);u.releaseConfirmed(a);
+ u.budgetBytes=192*M;u.peakBudgetBytes=384*M;u.overflowWorkingSetBytes=96*M;u.strictScenePressure=true;u.verifiedBufferSavings=()=>32*M;
+ let external=623604652;u.externalBytes=()=>external;
+ const target={texture:new T.Texture(),lod:true};const reserved=55907320,decode=41936624;
+ const serial=u.retirementSerial;
+ assert.equal(u.makeRoom(target,reserved,false,decode),false);assert.equal(target.promotionPeakDeferred,true);assert.equal(u.ready(a),true);assert.equal(u.retirementSerial,serial);
+ // Relief reopens the exact same full-resolution allocation; no new proxy or dimension change.
+ external=160*M;assert.equal(u.makeRoom(target,reserved,false,decode),true);assert.equal(target.promotionPeakDeferred,false);
+ releaseOriginalImageSource(f.source);
+});
+test('V491 emergency optional full admission counts decoded native bytes even before severe pressure',async()=>{
+ const u=new LargeArtworkUploads(mockRenderer(),{manageOriginals:true,wait:async()=>true,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,overflowWorkingSetBytes:96*1024*1024,externalBytes:()=>410*1024*1024,strictScenePressure:true});
+ const target={texture:new T.Texture(),lod:true};const M=1024*1024;
+ assert.equal(u.makeRoom(target,70*M,false,30*M),false);assert.equal(u.makeRoom(target,60*M,false,30*M),true);
+ // Mandatory visible exact original cannot be suppressed by the optional proxy rule.
+ target.lod=false;assert.equal(u.makeRoom(target,70*M,false,30*M),true);
+});
+test('V491 desktop exact source metadata installs without native pixels and decodes only once for real visibility',async()=>{
+ const {originalArtworkDeferred,originalArtworkDimensions}=await import('../src/artwork-image-residency.js');
+ const r=mockRenderer(),u=new LargeArtworkUploads(r,{manageOriginals:true,wait:async()=>true,budgetBytes:192*1024*1024});const source=new T.Source(null),blob=jpeg();
+ await prepareOriginalImageSource(source,blob,'image/jpeg',u,null,{width:2804,height:3739});const texture=new T.Texture();texture.source=source;texture.needsUpdate=true;const m={texture,liveVisibility:()=>2};registerOriginalImageMember(m,u);
+ assert.equal(originalArtworkDeferred(texture),true);assert.equal(originalArtworkDimensions(texture).width,2804);assert.equal(source.data,null);assert.equal(u.needsVisibility(m),true);assert.equal(m.lod,undefined);
+ const old=T.TextureLoader.prototype.loadAsync;let decodes=0;T.TextureLoader.prototype.loadAsync=async()=>{decodes++;return new T.Texture({width:2804,height:3739,removeAttribute(){}});};
+ try{assert.equal(await u.upload(m),true);assert.equal(decodes,1);u.releaseConfirmed(m);assert.equal(source.data,null);assert.equal(u.ready(m),true);assert.equal(await u.upload(m),true);assert.equal(decodes,1);}finally{T.TextureLoader.prototype.loadAsync=old;removeOriginalImageMember(m);releaseOriginalImageSource(source);}
+});
+test('V491 cold deferred installation cannot block a newly visible restore and resumes after GPU relief',async()=>{
+ const q=new NativeArtworkLoadQueue(),order=[];let busy=true;
+ const cold=q.enqueue('cold',()=>order.push('cold'),2.5,null,null,{staticInstall:true,defer:()=>busy});
+ await q.enqueue('visible',()=>order.push('visible'),3);assert.deepEqual(order,['visible']);
+ busy=false;q.drain();await cold;assert.deepEqual(order,['visible','cold']);
+});
+
+test('V491 near LOD restore priority is revoked when camera no longer sees the artwork before native allocation',async()=>{
+ const f=await fixture(),m=f.add(),u=f.uploads;let visible=true;m.lod=true;m.liveLODNear=()=>true;m.liveLODVisible=()=>visible;
+ const tail={texture:new T.Texture(),confirmed:true,generation:u.generation};m.nativeMipTail=tail;f.r.initTexture(tail.texture);
+ let rank;u.observe=(_m,_v,_q,options)=>{rank=options.liveRank;};u.updateLOD(m,{},true);assert.equal(rank(),2);visible=false;assert.equal(rank(),0);visible=true;assert.equal(rank(),2);
+ releaseOriginalImageSource(f.source);
+});

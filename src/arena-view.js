@@ -127,8 +127,13 @@ export class TempleArena{
     }
     // Built-ins keep their original boot path. Stream desktop uploads through
     // the existing native queue and retain exact native maps, never proxies.
-    if(!this.largeArtworkUploads&&this.renderer.capabilities?.isWebGL2)
-      this.largeArtworkUploads=new LargeArtworkUploads(this.renderer,{wait:awaitNativeWarmGpu,manageOriginals:true,budgetBytes:192*1024*1024});
+    if(!this.largeArtworkUploads&&this.renderer.capabilities?.isWebGL2){
+      // Non-Apple now shares peak accounting and cold-resource pressure
+      // handling. Preserve the desktop 192 MiB original-map working set;
+      // a larger scene envelope is not a claim about physical GPU VRAM.
+      const compact=globalThis.matchMedia?.('(pointer:coarse)')?.matches===true;
+      this.largeArtworkUploads=new LargeArtworkUploads(this.renderer,{wait:awaitNativeWarmGpu,manageOriginals:true,budgetBytes:192*1024*1024,peakBudgetBytes:(compact?384:768)*1024*1024,overflowWorkingSetBytes:(compact?96:192)*1024*1024,strictScenePressure:true,externalBytes:members=>estimateExternalArtworkBytes(this.scene,this.renderer,members)});
+    }
     character.animations=character.animations.map(inPlaceLocomotion);
     this.characterAsset=character;this.coinAsset=coin;this.createCoinInstances();this.bootModelsLoaded=true;this.releaseIdleModelDecoder();progress(.85,'All models loaded');
   }
@@ -472,7 +477,8 @@ export class TempleArena{
       // allocations. The queue includes installation and shader warmup.
       const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
       const staticInstall=!video;
-      pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),staticInstall?STATIC_INSTALL_PRIORITY:!background,null,staticInstall?()=>current()?STATIC_INSTALL_PRIORITY:0:null,{staticInstall});
+      const defer=background?()=>{if(!this.deferColdGallery||!this.artworkCamera)return false;const position=this.world?.artworkLayout?.[record.id]?.position??layouts?.[record.id]?.position??record.position;if(!Array.isArray(position)||position.length!==3)return false;const eye=this.artworkCamera.position,range=this.artworkRenderDistance;return (position[0]-eye.x)**2+(position[1]-eye.y)**2+(position[2]-eye.z)**2>range*range;}:null;
+      pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),staticInstall?STATIC_INSTALL_PRIORITY:!background,null,staticInstall?()=>current()?STATIC_INSTALL_PRIORITY:0:null,{staticInstall,defer});
      }else{
       const lanes=video?(this.customVideoLanes??=Array.from({length:1},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:2},()=>Promise.resolve()));
       const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;
@@ -966,6 +972,11 @@ export class TempleArena{
     applyArtworkAppearance(root,layout?.appearance);
    }
    this.displayPlatforms?.sync();
+  }
+  updateGalleryAdmission(now,busy){
+   const previous=this.deferColdGallery;this.deferColdGallery=busy;
+   const q=this.nativeArtworkQueue;if(!q||q.active||!q.pending.length)return;
+   if(previous!==busy||now>=(this.nextGalleryAdmissionAt||0)){this.nextGalleryAdmissionAt=now+100;q.drain();}
   }
   updateImageResidency(view,now,manager=null){
    let ready=true,regionalCandidates=null;const pressure=this.largeArtworkUploads?.scenePressure()===true;const clipped=this.artworkClippedParts??=[];clipped.length=0;this.largeArtworkUploads?.beginGatePass();

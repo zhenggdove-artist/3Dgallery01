@@ -63,7 +63,7 @@ test('runtime passes the local player into label visibility and preserves giraff
  const warning=source('src/charge-target-preview.js');
  const rules=source('src/shared/temple-rules.js');
  // Recovery and foreground-editor media flags are appended; avatar remains the fifth argument.
- assert.match(main,/arena\.update\(dt,time,camera,roots,localRoot,combatVital,animationDt,contextLost\|\|gpuAuxSuspended\|\|paperModal,combatPresentationPriority\(\)\|\|gpuFrames.stallActive\)/);
+ assert.match(main,/arena\.update\(dt,time,camera,roots,localRoot,combatVital,animationDt,contextLost\|\|gpuAuxSuspended\|\|paperModal,backgroundBusy\)/);
  assert.match(arena,/updateArtworkTitleVisibility\(root,viewerRoot\?\.position\)/);
  assert.doesNotMatch(arena,/updateArtworkTitleVisibility\(root,camera\.position\)/);
  assert.match(warning,/equipped\.id==='giraffe'&&stats\.ultimate/);
