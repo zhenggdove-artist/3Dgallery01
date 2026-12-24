@@ -49,7 +49,7 @@ import {samplePanBlastPosition,PAN_BLAST_DETONATION_ADVANCE_MS} from './pan-blas
 import {initialCollector,tickCollectors,collectorOffer} from './collector.js';
 import {drawGmWing,drawWing,FREE_WING_TRIAL_LIMIT} from './wing-shop.js';
 import {MAX_PAINTED_WINGS,normalizePaintedWing,validWingDrawRate,totalCustomWingRates} from './custom-wings.js';
-import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMarket,isOfficialShopItem,stableGuardRows,rememberGuardOrder,publicArtistName,stampDrawingArtist,bossArtistReward,isArtistWearable} from './artist-market.js';
+import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMarket,isOfficialShopItem,stableGuardRows,rememberGuardOrder,publicArtistName,stampDrawingArtist,bossArtistReward,bossMonsterRewardSource,isArtistWearable} from './artist-market.js';
 
 export const WORLD_VERSION=1;
 export const ARTWORK_RESPAWN_MS=30_000;
@@ -905,6 +905,20 @@ function guardRecord(m,now){
  const lastCombat=Math.max(b.lastCombat||0,m.paperStrike||0,m.skills?.length||b.started||b.until>now?now:0);
  return {id,name,paper,...(artistKey?{artistKey}:{}),artistName:artistName||'',level,xp:xp||0,hp,maxHp,damage,lastHitAt:m.lastHitAt,
   readyAt:guardReadyAt(m),paperBrain:{skills,cursor,drive,path,pace,lastCombat}};
+}
+function grantBossMonsterReward(world,profile,drop,now){
+ const source=bossMonsterRewardSource(world,drop.bossSpawnId,drop.sourceId);
+ if(!source)return null;
+ const m=source.record,level=Math.max(1,Math.floor(Number(m.level)||1));
+ // A wild artwork becomes a normal guardian with the same art and base level,
+ // not the wild HP/damage multiplier or a boss-only combat state.
+ let guard;
+ if(source.sourceKind==='guard'){guard=guardRecord(m,now);guard.hp=guard.maxHp;delete guard.lastHitAt;}
+ else {const maxHp=350+20*(level-1);guard={name:m.name,artistKey:m.artistKey,artistName:m.artistName||source.artistName,paper:m.paper,level,xp:0,hp:maxHp,maxHp,damage:10+(level-1)/2,paperBrain:{skills:m.paperBrain.skills.slice(0,Math.max(1,1+Math.floor(level/5))),drive:m.paperBrain.drive,path:m.paperBrain.path,pace:m.paperBrain.pace}};}
+ guard.id=crypto.randomUUID();guard.paper={...guard.paper};guard.artistName=guard.artistName||source.artistName||'';guard.readyAt=0;
+ guard.paperBrain={...guard.paperBrain,skills:[...guard.paperBrain.skills],cursor:0,lastCombat:0};
+ rememberGuardOrder(world,profile,guard.id);(profile.guardStorage??=[]).push(guard);
+ return guard;
 }
 const GUARD_RECALL_COOLDOWN_MS=60_000;
 function guardReadyAt(m){
@@ -1988,11 +2002,19 @@ function pickupDrop(world,profile,actor,body,now){
    if(!near(actor,drop.position,3.2))return {error:'Move closer to the drop'};
   if(drop.owner===actor.key&&now<drop.ownerLockedUntil)return {error:'Drop is still settling'};
   if(drop.kind==='artist-boss-reward'&&(!isArtistWearable(itemById(drop.itemId))||itemById(drop.itemId)?.retired||profile.ambientNpc))return {error:'Artist reward is for players'};
+  if(drop.kind==='artist-boss-monster-reward'){
+   if(profile.ambientNpc)return {error:'Artist reward is for players'};
+   const guard=grantBossMonsterReward(world,profile,drop,now);
+   world.groundDrops.splice(index,1);
+   if(!guard)return {notice:'Original artist monster is no longer available'};
+   world.pickupReceipts??=[];world.pickupReceipts.push({id:drop.id,time:now});if(world.pickupReceipts.length>64)world.pickupReceipts.shift();world.activity.itemsClaimed++;
+   return {guardId:guard.id,notice:'Picked up '+guard.name+(guard.artistName?' · Artist: '+guard.artistName:'')+' · BAG → Monster'};
+  }
   if(drop.kind==='mask-scroll'&&profile.ambientNpc)return {error:'Mask scrolls are for players'};
   if(drop.kind==='mask-scroll'&&(drop.itemId!==MASK_SCROLL_ITEM_ID||profile.maskScrolls>=Number.MAX_SAFE_INTEGER))return {error:'Invalid mask scroll'};
   const wasFullHeart=drop.kind==='heart'&&profile.hp>=profile.maxHp;
   world.groundDrops.splice(index,1);if(drop.kind==='mask-scroll')profile.maskScrolls=(profile.maskScrolls||0)+1;else if(drop.kind==='coin')earn(profile,drop.amount,world);else if(drop.kind==='heart'){const nominal=drop.amount||25;profile.hp=Math.min(profile.maxHp,profile.hp+nominal);recordTempleDamage(world,{amount:nominal,kind:'heal',restorative:true,position:[actor.position[0],actor.position[1]+1.5,actor.position[2]],owner:profile.key,target:profile.key},now);}else{addItem(profile,drop.itemId);if(drop.materials?.length)upgradeWildDrop(world,profile,drop);const item=itemById(drop.itemId);if(item&&EQUIPPABLE_SLOTS.includes(item.slot)&&!profile.equipment[item.slot])selectEquipmentInstance(profile,item.slot,profile.inventory.length-1);}
-  if(drop.itemId&&drop.kind!=='mask-scroll'){profile.itemOrigins??={};profile.itemOrigins[drop.itemId]=drop.kind==='artist-boss-reward'?'boss-artist':'monster';}world.pickupReceipts??=[];world.pickupReceipts.push({id:drop.id,time:now});if(world.pickupReceipts.length>64)world.pickupReceipts.shift();world.activity.itemsClaimed++;return wasFullHeart?{}:{notice:drop.kind==='coin'?`+${drop.amount} coins`:drop.kind==='heart'?'Health restored':`Picked up ${itemById(drop.itemId)?.name}${drop.materials?.length?' +'+drop.materials.length:''}`};
+  if(drop.itemId&&drop.kind!=='mask-scroll'){profile.itemOrigins??={};profile.itemOrigins[drop.itemId]=drop.kind==='artist-boss-reward'?'boss-artist':'monster';}world.pickupReceipts??=[];world.pickupReceipts.push({id:drop.id,time:now});if(world.pickupReceipts.length>64)world.pickupReceipts.shift();world.activity.itemsClaimed++;return wasFullHeart?{}:{notice:drop.kind==='coin'?`+${drop.amount} coins`:drop.kind==='heart'?'Health restored':`Picked up ${itemById(drop.itemId)?.name}${drop.materials?.length?' +'+drop.materials.length:''}${drop.kind==='artist-boss-reward'&&(drop.artistName||itemById(drop.itemId)?.artistName)?' · Artist: '+(drop.artistName||itemById(drop.itemId).artistName):''}`};
 }
 
 function pickupArtwork(world,actor,body,now,rng=Math.random){
@@ -4601,7 +4623,7 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
   const victor=profile&&!profile.ambientNpc?profile:drawnOwner&&world.profiles[drawnOwner];
   if(victor&&!victor.ambientNpc){
    const reward=bossArtistReward(world,monster,rng);
-   if(reward){world.groundDrops.push({id:id(),kind:'artist-boss-reward',itemId:reward.id,bossReward:true,position:[monster.position[0],.4,monster.position[2]+1],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.activity.itemsSpawned++;}
+   if(reward){world.groundDrops.push({id:id(),...(reward.rewardKind==='monster'?{kind:'artist-boss-monster-reward',sourceId:reward.id,bossSpawnId:monster.wildSpawnId,name:reward.name,artistName:reward.artistName}:{kind:'artist-boss-reward',itemId:reward.id,artistName:reward.artistName||monster.artistName||''}),bossReward:true,position:[monster.position[0],.4,monster.position[2]+1],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.activity.itemsSpawned++;}
    else grantDrawing(victor,'gm-boss-scroll',now,'boss-defeat');
   }
  }

@@ -223,3 +223,6 @@
  #hud.functions-open #dock :is(#paint-button,#shop-button,#player-social-button,#wanted-button,#boss-spotlight-button,#collect-button){top:calc(110px + var(--menu-row)*43px)!important;height:38px!important;min-height:0!important;max-height:none!important}
  #hud.functions-open #dock #player-social-button{--menu-row:2}
 }
+.boss-reward-artist{display:block;font-size:11px;margin:2px 0;color:#000080;overflow-wrap:anywhere}
+.gm-boss-reward-dialog{width:min(440px,calc(100vw - 26px));max-height:calc(100dvh - 26px);overflow:auto;box-sizing:border-box}
+.gm-boss-reward-dialog .entry-settings-form{padding:12px}

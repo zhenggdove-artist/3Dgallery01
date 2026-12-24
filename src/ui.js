@@ -1045,7 +1045,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       let row=retained.get(id);retained.delete(id);
       if(!row){
         row=document.createElement('article');row.dataset.gmWildId=id;row.className='gm-presence-row';
-        row.innerHTML=`<strong data-gm-wild-name data-i18n-ignore></strong><small data-gm-wild-status></small><label>重生間隔（秒）<input type="number" inputmode="numeric" min="10" max="86400" step="1" required data-gm-wild-seconds></label><label><input type="checkbox" data-gm-wild-enabled>允許重生</label><div class="gm-tools"><button type="button" data-gm-wild-save>儲存設定</button><button type="button" data-gm-wild-respawn>立刻復活</button><button type="button" data-gm-wild-recall>立即收回</button><button type="button" data-gm-wild-rig>${uiLanguage()==='zh-Hant'?'編輯骨架':'Edit skeleton'}</button><button type="button" data-gm-wild-delete>${uiLanguage()==='zh-Hant'?'永久刪除':'Delete permanently'}</button></div><small data-gm-wild-hint></small>`;
+        row.innerHTML=`<strong data-gm-wild-name data-i18n-ignore></strong><small data-gm-wild-status></small><label>重生間隔（秒）<input type="number" inputmode="numeric" min="10" max="86400" step="1" required data-gm-wild-seconds></label><label><input type="checkbox" data-gm-wild-enabled>允許重生</label><div class="gm-tools"><button type="button" data-gm-wild-save>儲存設定</button><button type="button" data-gm-wild-respawn>立刻復活</button><button type="button" data-gm-wild-recall>立即收回</button><button type="button" data-gm-wild-rig>${uiLanguage()==='zh-Hant'?'編輯骨架':'Edit skeleton'}</button><button type="button" data-gm-boss-loot hidden>${uiLanguage()==='zh-Hant'?'設定 BOSS 掉落物':'BOSS reward'}</button><button type="button" data-gm-wild-delete>${uiLanguage()==='zh-Hant'?'永久刪除':'Delete permanently'}</button></div><small data-gm-wild-hint></small>`;
         row.querySelector('[data-gm-wild-enabled]').addEventListener('change',()=>this.refreshGmWildMonsters());
         list.append(row);
       }
@@ -1056,6 +1056,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       if(row.gmWildSeconds===undefined||interval.value===String(row.gmWildSeconds)&&document.activeElement!==interval)interval.value=String(seconds);
       if(row.gmWildEnabled===undefined||toggle.checked===row.gmWildEnabled)toggle.checked=enabled;
       row.gmWildSeconds=seconds;row.gmWildEnabled=enabled;
+      const loot=row.querySelector('[data-gm-boss-loot]');if(loot){loot.hidden=!data.boss;loot.disabled=pending||!!this.gmMonsterAdminPending;}
       const disabledByState=[['[data-gm-wild-save]',pending],['[data-gm-wild-respawn]',pending||!enabled||!toggle.checked||!!active],['[data-gm-wild-recall]',pending||!enabled&&!active],['[data-gm-wild-rig]',pending||!!this.gmMonsterAdminPending],['[data-gm-wild-delete]',pending||!!this.gmMonsterAdminPending]];
       for(const [selector,disabled] of disabledByState){const b=row.querySelector(selector);if(b.disabled!==disabled)b.disabled=disabled;}
       const hint=row.querySelector('[data-gm-wild-hint]'),hintText=active?'怪物已在地圖上；可立即收回。':!enabled?'已停止重生；先勾選「允許重生」並儲存，再按立刻復活。':!toggle.checked?'尚未儲存停用設定。':'可立刻復活。';
@@ -1486,6 +1487,10 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      this.gmMonsterAdminQuery=this.content.querySelector('[data-gm-monster-search]').value.trim();
      const page=button.hasAttribute('data-gm-monster-search-submit')?0:(this.gmMonsterAdminData?.page||0)+(button.hasAttribute('data-gm-monster-admin-prev')?-1:1);
      this.emit('gm-monster-admin-list',{q:this.gmMonsterAdminQuery,page});return;
+    }
+    if(button.hasAttribute('data-gm-boss-loot')){
+     if(!this.isGM()||this.self.gmSpectatorPreview||this.gmMonsterAdminPending||this.gmWildActionPending)return;
+     const id=button.closest('[data-gm-wild-id]')?.dataset.gmWildId;if(id)this.emit('gm-boss-reward-open',{id});return;
     }
     if(button.matches('[data-gm-monster-rig],[data-gm-monster-delete],[data-gm-wild-rig],[data-gm-wild-delete]')){
      if(!this.isGM()||this.self.gmSpectatorPreview||this.gmMonsterAdminPending||this.gmWildActionPending)return;
