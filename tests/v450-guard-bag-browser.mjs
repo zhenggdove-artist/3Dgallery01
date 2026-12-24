@@ -10,6 +10,7 @@ try{
  const html=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">${['styles.css','src/reletter/fonts.css','reletter-theme.css','gun.css','sketch-hud.css','fidelity-ui.css','wing-atelier.css','wall-paint.css','wanted-list.css'].map(f=>'<link rel="stylesheet" href="/'+f+'">').join('')}<body class="panel-open"><aside id="panel" class="glass-card"><header><div data-gm-panel-drag><small id="panel-kicker">GGTEMPLE</small><h2 id="panel-title">BAG</h2></div><button id="panel-close">×</button></header><div id="panel-content"></div></aside><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><script type="module">
  import {renderOriginalBag,refreshBagGuardInspection} from '/src/bag-view.js';
  import {showMonsterGuildBook} from '/src/entry-presentation.js';
+ import {setUiLanguage} from '/src/ui-language.js';window.setUiLanguage=setUiLanguage;
  const profile={inventory:[],inventoryInstances:[],equipment:{},guards:[{id:'ink',name:'Ink',artistName:'Original artist <ink>',media:'ink-a',level:7,xp:100,equipped:true,price:0},{id:'cat',name:'Cat',artistName:'Other artist',media:'cat-a',level:4,xp:50,equipped:false,price:0}]};
  window.requests=[];window.actions=[];
  window.ui={content:document.getElementById('panel-content'),world:{profile,monsters:[{id:'ink',active:true,hp:100,maxHp:470,damage:13}]},bagCategory:'monsters',emit(type,data){if(type==='guard-detail')requests.push(data);if(type==='server-action')actions.push(data);if(type==='monster-guild-book-open')showMonsterGuildBook(ui);}};
@@ -23,13 +24,33 @@ try{
   const path=new URL(route.request().url()).pathname;
   if(path==='/')return route.fulfill({contentType:'text/html',body:html});
   if(path==='/src/item-preview.js')return route.fulfill({contentType:'application/javascript',body:'export const guardThumbnail=()=>"<span></span>",previewMarkup=()=>"",hydrateItemPreviews=async()=>{};'});
-  if(path==='/assets/monster-guild-book.svg')return route.fulfill({contentType:'image/svg+xml',body:await readFile(new URL(path.slice(1),root),'utf8')});
+  if(path==='/assets/monster-guild-book.svg'||path==='/assets/mask-scroll-icon.svg')return route.fulfill({contentType:'image/svg+xml',body:await readFile(new URL(path.slice(1),root),'utf8')});
   if(path.endsWith('.css'))return route.fulfill({contentType:'text/css',body:await readFile(new URL(path.slice(1),root),'utf8')});
   if(!path.startsWith('/src/')&&!path.startsWith('/vendor/three/'))return route.abort();
   return route.fulfill({contentType:'application/javascript',body:await readFile(new URL(path.slice(1),root),'utf8')});
  });
  await configure(page);
  await page.goto('http://bag.test/');await page.waitForFunction(()=>window.ready===true);
+ // V504: preserve counts and accessible names, but remove text/$ from all
+ // four scroll icons. Verify actual rendered CSS pseudo-elements, not source.
+ for(const locale of ['zh-Hant','en']){
+  await page.evaluate(locale=>{setUiLanguage(locale);ui.bagCategory='all';Object.assign(ui.world.profile,{wingDesignCredits:2,monsterScrolls:1,bossScrolls:3,maskScrolls:4});render();},locale);
+  for(const [selector,count,zh,en] of [['[data-wing-canvas]',2,'翅膀繪卷','Wing drawing scroll'],['[data-monster-scroll]',1,'怪物繪卷','Monster drawing scroll'],['[data-boss-scroll]',3,'BOSS繪卷','BOSS drawing scroll'],['[data-mask-painter]',4,'頭飾繪卷','Headwear drawing scroll']]){
+   const cell=page.locator(selector);assert.equal(await cell.count(),1);
+   assert.equal(await cell.getAttribute('title'),locale==='zh-Hant'?zh:en);
+   assert.equal(await cell.getAttribute('aria-label'),locale==='zh-Hant'?zh:en);
+   assert.equal(await cell.textContent(),'×'+count);
+   assert.equal(await cell.locator('small,svg text').count(),0);
+   assert.equal(await cell.evaluate(el=>getComputedStyle(el,'::before').content),'none');
+   assert.ok(await cell.locator('svg path,img').count()>0);
+  }
+  const boss=page.locator('[data-boss-scroll]'),normal=page.locator('[data-monster-scroll]');
+  assert.notEqual(await boss.evaluate(el=>getComputedStyle(el).borderColor),await normal.evaluate(el=>getComputedStyle(el).borderColor));
+  if(process.env.SCROLL_SCREENSHOT)await page.locator('#bag-items').screenshot({path:process.env.SCROLL_SCREENSHOT+'-'+locale+'.png'});
+ }
+ // Return the original guard fixture to its untouched default-language state.
+ await page.evaluate(()=>localStorage.removeItem('temple-ui-language-v1'));await page.reload();await page.waitForFunction(()=>window.ready===true);
+
  await page.evaluate(()=>{window.originalGuards=ui.world.profile.guards;ui.world.profile={...ui.world.profile,guards:[]};render();});
  const book=page.locator('[data-monster-guild-book]'),bookDialog=page.locator('#monster-guild-book');
  assert.equal(await book.count(),1);assert.equal(await page.locator('[data-guard-item]').count(),0);

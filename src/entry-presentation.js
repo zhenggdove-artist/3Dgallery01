@@ -1,4 +1,4 @@
-import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX,normalizeDrawingGuide,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat,MONSTER_GUILD_BOOK_MAX,normalizeMonsterGuildBook} from './shared/entry-settings.js';
+import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX,normalizeDrawingGuide,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat,MONSTER_GUILD_BOOK_MAX,normalizeMonsterGuildBook,BOSS_ARTIST_TITLE_MAX} from './shared/entry-settings.js';
 import {uiLanguage} from './ui-language.js';
 import {DRAWING_REVIEW_TIERS,DRAWING_REVIEW_MAX,DRAWING_REVIEW_TIER_LIMIT,normalizeDrawingReviews} from './shared/monster-drawing-score.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
@@ -173,6 +173,7 @@ export function bindEntrySettings(ui,network){
    <label>預覽語言<select name="drawingGuidePreviewLanguage"><option value="zh">中文</option><option value="en">English</option></select></label>
    <div class="entry-drawing-guide-preview-stage" data-drawing-guide-preview-stage><div class="entry-drawing-guide-window" data-drawing-guide-preview><p data-i18n-ignore></p></div></div>
    <h3>當期 BOSS 藝術家</h3><p>自動顯示最近建立的啟用 BOSS，或指定當期 BOSS。使用該作者的公開 Wanted List Profile、原始怪物圖案及實際掉落物。</p><label>當期 BOSS<select name="seasonBoss"><option value="">自動（最新啟用）</option></select></label><button type="button" data-save-season-boss>儲存當期 BOSS</button><small role="status" data-season-boss-status></small>
+   <h3>怪物製造者標題 / Monster maker title</h3><p>此標題顯示於當期 BOSS 視窗的藝術家姓名上方。</p><label>中文<input name="bossArtistTitleZh" lang="zh-Hant" maxlength="${BOSS_ARTIST_TITLE_MAX}" data-i18n-ignore></label><label>English<input name="bossArtistTitleEn" lang="en" maxlength="${BOSS_ARTIST_TITLE_MAX}" data-i18n-ignore></label><button type="button" data-save-boss-artist-title>儲存 BOSS 藝術家標題</button><small role="status" data-boss-artist-title-status></small>
    <h3>右上燈泡操作說明</h3><label>中文（中）<textarea name="guide" lang="zh-Hant" rows="10" maxlength="4000" required></textarea></label><label>English (EN)<textarea name="guideEn" lang="en" rows="10" maxlength="4000" required></textarea></label><section data-guide-format-tools><h3>選取文字格式</h3><small>先在中文或英文欄位反白文字，再套用格式。</small><label>語言<select name="formatLanguage"><option value="guide">中文</option><option value="guideEn">English</option></select></label><label><input name="useColor" type="checkbox"> 字色 <input name="formatColor" type="color" value="#d00000"></label><label><input name="useBackground" type="checkbox"> 底色 <input name="formatBackground" type="color" value="#fff275"></label><label><input name="formatBold" type="checkbox"> 粗體</label><label><input name="formatItalic" type="checkbox"> 斜體</label><button type="button" data-apply-guide-format>套用至選取文字</button><button type="button" data-clear-guide-format>清除選取文字格式</button><p class="gallery-guide-copy" style="white-space:pre-wrap" data-guide-format-preview></p></section><button type="submit">儲存全服設定</button><small data-entry-status role="status"></small></form>`;
   const form=ui.content.querySelector('[data-entry-settings]'),f=form.elements,stage=form.querySelector('.entry-preview-stage'),sample=stage.querySelector('.loading-window'),login=form.querySelector('.entry-login-sample'),status=form.querySelector('[data-entry-status]'),backgrounds=form.querySelector('[data-entry-backgrounds]');
   const bosses=ui.world?.profile?.wildMonsterSpawns||[];
@@ -180,6 +181,18 @@ export function bindEntrySettings(ui,network){
   if(draft.seasonBossId&&!Array.from(f.seasonBoss.options).some(o=>o.value===draft.seasonBossId)){const option=document.createElement('option');option.value=draft.seasonBossId;option.textContent='已移除的 BOSS';f.seasonBoss.append(option);}
   f.seasonBoss.value=draft.seasonBossId||'';
   form.querySelector('[data-save-season-boss]').onclick=async()=>{if(busy)return;const label=form.querySelector('[data-season-boss-status]');setBusy(true);try{const data=await network.request('/api/gm/entry-settings',{method:'POST',body:{seasonBossId:f.seasonBoss.value||null},timeoutMs:15000});applyEntryPresentation(data,network.base);if(active()){draft.seasonBossId=normalizeEntrySettings(data).seasonBossId;label.textContent='已儲存當期 BOSS';}}catch(e){if(active())label.textContent=e.message;}finally{if(active())setBusy(false);}};
+  if(current.revision>draft.revision)draft.bossArtistTitle=current.bossArtistTitle;
+  f.bossArtistTitleZh.value=draft.bossArtistTitle.zh;f.bossArtistTitleEn.value=draft.bossArtistTitle.en;
+  form.querySelector('[data-save-boss-artist-title]').onclick=async()=>{
+   if(busy)return;const label=form.querySelector('[data-boss-artist-title-status]'),zh=f.bossArtistTitleZh.value.trim(),en=f.bossArtistTitleEn.value.trim();
+   if(!zh||!en){label.textContent=uiLanguage()==='en'?'Enter both titles.':'請填寫中英文標題。';return;}
+   setBusy(true);try{
+    const data=await network.request('/api/gm/entry-settings',{method:'POST',body:{bossArtistTitle:{zh,en}},timeoutMs:15000});
+    if(data?.bossArtistTitle?.zh!==zh||data?.bossArtistTitle?.en!==en)throw Error(uiLanguage()==='en'?'Title save could not be verified.':'無法確認標題已儲存，請重新操作。');
+    applyEntryPresentation(data,network.base);
+    if(active()){draft.bossArtistTitle=normalizeEntrySettings(data).bossArtistTitle;f.bossArtistTitleZh.value=draft.bossArtistTitle.zh;f.bossArtistTitleEn.value=draft.bossArtistTitle.en;label.textContent=uiLanguage()==='en'?'Title saved.':'已儲存全服標題';}
+   }catch(e){if(active())label.textContent=e.message;}finally{if(active())setBusy(false);}
+  };
   f.guide.value=draft.guide;f.guideEn.value=draft.guideEn;f.loadingOpacity.value=draft.loadingOpacity;f.loginOpacity.value=draft.loginOpacity;
   const drawingPreview=form.querySelector('[data-drawing-guide-preview]'),drawingSize=form.querySelector('[data-drawing-guide-size]');
   stopWantedFrame(openDrawingPreview);openDrawingPreview=drawingPreview;

@@ -189,7 +189,7 @@
 .boss-profile{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:start;border-bottom:1px solid #777;padding-bottom:9px}
 .boss-profile-image,.boss-reward-image{width:64px;height:64px;border:2px inset #eee;background:#d5d4c9;box-sizing:border-box;display:grid;place-items:center;font:10px Tahoma,Arial,sans-serif;color:#686861;overflow:hidden}
 .boss-profile-image img{width:100%;height:100%;object-fit:cover}
-.boss-kicker{display:block;color:#000080;font:10px Tahoma,Arial,sans-serif;letter-spacing:.06em;margin-bottom:5px}
+.boss-kicker{display:block;color:#000080;font:10px Tahoma,Arial,sans-serif;letter-spacing:.06em;margin-bottom:5px;overflow-wrap:anywhere}
 .boss-profile-info h2{font-size:22px;margin-bottom:4px}
 .boss-artist-quote{font-size:13px}
 .boss-artist-site{font-size:11px;display:block;overflow-wrap:anywhere;color:#000080}
