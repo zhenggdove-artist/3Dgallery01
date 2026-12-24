@@ -14,7 +14,8 @@ try{
   const T=await import('three'),{CITY_LOTS}=await import('/src/shared/city-layout.js');
   const {buildBrokenStructure,packStaticRubblePiece,packedRubbleMaterial}=await import('/src/city-ruins-vfx.js');
   const {archiveLazyStaticRubbleAttribute,staticAttributeArchiveInfo}=await import('/src/static-texture-archive.js');
-  const renderer=new T.WebGLRenderer({antialias:false});renderer.setSize(192,192,false);const gl=renderer.getContext();
+  const {installContextDisposalIsolation}=await import('/src/context-disposal-isolation.js');
+  const renderer=new T.WebGLRenderer({antialias:false});installContextDisposalIsolation(renderer);renderer.setSize(192,192,false);const gl=renderer.getContext();
   const scene=new T.Scene();scene.background=new T.Color('#30303b');scene.add(new T.AmbientLight('#ffffff',2));const light=new T.DirectionalLight('#ffffff',3);light.position.set(4,7,8);scene.add(light);
   const material=packedRubbleMaterial();const piece=buildBrokenStructure(CITY_LOTS[0],0,4,3,2,'#b3b4b5');const {mesh}=packStaticRubblePiece(piece,material);scene.add(piece);
   const center=new T.Box3().setFromObject(piece).getCenter(new T.Vector3()),cam=new T.PerspectiveCamera(42,1,.1,100);cam.position.copy(center).add(new T.Vector3(5,4,7));cam.lookAt(center);
@@ -34,11 +35,12 @@ try{
   city.createChunks(lot,3,false);for(let i=0;i<lot.floors+5;i++)city.stepChunkPreparation();
   const coldCam=new T.PerspectiveCamera(55,1,.1,250);coldCam.position.set(0,4,0);coldCam.lookAt(0,1,65);
   const drawCold=()=>{renderer.setRenderTarget(target);renderer.render(scene,coldCam);const pixels=new Uint8Array(192*192*4);renderer.readRenderTargetPixels(target,0,0,192,192,pixels);return pixels;};
-  const before=drawCold(),countBefore=renderer.info.memory.geometries,rubbleVisible=before.some((v,j)=>j%4!==3&&v!==before[j%4]);const effect=city.chunks.get(lot.index);
+  let createdBuffers=0;const createBuffer=gl.createBuffer.bind(gl);gl.createBuffer=()=>{createdBuffers++;return createBuffer();};
+  const before=drawCold(),firstBuffers=createdBuffers,countBefore=renderer.info.memory.geometries,rubbleVisible=before.some((v,j)=>j%4!==3&&v!==before[j%4]);const effect=city.chunks.get(lot.index);
   coldCam.lookAt(0,4,-10);effect.lastVisibleAt=performance.now()-21000;
   manager.beginVisibilityPass();const view=residencyView(coldCam);city.prepareVisibility(coldCam,view,true);manager.rememberVisibilityView(view.matrix);manager.endVisibilityPass();
   const parked=manager.advanceSceneRetirement(1,coldCam);const countCold=renderer.info.memory.geometries;
-  coldCam.lookAt(0,1,65);for(let i=0;i<600&&!city.chunks.has(lot.index);i++){city.stepChunkPreparation(coldCam,true);await new Promise(r=>setTimeout(r,10));}if(!city.chunks.has(lot.index))throw Error('Worker rubble did not complete '+JSON.stringify({q:city.chunkBuildQueue.length,step:city.chunkBuildCurrent?.step,failed:city.historicalRubble?.failed,worker:!!city.historicalRubble?.worker,pending:city.historicalRubble?.pending&&{id:city.historicalRubble.pending.id,step:city.historicalRubble.pending.step,result:!!city.historicalRubble.pending.result,elapsed:performance.now()-city.historicalRubble.pending.started}}));const workerUsed=!!city.historicalRubble&&!city.historicalRubble.failed;const after=drawCold();
+  coldCam.lookAt(0,1,65);for(let i=0;i<600&&!city.chunks.has(lot.index);i++){city.stepChunkPreparation(coldCam,true);await new Promise(r=>setTimeout(r,10));}if(!city.chunks.has(lot.index))throw Error('Worker rubble did not complete '+JSON.stringify({q:city.chunkBuildQueue.length,step:city.chunkBuildCurrent?.step,failed:city.historicalRubble?.failed,worker:!!city.historicalRubble?.worker,pending:city.historicalRubble?.pending&&{id:city.historicalRubble.pending.id,step:city.historicalRubble.pending.step,result:!!city.historicalRubble.pending.result,elapsed:performance.now()-city.historicalRubble.pending.started}}));const workerUsed=!!city.historicalRubble&&!city.historicalRubble.failed;createdBuffers=0;const after=drawCold(),recoveryBuffers=createdBuffers;gl.createBuffer=createBuffer;
   const rubbleSame=before.every((v,j)=>v===after[j]);city.disposePreparedChunks(city.chunks.get(lot.index));city.historicalRubble?.dispose();city.root.removeFromParent();
   // Native-resolution frozen video frame, actual GPU upload after archive.
   const {stepParkedVideoFrameArchive,staticTextureArchiveBytes,forgetStaticTexture}=await import('/src/static-texture-archive.js');
@@ -61,13 +63,35 @@ try{
   await prepareOriginalImageSource(source,blob,'image/jpeg',uploads,null,{width:1200,height:1300});const member={texture:native,liveVisibility:()=>2};registerOriginalImageMember(member,uploads);
   const noEagerDecode=source.data===null,fullReady=await uploads.upload(member);uploads.releaseConfirmed(member);plane.material=new T.MeshBasicMaterial({map:native,toneMapped:false});
   const nativePixels=capture(),jpegSame=eagerPixels.every((v,j)=>v===nativePixels[j]);
-  removeOriginalImageMember(member);releaseOriginalImageSource(source);native.dispose();plane.material.dispose();plane.geometry.dispose();
+  removeOriginalImageMember(member);releaseOriginalImageSource(source);native.dispose();plane.material.dispose();
+  // V494: actual native context loss/restoration, not a simulated ready flag.
+  const {archiveStaticTexture,recoverStaticTexture,archiveUploadedAttribute,recoverStaticAttribute,staticTextureSavedBytes}=await import('/src/static-texture-archive.js');
+  const {createVHS}=await import('/src/reletter-vhs.js');
+  const atlas=new T.DataTexture(pixels.slice(),512,512);atlas.needsUpdate=true;
+  plane.material=new T.MeshBasicMaterial({map:atlas,toneMapped:false});
+  plane.geometry.dispose();plane.geometry=new T.PlaneGeometry(2,2,180,180);
+  const attr=plane.geometry.attributes.normal;
+  const beforeLoss=capture(),stored=await archiveStaticTexture(atlas,renderer,async()=>{gl.finish();return !gl.isContextLost();}),vertexSaved=archiveUploadedAttribute(attr);
+  const vhs=createVHS(renderer);
+  const recoveryRuns=[];
+  for(let cycle=0;cycle<2;cycle++){
+   const lost=new Promise(resolve=>renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();resolve();},{once:true}));
+   renderer.forceContextLoss();await lost;await new Promise(resolve=>setTimeout(resolve,200));
+   const restored=new Promise(resolve=>renderer.domElement.addEventListener('webglcontextrestored',resolve,{once:true}));
+   renderer.forceContextRestore();await Promise.race([restored,new Promise((_,reject)=>setTimeout(()=>reject(Error('Native context restore timed out')),8000))]);
+   recoverStaticTexture(atlas);recoverStaticAttribute(attr);
+   const warm=await vhs.prepareRestoredWorld(scene,cam,{budgetMs:5000});
+   const afterLoss=capture(),lossDrawError=gl.getError(),lossSame=afterLoss.every((value,j)=>value===beforeLoss[j]),atlasStillArchived=staticTextureSavedBytes(atlas)===stored,vertexStillArchived=staticAttributeArchiveInfo(attr)?.rawBytes-staticAttributeArchiveInfo(attr)?.bytes===vertexSaved;
+   recoveryRuns.push({lossSame,atlasStillArchived,vertexStillArchived,warm,lossDrawError});
+  }
+  const {lossSame,atlasStillArchived,vertexStillArchived,warm,lossDrawError}=recoveryRuns.at(-1);
+  forgetStaticTexture(atlas);atlas.dispose();plane.material.dispose();plane.geometry.dispose();
   const error=gl.getError();renderer.setRenderTarget(null);target.dispose();material.dispose();renderer.dispose();
-  return {same,packed,saved,detailed,error,parked,countBefore,countCold,rubbleSame,workerUsed,rubbleVisible,videoSame,videoSaved:result.saved,frameArchived,noEagerDecode,fullReady,jpegSame};
+  return {same,packed,saved,detailed,error,parked,countBefore,countCold,rubbleSame,workerUsed,rubbleVisible,firstBuffers,recoveryBuffers,lossSame,atlasStillArchived,vertexStillArchived,stored,vertexSaved,warm,lossDrawError,recoveryRuns,videoSame,videoSaved:result.saved,frameArchived,noEagerDecode,fullReady,jpegSame};
  });
  assert.equal(report.detailed,true,'reference rendering has actual rubble pixels');
  assert.ok(report.saved>0);assert.deepEqual(report.same,[true,true,true]);assert.deepEqual(report.packed,[true,true,true]);assert.equal(report.error,0);
  assert.equal(report.noEagerDecode,true);assert.equal(report.fullReady,true);assert.equal(report.jpegSame,true);
- assert.equal(report.parked,1);assert.ok(report.countCold<report.countBefore);assert.equal(report.rubbleVisible,true);assert.equal(report.rubbleSame,true);assert.equal(report.workerUsed,true);assert.equal(report.videoSame,true);assert.ok(report.videoSaved>0);assert.ok(report.frameArchived<512*512*4);
+ assert.equal(report.parked,1);assert.ok(report.countCold<report.countBefore);assert.equal(report.rubbleVisible,true);assert.equal(report.rubbleSame,true);assert.equal(report.workerUsed,true);assert.ok(report.recoveryBuffers<report.firstBuffers,'interleaving must decrease actual GL buffers');assert.equal(report.lossSame,true);assert.equal(report.lossDrawError,0);assert.equal(report.recoveryRuns.length,2);for(const r of report.recoveryRuns){assert.equal(r.lossDrawError,0);assert.ok(r.lossSame&&r.atlasStillArchived&&r.vertexStillArchived);}assert.equal(report.atlasStillArchived,true);assert.equal(report.vertexStillArchived,true);assert.ok(report.stored>0&&report.vertexSaved>0&&report.warm.prepared>0);assert.equal(report.videoSame,true);assert.ok(report.videoSaved>0);assert.ok(report.frameArchived<512*512*4);
  console.log('V475_RUBBLE_ARCHIVE_WEBGL_OK',JSON.stringify(report));
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

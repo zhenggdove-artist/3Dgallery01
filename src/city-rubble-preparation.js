@@ -40,6 +40,11 @@ export function materializeHistoricalRubble(result,material){
   if(data.archive){a.count=data.archive.length/4/data.size;const n=installWorkerRubbleArchive(a,data.archive);if(!n)throw Error('Invalid rubble archive');saved+=n;}
   g.setAttribute(name,a);
  }
+ if(result.interleaved){
+  const data=result.interleaved,b=new THREE.InterleavedBuffer(data.array??new Float32Array(0),data.stride);
+  if(data.archive){b.count=data.count;const n=installWorkerRubbleArchive(b,data.archive);if(!n)throw Error('Invalid interleaved rubble archive');saved+=n;}
+  for(const [name,a] of Object.entries(data.layout))g.setAttribute(name,new THREE.InterleavedBufferAttribute(b,a.size,a.offset));
+ }
  g.setIndex(new THREE.BufferAttribute(result.indices,1));g.computeBoundingSphere();g.computeBoundingBox();
  const mesh=new THREE.Mesh(g,material);mesh.name='Indexed static rubble piece';root.add(mesh);
  return {root,packed:{mesh,sourceMeshes:result.sourceMeshes,triangles:result.triangles,oldBytes:result.oldBytes,bytes:result.bytes},saved};

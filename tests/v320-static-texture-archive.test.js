@@ -114,3 +114,34 @@ test('V325 explicit pixel replacement exits immutable archive without stale rest
  texture.image.data=replacement;assert.equal(hasLazyStaticTexture(texture),false);
  assert.equal(texture.image.data,replacement);assert.equal(staticTextureArchiveBytes(texture.source),null);
 });
+
+test('V494 real context recovery retains exact sign atlas and immutable vertex archive across repeated uploads',async()=>{
+ const {recoverStaticTexture,recoverStaticAttribute}=await import('../src/static-texture-archive.js');
+ const f=fixture();const expected=f.pixels.slice();const saved=await archiveStaticTexture(f.texture,f.renderer,async()=>true);
+ const stored=staticTextureArchiveBytes(f.texture.source);assert.ok(saved>0);assert.equal(f.texture.image.data,null);
+ const raw=new Float32Array(3*65536);for(let i=0;i<raw.length;i++)raw[i]=[.125,.25,.5][i%3];
+ const attr=new T.BufferAttribute(raw,3);const gain=archiveUploadedAttribute(attr);assert.ok(gain>0);
+ for(let i=0;i<3;i++){
+  assert.equal(recoverStaticTexture(f.texture),true);
+  recoverStaticAttribute(attr);
+  assert.deepEqual(f.texture.image.data,expected);assert.deepEqual(attr.array,raw);
+  f.texture.onUpdate(f.texture);attr.onUploadCallback();
+  assert.equal(staticTextureArchiveBytes(f.texture.source),stored);assert.equal(staticTextureSavedBytes(f.texture),saved);
+  assert.equal(staticAttributeArchiveInfo(attr).rawBytes-staticAttributeArchiveInfo(attr).bytes,gain);
+ }
+ // An intentional mutation remains authoritative, not stale compressed data.
+ attr.setXYZ(0,.75,.5,.25);attr.needsUpdate=true;attr.onUploadCallback();assert.equal(staticAttributeArchiveInfo(attr),null);assert.equal(attr.getX(0),.75);
+ forgetStaticTexture(f.texture);
+});
+test('V494 interleaved immutable GPU upload has one archive and accounting does not inflate or count it four times',async()=>{
+ const {installWorkerRubbleArchive,staticAttributeArchiveKey}=await import('../src/static-texture-archive.js');
+ const {renderer}=fixture(),raw=new Float32Array(11*1000);for(let i=0;i<raw.length;i++)raw[i]=(i%11)/16;
+ const archive=packStaticPixels(new Uint8Array(raw.buffer)),buffer=new T.InterleavedBuffer(new Float32Array(0),11);buffer.count=1000;
+ assert.ok(installWorkerRubbleArchive(buffer,archive)>0);
+ const g=new T.BufferGeometry(),names=[['normal',3,0],['color',3,3],['rubbleLocal',3,6],['rubbleSurface',2,9]];
+ for(const [name,size,offset] of names)g.setAttribute(name,new T.InterleavedBufferAttribute(buffer,size,offset));
+ const scene=new T.Scene();scene.add(new T.Mesh(g,new T.MeshBasicMaterial()));
+ assert.equal(estimateExternalArtworkBytes(scene,renderer,new Set()),archive.bytes);
+ for(const [name] of names)assert.equal(staticAttributeArchiveKey(g.attributes[name]),buffer);
+ assert.deepEqual(buffer.array,raw);buffer.onUploadCallback();assert.equal(staticAttributeArchiveInfo(buffer).bytes,archive.bytes);
+});

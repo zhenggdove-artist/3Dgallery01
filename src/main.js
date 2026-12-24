@@ -10,6 +10,7 @@ import {installGeometryCapture} from './geometry-capture.js';
 import {prepareGalleryMedia} from './artwork-media-cache.js';
 import {migrateArtworkLODs} from './artwork-lod.js';
 import {installManagedShaderCompilation} from './managed-shader-compilation.js';
+import {installContextDisposalIsolation} from './context-disposal-isolation.js';
 import {frameLimitGate,loadFrameLimit,applySceneQuality,graphicsPixelRatio,loadGraphicsQuality,normalizeGraphicsQuality} from './graphics-quality.js';
 import {bindPlayerSocial} from './player-social.js';
 import {bindArtworkComments} from './artwork-comments.js';
@@ -98,6 +99,7 @@ iphoneDiag?.mark('renderer-start');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:!coarse,depth:false,stencil:false,powerPreference:'high-performance',alpha:false});
 iphoneDiag?.mark('renderer-created');
 const geometryCapture=iphoneDiag?installGeometryCapture(renderer,iphoneDiag):null;
+installContextDisposalIsolation(renderer);
 installManagedShaderCompilation(renderer);
 const renderClock=frameLimitGate(loadFrameLimit());
 let graphicsQuality=loadGraphicsQuality(),basePixelRatio=settings.pixelRatio||(coarse?1:1.35),graphicsResizePending=false;
@@ -1538,6 +1540,7 @@ function syncWorld(){gmCursor.sync();if(!world)return;
 // Follow the SERVER's revive timestamp and spawn instead of relying on
 // wasDead: an iOS background tab may miss the five-second death overlay.
 if(controller&&!dead&&Number(profile?.lastRespawnAt)>lastAppliedRespawnAt){
+ iphoneDiag?.mark('local-respawn',renderer.info.memory.textures,renderer.info.memory.geometries,renderer.info.programs?.length||0);
  lastAppliedRespawnAt=Number(profile.lastRespawnAt);
  if(self?.role==='fighter'){
   const spawn=Array.isArray(profile.respawnPosition)&&profile.respawnPosition.length===3
@@ -1567,7 +1570,7 @@ if(localRoot&&profile){syncLevel(localRoot,profile);if(self.name!==profile.name)
   controller.lastVortexSpinId=profile.vortexSpin.id;
   controller.beginVortexSpin(profile.vortexSpin);
  }
- controller.stats=profile.stats||{speed:1,jump:1,gravity:1};statusVisuals.sync(localRoot,profile.effects);if(profile.impulse&&controller.lastImpulse!==profile.impulse.id){controller.lastImpulse=profile.impulse.id;controller.knockback=new THREE.Vector3(...profile.impulse.vector).multiplyScalar(5);}}if(dead){if(artworkWork?.mode==='edit'){if(artEditor.selected)artEditor.close();endArtworkWork();}if(wallPainter.active)wallPainter.stop();if(!wasDead&&localRoot){bursts.play(localRoot.position,'death-'+self.key+'-'+profile.deadUntil);audio.play('explosion');}wasDead=true;controller?.setEnabled(false);ui.death(profile.deadUntil,profile.lastKilledBy?.name||'');}else if(joined){if(wasDead&&controller){
+ controller.stats=profile.stats||{speed:1,jump:1,gravity:1};statusVisuals.sync(localRoot,profile.effects);if(profile.impulse&&controller.lastImpulse!==profile.impulse.id){controller.lastImpulse=profile.impulse.id;controller.knockback=new THREE.Vector3(...profile.impulse.vector).multiplyScalar(5);}}if(dead){if(artworkWork?.mode==='edit'){if(artEditor.selected)artEditor.close();endArtworkWork();}if(wallPainter.active)wallPainter.stop();if(!wasDead&&localRoot){iphoneDiag?.mark('local-death',renderer.info.memory.textures,renderer.info.memory.geometries,renderer.info.programs?.length||0);bursts.play(localRoot.position,'death-'+self.key+'-'+profile.deadUntil);audio.play('explosion');}wasDead=true;controller?.setEnabled(false);ui.death(profile.deadUntil,profile.lastKilledBy?.name||'');}else if(joined){if(wasDead&&controller){
  // The server respawn timestamp above is the sole teleport authority.
  wasDead=false;ui.toast('RESPAWNED · WRITE HUB');
 }if(!profile?.starterChoicePending&&!ui.panelName&&!ui.paperEditorActive&&!artEditor.mode&&!writer.active&&!platformDelete.active)controller?.setEnabled(true);ui.death(0);}if(profile&&self)self.profile=profile;if(roomSceneReady){starterWindow.sync();entryDrawingGuide.sync();guardSkillNotice.sync();}}
@@ -2125,7 +2128,7 @@ function runRenderMaintenanceWork(deadline){
  // The auxiliary lane remains held until the first successful world frame.
  // A restored, live main context still needs the existing bounded retirement
  // and original-image confirmation lane even if that frame is artwork-gated.
- if(!assetsReady||!joined||document.hidden||contextLost)return;
+ if(!assetsReady||!joined||document.hidden||contextLost||gpuRecoveryWarmJob)return;
  const now=performance.now();
  if(drawingEditorForeground()){
   // The device capture showed 32 queued retirements frozen for the entire
@@ -2237,10 +2240,11 @@ function recordRenderHealth(now){
  if(iphoneDiag)iphoneDiag.mark('health',sample.gpuPending,sample.runtime.gpu.oldestPendingMs,sample.textures,sample.geometries,sample.estimatedVhsBufferBytes,sample.artworkCount,sample.portraitContext?1:0,lastSuccessfulSubmissionAt,sample.memoryManager.scene?.estimatedGeometryBytes,sample.memoryManager.scene?.estimatedTextureBytes);
  persistRenderHealth({...sample,recent:history,longSession:trend});
 }
+let gpuRecoveryWarmJob=null,gpuRecoveryGeneration=0;
 canvas.addEventListener('webglcontextlost',event=>{
  event.preventDefault();
  if(contextLost)return;
- contextLost=true;gpuRecoveryState='lost';renderDiagnostics.contextLosses++;renderDiagnostics.lastError='WebGL context lost';
+ contextLost=true;gpuRecoveryGeneration++;gpuRecoveryWarmJob=null;gpuRecoveryState='lost';renderDiagnostics.contextLosses++;renderDiagnostics.lastError='WebGL context lost';
  showGpuRecovery('lost');
  const pending=gpuFrames.pending?.length||0,info=renderer.info;
  // Every lane gets the loss notification, even if an optional resource
@@ -2260,9 +2264,15 @@ canvas.addEventListener('webglcontextrestored',()=>{
  // fences do not exist in the new native context.
  gpuFrames.restore(renderer.getContext());renderDiagnostics.contextRestores++;
  try{arena.largeArtworkUploads?.invalidate(false);}catch(error){console.warn('Artwork restore invalidation failed',error);iphoneDiag?.mark('gpu-recovery-step-failed',4);}
- try{arena.outerCity?.restoreSignPixels();if(arena.outerCity?.signs?.userData.gpuRestoreHidden){arena.outerCity.signs.visible=true;delete arena.outerCity.signs.userData.gpuRestoreHidden;}}catch(error){const signs=arena.outerCity?.signs;if(signs?.visible){signs.visible=false;signs.userData.gpuRestoreHidden=true;}renderDiagnostics.lastError=String(error?.message||error);iphoneDiag?.mark('static-atlas-restore-failed');}
+ try{arena.islandEnemies?.restoreImmutableAttributes?.();arena.outerCity?.restoreSignPixels();if(arena.outerCity?.signs?.userData.gpuRestoreHidden){arena.outerCity.signs.visible=true;delete arena.outerCity.signs.userData.gpuRestoreHidden;}}catch(error){const signs=arena.outerCity?.signs;if(signs?.visible){signs.visible=false;signs.userData.gpuRestoreHidden=true;}renderDiagnostics.lastError=String(error?.message||error);iphoneDiag?.mark('static-atlas-restore-failed');}
  try{wallPainter.space.restoreSurfaceTextures();}catch(error){console.warn('Paint texture restore failed',error);iphoneDiag?.mark('gpu-recovery-step-failed',5);}
  if(iphoneDiag)iphoneRecoveryFrame=true;last=performance.now();lastSuccessfulSubmissionAt=0;
+ if(joined&&roomSceneReady&&appleTouch){
+  const generation=gpuRecoveryGeneration,valid=()=>generation===gpuRecoveryGeneration&&!contextLost&&joined&&roomSceneReady;
+  gpuRecoveryState='warming';iphoneDiag?.mark('recovery-shader-warm-start');
+  const job=Promise.resolve().then(()=>{if(!valid())return null;scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);return vhs.prepareRestoredWorld(scene,camera,{valid});}).then(result=>{if(valid()&&result)iphoneDiag?.mark('recovery-shader-warm-done',result.prepared,result.total,result.ms);}).catch(error=>{if(valid()){iphoneDiag?.mark('recovery-shader-warm-failed');console.warn('Recovery shader preparation incomplete',error);}}).finally(()=>{if(gpuRecoveryWarmJob===job){gpuRecoveryWarmJob=null;if(valid())gpuRecoveryState='restored';last=performance.now();}});
+  gpuRecoveryWarmJob=job;
+ }
 });
 function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=elapsed/1000,dt=Math.min(.10,seconds),catchUpDt=Math.min(.24,seconds);last=now;if(!assetsReady||!joined||!roomSceneReady||document.hidden)return;profileRender=explicitProfileRender||self?.profile?.admin===true;const started=performance.now();if(iphoneDiag&&iphoneIdleStart&&iphoneIdleIndex<iphoneIdleMilestones.length&&now-iphoneIdleStart>=iphoneIdleMilestones[iphoneIdleIndex]){const milestone=iphoneIdleMilestones[iphoneIdleIndex++];iphoneDiag.mark('room-sample-'+milestone/1000,...arena.iphoneVideoCounts(),gpuFrames.pending.length,renderer.info.memory.textures,renderer.info.memory.geometries,lastSuccessfulSubmissionAt?now-lastSuccessfulSubmissionAt:-1);}if(iphoneDiag&&iphoneIdleStart&&now-iphoneIdleStart<15000&&elapsed>=250)iphoneDiag.rare('entry-raf-gap',elapsed,now-iphoneIdleStart,gpuFrames.pending.length,Number(contextLost),arena.customLoads.size);
  if(iphoneDiag&&elapsed>=250&&iphoneIdleStart&&now-iphoneIdleStart>=15000){
@@ -2289,7 +2299,7 @@ function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=
  // If two GPU frames are outstanding, do not submit a third stale frame.
  // A lost GPU context must not freeze the input, movement, authority or HUD lane.
  // Only actual rendering and GPU-dependent maintenance wait for restoration.
- if(contextLost){if(now-fpsAt>1000){fps=0;fpsFrames=0;fpsAt=now;}return;}
+ if(contextLost||gpuRecoveryWarmJob){if(now-fpsAt>1000){fps=0;fpsFrames=0;fpsAt=now;}return;}
  // Drain in-flight fences but submit no background 3D frames while the
  // editor owns the screen. The original quality and cadence resume on close.
  if(paperModal){if(gpuFrames.pending.length)gpuFrames.reapCompleted();if(!gpuFrames.pending.length)scheduleRenderMaintenance(now);return;}

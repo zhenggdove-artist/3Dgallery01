@@ -14,7 +14,7 @@ import {CityVisibleIndices} from './city-visible-indices.js';
 import {installCityColorPalette} from './city-color-palette.js';
 import {residencyView,visibilityGuard} from './render-residency.js';
 import {HistoricalRubblePreparation,materializeHistoricalRubble} from './city-rubble-preparation.js';
-import {archiveStaticTexture,restoreStaticTexture,forgetStaticTexture,staticTextureSavedBytes,trackImmutableAttributeUploads,staticAttributeArchiveInfo,archiveLazyStaticRubbleAttribute} from './static-texture-archive.js';
+import {archiveStaticTexture,recoverStaticTexture,recoverStaticAttribute,forgetStaticTexture,staticTextureSavedBytes,trackImmutableAttributeUploads,staticAttributeArchiveInfo,archiveLazyStaticRubbleAttribute} from './static-texture-archive.js';
 
 // All 432 lots remain present on mobile. Simplification changes only geometry
 // detail, never collision or position; a single batched mesh draws the district.
@@ -625,7 +625,7 @@ export class OuterCity{
  }
  // The generated sign atlas is immutable and used only by the world renderer.
  async archiveSignPixels(renderer,wait){if(!useStablePaintPixels())return 0;return archiveStaticTexture(this.signs.material.map,renderer,wait);}
- restoreSignPixels(){return restoreStaticTexture(this.signs.material.map);}
+ restoreSignPixels(){const ok=recoverStaticTexture(this.signs.material.map);for(const a of this.immutableWallAttributes())recoverStaticAttribute(a);return ok;}
  signPixelSavings(){return staticTextureSavedBytes(this.signs.material.map);}
  immutableWallAttributes(){return [...new Set([this.walls,this.signs,this.graffiti,...this.scrapBatches].flatMap(mesh=>['normal','color','cityLocal','cityTile','rubbleLocal','rubbleSurface'].map(key=>mesh.geometry.getAttribute(key))).filter(Boolean))];}
  trackWallAttributeUploads(){return useStablePaintPixels()?trackImmutableAttributeUploads(this.immutableWallAttributes()):null;}
