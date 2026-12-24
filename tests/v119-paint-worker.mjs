@@ -7,7 +7,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import WebSocket from 'ws';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {applyWorldPatch} from '../src/shared/world-patch.js';
-import {equipmentStatRows,levelAttributeScale} from '../src/shared/player-stats.js';
+import {equipmentStatRows,levelAttributeScale,playerAttackLevelScale} from '../src/shared/player-stats.js';
 
 const entry=fileURLToPath(new URL('../cloudflare/worker.js',import.meta.url));
 const legacy=Array.from({length:300},(_,i)=>({id:'legacy-stroke-'+i,ownerKey:'fixture-old-owner',ownerEpoch:0,color:'#ff00aa',normal:[0,0,1],size:.4,thickness:.34,points:Array.from({length:32},(_,j)=>[j*.1,20,30+i%20])}));
@@ -85,11 +85,12 @@ try{
  await act('gm-player-level',{targetKey:join.self.key,level:100});
  const lv100=(await call('/api/world',undefined,join.token)).world.profile;
  assert.equal(lv100.level,100);assert.equal(lv100.stats.levelScale,levelAttributeScale(100));
- for(const k of ['attack','speed','jump'])assert.ok(Math.abs(lv100.stats[k]-lv1.stats[k]*levelAttributeScale(100))<1e-8,k);
+ assert.equal(lv100.stats.attackLevelScale,playerAttackLevelScale(100));assert.ok(Math.abs(lv100.stats.attack-lv1.stats.attack*playerAttackLevelScale(100))<1e-8);
+ for(const k of ['speed','jump'])assert.ok(Math.abs(lv100.stats[k]-lv1.stats[k]*levelAttributeScale(100))<1e-8,k);
  assert.ok(lv100.stats.defense<lv1.stats.defense);
  assert.deepEqual(lv100.equipment,lv1.equipment);
  const atk=equipmentStatRows(lv100).find(r=>r.label==='ATK');
- assert.equal(atk.level,49.7);assert.ok(Math.abs(atk.gear-(lv1.stats.attack-1)*levelAttributeScale(100)*100)<.11);
+ assert.equal(atk.level,99);assert.ok(Math.abs(atk.gear-(lv1.stats.attack-1)*playerAttackLevelScale(100)*100)<.11);
  console.log('V127 isolated Worker level 100 authority and EQUIP breakdown verified: '+JSON.stringify(atk));
  await act('equip',{itemId:'hat-dragon'});
  await act('equip',{itemId:'outfit-creature-rooster'});

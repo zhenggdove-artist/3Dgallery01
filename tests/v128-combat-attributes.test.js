@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createInitialWorld,ensureProfile,applyAction,tickWorld,worldProfileView} from '../src/shared/temple-rules.js';
 import {appendInventoryInstance} from '../src/shared/fusion-instances.js';
-import {playerStats,levelAttributeScale} from '../src/shared/player-stats.js';
+import {playerStats,playerAttackLevelScale} from '../src/shared/player-stats.js';
 const T=800000,actor=(key,position)=>({key,name:key,color:'#abcdef',role:'fighter',position,admin:false});
 function scenario(level=1,gear=false,defense=false,fused=false){
  const w=createInitialWorld(T),a=actor('caster',[75,0,0]),b=actor('victim',[75,0,2.2]);
@@ -25,7 +25,7 @@ function scenario(level=1,gear=false,defense=false,fused=false){
 }
 test('actual contact damage uses level, equipment and defense, not just displayed stats',()=>{
  const base=scenario(),level=scenario(100),gear=scenario(100,true),armored=scenario(100,true,true);
- assert.ok(Math.abs(level.stats.attack/base.stats.attack-levelAttributeScale(100))<1e-9);
+ assert.ok(Math.abs(level.stats.attack/base.stats.attack-playerAttackLevelScale(100))<1e-9);
  assert.ok(level.loss>base.loss);assert.ok(gear.loss>level.loss);assert.ok(armored.loss<gear.loss);
  assert.ok(gear.pve>level.pve);assert.ok(gear.stats.speed>level.stats.speed);
  assert.equal(gear.view.stats.attack,gear.stats.attack);

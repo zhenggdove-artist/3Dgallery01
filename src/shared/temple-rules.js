@@ -25,7 +25,7 @@ import {ARENA_RADIUS,GROUND_DROP_POINTS,MONSTER_SPAWNS,PLATFORMS,PLAYER_SPAWNS,S
 import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityGroundHeight,cityBlocked,cityWallPoint,roofPaintSurface,roofPaintPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
 import layoutDefaults from '../../temple-artwork-layout.json' with {type:'json'};
 import {applyStatus,tickStatus,effectActive,applyElementalHit} from './combat-status.js';
-import {levelAttributeScale,playerStats,refreshStats,refreshMana,manaCapacity,ultimateManaCost,levelXpRequired} from './player-stats.js';
+import {levelAttributeScale,playerAttackLevelScale,playerStats,refreshStats,refreshMana,manaCapacity,ultimateManaCost,levelXpRequired} from './player-stats.js';
 import {fuseOriginal,equippedItem} from './fusion-adapter.js';
 import {fuseTemple,successfulFusion} from './temple-fusion.js';
 import {projectFusionForInstance,ensureFusionIdentity,ensureWeaponAffixes,appendInventoryInstance,appendInventoryInstances,removeInventoryInstance,selectEquipmentInstance,swapInventoryInstances,reorderInventoryInstances,removeInventoryInstances} from './fusion-instances.js';
@@ -2656,6 +2656,7 @@ function attackingWildLevel(world,profile,drawnSource,storedLevel=0){
  }
  return 0;
 }
+const PLAYER_ATTACK_DAMAGE_CAUSES=new Set(['pvp','prism','tide','vortex','boomerang','goldfish','tornado']);
 export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dropPosition,kind='normal',hitPosition=null,forceKill=false,shotgunPellet=false,fixedDamage=false,guardHit=!!sourceProfile?.guard,drawnSource=null,drawnOwner=null,drawnName=null,drawnBossLevel=0,drawnWildLevel=0){
    if(insideSafeZone(targetActor.position)||sourceProfile?.focusMode===true||sameCombatTeam(world,sourceProfile?.key,targetActor.key))return {target:targetActor.key,damage:0,defeated:false,immune:true};
   // Explicit last-line guard: the goldfish school cannot damage its caster,
@@ -2673,6 +2674,14 @@ export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dr
     Math.max(cause==='artwork'||cause==='art-bomb'?0:1,+((amount)*(forceKill?1:1-reduction)*(forceKill?1:stats.defense)*(1+(effectActive(target,'soaked',now)?.power||0))).toFixed(1));
   if(forceKill)damage=Math.max(damage,target.hp); // A verified sniper headshot ignores armour and shields.
   if(shotgunPellet){const scale=typeof shotgunPellet==='object'?shotgunPellet.scale:typeof shotgunPellet==='number'?shotgunPellet:1;damage=+(Math.min(20,damage)*scale).toFixed(1);} // Per pellet after armour; shields still absorb.
+   // Only the additional player-level ATK bonus is restricted in mismatched
+   // PvP. Existing powerful weapons, verified headshots, art-value damage
+   // and creature damage keep their authored behavior. No extra tick work.
+   if(!forceKill&&!guardHit&&sourceProfile&&sourceProfile.ambientNpc!==true&&
+      sourceProfile.level>target.level&&PLAYER_ATTACK_DAMAGE_CAUSES.has(cause)){
+    const previousDamage=+(damage*levelAttributeScale(sourceProfile.level)/playerAttackLevelScale(sourceProfile.level)).toFixed(1);
+    damage=Math.min(damage,Math.max(previousDamage,Math.floor(target.maxHp*.65*10)/10));
+   }
    if(workRatio!==1)damage=+(damage*workRatio).toFixed(3);
    const bossLevel=attackingBossLevel(world,sourceProfile,drawnSource,drawnBossLevel);
    if(bossLevel)damage=balancedBossDamage(target,damage,now,bossLevel);

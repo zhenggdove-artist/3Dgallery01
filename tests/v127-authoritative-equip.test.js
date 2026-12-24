@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {equipmentStatRows,levelAttributeScale,playerStats} from '../src/shared/player-stats.js';
+import {equipmentStatRows,levelAttributeScale,playerAttackLevelScale,playerStats} from '../src/shared/player-stats.js';
 import {createInitialWorld,ensureProfile,worldProfileView} from '../src/shared/temple-rules.js';
 const row=(profile,label='ATK')=>equipmentStatRows(profile).find(r=>r.label===label);
 test('old server level 100 cannot create phantom negative equipment bonuses',()=>{
@@ -21,7 +21,7 @@ test('level 100 private view uses server combat stats and preserves equipment',(
  const now=100000000,w=createInitialWorld(now),p=ensureProfile(w,'a','A','#123456',now);
  const before=playerStats(w,p,now),equipment=JSON.stringify(p.equipment);p.level=100;
  const view=worldProfileView(w,p.key,now),scale=levelAttributeScale(100);
- assert.equal(view.stats.attack,before.attack*scale);
+ assert.equal(view.stats.attack,before.attack*playerAttackLevelScale(100));
  assert.equal(view.stats.levelScale,scale);assert.equal(JSON.stringify(view.equipment),equipment);
- const atk=row(view);assert.equal(atk.level,49.7);assert.ok(Math.abs(atk.gear-(before.attack-1)*scale*100)<.11);
+ const atk=row(view);assert.equal(atk.level,99);assert.ok(Math.abs(atk.gear-(before.attack-1)*playerAttackLevelScale(100)*100)<.11);
 });
