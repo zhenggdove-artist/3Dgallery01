@@ -38,7 +38,7 @@ try{
   const coldCam=new T.PerspectiveCamera(55,1,.1,250);coldCam.position.set(0,4,0);coldCam.lookAt(0,1,65);
   const drawCold=()=>{renderer.setRenderTarget(target);renderer.render(scene,coldCam);const pixels=new Uint8Array(192*192*4);renderer.readRenderTargetPixels(target,0,0,192,192,pixels);return pixels;};
   const before=drawCold(),countBefore=renderer.info.memory.geometries,rubbleVisible=before.some((v,j)=>j%4!==3&&v!==before[j%4]);const effect=city.chunks.get(lot.index);
-  coldCam.lookAt(0,4,-10);effect.lastVisibleAt=performance.now()-6000;
+  coldCam.lookAt(0,4,-10);effect.lastVisibleAt=performance.now()-21000;
   manager.beginVisibilityPass();const view=residencyView(coldCam);city.prepareVisibility(coldCam,view,true);manager.rememberVisibilityView(view.matrix);manager.endVisibilityPass();
   const parked=manager.advanceSceneRetirement(1,coldCam);const countCold=renderer.info.memory.geometries;
   coldCam.lookAt(0,1,65);for(let i=0;i<lot.floors+5;i++)city.stepChunkPreparation(coldCam,true);const after=drawCold();

@@ -72,6 +72,9 @@ export function unpackAtlas(packed,side,tile){
 /** Unified memory maintenance. No visual, active-effect, or frame-rate caps.
  * Owner-specific disposers and warmed reserves remain authoritative.
  */
+// Frees native model/video GL storage or decoder backing, not a rebuild.
+const mediaRetirement=kind=>kind==='artworkModel'||kind==='videoScratch'||kind==='videoTexture'||kind==='artwork';
+const archiveRetirement=kind=>kind==='videoFrameArchive';
 export class RenderMemoryManager{
  constructor({mobile=false,deferSceneRetirement=false}={}){
   this.deferSceneRetirement=deferSceneRetirement;this.sceneRetirements=new Map();this.frameSerial=0;this.retirementQueued=0;this.retirementCancelled=0;this.visibilityEpoch=0;this.visibilityOpen=false;
@@ -104,7 +107,14 @@ export class RenderMemoryManager{
  }
  queueSceneRetirement(key,kind,dispose,valid){
   if((this.sceneRetryAt.get(key)||0)>performance.now())return false;
-  if(this.sceneRetirements.size>=32&&!this.sceneRetirements.has(key))return false;
+  if(this.sceneRetirements.size>=32&&!this.sceneRetirements.has(key)){
+   // Hundreds of historical rubble lots must not monopolize the 32 slots
+   // while 3D model/texture allocations remain pinned. Replace at most one
+   // lower-value candidate; its cold state is observed again normally.
+   if(!mediaRetirement(kind))return false;
+   let displaced=null;for(const [candidate,job] of this.sceneRetirements)if(job.kind==='rubble'||job.kind==='rubbleSeed'||archiveRetirement(job.kind)){displaced=candidate;break;}
+   if(displaced===null)return false;this.cancelSceneRetirement(displaced);
+  }
   const job=this.sceneRetirements.get(key);
   // Preserve FIFO order and reuse the entry if the same cold resource is
   // observed again. Stale visibility is removed at the end of the pass.
@@ -113,19 +123,23 @@ export class RenderMemoryManager{
   return true;
  }
  cancelSceneRetirement(key){if(this.sceneRetirements.delete(key))this.retirementCancelled++;}
- advanceSceneRetirement(limit=Infinity,camera=null){this.endVisibilityPass();if(camera&&this.sceneRetirements.size&&!this.retirementViewCurrent(camera))return 0;let n=0;for(const [key,job] of this.sceneRetirements){
-  if(n>=limit)break;
-  try{
-   if(!job.valid()){this.cancelSceneRetirement(key);continue;}
-   if(!this.retire(job.kind,job.dispose))break;
-   this.sceneRetirements.delete(key);this.sceneRetryAt.delete(key);n++;
-  }catch(error){
-   // One broken owner must not block every later cold resource or spin the
-   // idle lane on each render. Reobserve it normally after a bounded retry.
-   this.cancelSceneRetirement(key);this.sceneRetryAt.set(key,performance.now()+1000);
-   this.lastRetirementError={kind:job.kind,message:String(error?.message||error),at:Date.now()};
-  }
- }return n;}
+ advanceSceneRetirement(limit=Infinity,camera=null,{idleArchive=true,mediaFirst=false}={}){this.endVisibilityPass();if(camera&&this.sceneRetirements.size&&!this.retirementViewCurrent(camera))return 0;let n=0;
+  // Pressure boundary and expired idle probes may free actual storage, but
+  // never run synchronous video deflate on the next skill/world submission.
+  // A second bounded pass is needed only while the finite queue is pressured.
+  for(const urgent of mediaFirst?[true,false]:[false])for(const [key,job] of this.sceneRetirements){
+   if(n>=limit)return n;
+   if(mediaFirst&&mediaRetirement(job.kind)!==urgent||!idleArchive&&archiveRetirement(job.kind))continue;
+   try{
+    if(!job.valid()){this.cancelSceneRetirement(key);continue;}
+    if(!this.retire(job.kind,job.dispose))return n;
+    this.sceneRetirements.delete(key);this.sceneRetryAt.delete(key);n++;
+   }catch(error){
+    this.cancelSceneRetirement(key);this.sceneRetryAt.set(key,performance.now()+1000);
+    this.lastRetirementError={kind:job.kind,message:String(error?.message||error),at:Date.now()};
+   }
+  }return n;
+ }
  // An actively moving camera may never match the previous idle callback's
  // matrix. Under measured memory pressure, retire one freshly certified
  // cold owner at the actual submission boundary, not in an unrelated tick.
@@ -135,7 +149,7 @@ export class RenderMemoryManager{
   if(!pressure||!this.sceneRetirements.size||now<(this.nextPressureRetirementAt??0))return 0;
   if(!this.retirementViewCurrent(camera))return 0;
   this.nextPressureRetirementAt=now+250;
-  this.beginMaintenance();const retired=this.advanceSceneRetirement(1,camera);
+  this.beginMaintenance();const retired=this.advanceSceneRetirement(1,camera,{idleArchive:false,mediaFirst:true});
   if(retired)globalThis.templeIphoneDiag?.rare('scene-pressure-retired',this.sceneRetirements.size);
   return retired;
  }
