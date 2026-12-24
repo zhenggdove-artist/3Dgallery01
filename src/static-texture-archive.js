@@ -207,3 +207,10 @@ function installLazyRubbleAttribute(attribute,archive,enumerable){
  attribute.onUploadCallback=upload;attributeArchives.set(attribute,state);
  return state.rawBytes-state.bytes;
 }
+
+// A trusted same-release CPU worker has already byte-verified the archive.
+// Only the immutable historical rubble pipeline may install this representation.
+export function installWorkerRubbleArchive(attribute,archive){
+ if(!attribute?.isBufferAttribute||attributeArchives.has(attribute)||!archive||archive.length!==attribute.count*attribute.itemSize*4||archive.bytes>archive.length/2)return 0;
+ return installLazyRubbleAttribute(attribute,archive,true);
+}

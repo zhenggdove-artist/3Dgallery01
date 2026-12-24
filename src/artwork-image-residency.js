@@ -160,7 +160,7 @@ function visibleFenceOptions(visible){
 // call these methods. The r160 renderer's texture and source versions must
 // both be current before a fence can certify the pixels.
 export class LargeArtworkUploads{
- constructor(renderer,{wait,manageOriginals=useStablePaintPixels(),budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0,strictScenePressure=false}={}){this.strictScenePressure=strictScenePressure;this.manageOriginals=manageOriginals;this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.guardCapacity=Infinity;this.guardFullUntil=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();this.deferredTails=new Set();}
+ constructor(renderer,{wait,manageOriginals=useStablePaintPixels(),budgetBytes=Infinity,clock=()=>performance.now(),recentMs=8000,peakBudgetBytes=Infinity,overflowWorkingSetBytes=0,externalBytes=()=>0,verifiedSavings=()=>0,verifiedBufferSavings=()=>0,strictScenePressure=false,desktopPredictiveGuard=null}={}){this.desktopPredictiveGuard=desktopPredictiveGuard;this.strictScenePressure=strictScenePressure;this.manageOriginals=manageOriginals;this.peakBudgetBytes=peakBudgetBytes;this.overflowWorkingSetBytes=overflowWorkingSetBytes;this.externalBytes=externalBytes;this.verifiedSavings=verifiedSavings;this.verifiedBufferSavings=verifiedBufferSavings;this.lastPeak=0;this.lastExternal=0;this.lastNative=0;this.lastReserve=0;this.renderer=renderer;this.wait=wait;this.clock=clock;this.recentMs=recentMs;this.generation=0;this.pending=new Set();this.confirmed=new Map();this.flight=null;this.observing=false;this.lost=false;this.members=new Set();this.budgetBytes=budgetBytes;this.pressureEvictions=0;this.pressureBytes=0;this.pressureDeferrals=0;this.pressureOverages=0;this.retirementSerial=0;this.retirementConfirmed=0;this.retirementFlight=null;this.retirementFences=0;this.retirementWaitMs=0;this.recentEvictions=0;this.restoreHits=0;this.restoreMisses=0;this.lastLimit=0;this.guardCapacity=Infinity;this.guardFullUntil=0;this.regionFitUntil=0;this.regionFit=false;this.regionalEvictions=0;this.nativeMipBytes=0;this.nativeMipCap=48*1024*1024;this.nativeMipHits=0;this.gateMembers=new Set();this.lastGateMembers=new Set();this.deferredTails=new Set();}
  // Called only on a real artwork draw or a successful native upload.
  // A view change alone is not a reason to discard an existing GL handle.
  used(member){member.lastUsedAt=this.clock();}
@@ -305,6 +305,10 @@ export class LargeArtworkUploads{
  // Normal admission still permits visible original art; optional prediction
  // cannot spend headroom when the baseline itself is out of control.
  scenePressure(){return this.strictScenePressure&&this.lastExternal+this.lastNative>=this.peakBudgetBytes;}
+ // Desktop can use unused capacity inside its existing resident envelope
+ // for the immediate camera guard, never evict or exceed staged storage.
+ // Apple/mobile keep the previous strict no-speculation pressure policy.
+ guardBlocked(){return this.scenePressure()&&!this.desktopPredictiveGuard?.();}
  regionalFits(){
   if(this.scenePressure())return this.regionFit=false;
   // Only called when the native lane is idle; a time-only cache would reuse
@@ -422,14 +426,16 @@ export class LargeArtworkUploads{
   // Optional mip storage is not an additional admission transaction. Both
   // choices use exactly the same fresh synchronous resource snapshot.
   // Mandatory allocations and all V319 peak/retirement guards are unchanged.
-  if(speculative&&fallbackReserve!==null&&fallbackReserve<reserve&&(projected>limit||baselineOverflow&&(!credit||native+decodeReserve>credit||projected+native+decodeReserve>limit))){reserve=fallbackReserve;projected=snapshot.bytes+reserve;}
+  const desktopGuard=baselineOverflow&&speculative&&this.desktopPredictiveGuard?.()===true;
+  const overflowSpeculationBlocked=()=>desktopGuard?projected+native+decodeReserve>limit:(!credit||native+decodeReserve>credit||projected+native+decodeReserve>limit);
+  if(speculative&&fallbackReserve!==null&&fallbackReserve<reserve&&(projected>limit||baselineOverflow&&overflowSpeculationBlocked())){reserve=fallbackReserve;projected=snapshot.bytes+reserve;}
   if(this.lastLimit!==limit){this.lastLimit=limit;this.regionFitUntil=0;}
   if(baselineOverflow)globalThis.templeIphoneDiag?.rare('image-peak-baseline-overflow',external,native,this.peakBudgetBytes,limit);
   this.lastExternal=external;this.lastNative=native;this.lastReserve=reserve+decodeReserve;this.lastPeak=projected+external+native+decodeReserve;
   globalThis.templeIphoneDiag?.mark('image-peak-admission',snapshot.bytes,external,native,reserve,decodeReserve,this.peakBudgetBytes,Number(speculative));
   // Prediction may spend only verified headroom and cannot evict a resident.
   // Charge BOTH decode and native staging against the fallback for speculative work.
-  if(baselineOverflow&&speculative&&(this.strictScenePressure||!credit||native+decodeReserve>credit||projected+native+decodeReserve>limit)){this.pressureDeferrals++;return false;}
+  if(baselineOverflow&&speculative&&((this.strictScenePressure&&!desktopGuard)||overflowSpeculationBlocked())){this.pressureDeferrals++;return false;}
   if(baselineOverflow&&credit)globalThis.templeIphoneDiag?.rare('image-verified-headroom',savings,credit,projected,native,decodeReserve,limit,bufferSavings,residentCredit);
   // If external resources already consume more than the normal envelope
   // plus the whole emergency working set, a single large optional upload
@@ -636,12 +642,12 @@ export class LargeArtworkUploads{
   // When the shared scene baseline is already over budget, guard-only
   // requests cannot fit. Do not repeatedly enqueue/dispatch them merely to
   // run another full scene allocation estimate. Visible demand is unchanged.
-  if(priority<2&&this.scenePressure())return false;
+  if(priority<2&&this.guardBlocked())return false;
   if(priority<2&&!member.restoreJob&&Number.isFinite(this.guardCapacity)&&
      this.guardCapacity<(member.guardBytes??=rgba8TextureBytes(state.width,state.height,member.texture.generateMipmaps)))return false;
   if(!member.restoreJob&&performance.now()>=(member.retryAt||0)&&(priority>=2||performance.now()>=(member.speculativeRetryAt||0))){
    const generation=this.generation,queuedAt=globalThis.templeIphoneDiag?this.clock():0;
-   const livePriority=()=>{if(member.removed||generation!==this.generation||this.lost)return 0;const rank=liveRank?liveRank():needed()?this.visibility(member):0;if(!rank||this.mipUsable(member)||rank<2&&this.scenePressure())return 0;return rank>=2?VISIBLE_ARTWORK_PRIORITY:rank;};
+   const livePriority=()=>{if(member.removed||generation!==this.generation||this.lost)return 0;const rank=liveRank?liveRank():needed()?this.visibility(member):0;if(!rank||this.mipUsable(member)||rank<2&&this.guardBlocked())return 0;return rank>=2?VISIBLE_ARTWORK_PRIORITY:rank;};
    const job=queue.enqueue(member,async(_wait,dispatch)=>{const current=livePriority();globalThis.templeIphoneDiag?.mark('image-restore-queue-ms',member.texture.id,this.clock()-queuedAt,current);if(!current)return;const speculative=current<VISIBLE_ARTWORK_PRIORITY;if(speculative&&dispatch?.nativeWait)return;let cancelled=false;const stillNeeded=()=>{const valid=livePriority()>=(speculative?1:VISIBLE_ARTWORK_PRIORITY);if(!valid)cancelled=true;return valid;};if(!await this.upload(member,{speculative,stillNeeded,allowOptionalTail:()=>false})){if(cancelled)return;if(speculative){member.speculativeRetryAt=performance.now()+500;return;}if(member.lod){member.retryAt=performance.now()+(member.promotionPeakDeferred?3000:1000);return;}throw Error('Artwork recovery upload unconfirmed');}this.releaseConfirmed(member);},priority>=2?VISIBLE_ARTWORK_PRIORITY:priority,()=>this.verifiedSavings()>0,livePriority);
    member.restoreJob=job;job.catch(()=>{member.retryAt=performance.now()+1000;}).finally(()=>{if(member.restoreJob===job)member.restoreJob=null;});
   }else if(member.restoreJob)queue.prioritize(member,priority>=2?VISIBLE_ARTWORK_PRIORITY:priority);

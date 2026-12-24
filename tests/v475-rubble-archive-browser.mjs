@@ -2,16 +2,13 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {chromium} from 'playwright';
-const origin='http://rubble-archive.test',root=new URL('../',import.meta.url);
+import {createServer} from 'node:http';
+const root=new URL('../',import.meta.url);
+const server=createServer(async(req,res)=>{const path=new URL(req.url,'http://localhost').pathname;if(path==='/'){res.writeHead(200,{'Content-Type':'text/html'});res.end('<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>');return;}if(!path.startsWith('/src/')&&!path.startsWith('/vendor/')){res.writeHead(404);res.end();return;}try{const data=await readFile(new URL(path.slice(1),root));res.writeHead(200,{'Content-Type':'application/javascript'});res.end(data);}catch{res.writeHead(404);res.end();}});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:existsSync(chromium.executablePath())?{}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
- const page=await browser.newPage({viewport:{width:320,height:320}});
- await page.route(origin+'/**',async route=>{
-  const path=new URL(route.request().url()).pathname;
-  if(path==='/')return route.fulfill({contentType:'text/html',body:'<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>'});
-  if(!path.startsWith('/src/')&&!path.startsWith('/vendor/'))return route.abort();
-  try{return route.fulfill({contentType:'application/javascript',body:await readFile(new URL(path.slice(1),root))});}catch{return route.abort();}
- });
+ const page=await browser.newPage({viewport:{width:320,height:320}});page.on('console',m=>console.log('BROWSER',m.text()));page.on('pageerror',e=>console.log('PAGE',e.message));page.on('requestfailed',r=>console.log('REQ',r.url(),r.failure()));
  await page.goto(origin+'/');
  const report=await page.evaluate(async()=>{
   const T=await import('three'),{CITY_LOTS}=await import('/src/shared/city-layout.js');
@@ -41,8 +38,8 @@ try{
   coldCam.lookAt(0,4,-10);effect.lastVisibleAt=performance.now()-21000;
   manager.beginVisibilityPass();const view=residencyView(coldCam);city.prepareVisibility(coldCam,view,true);manager.rememberVisibilityView(view.matrix);manager.endVisibilityPass();
   const parked=manager.advanceSceneRetirement(1,coldCam);const countCold=renderer.info.memory.geometries;
-  coldCam.lookAt(0,1,65);for(let i=0;i<lot.floors+5;i++)city.stepChunkPreparation(coldCam,true);const after=drawCold();
-  const rubbleSame=before.every((v,j)=>v===after[j]);city.disposePreparedChunks(city.chunks.get(lot.index));city.root.removeFromParent();
+  coldCam.lookAt(0,1,65);for(let i=0;i<600&&!city.chunks.has(lot.index);i++){city.stepChunkPreparation(coldCam,true);await new Promise(r=>setTimeout(r,10));}if(!city.chunks.has(lot.index))throw Error('Worker rubble did not complete '+JSON.stringify({q:city.chunkBuildQueue.length,step:city.chunkBuildCurrent?.step,failed:city.historicalRubble?.failed,worker:!!city.historicalRubble?.worker,pending:city.historicalRubble?.pending&&{id:city.historicalRubble.pending.id,step:city.historicalRubble.pending.step,result:!!city.historicalRubble.pending.result,elapsed:performance.now()-city.historicalRubble.pending.started}}));const workerUsed=!!city.historicalRubble&&!city.historicalRubble.failed;const after=drawCold();
+  const rubbleSame=before.every((v,j)=>v===after[j]);city.disposePreparedChunks(city.chunks.get(lot.index));city.historicalRubble?.dispose();city.root.removeFromParent();
   // Native-resolution frozen video frame, actual GPU upload after archive.
   const {stepParkedVideoFrameArchive,staticTextureArchiveBytes,forgetStaticTexture}=await import('/src/static-texture-archive.js');
   const pixels=new Uint8Array(512*512*4);for(let y=0;y<512;y++)for(let x=0;x<512;x++){const i=(y*512+x)*4;pixels.set([x>>3,y>>3,(x+y)>>4,255],i);}
@@ -66,11 +63,11 @@ try{
   const nativePixels=capture(),jpegSame=eagerPixels.every((v,j)=>v===nativePixels[j]);
   removeOriginalImageMember(member);releaseOriginalImageSource(source);native.dispose();plane.material.dispose();plane.geometry.dispose();
   const error=gl.getError();renderer.setRenderTarget(null);target.dispose();material.dispose();renderer.dispose();
-  return {same,packed,saved,detailed,error,parked,countBefore,countCold,rubbleSame,rubbleVisible,videoSame,videoSaved:result.saved,frameArchived,noEagerDecode,fullReady,jpegSame};
+  return {same,packed,saved,detailed,error,parked,countBefore,countCold,rubbleSame,workerUsed,rubbleVisible,videoSame,videoSaved:result.saved,frameArchived,noEagerDecode,fullReady,jpegSame};
  });
  assert.equal(report.detailed,true,'reference rendering has actual rubble pixels');
  assert.ok(report.saved>0);assert.deepEqual(report.same,[true,true,true]);assert.deepEqual(report.packed,[true,true,true]);assert.equal(report.error,0);
  assert.equal(report.noEagerDecode,true);assert.equal(report.fullReady,true);assert.equal(report.jpegSame,true);
- assert.equal(report.parked,1);assert.ok(report.countCold<report.countBefore);assert.equal(report.rubbleVisible,true);assert.equal(report.rubbleSame,true);assert.equal(report.videoSame,true);assert.ok(report.videoSaved>0);assert.ok(report.frameArchived<512*512*4);
+ assert.equal(report.parked,1);assert.ok(report.countCold<report.countBefore);assert.equal(report.rubbleVisible,true);assert.equal(report.rubbleSame,true);assert.equal(report.workerUsed,true);assert.equal(report.videoSame,true);assert.ok(report.videoSaved>0);assert.ok(report.frameArchived<512*512*4);
  console.log('V475_RUBBLE_ARCHIVE_WEBGL_OK',JSON.stringify(report));
-}finally{await browser.close();}
+}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
