@@ -644,3 +644,17 @@ test('V492 desktop camera guard only spends unused emergency resident capacity i
  u.desktopPredictiveGuard=null;busy=false;assert.equal(u.guardBlocked(),true);assert.equal(u.makeRoom(m,32*MiB,true,20*MiB),false);
  releaseOriginalImageSource(f.source);
 });
+
+test('V494 post-restore pre-existing GL error is not blamed on a clean exact native upload',async()=>{
+ const f=await fixture(),m=f.add(),u=f.uploads;f.r.lose();u.invalidate(true);f.r.restore();u.invalidate(false);
+ const gl=f.r.getContext();let errors=[1282,0,0];gl.getError=()=>errors.shift()??0;
+ assert.equal(await u.upload(m),true);assert.equal(u.releaseConfirmed(m),true);assert.equal(f.source.data,null);
+ releaseOriginalImageSource(f.source);
+});
+test('V494 an actual upload error preserves original data, removes only uncertified handle, and retries exact pixels',async()=>{
+ const f=await fixture(),m=f.add(),u=f.uploads;f.r.lose();u.invalidate(true);f.r.restore();u.invalidate(false);
+ const gl=f.r.getContext();let errors=[0,1285];gl.getError=()=>errors.shift()??0;
+ await assert.rejects(()=>u.upload(m),/unconfirmed/);assert.ok(f.source.data);assert.equal(u.ready(m),false);assert.equal(u.releaseConfirmed(m),false);
+ errors=[];assert.equal(await u.upload(m),true);assert.equal(u.releaseConfirmed(m),true);assert.equal(f.source.data,null);
+ releaseOriginalImageSource(f.source);
+});

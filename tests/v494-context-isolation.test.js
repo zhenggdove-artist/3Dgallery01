@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {installContextDisposalIsolation} from '../src/context-disposal-isolation.js';
+test('native context loss detaches only that renderer generation’s known disposal listeners; user and other renderer listeners survive',()=>{
+ const make=()=>{const canvas=new EventTarget(),renderer={domElement:canvas,render(owner,handler){owner.addEventListener('dispose',handler);},dispose(){}};installContextDisposalIsolation(renderer);return renderer;};
+ const a=make(),b=make(),mesh=new THREE.BufferGeometry();let old=0,fresh=0,other=0,user=0;
+ const onGeometryDispose=function onGeometryDispose(){old++;};
+ const onOther=function onGeometryDispose(){other++;};
+ const onNew=function onGeometryDispose(){fresh++;};
+ const custom=()=>user++;
+ mesh.addEventListener('dispose',custom);a.render(mesh,onGeometryDispose);b.render(mesh,onOther);
+ a.domElement.dispatchEvent(new Event('webglcontextlost'));
+ assert.equal(mesh.hasEventListener('dispose',onGeometryDispose),false);
+ assert.equal(mesh.hasEventListener('dispose',onOther),true);
+ assert.equal(mesh.hasEventListener('dispose',custom),true);
+ a.render(mesh,onNew);mesh.dispose();assert.deepEqual([old,fresh,other,user],[0,1,1,1]);
+ a.domElement.dispatchEvent(new Event('webglcontextlost'));
+ assert.equal(mesh.hasEventListener('dispose',onNew),false);
+ assert.equal(mesh.hasEventListener('dispose',onOther),true);
+ a.dispose();b.dispose();assert.equal(mesh.hasEventListener('dispose',onOther),false);assert.equal(mesh.hasEventListener('dispose',custom),true);
+});

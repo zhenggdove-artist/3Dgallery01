@@ -34,6 +34,7 @@ export function staticTextureArchiveBytes(source){const lazy=lazyArchives.get(so
 export function hasLazyStaticTexture(texture){return lazyArchives.get(texture?.source)?.texture===texture;}
 export function lazyStaticTextureSavedBytes(texture){const s=lazyArchives.get(texture?.source);return s&&s.texture===texture?s.archive.length-s.archive.bytes-(s.decoded?.byteLength||0):0;}
 export function staticTextureSavedBytes(texture){
+ const lazy=lazyArchives.get(texture?.source);if(lazy&&lazy.texture===texture)return lazyStaticTextureSavedBytes(texture);
  const state=archives.get(texture?.source);
  return state&&texture.image===state.image&&state.image.data===null?state.archive.length-state.archive.bytes:0;
 }
@@ -44,6 +45,21 @@ export function restoreStaticTexture(texture){
  state.image.data=pixels;texture.removeEventListener('dispose',state.onDispose);archives.delete(texture.source);
  texture.needsUpdate=true;
  globalThis.templeIphoneDiag?.mark('static-atlas-restored',pixels.byteLength);
+ return true;
+}
+// Native context loss destroys only GPU handles. Retain the certified
+// compressed source across the recovery draw, instead of permanently
+// expanding the entire immutable atlas into a second 40MB CPU copy.
+export function recoverStaticTexture(texture){
+ const source=texture?.source,state=archives.get(source);
+ if(!state)return hasLazyStaticTexture(texture);
+ if(texture!==state.texture||texture.image!==state.image)throw Error('Static texture source changed while archived');
+ const descriptor=Object.getOwnPropertyDescriptor(state.image,'data');
+ if(!descriptor?.configurable||!descriptor.writable)throw Error('Static atlas cannot be restored lazily');
+ texture.removeEventListener('dispose',state.onDispose);archives.delete(source);
+ installLazyStaticTexture(texture,source,state.image,state.archive,descriptor.enumerable);
+ texture.needsUpdate=true;
+ globalThis.templeIphoneDiag?.mark('static-atlas-recovery-armed',state.archive.length,state.archive.bytes);
  return true;
 }
 // Final owner disposal: do not allocate the raw pixels just to free them.
@@ -79,7 +95,9 @@ export async function archiveStaticTexture(texture,renderer,wait){
 // Three r160 reads array only on actual upload or CPU access. A lazy getter
 // restores the exact typed array for either case (including context loss).
 const attributeArchives=new WeakMap();
-export function staticAttributeArchiveInfo(attribute){return attributeArchives.get(attribute)??null;}
+export function staticAttributeArchiveKey(attribute){return attribute?.isInterleavedBufferAttribute?attribute.data:attribute;}
+export function staticAttributeArchiveInfo(attribute){return attributeArchives.get(staticAttributeArchiveKey(attribute))??null;}
+export function recoverStaticAttribute(attribute){const state=attributeArchives.get(attribute);return state?.recover?.()??0;}
 export function archiveUploadedAttribute(attribute){
  if(!attribute?.isBufferAttribute||attribute.isInterleavedBufferAttribute||attributeArchives.has(attribute))return 0;
  const array=attribute.array;
@@ -92,7 +110,7 @@ export function archiveUploadedAttribute(attribute){
 // Deliberately separate lexical scope: never capture the original array,
 // descriptor.value, or any view into its ArrayBuffer.
 function installAttributeArchive(attribute,archive,enumerable){
- const state={bytes:archive.bytes,rawBytes:archive.length};
+ const state={bytes:archive.bytes,rawBytes:archive.length,recover:()=>installLazyRubbleAttribute(attribute,archive,enumerable)};
  function restore(value,replace=false){
   const restored=replace?value:new Float32Array(unpackStaticPixels(archive).buffer);
   Object.defineProperty(attribute,'array',{configurable:true,enumerable,writable:true,value:restored});
@@ -196,9 +214,9 @@ export function archiveLazyStaticRubbleAttribute(attribute){
 // No original array/descriptor is retained by callbacks. Accounting uses
 // archived.bytes without triggering decompression.
 function installLazyRubbleAttribute(attribute,archive,enumerable){
- const previous=attribute.onUploadCallback;
+ const previous=attribute.onUploadCallback,version=attribute.version;
  const state={rawBytes:archive.length,decoded:null,get bytes(){return archive.bytes+(this.decoded?.byteLength||0);}};
- const upload=function(...args){try{previous?.apply(this,args);}finally{state.decoded=null;}};
+ const upload=function(...args){try{previous?.apply(this,args);}finally{if(attribute.version!==version&&state.decoded)replace(state.decoded);else state.decoded=null;}};
  const replace=value=>{
   Object.defineProperty(attribute,'array',{configurable:true,enumerable,writable:true,value});
   if(attribute.onUploadCallback===upload)attribute.onUploadCallback=previous;
@@ -214,6 +232,7 @@ function installLazyRubbleAttribute(attribute,archive,enumerable){
 // A trusted same-release CPU worker has already byte-verified the archive.
 // Only the immutable historical rubble pipeline may install this representation.
 export function installWorkerRubbleArchive(attribute,archive){
- if(!attribute?.isBufferAttribute||attributeArchives.has(attribute)||!archive||archive.length!==attribute.count*attribute.itemSize*4||archive.bytes>archive.length/2)return 0;
+ const stride=attribute?.isInterleavedBuffer?attribute.stride:attribute?.itemSize;
+ if(!(attribute?.isBufferAttribute||attribute?.isInterleavedBuffer)||attributeArchives.has(attribute)||!archive||archive.length!==attribute.count*stride*4||archive.bytes>archive.length/2)return 0;
  return installLazyRubbleAttribute(attribute,archive,true);
 }

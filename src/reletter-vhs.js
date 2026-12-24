@@ -112,7 +112,7 @@ export function createVHS(renderer){
  // Fullscreen opaque pass never tests depth. Its camera and quad never move.
  scene.updateMatrixWorld(true);scene.matrixWorldAutoUpdate=false;camera.updateMatrixWorld(true);camera.matrixWorldAutoUpdate=false;
  let width=0,height=0;const size=new THREE.Vector2(),frame={matrixWorld:new THREE.Matrix4(),projectionMatrixInverse:new THREE.Matrix4(),time:0,dizzy:0,intensity:1};let presented=false;
- async function prepareWorld(world,view,targetScene=null){
+ async function prepareWorld(world,view,targetScene=null,{valid=()=>true}={}){
   const previous=renderer.getRenderTarget(),known=new Set(renderer.info.programs),selected=new Set();
   let ready;
   try{
@@ -126,18 +126,45 @@ export function createVHS(renderer){
    });
    for(const program of renderer.info.programs)if(!known.has(program))selected.add(program);
   }finally{renderer.setRenderTarget(previous);}
-  await ready;
+  await ready;if(!valid())return;
   // Reflect uniforms and attributes while input is still behind the entry UI.
   // A linked program can otherwise block on its first real draw in Chrome.
   let slice=performance.now();
   for(const program of selected){
+   if(!valid())return;
    if(!renderer.info.programs.includes(program))continue;
    if(renderer.getContext().isContextLost())throw Error('Room shader preparation interrupted by WebGL context loss');
    program.getUniforms();
    if(performance.now()-slice>=8){await new Promise(resolve=>setTimeout(resolve,0));slice=performance.now();}
   }
  }
- return {prepareWorld,async warm(world,view,time,renderWorld=null){
+ // Recovery only: select genuine existing mesh/material permutations,
+ // not clones or substitute shaders. One small compile batch at a time
+ // using the actual scene lights and the same HalfFloat target as play.
+ async function prepareRestoredWorld(world,view,{valid=()=>true,yieldFrame=()=>new Promise(resolve=>setTimeout(resolve,0)),budgetMs=6000,batchSize=8}={}){
+  const started=performance.now(),nodes=[],seen=new Set(),frustum=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
+  world.traverseVisible(node=>{
+   if(!node.material||!node.geometry||!node.layers.test(view.layers))return;
+   const geometry=node.geometry,material=Array.isArray(node.material)?node.material:[node.material];
+   const key=material.map(m=>m?.id).join(',')+'|'+Number(!!node.isSkinnedMesh)+Number(!!node.isInstancedMesh)+Number(!!node.instanceColor)+Number(!!node.isBatchedMesh)+'|'+Object.keys(geometry.attributes||{}).sort().join(',')+'|'+Object.entries(geometry.morphAttributes||{}).map(([k,v])=>k+':'+v.length).join(',');
+   if(seen.has(key))return;seen.add(key);
+   let visible=true;try{if(node.frustumCulled)visible=node.isSprite?frustum.intersectsSprite(node):frustum.intersectsObject(node);}catch{}
+   nodes.push({node,visible});
+  });
+  nodes.sort((a,b)=>Number(b.visible)-Number(a.visible));let prepared=0;
+  for(let i=0;i<nodes.length&&valid()&&performance.now()-started<budgetMs;i+=batchSize){
+   const attached=node=>{for(let o=node;o;o=o.parent){if(!o.visible)return false;if(o===world)return true;}return false;};
+   const batch=nodes.slice(i,i+batchSize).filter(x=>attached(x.node)),subset={traverse:fn=>{for(const x of batch)fn(x.node);},traverseVisible:()=>{}};
+   if(batch.length){
+    let timer,active=true;const remaining=Math.max(1,budgetMs-(performance.now()-started));
+    try{const complete=await Promise.race([prepareWorld(subset,view,world,{valid:()=>active&&valid()}).then(()=>true),new Promise(resolve=>{timer=setTimeout(()=>resolve(false),remaining);})]);if(!complete)break;prepared+=batch.length;}
+    finally{active=false;clearTimeout(timer);}
+   }
+   if(valid())await yieldFrame();
+  }
+  return {prepared,total:nodes.length,ms:performance.now()-started};
+ }
+ return {prepareWorld,prepareRestoredWorld,async warm(world,view,time,renderWorld=null){
   // Prepare the actual HalfFloat variant used during play.
   await prepareWorld(world,view);
   this.render(world,view,time,renderWorld);presented=false;

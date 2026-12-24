@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
 test('continuous short idle callbacks still drain cold resources without full scans',()=>{
  let now=0,callback=null,queued=10,work=0;
- const context={assetsReady:true,joined:true,document:{hidden:false},contextLost:false,gpuAuxSuspended:false,wingDrawingForeground:false,ui:{paperEditorActive:false},
+ const context={assetsReady:true,joined:true,document:{hidden:false},contextLost:false,gpuRecoveryWarmJob:null,gpuAuxSuspended:false,wingDrawingForeground:false,ui:{paperEditorActive:false},
   performance:{now:()=>now},camera:{},graphicsResizePending:false,profileRender:true,renderDiagnostics:{},gpuFrames:{pending:[],limit:2},
   requestIdleCallback:f=>{callback=f;return 1;},recordCameraStage(){},console:{warn:(m,e)=>{throw e;}},
   arena:{presentation:{vfx:{}},retireIdleMediaScratch(){}},
@@ -47,7 +47,8 @@ test('continuous short idle callbacks still drain cold resources without full sc
  context.wingDrawingForeground=false;queued=1;now=17000;context.gpuAuxSuspended=true;context.contextLost=true;
  context.scheduleRenderMaintenance(now);assert.ok(callback);{const f=callback;callback=null;f({didTimeout:true,timeRemaining:()=>1});}
  assert.equal(work,13);assert.equal(queued,1);
- now=18000;context.contextLost=false;context.scheduleRenderMaintenance(now);assert.ok(callback);
+ now=17500;context.contextLost=false;context.gpuRecoveryWarmJob={};context.scheduleRenderMaintenance(now);assert.ok(callback);{const f=callback;callback=null;f({didTimeout:true,timeRemaining:()=>1});}assert.equal(work,13);assert.equal(queued,1);
+ now=18000;context.gpuRecoveryWarmJob=null;context.scheduleRenderMaintenance(now);assert.ok(callback);
  {const f=callback;callback=null;f({didTimeout:true,timeRemaining:()=>1});}
  assert.equal(work,14);assert.equal(queued,0);
 });

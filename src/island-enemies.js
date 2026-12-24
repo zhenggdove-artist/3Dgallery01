@@ -7,7 +7,7 @@ import {MONSTER_PACK_SIZE} from './shared/monster-pack.js';
 import {setHealthBar,faceHealthBar} from './health-bars.js';
 import {samplePanBlastPosition} from './shared/pan-blast-flight.js';
 import {cityBlocked} from './shared/city-layout.js';
-import {trackImmutableAttributeUploads,staticAttributeArchiveInfo} from './static-texture-archive.js';
+import {trackImmutableAttributeUploads,staticAttributeArchiveInfo,recoverStaticAttribute} from './static-texture-archive.js';
 import {useStablePaintPixels} from './paint-texture-source.js';
 
 // One shared red anger mark, attached only after the first hit on a rig.
@@ -79,6 +79,7 @@ export class IslandEnemies{
  }
  // Prewarm every real gameplay pose: upright Walk, frost Kick, Jump, Idle.
  // Compiling invisible geometry alone does not initialize GPU vertex buffers.
+ restoreImmutableAttributes(){for(const a of this.immutableAttributes||[])recoverStaticAttribute(a);}
  immutableAttributeSavings(){return (this.immutableAttributes||[]).reduce((n,a)=>{const state=staticAttributeArchiveInfo(a);return n+(state?state.rawBytes-state.bytes:0);},0);}
  async warmModels(renderer,camera,wait=null){
   const actors=[...this.models.values(),...this.extraModels].filter(Boolean);

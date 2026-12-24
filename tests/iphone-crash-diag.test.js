@@ -19,7 +19,7 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V493-diag-r768');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V494-diag-r769');
  }
 });
 test('bounded current and prior record and privacy-safe numeric payload',()=>{
@@ -85,12 +85,12 @@ test('local reader exports numeric health with independent version and bounded h
 
 test('a native WebGL loss exposes recovery, and a failed optional atlas cannot trap the world when WebGL returns',()=>{
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
- const start=main.indexOf("canvas.addEventListener('webglcontextlost'");
+ const start=main.indexOf("let gpuRecoveryWarmJob=null");
  const end=main.indexOf('function frame(now)',start);
  assert.ok(start>=0&&end>start);
  const handlers={};let notice=null,prevented=false,restoreCalls=0,contextReads=0;
  const sandbox={
-  canvas:{addEventListener:(name,callback)=>{handlers[name]=callback;}},contextLost:false,geometryCapture:null,
+  canvas:{addEventListener:(name,callback)=>{handlers[name]=callback;}},contextLost:false,joined:false,roomSceneReady:false,appleTouch:false,geometryCapture:null,
   arena:{largeArtworkUploads:{invalidate(){}},outerCity:{signs:{visible:true,userData:{}},restoreSignPixels(){throw Error('fixture: atlas allocation failed');}}},
   gpuFrames:{reset(){},restore(){restoreCalls++;}},
   renderDiagnostics:{contextLosses:0,contextRestores:0},
@@ -127,10 +127,10 @@ test('a backed-up mobile or desktop queue never forces a GPU context reset',()=>
 
 test('loss recovery state and main fence resume survive failures in optional recovery stages',()=>{
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
- const start=main.indexOf("canvas.addEventListener('webglcontextlost'");
+ const start=main.indexOf("let gpuRecoveryWarmJob=null");
  const end=main.indexOf('function frame(now)',start),handlers={},marks=[],steps=[];
  const fail=label=>{steps.push(label);throw Error(label);};
- const sandbox={canvas:{addEventListener:(name,cb)=>handlers[name]=cb},contextLost:false,
+ const sandbox={canvas:{addEventListener:(name,cb)=>handlers[name]=cb},contextLost:false,joined:false,roomSceneReady:false,appleTouch:false,
   gpuRecoveryState:'idle',renderDiagnostics:{contextLosses:0,contextRestores:0},
   geometryCapture:{reset:()=>fail('geometry')},arena:{largeArtworkUploads:{invalidate:lost=>fail(lost?'lost':'restore')},
     outerCity:{signs:{visible:true,userData:{}},restoreSignPixels:()=>fail('signs')}},

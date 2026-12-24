@@ -508,7 +508,9 @@ export class LargeArtworkUploads{
   this.regionFitUntil=0;this.regionFit=false;this.lastLimit=0;this.guardCapacity=Infinity;this.guardFullUntil=0;
   try{
    clearNativeMipCopyProbe(this.renderer);
+   const resetSources=new Set();
    for(const m of this.members){
+    if(!lost&&!resetSources.has(m.texture.source)){resetSources.add(m.texture.source);const state=sources.get(m.texture.source);if(state){state.unsafe=false;state.explicitUploadUnsafe=false;}}
     try{
      if(m.lod&&m.nativeMipTail){m.nativeMipTail.confirmed=false;m.lodFullGeneration=-1;this.selectMip(m,true);}else this.dropMipTail(m);
     }catch(error){
@@ -551,11 +553,33 @@ export class LargeArtworkUploads{
   let decodeMs=0,retireMs=0,uploadMs=0,abandoned=false;
   try{
    if(!this.ready(member)){this.restoreMisses++;if(!await this.waitForRetirements(visible)||member.removed||generation!==this.generation||this.lost)return false;if(stillNeeded&&!stillNeeded())return false;const decodeStart=diag?this.clock():0;await ensureOriginalImageSource(source,{reserved:true});const decodedAt=diag?this.clock():0;decodeMs=decodedAt-decodeStart;if(member.removed||generation!==this.generation||this.lost)return false;if(!await this.waitForRetirements(visible)||member.removed||generation!==this.generation||this.lost)return false;if(stillNeeded&&!stillNeeded()){abandoned=true;return false;}const uploadStart=diag?this.clock():0;retireMs=decodeStart-admitted+uploadStart-decodedAt;
+    // A GL error from an earlier world draw is not evidence that this
+    // texture upload failed. Consume and record preceding errors only at
+    // this serial allocation boundary (never a render-loop polling probe).
+    const gl=this.renderer.getContext();let priorError=0;
+    if(generation>0&&gl.getError&&!gl.isContextLost()){for(let i=0;i<4;i++){const code=gl.getError();if(code===(gl.NO_ERROR??0))break;priorError=code;}}
+    if(priorError)diag?.rare('image-preexisting-gl-error',priorError,generation);
     globalThis.templeIphoneDiag?.mark('image-native-upload-start',state.width,state.height);this.begin();try{this.renderer.initTexture(member.texture);}finally{this.end();}globalThis.templeIphoneDiag?.mark('image-native-upload-submitted',state.width,state.height);uploadMs=diag?this.clock()-uploadStart:0;
-    if(!this.ready(member)||!this.uploadHealthy()){state.unsafe=true;throw Error('JPEG texture upload unconfirmed');}
+    const ready=this.ready(member),lostNow=gl.isContextLost(),uploadError=lostNow?gl.CONTEXT_LOST_WEBGL??37442:gl.getError?.()??0;
+    if(!ready||uploadError!==(gl.NO_ERROR??0)){
+     const wasUnsafe=state.unsafe;
+     state.unsafe=true;state.explicitUploadUnsafe=state.explicitUploadUnsafe||!wasUnsafe;
+     diag?.mark('image-upload-unconfirmed',Number(ready),uploadError,generation,state.width,state.height);
+     // Retain the exact decoded/encoded source. Remove an uncertified
+     // handle so observe() can retry; never mistake its presence for a
+     // valid new-generation upload, and never keep allocating blindly.
+     if(!lostNow&&generation===this.generation){member.texture.dispose();for(const other of state.members)if(other.texture===member.texture){other.dormant=true;other.gpuGeneration=-1;other.observedGeneration=-1;}state.revision++;this.confirmed.delete(source);this.pending.delete(source);this.noteRetirement();}
+     throw Error('JPEG texture upload unconfirmed');
+    }
+    // The complete fresh GL upload plus the following fence can certify a
+    // previously failed single-owner source; shared/other unsafe states
+    // conservatively retain backing until a real generation reset.
+    if(state.explicitUploadUnsafe&&state.members.size===1)member.recertifyGeneration=generation;
+
    }
    const revision=state.revision,fenceStarted=diag?this.clock():0;
    if(!await this.wait(this.renderer)||generation!==this.generation||member.removed||state.released||!this.ready(member))return false;
+   if(member.recertifyGeneration===generation&&state.members.size===1){state.unsafe=false;state.explicitUploadUnsafe=false;delete member.recertifyGeneration;}
    const elapsed=this.clock()-started;if(elapsed>0)member.restoreCost=member.restoreCost?Math.round((member.restoreCost+elapsed)/2):Math.round(elapsed);
    diag?.mark('image-restore-stage-ms',member.texture.id,Number(speculative),admitted-started,retireMs,decodeMs,uploadMs,this.clock()-fenceStarted,this.clock()-started,state.width,state.height);
    // A full original is already certified. Do not hold the native lane for

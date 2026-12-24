@@ -30,7 +30,7 @@ test('camera substeps keep identical smoothing and final pose at positive and ne
 test('context loss gates GPU submission after gameplay update, not the gameplay lane',()=>{
  const s=read('src/main.js'),frame=s.slice(s.indexOf('function frame(now)'),s.indexOf('requestAnimationFrame(frame);\n\nfunction playAttackAudio'));
  assert.ok(frame.indexOf('update(dt,now/1000')>=0);
- assert.ok(frame.indexOf('if(contextLost)')>frame.indexOf('update(dt,now/1000'));
+ assert.ok(frame.indexOf('if(contextLost||gpuRecoveryWarmJob)')>frame.indexOf('update(dt,now/1000'));
  assert.doesNotMatch(frame,/!assetsReady\|\|!joined\|\|document\.hidden\|\|contextLost/);
 });
 
