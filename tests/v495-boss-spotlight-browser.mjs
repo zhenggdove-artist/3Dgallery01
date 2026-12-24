@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {chromium} from 'playwright';
 const origin='http://boss-spotlight.test',root=new URL('../',import.meta.url);
 const html=`<!doctype html><html lang="en"><meta name=viewport content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/sketch-hud.css"><link rel="stylesheet" href="/fidelity-ui.css"><link rel="stylesheet" href="/wanted-list.css"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}#game{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#hud{position:fixed;inset:0}#entry-drawing-guide{z-index:10500}#attack-button{position:fixed;right:8px;bottom:8px}</style>
@@ -29,22 +30,31 @@ window.fixture={begin(){active=true;guide.sync();spot.sync()},end(){active=false
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
 try{
  for(const viewport of [{width:320,height:568},{width:375,height:628},{width:390,height:844},{width:844,height:390},{width:1280,height:800}]){
-  const page=await browser.newPage({viewport,hasTouch:true,isMobile:viewport.width<900});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const page=await browser.newPage({viewport,hasTouch:true,isMobile:viewport.width<900});const errors=[];let backgroundLoads=0;page.on('pageerror',e=>errors.push(e.message));
   await page.route(origin+'/**',async r=>{const p=new URL(r.request().url()).pathname;if(p==='/')return r.fulfill({contentType:'text/html',body:html});
+   if(p==='/art/boss-spotlight-background.jpg'){
+    const body=await readFile(new URL(p.slice(1),root));assert.equal(createHash('sha256').update(body).digest('hex'),'87b931a9ef3b8b92bade2a26ef9573954718efd41cc243327fcdc23b569667ed');backgroundLoads++;
+    return r.fulfill({contentType:'image/jpeg',body});
+   }
    if(!/^\/(?:src|vendor)\/|^\/[^/]+\.css$/.test(p))return r.abort();
    try{return r.fulfill({body:await readFile(new URL(decodeURIComponent(p.slice(1)),root)),contentType:p.endsWith('.css')?'text/css':p.endsWith('.ttf')?'font/ttf':'application/javascript'});}catch{return r.abort();}
   });
   await page.goto(origin);await page.waitForFunction(()=>window.ready);
   await page.evaluate(()=>fixture.begin());
-  assert.equal(await page.evaluate(()=>requests),0);assert.equal(await page.locator('#entry-drawing-guide').isVisible(),true);
+  assert.equal(await page.evaluate(()=>requests),0);assert.equal(backgroundLoads,0,'art must not load before the spotlight');assert.equal(await page.locator('#entry-drawing-guide').isVisible(),true);
   await page.touchscreen.tap(28,viewport.height-28);
   const dlg=page.locator('#boss-spotlight-dialog');await dlg.waitFor({state:'visible'});
   assert.equal(await page.locator('#entry-drawing-guide').isVisible(),false);
   await page.waitForFunction(()=>document.querySelector('.boss-original-art canvas')?.getContext('2d').getImageData(80,80,1,1).data[0]===255);
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.boss-original-art')).backgroundImage.includes('boss-spotlight-background.jpg'));
+  await page.waitForFunction(async()=>{const img=new Image();img.src='/art/boss-spotlight-background.jpg';await img.decode();return img.naturalWidth===1536&&img.naturalHeight===1151});
+  assert.ok(backgroundLoads>0);assert.equal(await page.locator('.boss-original-art').evaluate(e=>getComputedStyle(e).backgroundSize),'contain');
+  // The actual boss stays a separate transparent canvas above the original background.
+  assert.equal(await page.locator('.boss-original-art canvas').evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[3]),0);
   assert.match(await dlg.textContent(),/Test artist.*Profile text.*Tod.*Test mask/s);
   await page.waitForFunction(()=>Number(document.querySelector('.boss-spotlight-window .wanted-perimeter')?.dataset.offset)>0);
   const pos=await page.locator('.boss-spotlight-window').boundingBox();assert.ok(pos.x>=0&&pos.y>=0&&pos.y+pos.height<=viewport.height+1);const reward=await page.locator('.boss-reward-row').boundingBox(),content=await page.locator('.boss-spotlight-content').boundingBox();assert.ok(reward.y+reward.height<=content.y+content.height+1,JSON.stringify({reward,content}));
-  await page.screenshot({path:'/tmp/boss495-'+viewport.width+'.png'});
+  await page.screenshot({path:'/tmp/boss500-'+viewport.width+'.png'});
   await page.touchscreen.tap(viewport.width-12,viewport.height-12);await dlg.waitFor({state:'hidden'});
   assert.deepEqual(await page.evaluate(()=>actions),[]);
   assert.deepEqual(await page.evaluate(()=>locks),[true,false]);
