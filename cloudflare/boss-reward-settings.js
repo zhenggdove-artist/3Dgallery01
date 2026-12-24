@@ -1,4 +1,6 @@
 import {bossRewardAdminView,configureBossReward} from '../src/shared/artist-market.js';
+import {updateEntrySettings} from '../src/shared/entry-settings.js';
+import {bossSpotlightView} from '../src/shared/boss-spotlight.js';
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 export async function bossRewardSettingsApi(room,request,session,url){
  const key=session?.profile_key;
@@ -29,15 +31,20 @@ export async function bossRewardSettingsApi(room,request,session,url){
   if(!before)return json({error:'BOSS not found'},404);
   if(body.expectedRevision!==undefined&&before.rewardRevision!==body.expectedRevision)
    return json({error:'Reward settings changed elsewhere; reopen settings'},409);
+  if(body.feature===true&&!before.featureEligible)return json({error:'Enable this BOSS before featuring it'},409);
   configureBossReward(world,body.bossId,body.selection);
+  // Keep the featured BOSS and reward in one durable save. Editing a
+  // different BOSS can still be intentional (feature:false).
+  if(body.feature===true)world.entrySettings=updateEntrySettings(world.entrySettings,{seasonBossId:body.bossId});
   world.revision=(world.revision||0)+1;room.save(world);room.broadcastWorld(world);
   // Report success only after the exact selection survives a fresh durable
   // read, and is in the same effective set used by the defeat resolver.
-  const saved=bossRewardAdminView(room.readWorld(),body.bossId);
+  const committed=room.readWorld(),saved=bossRewardAdminView(committed,body.bossId);
   const expected=body.selection;
   if(!saved||(saved.selection?.kind!==expected?.kind||saved.selection?.id!==expected?.id)||
     expected&&(saved.effectiveIds.length!==1||saved.effectiveIds[0]!==expected.id))
    return json({error:'Reward selection could not be verified; reopen settings'},409);
+  if(body.feature===true){const announced=bossSpotlightView(committed).boss;if(!saved.featured||announced?.id!==body.bossId||expected&&announced.reward?.id!==expected.id)return json({error:'Featured BOSS could not be verified; reopen settings'},409);}
   return json(saved);
  }catch(error){return json({error:error.message||'Invalid reward'},400);}
 }

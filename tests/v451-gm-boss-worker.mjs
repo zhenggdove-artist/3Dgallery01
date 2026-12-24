@@ -88,15 +88,20 @@ try{
 
  // A real API save followed by a new world read, combat delta, immediate
  // defeat, durable reload and pickup. Change an already-saved reward.
+ await action(gm.token,'gm-boss-scroll',{targetKey:p.self.key});
+ const dream=await action(p.token,'redeem-boss-scroll',{media,paper:{name:'dream',wild:false,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),sx:1,sy:1}});
+ assert.ok(dream.wildSpawnId);await call('/api/gm/entry-settings',{seasonBossId:dream.wildSpawnId},gm.token);
+ assert.equal((await call('/api/boss-spotlight',undefined,p.token)).boss.name,'dream');
  const rewardPath='/api/gm/boss-reward?id='+id;
  const rewardView=await call(rewardPath,undefined,gm.token);assert.ok(rewardView.options.some(o=>o.id===guard.monsterId));
  const otherGuard=await action(gm.token,'gm-monster-scroll',{targetKey:p.self.key});
  const second=await action(p.token,'redeem-monster-scroll',{media,paper:{name:'Other guardian',wild:false,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),sx:1,sy:1}});
  await call('/api/gm/boss-reward',{bossId:id,selection:{kind:'monster',id:guard.monsterId}},gm.token);
- const changed=await call('/api/gm/boss-reward',{bossId:id,selection:{kind:'monster',id:second.monsterId}},gm.token);
+ const changed=await call('/api/gm/boss-reward',{bossId:id,selection:{kind:'monster',id:second.monsterId},feature:true},gm.token);
+ assert.equal(changed.featured,true);assert.equal(changed.featuredBossName,'A');
  assert.deepEqual(changed.selection,{kind:'monster',id:second.monsterId});
  assert.deepEqual((await call(rewardPath,undefined,gm.token)).selection,changed.selection);
- assert.equal((await call('/api/boss-spotlight',undefined,p.token)).boss.reward.id,second.monsterId);
+ const spotlight=await call('/api/boss-spotlight',undefined,p.token);assert.equal(spotlight.boss.id,id);assert.equal(spotlight.boss.reward.id,second.monsterId);assert.equal(spotlight.boss.reward.count,1);
  const killed=await call('/api/test-fatal-boss-hit',{token:p.token,bossId:id},p.token);
  assert.equal(killed.drops.length,1);assert.equal(killed.drops[0].sourceId,second.monsterId);
  const drop=killed.drops[0];const received=await action(p.token,'pickup-drop',{dropId:drop.id});

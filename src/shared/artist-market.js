@@ -86,7 +86,7 @@ export function bossRewardAdminView(world,bossId){
  if(!boss)return null;
  const options=bossRewardOptions(world,boss),effective=bossArtistRewardCandidates(world,boss);
  const featuredId=world.entrySettings?.seasonBossId||(world.wildMonsterSpawns||[]).findLast(v=>v.boss===true&&v.enabled===true&&typeof v.paper?.media==='string')?.id;
- return {bossId:boss.id,bossName:boss.name,featured:featuredId===boss.id,active:(world.monsters||[]).some(m=>m.active&&bossRewardSpawnId(world,m)===boss.id),effectiveIds:effective.map(v=>v.id),artistName:boss.artistName||publicArtistName(world.profiles?.[boss.artistKey]),selection:boss.rewardSelection||null,rewardRevision:boss.rewardRevision||0,options};
+ return {bossId:boss.id,bossName:boss.name,featured:featuredId===boss.id,featureEligible:boss.enabled===true&&typeof boss.paper?.media==='string',featuredBossName:(world.wildMonsterSpawns||[]).find(v=>v.id===featuredId&&v.boss===true&&v.enabled===true)?.name||null,active:(world.monsters||[]).some(m=>m.active&&bossRewardSpawnId(world,m)===boss.id),effectiveIds:effective.map(v=>v.id),artistName:boss.artistName||publicArtistName(world.profiles?.[boss.artistKey]),selection:boss.rewardSelection||null,rewardRevision:boss.rewardRevision||0,options};
 }
 export function bossArtistRewardCandidates(world,monster){
  const selection=bossEntry(world,monster)?.rewardSelection;

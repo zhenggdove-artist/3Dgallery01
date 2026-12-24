@@ -93,3 +93,25 @@ test('stale GM dialog cannot overwrite the newer exact reward',async()=>{
  assert.equal((await post({kind:'headwear',id:mask.id},0)).status,409);
  const newer=await post({kind:'headwear',id:mask.id},1);assert.equal(newer.status,200);assert.equal((await newer.json()).rewardRevision,2);
 });
+
+
+test('two bosses by the same artist: saving Tod and featuring it replaces dream announcement, not dream loot',async()=>{
+ const {w,b,wing,mask,defeat}=fixture();b.name='Tod';wing.name='ROCKETTTTTT';
+ const dream={...b,id:id(),name:'dream',paper:{...b.paper,media:id()}};
+ w.wildMonsterSpawns.push(dream);w.entrySettings={...w.entrySettings,seasonBossId:dream.id};
+ const url=new URL('https://fixture/api/gm/boss-reward?id='+b.id);
+ let durable=structuredClone(w);
+ const room={readWorld:()=>durable,world:()=>w,consumeRate:()=>true,save(){durable=structuredClone(w)},broadcastWorld(){}};
+ const post=(selection,feature)=>bossRewardSettingsApi(room,new Request(url,{method:'POST',body:JSON.stringify({bossId:b.id,selection,feature})}),{profile_key:'gm'},url);
+ assert.equal(bossSpotlightView(durable).boss.name,'dream');assert.equal(bossSpotlightView(durable).boss.reward.count,2);
+ assert.equal(bossRewardAdminView(durable,b.id).featuredBossName,'dream');
+ const first=await post({kind:'wing',id:wing.id},false);assert.equal(first.status,200);assert.equal(bossSpotlightView(durable).boss.name,'dream');
+ // Already saved the reward; resaving the same choice must update the announcement.
+ const saved=await post({kind:'wing',id:wing.id},true);assert.equal(saved.status,200);const data=await saved.json();
+ assert.equal(data.featured,true);assert.equal(data.featuredBossName,'Tod');assert.deepEqual(data.effectiveIds,[wing.id]);
+ const announced=bossSpotlightView(durable).boss;assert.equal(announced.name,'Tod');assert.equal(announced.reward.id,wing.id);assert.equal(announced.reward.count,1);
+ assert.equal(bossRewardAdminView(durable,dream.id).selection,null);
+ const drops=defeat();assert.equal(drops[0].itemId,wing.id);
+ b.enabled=false;room.save();assert.equal((await post({kind:'headwear',id:mask.id},true)).status,409);
+ assert.deepEqual(bossRewardAdminView(durable,b.id).selection,{kind:'wing',id:wing.id});
+});
