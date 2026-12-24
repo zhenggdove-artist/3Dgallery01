@@ -38,10 +38,13 @@ export function migrateDrawingArtists(world,atlasOwner){
  return changed;
 }
 // Called once upon an actual boss defeat, never from the frame/tick loop.
-export function bossArtistReward(world,monster,rng=Math.random){
+export function bossArtistRewardCandidates(world,monster){
  const owner=monster.artistKey||(world.wildMonsterSpawns||[]).find(e=>e.id===monster.wildSpawnId)?.artistKey;
- if(!owner)return null;
- const eligible=(world.customWings||[]).filter(item=>isArtistWearable(item)&&!item.retired&&artistOwner(item)===owner&&!Object.hasOwn(world.delistedShopItems||{},item.id)&&!Object.hasOwn(world.removedShopAssets||{},item.id));
+ if(!owner)return [];
+ return (world.customWings||[]).filter(item=>isArtistWearable(item)&&!item.retired&&artistOwner(item)===owner&&!Object.hasOwn(world.delistedShopItems||{},item.id)&&!Object.hasOwn(world.removedShopAssets||{},item.id));
+}
+export function bossArtistReward(world,monster,rng=Math.random){
+ const eligible=bossArtistRewardCandidates(world,monster);
  return eligible.length?eligible[Math.min(eligible.length-1,Math.max(0,Math.floor(rng()*eligible.length)))]:null;
 }
 export function canListArtistWing(profile,wing){
