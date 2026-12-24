@@ -47,7 +47,7 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
    if(boss.artist?.website)info.append(el('small','boss-artist-site',boss.artist.website));
    if(!boss.artist?.quote&&!boss.artist?.website)info.append(el('p','boss-artist-quote',t('尚未提供個人簡介','Profile not provided')));
    profile.append(portrait,info);
-   const hero=el('section','boss-hero');hero.append(el('h2','boss-headline',t('藝術家的 BOSS',"The artist's BOSS")));
+   const hero=el('section','boss-hero');hero.append(el('h2','boss-headline','The Boss'));
    const imageArea=el('div','boss-original-art'),drawing=el('canvas');drawing.width=drawing.height=256;drawing.setAttribute('aria-label',boss.name);imageArea.append(drawing);hero.append(imageArea,el('p','boss-art-name',boss.name));
    const reward=el('section','boss-reward');reward.append(el('span','boss-reward-badge',t('擊敗獎勵','DEFEAT REWARD')));
    const row=el('div','boss-reward-row'),slot=el('div','boss-reward-image');const info2=el('div','boss-reward-description');row.append(slot,info2);reward.append(row);
