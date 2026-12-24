@@ -5,12 +5,15 @@ import {deflateSync,inflateSync} from '../vendor/three/examples/jsm/libs/fflate.
 const archives=new WeakMap(),lazyArchives=new WeakMap(),CHUNK=256*1024;
 export function packStaticPixels(pixels){
  if(!(pixels instanceof Uint8Array)||!pixels.byteLength)return null;
- const blocks=[];let bytes=0;
+ const blocks=[],scratch=new Uint8Array(Math.min(CHUNK,pixels.byteLength));let bytes=0;
  for(let offset=0;offset<pixels.length;offset+=CHUNK){
-  const input=pixels.subarray(offset,offset+CHUNK),packed=deflateSync(input,{level:3}).slice();
+  const input=pixels.subarray(offset,offset+CHUNK),packed=deflateSync(input,{level:3});
   // Certify exact byte parity before detaching the only uncompressed copy.
-  const check=inflateSync(packed);
-  if(check.length!==input.length||!check.every((v,i)=>v===input[i]))throw Error('Static texture archive parity failed');
+  // The vendored codec returns the supplied destination itself only on an
+  // exact fit. Avoid growing/copying a guessed buffer for every attribute.
+  const check=input.length===scratch.length?scratch:scratch.subarray(0,input.length);
+  if(inflateSync(packed,check)!==check)throw Error('Static texture archive parity failed');
+  for(let i=0;i<input.length;i++)if(check[i]!==input[i])throw Error('Static texture archive parity failed');
   blocks.push(packed);bytes+=packed.byteLength;
   if(bytes>pixels.byteLength/2)return null;
  }

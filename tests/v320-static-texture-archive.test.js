@@ -15,6 +15,17 @@ function fixture(){
 test('V320 archive round trip preserves every byte across multiple chunks',()=>{
  const {pixels}=fixture(),archive=packStaticPixels(pixels);assert.ok(archive.bytes<pixels.length/2);assert.deepEqual(unpackStaticPixels(archive),pixels);
 });
+test('V493 verifier reuses bounded scratch for distinct blocks and a partial tail; worker transfers only packed bytes',()=>{
+ const chunk=256*1024,pixels=new Uint8Array(2*chunk+18).subarray(1);
+ for(let i=0;i<pixels.length;i++)pixels[i]=(i>>18)*71+((i>>6)%97);
+ const archive=packStaticPixels(pixels);
+ assert.equal(archive.blocks.length,3);
+ const transfer=archive.blocks.map(b=>b.buffer);
+ assert.equal(transfer.reduce((n,b)=>n+b.byteLength,0),archive.bytes);
+ const moved=structuredClone(archive,{transfer});
+ assert.deepEqual(unpackStaticPixels(moved),pixels);
+ assert.deepEqual(unpackStaticPixels(packStaticPixels(pixels)),pixels);
+});
 test('V320 atlas stays raw until GPU fence completes, then exact context recovery restores original bytes and dimensions',async()=>{
  const {pixels,texture,renderer}=fixture();let release;
  const p=archiveStaticTexture(texture,renderer,()=>new Promise(r=>release=r));
