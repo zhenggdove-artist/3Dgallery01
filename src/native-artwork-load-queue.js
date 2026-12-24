@@ -32,15 +32,19 @@ export class NativeArtworkLoadQueue {
    this.drain();
   });
  }
+ canPreemptVideo(job,priority){
+  // Deferred installs cannot acquire the lane. Aborting for one would
+  // restart the decoder in a microtask loop, starving the frame that
+  // clears pressure. Use the same gate before and after abort cleanup.
+  return priority>=VISIBLE_ARTWORK_PRIORITY||job.staticInstall&&priority>0&&!job.defer?.();
+ }
  canDispatch(job,priority){
+  const wait=this.waiting;
+  if(wait?.controller&&!wait.transportOnly)return wait.ready&&wait.interrupted&&this.canPreemptVideo(job,priority);
   // Only a not-yet-started, offscreen installation may yield. Never defer a
   // visible restore or a suspended job reacquiring its already-owned lane.
   if(priority<VISIBLE_ARTWORK_PRIORITY&&job.defer?.())return false;
-  const wait=this.waiting;if(!wait)return true;
-  // A visible restore is still a native allocation. While a cancellable
-  // video decoder is waiting, it must release its source before the image
-  // lane can allocate. If the video won the race, resume its install first.
-  if(wait.controller&&!wait.transportOnly)return wait.ready&&wait.interrupted&&(job.staticInstall&&priority>0||priority>=VISIBLE_ARTWORK_PRIORITY);
+  if(!wait)return true;
   if(priority>=VISIBLE_ARTWORK_PRIORITY)return true;
   // Transport cannot allocate native pixels. An interrupted video wait may
   // yield only after its cleanup promise settles, never during decode.
@@ -51,8 +55,12 @@ export class NativeArtworkLoadQueue {
  drain(){
   if(this.running)return;
   const wait=this.waiting;
-  if(wait?.controller&&!wait.ready&&!wait.interrupted&&this.pending.some(j=>{const p=this.effectivePriority(j);return j.staticInstall&&p>0||p>=VISIBLE_ARTWORK_PRIORITY;})){
-   wait.interrupted=true;globalThis.templeIphoneDiag?.mark('native-video-wait-interrupted',this.pending.length);wait.controller.abort(PREEMPTED);
+  if(wait?.controller&&!wait.transportOnly&&!wait.ready){
+   if(!wait.interrupted&&this.pending.some(j=>this.canPreemptVideo(j,this.effectivePriority(j)))){
+    wait.interrupted=true;globalThis.templeIphoneDiag?.mark('native-video-wait-interrupted',this.pending.length);wait.controller.abort(PREEMPTED);
+   }
+   // The decoder still owns its source. Its settlement calls drain again.
+   return;
   }
   let index=-1,best=-Infinity;
   for(let i=0;i<this.pending.length;i++){
