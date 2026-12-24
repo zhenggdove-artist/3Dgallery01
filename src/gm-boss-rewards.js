@@ -5,7 +5,7 @@ export function bindGmBossRewards(ui,network){
  let generation=0,active=null;
  function open(id){
   if(!ui.isGM()||ui.self?.gmSpectatorPreview)return;
-  active?.close();const ticket=++generation,dialog=el('dialog',undefined,'artist-market-dialog gm-boss-reward-dialog');active=dialog;
+  if(active){const previous=active;active=null;previous.close();previous.remove();}const ticket=++generation,dialog=el('dialog',undefined,'artist-market-dialog gm-boss-reward-dialog');active=dialog;
   const header=el('header'),title=el('strong',t('BOSS reward settings','BOSS 掉落物設定')),x=el('button','×');x.type='button';x.onclick=()=>dialog.close();header.append(title,x);
   const body=el('form',undefined,'entry-settings-form'),context=el('p',t('Loading…','載入中…')),category=el('select'),item=el('select'),save=el('button',t('Save reward','儲存掉落物')),status=el('small');status.setAttribute('role','status');
   const categories=[['auto',t('Automatic (original wings/headwear)','自動（原作者的翅膀／頭飾）')],['monster',t('Monster','怪物')],['wing',t('Wing','翅膀')],['headwear',t('Headwear','頭飾')]];
