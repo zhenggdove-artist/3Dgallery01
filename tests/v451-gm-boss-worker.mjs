@@ -58,9 +58,9 @@ try{
  assert.equal(socketWorld.profile.guards.find(g=>g.id===guard.monsterId).equipped,true);
  assert.deepEqual(socketWorld.profile.guards.map(g=>g.id),stableOrder);
 
- const attack=await call('/api/chat',{text:'/attack'},p.token);assert.equal(attack.notice,'Guardians: attack mode.');
- const back=await call('/api/chat',{text:'/back'},p.token);assert.equal(back.notice,'Guardians: retreat.');
- assert.ok(!wire.some(m=>m.type==='chat'&&['/attack','/back'].includes(m.data?.text)));
+ const attack=await call('/api/action',{action:'guard-command-attack',requestId:crypto.randomUUID()},p.token);assert.equal(attack.notice,'Guardians: attack mode.');
+ const back=await call('/api/action',{action:'guard-command-back',requestId:crypto.randomUUID()},p.token);assert.equal(back.notice,'Guardians: retreat.');
+ await call('/api/chat',{text:'/attack'},p.token,'application/json',400);await call('/api/chat',{text:'/back'},p.token,'application/json',400);assert.ok(!wire.some(m=>m.type==='chat'&&['/attack','/back'].includes(m.data?.text)));
  const book={monsterGuildBook:{zh:'本機新手冊',en:'Local test book'}};
  await call('/api/gm/entry-settings',book,p.token,'application/json',403);
  const savedBook=await call('/api/gm/entry-settings',book,gm.token);

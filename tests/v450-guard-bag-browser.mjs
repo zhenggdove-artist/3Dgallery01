@@ -36,7 +36,7 @@ try{
  await page.waitForFunction(()=>document.querySelector('[data-monster-guild-book] img')?.naturalWidth>0);
  if(process.env.GUILD_ICON_SCREENSHOT)await book.screenshot({path:process.env.GUILD_ICON_SCREENSHOT});
  await book.evaluate(el=>{el.click();el.click();});await bookDialog.waitFor({state:'visible'});
- assert.match(await bookDialog.innerText(),/\/attack/);assert.match(await bookDialog.innerText(),/\/back/);
+ assert.match(await bookDialog.innerText(),/ATTACK|攻擊/);assert.match(await bookDialog.innerText(),/RETREAT|撤退/);assert.doesNotMatch(await bookDialog.innerText(),/\/(?:attack|back)/i);
  await page.waitForFunction(()=>Number(document.querySelector('#monster-guild-book .wanted-perimeter')?.dataset.offset)>0);
  assert.ok(await bookDialog.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1;}));
  await page.evaluate(()=>{window.bookCanvas=document.querySelector('#monster-guild-book .wanted-perimeter');});

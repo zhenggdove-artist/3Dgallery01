@@ -1,6 +1,6 @@
 import {mountMaskPainter} from './mask-painter.js';
 import {ControlLayout} from './control-layout.js';
-import {renderSummonedGuardVitals} from './guard-vitals.js';
+import {renderSummonedGuardVitals,bindGuardianCommands} from './guard-vitals.js';
 import {DEFAULT_GUARD_HEAL_FLASH_COLOR,normalizeGuardHealFlashColor} from './shared/damage-events.js';
 import {bindAttackInput} from './attack-input.js';
 import {bindHudMultitouch} from './hud-multitouch.js';
@@ -264,6 +264,10 @@ export class TempleUI extends EventTarget{
         firebaseIdToken:this.firebaseIdToken,backendUrl:window.TEMPLE_CONFIG.backendUrl});
     });
     bindHudMultitouch(this.hud,{blocked:()=>!!(this.controlLayout?.editor||this.operationPrompts?.editor)});
+    bindGuardianCommands($('monster-hud'),{
+     canUse:()=>!!this.self&&this.self.role==='fighter'&&!this.photoMode&&!this.panelName&&!this.controlLayout?.editor&&!this.operationPrompts?.editor,
+     send:action=>this.emit('server-action',{action})
+    });
     bindAttackInput($('attack-button'),{emit:type=>this.emit(type)});
     const jump=document.querySelector('[data-action=jump]');
     let photoJumpPointer=null;

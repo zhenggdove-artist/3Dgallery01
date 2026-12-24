@@ -1172,7 +1172,7 @@ function guardTargets(world,m,leader,fighters,now,emit){
  const distance=distance2d(leader.position,m.position);
  if(b.commandMode==='back'){
   // Ignore nearby wild enemies and retaliation from the old fight until the
-  // owner confirms a NEW offensive hit, or explicitly issues /attack again.
+  // owner confirms a NEW offensive hit, or explicitly selects the ATTACK button again.
   if(!focus||focusAt<=b.commandBackAt)return targets;
   delete b.commandMode;delete b.commandBackAt;
  }

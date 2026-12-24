@@ -1,6 +1,6 @@
 // Only ordinary click-based HUD actions participate. Movement, jump, combat,
 // quick-use, chat and paint retain their own pointer/touch ownership.
-const ACTIONS='#map-cluster button,#dock button:not(#attack-button):not([data-action=jump]),#gm-help,#gm-title[role=button],#gm-spectator-test-exit';
+const ACTIONS='#monster-hud [data-guardian-command],#map-cluster button,#dock button:not(#attack-button):not([data-action=jump]),#gm-help,#gm-title[role=button],#gm-spectator-test-exit';
 const MOVEMENT='#mobile-stick,#dock [data-action=jump]';
 export function bindHudMultitouch(hud,{blocked=()=>false}={}){
  const active=new Map(),handled=new WeakMap();

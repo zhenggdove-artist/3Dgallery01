@@ -88,3 +88,25 @@ body.sniper-scoped #hud #monster-hud{visibility:hidden}
  #hud.functions-open #monster-hud .guardian-vital-name,#hud.functions-open #monster-hud .guardian-vital-score{font-size:9px;line-height:1}
  #hud.functions-open #monster-hud progress{grid-column:1 / -1;height:4px}
 }
+
+/* Guardian controls live below the same authoritative health rows. The
+   surrounding readout remains click-through; only these two buttons opt in. */
+#hud #monster-hud .guardian-command-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;align-items:stretch;min-width:0}
+#hud #monster-hud .guardian-command-buttons button{min-width:0;min-height:22px;padding:2px 1px;border:1px solid #d0a8ce;border-radius:2px;background:#564159;color:#fff5ff;font:700 9px/1 Arial,sans-serif;letter-spacing:0;text-shadow:none;pointer-events:auto;touch-action:manipulation;cursor:pointer}
+#hud #monster-hud .guardian-command-buttons button[data-guardian-command="guard-command-attack"]{background:#8b3e32;border-color:#fab692}
+#hud #monster-hud .guardian-command-buttons button:active{filter:brightness(1.35)}
+@media(max-width:640px) and (orientation:landscape){#hud.functions-open #monster-hud .guardian-command-buttons button{font-size:8px;min-height:18px}}
+@media(max-height:740px) and (orientation:portrait){#hud.functions-open #monster-hud .guardian-command-buttons button{min-height:18px}}
+@media(max-width:640px) and (min-height:540px) and (max-height:740px) and (orientation:portrait){
+ #hud.functions-open #monster-hud{top:calc(100dvh - var(--comfort-bottom) - var(--comfort-slot-size) - var(--chat-gap));gap:1px;padding:1px 4px}
+ #hud.functions-open #monster-hud .guardian-vital{gap:1px 3px}
+ #hud.functions-open #monster-hud progress{height:3px}
+ #hud.functions-open #monster-hud .guardian-command-buttons button{min-height:18px;padding:1px 0}
+}
+@media(max-height:400px) and (orientation:landscape){
+ #hud #monster-hud{gap:1px;padding:2px 4px}
+ #hud #monster-hud .guardian-vital{gap:1px 3px}
+ #hud #monster-hud .guardian-vital-name,#hud #monster-hud .guardian-vital-score{font-size:9px;line-height:1}
+ #hud #monster-hud progress{height:3px}
+ #hud #monster-hud .guardian-command-buttons button{min-height:18px;padding:1px 0}
+}
