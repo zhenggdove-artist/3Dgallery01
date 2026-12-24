@@ -101,7 +101,7 @@ const geometryCapture=iphoneDiag?installGeometryCapture(renderer,iphoneDiag):nul
 installManagedShaderCompilation(renderer);
 const renderClock=frameLimitGate(loadFrameLimit());
 let graphicsQuality=loadGraphicsQuality(),basePixelRatio=settings.pixelRatio||(coarse?1:1.35),graphicsResizePending=false;
-renderer.setPixelRatio(graphicsPixelRatio(graphicsQuality,devicePixelRatio,basePixelRatio));renderer.setSize(viewWidth(),viewHeight(),false);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.82;
+renderer.setPixelRatio(graphicsPixelRatio(graphicsQuality,devicePixelRatio,basePixelRatio));renderer.setSize(viewWidth(),viewHeight(),false);iphoneDiag?.mark('renderer-route',Number(useStablePaintPixels()),Number(coarse),renderer.domElement.width,renderer.domElement.height,Number(renderer.capabilities.isWebGL2));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.82;
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(55,viewWidth()/viewHeight(),.1,1000),arena=new TempleArena(scene,renderer),ui=new TempleUI(),network=new TempleNetwork();
 // GPU warmup must see the scene from a real camera, not the default origin.
 // Set it BEFORE the asynchronous VFX warm tasks are kicked off.
@@ -1927,7 +1927,9 @@ function update(dt,time,movementDt=dt,animationDt=dt,paperModal=false,paperVisua
   }
   updateContactPreviews();
   logicStage=recordCameraStage(6,logicStage);
-  arena.update(dt,time,camera,roots,localRoot,combatVital,animationDt,contextLost||gpuAuxSuspended||paperModal,combatPresentationPriority()||gpuFrames.stallActive);
+  const backgroundBusy=combatPresentationPriority()||gpuFrames.stallActive||gpuFrames.skipStreak>=2;
+  arena.updateGalleryAdmission(performance.now(),backgroundBusy);
+  arena.update(dt,time,camera,roots,localRoot,combatVital,animationDt,contextLost||gpuAuxSuspended||paperModal,backgroundBusy);
   logicStage=recordCameraStage(7,logicStage);
   if(arena.monster)updateHitFlash(arena.monster,performance.now());
   for(const {root} of arena.islandEnemies.extraLive)updateHitFlash(root,performance.now());
@@ -2154,7 +2156,7 @@ function runRenderMaintenanceWork(deadline){
  // A skipped GPU submission leaves the previous visibility epoch intact,
  // but a camera turn can make those retirement decisions obsolete. Keep the
  // candidates until a fresh observation; never retire then immediately wake.
- if(!graphicsResizePending)renderMemory.advanceSceneRetirement(ample?Infinity:1,camera,{idleArchive:ample&&deadline.timeRemaining()>=4&&!combatPresentationPriority(now)&&now-lastCombatPresentationAt>=350,mediaFirst:arena.largeArtworkUploads?.scenePressure()===true});
+ if(!graphicsResizePending)renderMemory.advanceSceneRetirement(ample?Infinity:1,camera,{idleArchive:ample&&deadline.timeRemaining()>=4&&gpuFrames.pending.length<gpuFrames.limit&&!combatPresentationPriority(now)&&now-lastCombatPresentationAt>=350,mediaFirst:arena.largeArtworkUploads?.scenePressure()===true});
  if(ample||renderMemory.frameRetires===0)renderMemory.advancePoolRetirement(ample?Infinity:1,ample?64:16);
  const vfx=arena.presentation.vfx;
  // The old V215 ample-idle requirement could prevent discovery indefinitely

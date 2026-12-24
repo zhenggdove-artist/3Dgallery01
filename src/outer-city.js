@@ -1332,7 +1332,7 @@ export class OuterCity{
   for(const batch of this.scrapBatches)if(batch.count){batch.instanceMatrix.clearUpdateRanges();batch.instanceMatrix.addUpdateRange(0,batch.count*16);batch.instanceMatrix.needsUpdate=true;}
   // One costly VFX geometry job per frame, including simultaneous AOE hits.
   // Structural tiers, collision, hit tint and smoke still react immediately.
-  if(!suspendRubble&&!this.processEjections())this.stepChunkPreparation(camera,pressure,pressure&&combatPriority);
+  if(!suspendRubble&&!this.processEjections())this.stepChunkPreparation(camera,pressure,combatPriority);
   this.pruneDeformationBasis();
   // Ruined buildings are already grounded; the fragment pools handle all
   // falling motion without iterating through every destroyed house each frame.

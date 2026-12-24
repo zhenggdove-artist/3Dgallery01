@@ -50,12 +50,27 @@ try{
   const plane=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:texture}));scene.add(plane);cam.position.set(0,0,4);cam.lookAt(0,0,0);
   const videoOriginal=capture();texture.dispose();let work=null,result;do{result=stepParkedVideoFrameArchive(texture,work);work=result.work;}while(!result.done);
   texture.needsUpdate=true;const videoAfter=capture(),videoSame=videoOriginal.every((v,j)=>v===videoAfter[j]);
-  const frameArchived=staticTextureArchiveBytes(texture.source);forgetStaticTexture(texture);texture.dispose();plane.geometry.dispose();plane.material.dispose();
+  const frameArchived=staticTextureArchiveBytes(texture.source);forgetStaticTexture(texture);texture.dispose();plane.material.dispose();
+  // V491: desktop original JPEG is installed as an encoded Blob + certified
+  // rectangle. The first visible restore must render the exact same native
+  // pixels as eager TextureLoader, not the mobile display proxy.
+  const {LargeArtworkUploads,prepareOriginalImageSource,registerOriginalImageMember,releaseOriginalImageSource,removeOriginalImageMember}=await import('/src/artwork-image-residency.js');
+  const jpegCanvas=document.createElement('canvas');jpegCanvas.width=1200;jpegCanvas.height=1300;const cx=jpegCanvas.getContext('2d');cx.fillStyle='#b74a82';cx.fillRect(0,0,1200,1300);cx.fillStyle='#47bc93';cx.fillRect(150,123,950,750);cx.fillStyle='#1d498d';cx.fillRect(40,40,360,720);
+  const blob=await new Promise(resolve=>jpegCanvas.toBlob(resolve,'image/jpeg',.92));jpegCanvas.width=jpegCanvas.height=0;
+  const url=URL.createObjectURL(blob),eager=await new T.TextureLoader().loadAsync(url);URL.revokeObjectURL(url);eager.colorSpace=T.SRGBColorSpace;
+  plane.material=new T.MeshBasicMaterial({map:eager,toneMapped:false});const eagerPixels=capture();eager.dispose();plane.material.dispose();
+  const source=new T.Source(null),native=new T.Texture();native.source=source;native.colorSpace=eager.colorSpace;native.needsUpdate=true;
+  const uploads=new LargeArtworkUploads(renderer,{wait:async()=>{gl.finish();return !gl.isContextLost();},manageOriginals:true,budgetBytes:192*1024*1024});
+  await prepareOriginalImageSource(source,blob,'image/jpeg',uploads,null,{width:1200,height:1300});const member={texture:native,liveVisibility:()=>2};registerOriginalImageMember(member,uploads);
+  const noEagerDecode=source.data===null,fullReady=await uploads.upload(member);uploads.releaseConfirmed(member);plane.material=new T.MeshBasicMaterial({map:native,toneMapped:false});
+  const nativePixels=capture(),jpegSame=eagerPixels.every((v,j)=>v===nativePixels[j]);
+  removeOriginalImageMember(member);releaseOriginalImageSource(source);native.dispose();plane.material.dispose();plane.geometry.dispose();
   const error=gl.getError();renderer.setRenderTarget(null);target.dispose();material.dispose();renderer.dispose();
-  return {same,packed,saved,detailed,error,parked,countBefore,countCold,rubbleSame,rubbleVisible,videoSame,videoSaved:result.saved,frameArchived};
+  return {same,packed,saved,detailed,error,parked,countBefore,countCold,rubbleSame,rubbleVisible,videoSame,videoSaved:result.saved,frameArchived,noEagerDecode,fullReady,jpegSame};
  });
  assert.equal(report.detailed,true,'reference rendering has actual rubble pixels');
  assert.ok(report.saved>0);assert.deepEqual(report.same,[true,true,true]);assert.deepEqual(report.packed,[true,true,true]);assert.equal(report.error,0);
+ assert.equal(report.noEagerDecode,true);assert.equal(report.fullReady,true);assert.equal(report.jpegSame,true);
  assert.equal(report.parked,1);assert.ok(report.countCold<report.countBefore);assert.equal(report.rubbleVisible,true);assert.equal(report.rubbleSame,true);assert.equal(report.videoSame,true);assert.ok(report.videoSaved>0);assert.ok(report.frameArchived<512*512*4);
  console.log('V475_RUBBLE_ARCHIVE_WEBGL_OK',JSON.stringify(report));
 }finally{await browser.close();}
