@@ -13,6 +13,7 @@ import {CitySplinterField} from './city-splinter-field.js';
 import {CityVisibleIndices} from './city-visible-indices.js';
 import {installCityColorPalette} from './city-color-palette.js';
 import {residencyView,visibilityGuard} from './render-residency.js';
+import {HistoricalRubblePreparation,materializeHistoricalRubble} from './city-rubble-preparation.js';
 import {archiveStaticTexture,restoreStaticTexture,forgetStaticTexture,staticTextureSavedBytes,trackImmutableAttributeUploads,staticAttributeArchiveInfo,archiveLazyStaticRubbleAttribute} from './static-texture-archive.js';
 
 // All 432 lots remain present on mobile. Simplification changes only geometry
@@ -926,6 +927,7 @@ export class OuterCity{
   this.rubbleEmptyView=null;return this.chunkBuildQueue.splice(best,1)[0];
  }
  abandonPartialChunk(job){
+  this.historicalRubble?.cancel(job);
   this.disposePreparedChunks(job);job.root=null;job.pieces=[];job.step=0;
   delete job.descriptions;delete job.random;delete job.boxGeometryCache;delete job.outsideSince;
   this.chunkBuildCurrent=null;this.chunkBuildQueue.push(job);this.rubbleEmptyView=null;
@@ -967,17 +969,27 @@ export class OuterCity{
   }
   const {lot,random:r}=job,index=job.step;
   const [x,y,z,w,h,d,c]=job.descriptions[index];
-  const mesh=buildBrokenStructure(lot,index,w,h,d,c);
-  // Fold the private meshes now, in the existing one-piece construction
-  // slice. No additional work at activation, and no per-frame merge.
-  const packed=packStaticRubblePiece(mesh,this.rubbleMaterial);
+  let mesh,packed,workerSaved=0,fromWorker=false;
+  // Real historical/proactive pieces use the CPU worker. Immediate live
+  // collapse and non-worker environments keep the original synchronous path.
+  if(camera&&!job.live&&typeof Worker==='function'){
+   const prep=this.historicalRubble??=new HistoricalRubblePreparation();
+   const result=prep.take(job);
+   if(result){
+    try{const ready=materializeHistoricalRubble(result,this.rubbleMaterial);mesh=ready.root;packed=ready.packed;workerSaved=ready.saved;fromWorker=true;globalThis.templeIphoneDiag?.rare('city-rubble-worker-ms',result.ms,workerSaved);}
+    catch{prep.fail();}
+   }
+   if(!mesh&&prep.request(job,this.mobile||pressure))return;
+  }
+  if(!mesh){mesh=buildBrokenStructure(lot,index,w,h,d,c);packed=packStaticRubblePiece(mesh,this.rubbleMaterial);}
   if(packed){
    const s=this.rubblePacking??={pieces:0,sourceMeshes:0,triangles:0,sourceBytes:0,packedBytes:0};
    s.pieces++;s.sourceMeshes+=packed.sourceMeshes;s.triangles+=packed.triangles;s.sourceBytes+=packed.oldBytes;s.packedBytes+=packed.bytes;
    // Combat accumulates thousands of persistent pieces. Keep exact GPU
    // geometry, but archive immutable CPU backing on mobile/under pressure.
    // This remains inside the existing one-piece preparation slice.
-   if(this.mobile||pressure){
+   if(fromWorker){s.archivedBytes=(s.archivedBytes||0)+workerSaved;}
+   else if(this.mobile||pressure){
     const attrs=packed.mesh.geometry.attributes;
     let saved=0;
     for(const key of ['normal','color','rubbleLocal','rubbleSurface'])saved+=archiveLazyStaticRubbleAttribute(attrs[key]);
@@ -1245,6 +1257,7 @@ export class OuterCity{
   this.chunks.clear();
   for(const job of this.preparingChunks.values())this.disposePreparedChunks(job);
   for(const effect of this.preparedChunks.values())this.disposePreparedChunks(effect);
+  this.historicalRubble?.dispose();this.historicalRubble=null;
   this.preparingChunks.clear();this.preparedChunks.clear();this.chunkBuildQueue=[];this.chunkBuildCurrent=null;this.rubbleEmptyView=null;
   this.pendingEjections=[];this.pendingEjectionKeys?.clear();this.deformationBasis?.clear();
   for(const effect of this.debris)this.removeDebris(effect);this.debris=[];
@@ -1409,7 +1422,7 @@ export class OuterCity{
    const visible=frustum.intersectsBox(effect.worldBounds);
    effect.root.visible=visible;
    const inDeepGuard=(deepGuardFrustum||guardFrustum)?.intersectsBox(effect.worldBounds);if(visible||inDeepGuard)effect.lastGuardAt=now;
-   if(visible){this.memoryManager?.cancelSceneRetirement(effect);effect.lastVisibleAt=now;if(effect.gpuReleased)this.memoryManager?.recordWake('rubble');effect.gpuReleased=false;continue;}
+   if(visible){this.memoryManager?.cancelSceneRetirement(effect);effect.lastVisibleAt=now;if(effect.gpuReleased){this.memoryManager?.recordWake('rubble');effect.lastGpuWakeAt=now;}effect.gpuReleased=false;continue;}
    // Normal cold retirement releases only GPU buffers. During measured
    // pressure the deterministic private rubble can also shed CPU backing.
    const distance=effect.worldBounds.distanceToPoint(camera.position);
@@ -1433,7 +1446,9 @@ export class OuterCity{
     else if(this.memoryManager)this.memoryManager.retire('rubbleSeed',retire);else retire();
     continue;
    }
-   if(!effect.gpuReleased&&(cold||pressureCold)){
+   // Keep a just-restored exact GL handle through a short camera reversal.
+   // The deep, long-cold seed path above remains eligible even during this interval.
+   if(!effect.gpuReleased&&(cold||pressureCold&&now-(effect.lastGpuWakeAt??-Infinity)>12000)){
     const retire=()=>{const geometries=new Set(),materials=new Set();
      effect.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])materials.add(m);});
      geometries.forEach(g=>g.dispose());materials.forEach(m=>{if(m!==this.rubbleMaterial)m.dispose();});effect.gpuReleased=true;
@@ -1451,6 +1466,7 @@ export class OuterCity{
   this.gpuPose?.texture.dispose();
   for(const job of this.preparingChunks.values())this.disposePreparedChunks(job);
   for(const effect of this.preparedChunks.values())this.disposePreparedChunks(effect);
+  this.historicalRubble?.dispose();this.historicalRubble=null;
   this.preparingChunks.clear();this.preparedChunks.clear();this.chunkBuildQueue=[];this.chunkBuildCurrent=null;this.rubbleEmptyView=null;
   this.pendingEjections=[];this.pendingEjectionKeys?.clear();
   for(const effect of this.debris)this.removeDebris(effect);

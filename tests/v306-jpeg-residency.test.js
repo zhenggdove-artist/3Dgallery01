@@ -630,3 +630,17 @@ test('V491 near LOD restore priority is revoked when camera no longer sees the a
  let rank;u.observe=(_m,_v,_q,options)=>{rank=options.liveRank;};u.updateLOD(m,{},true);assert.equal(rank(),2);visible=false;assert.equal(rank(),0);visible=true;assert.equal(rank(),2);
  releaseOriginalImageSource(f.source);
 });
+
+test('V492 desktop camera guard only spends unused emergency resident capacity including native staging, never evicts',async()=>{
+ const f=await fixture(),u=f.uploads,m=f.add(),MiB=1024*1024;
+ u.budgetBytes=192*MiB;u.peakBudgetBytes=768*MiB;u.overflowWorkingSetBytes=192*MiB;
+ u.strictScenePressure=true;u.externalBytes=()=>1280*MiB;
+ let busy=false;u.desktopPredictiveGuard=()=>!busy;
+ assert.equal(u.makeRoom(m,32*MiB,true,20*MiB),true);
+ assert.equal(u.scenePressure(),true);assert.equal(u.guardBlocked(),false);
+ assert.equal(u.makeRoom(m,180*MiB,true,20*MiB),false);
+ assert.equal(u.pressureEvictions,0);
+ busy=true;assert.equal(u.guardBlocked(),true);assert.equal(u.makeRoom(m,32*MiB,true,20*MiB),false);
+ u.desktopPredictiveGuard=null;busy=false;assert.equal(u.guardBlocked(),true);assert.equal(u.makeRoom(m,32*MiB,true,20*MiB),false);
+ releaseOriginalImageSource(f.source);
+});

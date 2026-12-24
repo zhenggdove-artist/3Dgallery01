@@ -132,7 +132,7 @@ export class TempleArena{
       // handling. Preserve the desktop 192 MiB original-map working set;
       // a larger scene envelope is not a claim about physical GPU VRAM.
       const compact=globalThis.matchMedia?.('(pointer:coarse)')?.matches===true;
-      this.largeArtworkUploads=new LargeArtworkUploads(this.renderer,{wait:awaitNativeWarmGpu,manageOriginals:true,budgetBytes:192*1024*1024,peakBudgetBytes:(compact?384:768)*1024*1024,overflowWorkingSetBytes:(compact?96:192)*1024*1024,strictScenePressure:true,externalBytes:members=>estimateExternalArtworkBytes(this.scene,this.renderer,members)});
+      this.largeArtworkUploads=new LargeArtworkUploads(this.renderer,{wait:awaitNativeWarmGpu,manageOriginals:true,budgetBytes:192*1024*1024,peakBudgetBytes:(compact?384:768)*1024*1024,overflowWorkingSetBytes:(compact?96:192)*1024*1024,strictScenePressure:true,desktopPredictiveGuard:compact?null:()=>this.deferColdGallery!==true,externalBytes:members=>estimateExternalArtworkBytes(this.scene,this.renderer,members)});
     }
     character.animations=character.animations.map(inPlaceLocomotion);
     this.characterAsset=character;this.coinAsset=coin;this.createCoinInstances();this.bootModelsLoaded=true;this.releaseIdleModelDecoder();progress(.85,'All models loaded');
