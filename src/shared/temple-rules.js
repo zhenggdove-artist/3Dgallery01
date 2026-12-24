@@ -49,7 +49,7 @@ import {samplePanBlastPosition,PAN_BLAST_DETONATION_ADVANCE_MS} from './pan-blas
 import {initialCollector,tickCollectors,collectorOffer} from './collector.js';
 import {drawGmWing,drawWing,FREE_WING_TRIAL_LIMIT} from './wing-shop.js';
 import {MAX_PAINTED_WINGS,normalizePaintedWing,validWingDrawRate,totalCustomWingRates} from './custom-wings.js';
-import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMarket,isOfficialShopItem,stableGuardRows,rememberGuardOrder,publicArtistName,stampDrawingArtist,bossArtistReward,bossMonsterRewardSource,isArtistWearable} from './artist-market.js';
+import {ARTIST_MARKET_ACTIONS,artistMarketAction,artistGiftView,migrateArtistMarket,isOfficialShopItem,stableGuardRows,rememberGuardOrder,publicArtistName,stampDrawingArtist,bossArtistReward,bossRewardSpawnId,bossMonsterRewardSource,isArtistWearable} from './artist-market.js';
 
 export const WORLD_VERSION=1;
 export const ARTWORK_RESPAWN_MS=30_000;
@@ -4623,7 +4623,7 @@ function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.
   const victor=profile&&!profile.ambientNpc?profile:drawnOwner&&world.profiles[drawnOwner];
   if(victor&&!victor.ambientNpc){
    const reward=bossArtistReward(world,monster,rng);
-   if(reward){world.groundDrops.push({id:id(),...(reward.rewardKind==='monster'?{kind:'artist-boss-monster-reward',sourceId:reward.id,bossSpawnId:monster.wildSpawnId,name:reward.name,artistName:reward.artistName}:{kind:'artist-boss-reward',itemId:reward.id,artistName:reward.artistName||monster.artistName||''}),bossReward:true,position:[monster.position[0],.4,monster.position[2]+1],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.activity.itemsSpawned++;}
+   if(reward){world.groundDrops.push({id:id(),...(reward.rewardKind==='monster'?{kind:'artist-boss-monster-reward',sourceId:reward.id,bossSpawnId:bossRewardSpawnId(world,monster),rewardMedia:reward.record.paper.media,name:reward.name,artistName:reward.artistName}:{kind:'artist-boss-reward',itemId:reward.id,bossSpawnId:bossRewardSpawnId(world,monster),artistName:reward.artistName||monster.artistName||''}),bossReward:true,position:[monster.position[0],.4,monster.position[2]+1],createdAt:now,expiresAt:now+ECONOMY.groundDropLifetimeMs});world.activity.itemsSpawned++;}
    else grantDrawing(victor,'gm-boss-scroll',now,'boss-defeat');
   }
  }
