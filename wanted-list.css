@@ -242,3 +242,5 @@
 .gm-boss-reward-dialog .entry-settings-form>p{margin:0}
 .gm-boss-reward-dialog .entry-settings-form>label{display:grid;gap:4px;font-weight:bold}
 .gm-boss-reward-dialog .entry-settings-form>label select{width:100%;min-height:30px}
+
+.gm-boss-reward-dialog .entry-settings-form>label.gm-boss-feature-toggle{display:flex;align-items:center;gap:7px;font-size:12px;line-height:1.45}.gm-boss-feature-toggle input{flex:0 0 auto;width:16px;height:16px;margin:0;appearance:auto}

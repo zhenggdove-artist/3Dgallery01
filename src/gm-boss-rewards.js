@@ -16,15 +16,18 @@ export function bindGmBossRewards(ui,network){
   const categories=[['auto',t('Automatic (original wings/headwear)','自動（原作者的翅膀／頭飾）')],['monster',t('Monster','怪物')],['wing',t('Wing','翅膀')],['headwear',t('Headwear','頭飾')]];
   for(const [value,label] of categories){const option=el('option',label);option.value=value;category.append(option);}
   const label=el('label',t('1. Category','1. 選擇分類'));label.append(category);
+  const featureLabel=el('label',undefined,'gm-boss-feature-toggle'),feature=el('input');feature.type='checkbox';feature.checked=true;
+  featureLabel.append(feature,document.createTextNode(t('Also show this BOSS and reward in the seasonal announcement','同時更新當期 BOSS 公告為此 BOSS 與掉落物')));
+  const featuredStatus=el('small');
   const hint=el('small',t('Applies to the next defeat immediately, including the currently alive BOSS. Existing dropped loot is unchanged.','儲存後立即適用於這隻 BOSS 的下一次擊敗，不必重新生成；已經掉在地上的獎勵不會改動。'));
-  body.append(context,current,label,el('strong',t('2. Specific artwork','2. 選擇特定物件')),grid,pager,hint,save,status);save.type='submit';dialog.append(header,body);
+  body.append(context,current,label,el('strong',t('2. Specific artwork','2. 選擇特定物件')),grid,pager,featuredStatus,featureLabel,hint,save,status);save.type='submit';dialog.append(header,body);
   let data=null,busy=true,selection=null,page=0,artAbort=null;
   const valid=()=>active===dialog&&dialog.open&&ticket===generation&&ui.isGM();
   const list=()=>data?.options?.filter(v=>v.kind===category.value)||[];
   const chosen=()=>list().find(v=>v.id===selection?.id&&v.kind===selection?.kind);
   function controls(){
    const automatic=category.value==='auto',max=Math.max(1,Math.ceil(list().length/PAGE));
-   category.disabled=busy;save.disabled=busy||(!automatic&&!chosen());
+   category.disabled=busy;feature.disabled=busy||!data?.featureEligible;save.disabled=busy||(!automatic&&!chosen());
    prev.disabled=busy||page===0;next.disabled=busy||page>=max-1;
    pager.hidden=automatic||max<=1;
    pageText.textContent=(page+1)+' / '+max;
@@ -64,6 +67,8 @@ export function bindGmBossRewards(ui,network){
   }
   function render(){
    context.textContent=data.bossName+' · '+t('Artist: ','作者：')+(data.artistName||t('Unrecorded','未記錄'))+' · '+(data.active?t('On map','場上') : t('Not on map','尚未生成'))+(data.featured?' · '+t('Featured BOSS','當期 BOSS'):'')+' · #'+String(data.bossId||id).slice(-8);
+   featuredStatus.textContent=t('Currently announced BOSS: ','目前公告的 BOSS：')+(data.featuredBossName||t('None','無'))+(data.featured?'':t(' (different from this BOSS)','（與正在設定的 BOSS 不同）'));
+   if(!data.featureEligible)feature.checked=false;
    const effective=data.options.filter(o=>data.effectiveIds?.includes(o.id));
    current.textContent=t('Current reward: ','目前實際掉落：')+(data.selection?(effective.find(o=>o.id===data.selection.id)?.name||t('Unavailable — BOSS scroll','原作已失效，掉落 BOSS 繪卷')):(effective.length?t('Automatic (','自動（')+effective.length+t(' artworks)',' 件原作）'):t('BOSS drawing scroll','BOSS 繪卷')));
    selection=data.selection||null;category.value=selection?.kind||'auto';
@@ -74,12 +79,13 @@ export function bindGmBossRewards(ui,network){
   body.onsubmit=async e=>{
    e.preventDefault();if(!valid()||busy||save.disabled)return;
    const desired=category.value==='auto'?null:selection;
+   const shouldFeature=feature.checked&&!feature.disabled;
    busy=true;controls();status.textContent=t('Saving…','儲存中…');
    try{
-    const result=await network.request('/api/gm/boss-reward',{method:'POST',body:{bossId:id,selection:desired,expectedRevision:data.rewardRevision},timeoutMs:15000});
+    const result=await network.request('/api/gm/boss-reward',{method:'POST',body:{bossId:id,selection:desired,expectedRevision:data.rewardRevision,feature:shouldFeature},timeoutMs:15000});
     if(!valid())return;
-    if(!same(result.selection,desired)||desired&&(!Array.isArray(result.effectiveIds)||result.effectiveIds.length!==1||result.effectiveIds[0]!==desired.id))throw Error(t('Server did not confirm this reward. Reopen the settings.','伺服器未確認這項掉落物，請重新開啟設定。'));
-    data=result;busy=false;render();status.textContent=t('Verified saved — next defeat uses this reward','已確認儲存，下一次擊敗立即生效');
+    if(!same(result.selection,desired)||shouldFeature&&!result.featured||desired&&(!Array.isArray(result.effectiveIds)||result.effectiveIds.length!==1||result.effectiveIds[0]!==desired.id))throw Error(t('Server did not confirm this reward. Reopen the settings.','伺服器未確認這項掉落物，請重新開啟設定。'));
+    data=result;busy=false;render();status.textContent=shouldFeature?t('Verified saved — announcement and next defeat use this reward','已確認儲存，當期公告與下一次擊敗均已更新'):t('Verified saved — next defeat uses this reward','已確認儲存，下一次擊敗立即生效');
    }catch(error){if(valid()){busy=false;controls();status.textContent=error.message;}}
   };
   dialog.addEventListener('close',()=>{releaseArt();if(active===dialog)active=null;dialog.remove();},{once:true});
