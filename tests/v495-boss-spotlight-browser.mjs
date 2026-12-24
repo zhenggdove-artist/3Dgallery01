@@ -4,28 +4,31 @@ import {createHash} from 'node:crypto';
 import {chromium} from 'playwright';
 const origin='http://boss-spotlight.test',root=new URL('../',import.meta.url);
 const html=`<!doctype html><html lang="en"><meta name=viewport content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/sketch-hud.css"><link rel="stylesheet" href="/fidelity-ui.css"><link rel="stylesheet" href="/wanted-list.css"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}#game{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#hud{position:fixed;inset:0}#entry-drawing-guide{z-index:10500}#attack-button{position:fixed;right:8px;bottom:8px}</style>
-<canvas id="game"></canvas><div id="hud" class="functions-open"><button id="function-toggle">MENU</button><div id="map-cluster"><button id="monster-gift-button">M</button><button id="wing-gift-button">W</button></div><nav id="dock"><button id="paint-button">Paint</button><button id="shop-button" data-panel="shop">Shop</button><button id="player-social-button">Social</button><button data-panel="wanted" id="wanted-button"><span>Wanted List</span></button><button data-panel="boss-spotlight" id="boss-spotlight-button"><span>bosssssss</span></button><button data-panel="collect" id="collect-button">Collect</button><button id="attack-button">A</button></nav></div>
+<canvas id="game"></canvas><div id="gm-fixture" hidden style="position:fixed;inset:0;overflow:auto;z-index:20000;background:white"></div><div id="hud" class="functions-open"><button id="function-toggle">MENU</button><div id="map-cluster"><button id="monster-gift-button">M</button><button id="wing-gift-button">W</button></div><nav id="dock"><button id="paint-button">Paint</button><button id="shop-button" data-panel="shop">Shop</button><button id="player-social-button">Social</button><button data-panel="wanted" id="wanted-button"><span>Wanted List</span></button><button data-panel="boss-spotlight" id="boss-spotlight-button"><span>bosssssss</span></button><button data-panel="collect" id="collect-button">Collect</button><button id="attack-button">A</button></nav></div>
 <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
 <script type=module>
 import {bindBossSpotlight} from '/src/boss-spotlight.js';
 import {bindEntryDrawingGuide} from '/src/starter-weapon-window.js';
+import {bindEntrySettings} from '/src/entry-presentation.js';
+import {normalizeEntrySettings,updateEntrySettings} from '/src/shared/entry-settings.js';
 import {initUiLanguage,setUiLanguage} from '/src/ui-language.js';
 initUiLanguage();setUiLanguage(innerWidth===390?'zh-Hant':'en');
 window.actions=[];window.requests=0;window.locks=[];
 let active=false;const profile={key:'fixture',entryDrawingGuide:{dismissed:false}};
 const boss={id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',name:'Tod',media:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',artist:{name:'Test artist',quote:'Profile text. I’m a Velociraptor named Pigeon. People used a stick and some ice cream, turning me into a dinosaur.',website:'https://www.instagram.com/gg_dove/'},reward:{id:'test-face',name:'Test mask',kind:'headwear',count:1}};
 const world={customWings:[{id:'test-face',design:'painted-mask',strokes:[{tool:'brush',size:10,opacity:1,color:'#ff0033',points:[[.2,.2],[.8,.8]]}]}]};
-const ui=new EventTarget();ui.hud=document.getElementById('hud');
+const ui=new EventTarget();ui.hud=document.getElementById('hud');ui.content=document.getElementById('gm-fixture');ui.isGM=()=>true;ui.world=world;world.entrySettings=normalizeEntrySettings();
 document.getElementById('attack-button').addEventListener('click',()=>actions.push('attack'));
 document.getElementById('boss-spotlight-button').onclick=()=>ui.dispatchEvent(new Event('boss-spotlight-open'));
-const network={base:location.origin,async request(path,options){requests++;return {boss};}};
+const network={base:location.origin,async request(path,options){if(path==='/api/gm/entry-settings'){world.entrySettings=updateEntrySettings(world.entrySettings,options.body);return world.entrySettings;}requests++;return {boss:{...boss,artistTitle:world.entrySettings.bossArtistTitle}};}};
+bindEntrySettings(ui,network);
 const spot=bindBossSpotlight({ui,network,world:()=>world,ready:()=>active,canOpen:()=>document.getElementById('entry-drawing-guide')?.hidden===true,lock:v=>locks.push(v)});
 const guide=bindEntryDrawingGuide({profile:()=>profile,active:()=>active,send:async kind=>{profile.entryDrawingGuide.dismissed=true;return {drawingGuideAcknowledged:kind}},onDismiss:()=>spot.sync()});
 let originalFetch=window.fetch;
 const atlas=document.createElement('canvas');atlas.width=1024;atlas.height=512;const ctx=atlas.getContext('2d');ctx.fillStyle='#ff1122';ctx.fillRect(65,65,125,125);
 const blob=await new Promise(resolve=>atlas.toBlob(resolve));atlas.width=atlas.height=0;
 window.fetch=(url,opts)=>String(url).includes('/api/media/')?Promise.resolve(new Response(blob)):originalFetch(url,opts);
-window.fixture={begin(){active=true;guide.sync();spot.sync()},end(){active=false;guide.sync();spot.sync()},sync(){spot.sync()},menu(){ui.hud.classList.add('functions-open')},guide,spot};window.ready=true;
+window.fixture={openGM(){ui.panelName='entry-settings';ui.content.hidden=false;ui.dispatchEvent(new Event('entry-settings-open'))},closeGM(){ui.panelName=null;ui.content.hidden=true;ui.dispatchEvent(new CustomEvent('panel',{detail:{open:false}}))},begin(){active=true;guide.sync();spot.sync()},end(){active=false;guide.sync();spot.sync()},sync(){spot.sync()},menu(){ui.hud.classList.add('functions-open')},guide,spot};window.ready=true;
 </script>`;
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
 try{
@@ -66,7 +69,13 @@ try{
   await page.evaluate(()=>{for(let i=0;i<10;i++)fixture.sync();fixture.menu()});assert.equal(await page.evaluate(()=>requests),1);
   const wanted=await page.locator('#wanted-button').boundingBox(),boss=await page.locator('#boss-spotlight-button').boundingBox(),collect=await page.locator('#collect-button').boundingBox();
   assert.ok(wanted&&boss&&collect&&wanted.y+wanted.height<=boss.y+1&&boss.y+boss.height<=collect.y+1&&collect.y+collect.height<=viewport.height+1,JSON.stringify({wanted,boss,collect}));
-  await page.locator('#boss-spotlight-button').tap();await dlg.waitFor({state:'visible'});assert.equal(await page.evaluate(()=>requests),2);
+  await page.evaluate(()=>fixture.openGM());
+  const zh=page.locator('[name=bossArtistTitleZh]'),en=page.locator('[name=bossArtistTitleEn]');
+  assert.equal(await zh.inputValue(),'怪物製造者');assert.equal(await en.inputValue(),'MONSTER MAKER');
+  await zh.fill('創造怪物的人');await en.fill('CREATURE CREATOR');await page.locator('[data-save-boss-artist-title]').click();
+  await page.waitForFunction(()=>/已儲存|Title saved/.test(document.querySelector('[data-boss-artist-title-status]').textContent));
+  await page.evaluate(()=>{fixture.closeGM();fixture.openGM()});assert.equal(await zh.inputValue(),'創造怪物的人');assert.equal(await en.inputValue(),'CREATURE CREATOR');await page.evaluate(()=>fixture.closeGM());
+  await page.locator('#boss-spotlight-button').tap();await dlg.waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('.boss-kicker')?.textContent==='創造怪物的人'||document.querySelector('.boss-kicker')?.textContent==='CREATURE CREATOR');assert.equal(await page.locator('.boss-kicker').textContent(),viewport.width===390?'創造怪物的人':'CREATURE CREATOR');assert.equal(await page.evaluate(()=>requests),2);
   await dlg.press('Escape');await dlg.waitFor({state:'hidden'});assert.deepEqual(errors,[]);await page.close();
  }
  console.log('V495_BOSS_SPOTLIGHT_BROWSER_OK: guided entry, exact drawn pixels, live curved border, modal fade, no click-through, reopen, idle cleanup, mobile and desktop');

@@ -36,3 +36,19 @@ test('non-GM cannot edit featured boss; GM may set existing only, no gameplay ch
  assert.equal((await entrySettingsApi(room,req(id()),{profile_key:'gm'},url)).status,400);assert.equal(saves,0);
  const res=await entrySettingsApi(room,req(a.id),{profile_key:'gm'},url);assert.equal(res.status,200);assert.equal((await res.json()).seasonBossId,a.id);assert.equal(saves,1);
 });
+
+test('GM can persist bilingual maker title without changing featured BOSS or other settings; invalid and player writes rejected',async()=>{
+ const {w,b}=fixture();w.profiles.gm={admin:true};w.entrySettings=updateEntrySettings(w.entrySettings,{seasonBossId:b.id});let saves=0,broadcasts=0;
+ const old=w.entrySettings,room={readWorld:()=>w,world:()=>w,consumeRate:()=>true,save(){saves++},broadcastWorld(){broadcasts++}};
+ const url=new URL('https://fixture/api/gm/entry-settings'),post=(title,key='gm')=>entrySettingsApi(room,new Request(url,{method:'POST',body:JSON.stringify({bossArtistTitle:title})}),{profile_key:key},url);
+ assert.deepEqual(bossSpotlightView(w).boss.artistTitle,{zh:'怪物製造者',en:'MONSTER MAKER'});
+ const title={zh:'新的怪物製造者',en:'Creature creator'};
+ assert.equal((await post(title,'private-b')).status,403);
+ for(const invalid of [{zh:'',en:'Maker'},{zh:'x'.repeat(41),en:'Maker'},{zh:'abc\nxyz',en:'Maker'},{zh:'製造者'}])assert.equal((await post(invalid)).status,400);
+ assert.equal(saves,0);
+ const result=await post(title);assert.equal(result.status,200);assert.deepEqual((await result.json()).bossArtistTitle,title);
+ assert.deepEqual(w.entrySettings,{...old,bossArtistTitle:title,revision:old.revision+1});assert.equal(saves,1);assert.equal(broadcasts,1);
+ assert.deepEqual(bossSpotlightView(w).boss.artistTitle,title);assert.equal(bossSpotlightView(w).boss.id,b.id);
+ const after=updateEntrySettings(w.entrySettings,{seasonBossId:null});assert.deepEqual(after.bossArtistTitle,title);
+ const unrelated=updateEntrySettings(after,{guide:after.guide,loadingSize:after.loadingSize,loadingOpacity:after.loadingOpacity,loginOpacity:after.loginOpacity});assert.deepEqual(unrelated.bossArtistTitle,title);
+});
