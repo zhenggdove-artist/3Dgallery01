@@ -23,7 +23,7 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
  }
  function ensure(){
   if(modal)return;
-  modal=el('dialog','boss-spotlight-dialog');modal.id='boss-spotlight-dialog';modal.setAttribute('aria-label',t('當期 BOSS 藝術家','Featured BOSS artist'));modal.dataset.i18nIgnore='';
+  modal=el('dialog','boss-spotlight-dialog');modal.id='boss-spotlight-dialog';modal.setAttribute('aria-label',t('怪物製造者','Monster maker'));modal.dataset.i18nIgnore='';
   panel=el('section','entry-drawing-guide-window boss-spotlight-window');
   const title=el('header','boss-spotlight-title','BOSSSSSSS / GGTEMPLE');const x=el('button','boss-spotlight-x','×');x.type='button';x.setAttribute('aria-label','Close');title.append(x);
   content=el('div','boss-spotlight-content');const footer=el('footer','boss-spotlight-footer');
@@ -42,7 +42,7 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
    const portrait=el('div','boss-profile-image');
    if(validId(boss.artist?.avatar)){const img=el('img');img.alt=boss.artist.name||'';img.decoding='async';img.src=source(network.base,'/api/wanted/media/',boss.artist.avatar);img.style.objectPosition=(boss.artist.crop?.x??50)+'% '+(boss.artist.crop?.y??50)+'%';portrait.append(img);}
    else portrait.textContent=t('藝術家','ARTIST');
-   const info=el('div','boss-profile-info');info.append(el('small','boss-kicker',t('當期藝術家','FEATURED ARTIST')),el('h2','',boss.artist?.name||t('藝術家未署名','Artist uncredited')));
+   const info=el('div','boss-profile-info');info.append(el('small','boss-kicker',t('怪物製造者','MONSTER MAKER')),el('h2','',boss.artist?.name||t('藝術家未署名','Artist uncredited')));
    if(boss.artist?.quote)info.append(el('p','boss-artist-quote',boss.artist.quote));
    if(boss.artist?.website)info.append(el('small','boss-artist-site',boss.artist.website));
    if(!boss.artist?.quote&&!boss.artist?.website)info.append(el('p','boss-artist-quote',t('尚未提供個人簡介','Profile not provided')));

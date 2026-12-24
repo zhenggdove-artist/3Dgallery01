@@ -51,6 +51,8 @@ try{
   const art=await page.locator('.boss-original-art').evaluate(e=>{const i=e.querySelector('img'),c=e.querySelector('canvas'),b=i.getBoundingClientRect(),d=c.getBoundingClientRect();return {ratio:b.width/b.height,expected:i.naturalWidth/i.naturalHeight,fit:getComputedStyle(i).objectFit,frameW:e.clientWidth,frameH:e.clientHeight,w:b.width,h:b.height,canvasW:d.width,canvasH:d.height,dx:Math.abs((b.left+b.right-d.left-d.right)/2),dy:Math.abs((b.top+b.bottom-d.top-d.bottom)/2)};});
   assert.ok(Math.abs(art.ratio-art.expected)<.005,JSON.stringify(art));assert.equal(art.fit,'contain');assert.ok(Math.abs(art.frameW-art.w)<=1&&Math.abs(art.frameH-art.h)<=1,JSON.stringify(art));assert.ok(art.canvasW<=art.w*.85&&art.canvasH<=art.h*.85&&art.dx<1&&art.dy<1,JSON.stringify(art));
   assert.equal(await page.locator('.boss-headline').textContent(),'The Boss');
+  assert.equal(await page.locator('.boss-kicker').textContent(),viewport.width===390?'怪物製造者':'MONSTER MAKER');
+  assert.equal(await dlg.getAttribute('aria-label'),viewport.width===390?'怪物製造者':'Monster maker');
   // The actual boss stays a separate transparent canvas above the original background.
   assert.equal(await page.locator('.boss-original-art canvas').evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[3]),0);
   assert.match(await dlg.textContent(),/Test artist.*Profile text.*Tod.*Test mask/s);
