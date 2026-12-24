@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {chromium} from 'playwright';
+const origin='http://boss-spotlight.test',root=new URL('../',import.meta.url);
+const html=`<!doctype html><html lang="en"><meta name=viewport content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/sketch-hud.css"><link rel="stylesheet" href="/fidelity-ui.css"><link rel="stylesheet" href="/wanted-list.css"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}#game{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#hud{position:fixed;inset:0}#entry-drawing-guide{z-index:10500}#attack-button{position:fixed;right:8px;bottom:8px}</style>
+<canvas id="game"></canvas><div id="hud" class="functions-open"><button id="function-toggle">MENU</button><div id="map-cluster"><button id="monster-gift-button">M</button><button id="wing-gift-button">W</button></div><nav id="dock"><button id="paint-button">Paint</button><button id="shop-button" data-panel="shop">Shop</button><button id="player-social-button">Social</button><button data-panel="wanted" id="wanted-button"><span>Wanted List</span></button><button data-panel="boss-spotlight" id="boss-spotlight-button"><span>bosssssss</span></button><button data-panel="collect" id="collect-button">Collect</button><button id="attack-button">A</button></nav></div>
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<script type=module>
+import {bindBossSpotlight} from '/src/boss-spotlight.js';
+import {bindEntryDrawingGuide} from '/src/starter-weapon-window.js';
+import {initUiLanguage,setUiLanguage} from '/src/ui-language.js';
+initUiLanguage();setUiLanguage('en');
+window.actions=[];window.requests=0;window.locks=[];
+let active=false;const profile={key:'fixture',entryDrawingGuide:{dismissed:false}};
+const boss={id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',name:'Tod',media:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',artist:{name:'Test artist',quote:'Profile text'},reward:{id:'test-face',name:'Test mask',kind:'headwear',count:1}};
+const world={customWings:[{id:'test-face',design:'painted-mask',strokes:[{tool:'brush',size:10,opacity:1,color:'#ff0033',points:[[.2,.2],[.8,.8]]}]}]};
+const ui=new EventTarget();ui.hud=document.getElementById('hud');
+document.getElementById('attack-button').addEventListener('click',()=>actions.push('attack'));
+document.getElementById('boss-spotlight-button').onclick=()=>ui.dispatchEvent(new Event('boss-spotlight-open'));
+const network={base:location.origin,async request(path,options){requests++;return {boss};}};
+const spot=bindBossSpotlight({ui,network,world:()=>world,ready:()=>active,canOpen:()=>document.getElementById('entry-drawing-guide')?.hidden===true,lock:v=>locks.push(v)});
+const guide=bindEntryDrawingGuide({profile:()=>profile,active:()=>active,send:async kind=>{profile.entryDrawingGuide.dismissed=true;return {drawingGuideAcknowledged:kind}},onDismiss:()=>spot.sync()});
+let originalFetch=window.fetch;
+const atlas=document.createElement('canvas');atlas.width=1024;atlas.height=512;const ctx=atlas.getContext('2d');ctx.fillStyle='#ff1122';ctx.fillRect(65,65,125,125);
+const blob=await new Promise(resolve=>atlas.toBlob(resolve));atlas.width=atlas.height=0;
+window.fetch=(url,opts)=>String(url).includes('/api/media/')?Promise.resolve(new Response(blob)):originalFetch(url,opts);
+window.fixture={begin(){active=true;guide.sync();spot.sync()},end(){active=false;guide.sync();spot.sync()},sync(){spot.sync()},menu(){ui.hud.classList.add('functions-open')},guide,spot};window.ready=true;
+</script>`;
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
+try{
+ for(const viewport of [{width:390,height:844},{width:844,height:390},{width:1280,height:800}]){
+  const page=await browser.newPage({viewport,hasTouch:true,isMobile:viewport.width<900});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route(origin+'/**',async r=>{const p=new URL(r.request().url()).pathname;if(p==='/')return r.fulfill({contentType:'text/html',body:html});
+   if(!/^\/(?:src|vendor)\/|^\/[^/]+\.css$/.test(p))return r.abort();
+   try{return r.fulfill({body:await readFile(new URL(decodeURIComponent(p.slice(1)),root)),contentType:p.endsWith('.css')?'text/css':p.endsWith('.ttf')?'font/ttf':'application/javascript'});}catch{return r.abort();}
+  });
+  await page.goto(origin);await page.waitForFunction(()=>window.ready);
+  await page.evaluate(()=>fixture.begin());
+  assert.equal(await page.evaluate(()=>requests),0);assert.equal(await page.locator('#entry-drawing-guide').isVisible(),true);
+  await page.touchscreen.tap(28,viewport.height-28);
+  const dlg=page.locator('#boss-spotlight-dialog');await dlg.waitFor({state:'visible'});
+  assert.equal(await page.locator('#entry-drawing-guide').isVisible(),false);
+  await page.waitForFunction(()=>document.querySelector('.boss-original-art canvas')?.getContext('2d').getImageData(80,80,1,1).data[0]===255);
+  assert.match(await dlg.textContent(),/Test artist.*Profile text.*Tod.*Test mask/s);
+  await page.waitForFunction(()=>Number(document.querySelector('.boss-spotlight-window .wanted-perimeter')?.dataset.offset)>0);
+  const pos=await page.locator('.boss-spotlight-window').boundingBox();assert.ok(pos.x>=0&&pos.y>=0&&pos.y+pos.height<=viewport.height+1);const reward=await page.locator('.boss-reward-row').boundingBox(),content=await page.locator('.boss-spotlight-content').boundingBox();assert.ok(reward.y+reward.height<=content.y+content.height+1,JSON.stringify({reward,content}));
+  await page.screenshot({path:'/tmp/boss495-'+viewport.width+'.png'});
+  await page.touchscreen.tap(viewport.width-12,viewport.height-12);await dlg.waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>actions),[]);
+  assert.deepEqual(await page.evaluate(()=>locks),[true,false]);
+  assert.equal(await page.locator('.boss-spotlight-window .wanted-perimeter').evaluate(c=>c.width),1);
+  await page.evaluate(()=>{for(let i=0;i<10;i++)fixture.sync();fixture.menu()});assert.equal(await page.evaluate(()=>requests),1);
+  const wanted=await page.locator('#wanted-button').boundingBox(),boss=await page.locator('#boss-spotlight-button').boundingBox(),collect=await page.locator('#collect-button').boundingBox();
+  assert.ok(wanted&&boss&&collect&&wanted.y+wanted.height<=boss.y+1&&boss.y+boss.height<=collect.y+1&&collect.y+collect.height<=viewport.height+1,JSON.stringify({wanted,boss,collect}));
+  await page.locator('#boss-spotlight-button').tap();await dlg.waitFor({state:'visible'});assert.equal(await page.evaluate(()=>requests),2);
+  await dlg.press('Escape');await dlg.waitFor({state:'hidden'});assert.deepEqual(errors,[]);await page.close();
+ }
+ console.log('V495_BOSS_SPOTLIGHT_BROWSER_OK: guided entry, exact drawn pixels, live curved border, modal fade, no click-through, reopen, idle cleanup, mobile and desktop');
+}finally{await browser.close();}

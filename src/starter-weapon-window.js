@@ -66,7 +66,7 @@ export function bindStarterWeaponWindow({world,choose,lock}){
 
 // The first tap dismisses this welcome note without activating the covered
 // game controls. Once dismissed, either real gift click closes both arrows.
-export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefined}){
+export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefined,onDismiss=()=>{}}){
  const note=document.createElement('aside');
  note.id='entry-drawing-guide';note.className='entry-drawing-guide-window';note.hidden=true;note.tabIndex=-1;
  note.setAttribute('role','dialog');note.setAttribute('aria-modal','true');note.setAttribute('aria-label','首次登入教學');
@@ -137,7 +137,7 @@ export function bindEntryDrawingGuide({profile,active,send,settings=()=>undefine
  function ack(kind){
   const state=profile()?.entryDrawingGuide;
   if(!active()||!state||done(kind,state))return;
-  local.add(kind);sync();
+  local.add(kind);sync();if(kind==='dismiss')onDismiss();
   const key=owner;
   // Don't steal focus or show the note again on a transient network error.
   // Returning to this profile in a new session will use the server's saved state.

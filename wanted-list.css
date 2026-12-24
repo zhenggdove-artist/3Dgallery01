@@ -168,3 +168,51 @@
 
 #guard-learning-notice{position:fixed;inset:0;margin:auto;z-index:10490;width:min(440px,calc(100vw - 24px));height:max-content;max-height:calc(100dvh - 24px);overflow:hidden;font-size:14px}
 #guard-learning-notice p{max-height:45dvh;overflow:auto;pointer-events:auto;position:relative;z-index:2}
+
+/* Season BOSS uses the same dynamic perimeter, active only while open. */
+@font-face{font-family:Special Elite;src:url('./src/reletter/FONTS/SpecialElite-Regular.ttf') format('truetype');font-display:swap}
+#hud.functions-open #dock #boss-spotlight-button{--menu-row:4;right:136px;display:grid;place-items:center;color:#493350;font:13px "Special Elite",monospace}
+#hud.functions-open #dock #collect-button{--menu-row:5}
+@media(max-height:510px){
+ #hud.functions-open #dock :is(#paint-button,#shop-button,#player-social-button,#wanted-button,#boss-spotlight-button,#collect-button){top:calc(100px + var(--menu-row)*min(42px,calc((100dvh - 106px)/6)))!important;height:min(37px,calc((100dvh - 112px)/6))!important;min-height:0!important;max-height:none!important}
+ #hud.functions-open #dock #player-social-button{--menu-row:2}
+}
+.boss-spotlight-dialog{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;margin:0;padding:12px;border:0;background:#17192455;overflow:hidden;outline:0;color-scheme:light;opacity:1;transition:opacity .18s ease}
+.boss-spotlight-dialog[open]{display:grid;place-items:center}
+.boss-spotlight-dialog::backdrop{background:transparent}
+.boss-spotlight-dialog.boss-fading{opacity:0}
+.boss-spotlight-window.entry-drawing-guide-window{width:min(490px,100%);max-height:calc(100dvh - 24px);padding:calc(var(--wanted-edge) + 5px);display:flex;flex-direction:column;gap:0;background:#c0c0c0;color:#141821;font-family:"Special Elite",Tahoma,Arial,sans-serif;font-size:14px;font-weight:400;line-height:1.27;pointer-events:auto;overflow:hidden}
+.boss-spotlight-title{position:relative;background:#000080;color:#fff;font:bold 12px Tahoma,Arial,sans-serif;display:flex;justify-content:space-between;align-items:center;min-height:24px;padding:3px 6px;box-sizing:border-box;flex:none}
+.boss-spotlight-x{font:bold 14px Tahoma,Arial,sans-serif;background:#c0c0c0;color:#111;border:2px outset #fff;border-radius:0;width:20px;height:20px;padding:0}
+.boss-spotlight-content{min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;background:#eeede2;border:2px inset #efefef;padding:12px;display:grid;gap:9px}
+.boss-spotlight-content h2,.boss-spotlight-content p{margin:0;font-weight:400;white-space:normal;overflow-wrap:anywhere}
+.boss-profile{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:start;border-bottom:1px solid #777;padding-bottom:9px}
+.boss-profile-image,.boss-reward-image{width:64px;height:64px;border:2px inset #eee;background:#d5d4c9;box-sizing:border-box;display:grid;place-items:center;font:10px Tahoma,Arial,sans-serif;color:#686861;overflow:hidden}
+.boss-profile-image img{width:100%;height:100%;object-fit:cover}
+.boss-kicker{display:block;color:#000080;font:10px Tahoma,Arial,sans-serif;letter-spacing:.06em;margin-bottom:5px}
+.boss-profile-info h2{font-size:22px;margin-bottom:4px}
+.boss-artist-quote{font-size:13px}
+.boss-artist-site{font-size:11px;display:block;overflow-wrap:anywhere;color:#000080}
+.boss-hero{display:grid;gap:5px;justify-items:center;min-width:0}
+.boss-headline{font-size:24px;text-align:center;line-height:1.16}
+.boss-original-art{width:100%;height:min(34dvh,270px);display:grid;place-items:center;background:#d3d0b7;border:2px inset #eee;box-sizing:border-box;overflow:hidden}
+.boss-original-art canvas{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;image-rendering:auto;display:block}
+.boss-art-name{font-size:15px;text-align:center}
+.boss-reward{border-top:1px solid #777;padding-top:8px;display:grid;gap:5px}
+.boss-reward-badge{min-width:0;justify-self:start;background:#795615;color:#fff;font:10px Tahoma,Arial,sans-serif;padding:3px 6px}
+.boss-reward-row{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;gap:9px}
+.boss-reward-image img,.boss-reward-image canvas{width:100%;height:100%;object-fit:contain}
+.boss-reward-description strong{display:block;font-size:16px;font-weight:400;overflow-wrap:anywhere}
+.boss-reward-description p{font-size:12px;margin-top:3px}
+.boss-spotlight-footer{flex:none;text-align:center;font-size:11px;padding:5px 0 1px}
+.boss-spotlight-empty{min-height:74px;display:grid;place-items:center}
+@media(max-height:660px){.boss-spotlight-content{padding:8px;gap:6px}.boss-original-art{height:min(30dvh,205px)}.boss-profile-image,.boss-reward-image{width:48px;height:48px}.boss-profile,.boss-reward-row{grid-template-columns:48px minmax(0,1fr)}.boss-headline{font-size:19px}.boss-profile-info h2{font-size:19px}}
+@media(max-height:510px) and (min-width:560px){
+ .boss-spotlight-window.entry-drawing-guide-window{width:min(740px,100%);--wanted-edge:14px}
+ .boss-spotlight-content{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8px 12px}
+ .boss-profile{grid-column:1/-1;padding-bottom:5px}
+ .boss-original-art{height:min(34dvh,170px)}
+ .boss-reward{border-top:0;border-left:1px solid #777;padding:0 0 0 10px;align-content:center}
+ .boss-spotlight-empty{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){.boss-spotlight-dialog{transition:none}}

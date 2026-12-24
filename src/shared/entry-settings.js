@@ -86,13 +86,18 @@ export function normalizeEntrySettings(value){
  return {revision:bounded(s.revision,0,0,Number.MAX_SAFE_INTEGER),guide:typeof s.guide==='string'&&s.guide.length<=4000?s.guide:ENTRY_GUIDE_DEFAULT,
   guideEn:typeof s.guideEn==='string'&&s.guideEn.length<=4000&&s.guideEn.trim()?s.guideEn:ENTRY_GUIDE_EN_DEFAULT,
   guideFormats:{guide:normalizeGuideFormats(s.guideFormats?.guide,typeof s.guide==='string'&&s.guide.length<=4000?s.guide.length:ENTRY_GUIDE_DEFAULT.length),guideEn:normalizeGuideFormats(s.guideFormats?.guideEn,typeof s.guideEn==='string'&&s.guideEn.length<=4000&&s.guideEn.trim()?s.guideEn.length:ENTRY_GUIDE_EN_DEFAULT.length)},
-  drawingGuide:normalizeDrawingGuide(s.drawingGuide),monsterGuildBook:normalizeMonsterGuildBook(s.monsterGuildBook),
+  drawingGuide:normalizeDrawingGuide(s.drawingGuide),monsterGuildBook:normalizeMonsterGuildBook(s.monsterGuildBook),seasonBossId:imageId(s.seasonBossId),
   loadingBackground:{desktop:imageId(s.loadingBackground?.desktop),mobile:imageId(s.loadingBackground?.mobile)},
   loadingSize:{desktop:size('desktop'),mobile:size('mobile')},
   loadingOpacity:bounded(s.loadingOpacity,100,10,100),loginOpacity:bounded(s.loginOpacity,100,10,100)};
 }
 export function updateEntrySettings(current,patch){
  const old=normalizeEntrySettings(current);
+ if(patch&&Object.keys(patch).length===1&&Object.hasOwn(patch,'seasonBossId')){
+  if(patch.seasonBossId!==null&&!imageId(patch.seasonBossId))throw Error('Invalid season BOSS');
+  return normalizeEntrySettings({...old,seasonBossId:patch.seasonBossId,revision:old.revision+1});
+ }
+
  // Book-only edit merges with latest settings; no unrelated GM fields changed.
  if(patch&&Object.keys(patch).length===1&&Object.hasOwn(patch,'monsterGuildBook')){
   const book=patch.monsterGuildBook;

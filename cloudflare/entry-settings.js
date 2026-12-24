@@ -44,7 +44,10 @@ export async function entrySettingsApi(room,request,session,url){
     if(id){sql.exec('INSERT INTO entry_backgrounds VALUES(?,?,?)',id,type,bytes.length);for(let i=0;i<bytes.length;i+=CHUNK)sql.exec('INSERT INTO entry_background_chunks VALUES(?,?,?)',id,i/CHUNK,bytes.slice(i,i+CHUNK));}
     publish(room,world,next);drop(sql,old.loadingBackground[device]);
    });
-  }else publish(room,world,updateEntrySettings(old,patch));
+  }else{
+   if(patch&&Object.hasOwn(patch,'seasonBossId')&&patch.seasonBossId!==null&&!(world.wildMonsterSpawns||[]).some(b=>b.boss===true&&b.id===patch.seasonBossId))throw Error('BOSS not found');
+   publish(room,world,updateEntrySettings(old,patch));
+  }
   room.broadcastWorld(world);return json(publicEntrySettings(world));
  }catch(error){return json({error:error.message||'Unable to save settings'},400);}
 }

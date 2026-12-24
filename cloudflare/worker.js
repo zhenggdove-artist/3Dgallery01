@@ -1,3 +1,4 @@
+import {bossSpotlightView} from '../src/shared/boss-spotlight.js';
 import {persistRuins,readRuins} from './ruins.js';
 import {ARTIST_MARKET_ACTIONS,guardMarketPage,migrateDrawingArtists} from '../src/shared/artist-market.js';
 import {grantWelcomeWing,grantWelcomeMonster,grantWelcomeMask} from '../src/shared/collect-reward.js';
@@ -190,6 +191,10 @@ export class TempleRoom extends DurableObject{
       if(path.startsWith('/api/wanted/media/')&&request.method==='GET')return withCors(request,wantedMedia(this.sql,path.slice(18)),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='GET')return withCors(request,await getCollectThumbnail(this,path.slice(19)),this.env);
       const token=this.token(request,url),session=this.session(token);if(!session)return withCors(request,json({error:'Session expired'},401),this.env);
+      if(path==='/api/boss-spotlight'&&request.method==='GET'){
+       if(!this.consumeRate('boss-spotlight:'+session.profile_key,16,60000))return withCors(request,json({error:'Too many requests'},429),this.env);
+       return withCors(request,Response.json(bossSpotlightView(this.readWorld()),{headers:{'Cache-Control':'no-store'}}),this.env);
+      }
       if(path==='/api/gm/drawn-monsters'&&request.method==='GET'){
        const world=this.readWorld();
        if(world.profiles?.[session.profile_key]?.admin!==true)return withCors(request,json({error:'GM only'},403),this.env);
