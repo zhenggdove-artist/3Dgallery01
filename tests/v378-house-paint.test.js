@@ -67,10 +67,20 @@ test('picker and real recessed panel UVs match across rotated stacked houses, le
  const legacy={...lower,id:'legacy',seed:undefined,position:[89,0,0]};world.structures.push(legacy);
  const arena=view(world),paint=arena.outerCity.wallPaint;
  assert.equal(paint.surfaces.size,0);
- const picker=Object.assign(Object.create(CityWallPainter.prototype),{arena,controller:()=>({root:{position:new THREE.Vector3(...actor.position)}}),
+ // The UV fixture visits three different houses, including a legacy kit
+ // 24m away from the original server actor. Move the local character to
+ // each facade so the geometry test also obeys the authoritative 19m reach.
+ let playerPosition=new THREE.Vector3(...actor.position);
+ const picker=Object.assign(Object.create(CityWallPainter.prototype),{arena,controller:()=>({root:{position:playerPosition}}),
   canvas:{getBoundingClientRect:()=>({width:800,height:400})},screenRay:e=>e,space:{pickSurface:()=>null}});
  for(const s of [lower,upper,legacy])for(const wall of ['front','back','right','left']){
-  const ray=aim(s,wall),hit=picker.pick(ray);
+  const ray=aim(s,wall);
+  if(s===legacy&&wall==='front'){
+   playerPosition.set(...actor.position);
+   assert.equal(picker.pick(ray),null,'nearby camera must not bypass distant character reach');
+  }
+  playerPosition.set(...ray.origin);playerPosition.y-=1.4;
+  const hit=picker.pick(ray);
   assert.equal(hit?.lotId,s.id,wall);assert.equal(hit.wall,wall);
   assert.ok(Math.abs(hit.u-.36)<.0001);
   const slot=paint.slot(s.id,wall),caster=new THREE.Raycaster(new THREE.Vector3(...ray.origin),new THREE.Vector3(...ray.direction));
