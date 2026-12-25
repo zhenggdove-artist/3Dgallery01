@@ -1,7 +1,7 @@
 import {drawBoss,itemPreview,loadBossPortrait} from './boss-reward-art.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {uiLanguage} from './ui-language.js';
-import {normalizeBossArtistTitle,applyBossFoil} from './shared/entry-settings.js';
+import {normalizeBossArtistTitle,applyBossFoil,mountBossFoil,unmountBossFoil} from './shared/entry-settings.js';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 const t=(zh,en)=>uiLanguage()==='en'?en:zh;
 const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/i.test(id);
@@ -13,7 +13,7 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
  function clear(){
   clearTimeout(timer);timer=null;abort?.abort();abort=null;
   if(!modal?.open)return;
-  stopWantedFrame(panel);for(const c of content.querySelectorAll('canvas'))c.width=c.height=0;
+  unmountBossFoil(content.querySelector('.boss-foil-stage'));stopWantedFrame(panel);for(const c of content.querySelectorAll('canvas'))c.width=c.height=0;
   for(const img of content.querySelectorAll('img'))img.removeAttribute('src');
   content.replaceChildren();modal.close();modal.classList.remove('boss-fading');closing=false;lock(false);
  }
@@ -35,7 +35,7 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
  }
  function show(boss,status,signal){
   ensure();if(closing)return;
-  content.replaceChildren();
+  unmountBossFoil(content.querySelector('.boss-foil-stage'));content.replaceChildren();
   const artistTitle=normalizeBossArtistTitle(boss?.artistTitle);
   panel.querySelector('footer').textContent=t('點選任意處關閉','Click anywhere to close');
   if(!boss){content.append(el('p','boss-spotlight-empty',status||t('目前尚未指定當期 BOSS','No featured BOSS this season')));}
@@ -71,6 +71,7 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
    }).catch(()=>{if(!signal.aborted&&drawing.isConnected){drawing.remove();const message=el('p','boss-original-error',t('原始圖案暫時無法載入','Original drawing unavailable'));message.style.cssText='position:absolute;inset:0;margin:0;display:grid;place-items:center;text-align:center;pointer-events:none';imageArea.append(message);}});
   }
   if(!modal.open){modal.showModal();lock(true);mountWantedFrame(panel,world()?.wantedSettings?.zalgo);}
+  mountBossFoil(content.querySelector('.boss-foil-stage'));
  }
  async function open(manual=false){
   if(!ready()||!canOpen()||isOpen()||abort)return;

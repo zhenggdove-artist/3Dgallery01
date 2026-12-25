@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {normalizeEntrySettings, normalizeBossFoil, updateEntrySettings, applyBossFoil} from '../src/shared/entry-settings.js';
+import {normalizeEntrySettings, normalizeBossFoil, updateEntrySettings, applyBossFoil, mountBossFoil, unmountBossFoil} from '../src/shared/entry-settings.js';
 import {entrySettingsApi} from '../cloudflare/entry-settings.js';
 import {bossSpotlightView} from '../src/shared/boss-spotlight.js';
 
@@ -23,15 +23,17 @@ test('spotlight alone receives foil settings; rendering uses bounded CSS vars wi
  const world={entrySettings:{bossFoil:f},wildMonsterSpawns:[{id:'00000000-0000-4000-8000-000000000001',name:'BOSS',boss:true,enabled:true,paper:{media:'art'}}]};
  assert.deepEqual(bossSpotlightView(world).boss.foil,f);
  const attrs={};applyBossFoil({style:{setProperty:(k,v)=>attrs[k]=v}},f);
- assert.deepEqual(attrs,{'--boss-foil-hue':'172deg','--boss-foil-saturation':'48%','--boss-foil-opacity':'0.65','--boss-foil-duration':'12s'});
+ assert.deepEqual(attrs,{'--boss-foil-hue':'172deg','--boss-foil-saturation':'48%','--boss-foil-opacity':'0.65','--boss-foil-duration':'12s','--boss-foil-video-opacity':String(65/78),'--boss-foil-video-brightness':'1','--boss-foil-video-filter':'hue-rotate(172deg) saturate(48%) brightness(1)'});
  const source=readFileSync(new URL('../src/boss-spotlight.js',import.meta.url),'utf8'),css=readFileSync(new URL('../wanted-list.css',import.meta.url),'utf8');
  assert.match(source,/applyBossFoil\(imageArea,boss\.foil\)/);
  assert.match(css,/\.boss-foil-stage canvas,\.boss-foil-stage \.boss-original-error\{z-index:2\}/);
- assert.match(css,/prefers-reduced-motion:reduce[^\n]*boss-foil-stage/);
- assert.match(css,/boss-spotlight-dialog\[open\]:not\(\.boss-fading\) \.boss-foil-layer::after/);
- assert.match(css,/boss-foil-grain\.svg/);
- assert.match(css,/mix-blend-mode:soft-light/);
- assert.match(css,/mask-image:linear-gradient/);
+ const shared=readFileSync(new URL('../src/shared/entry-settings.js',import.meta.url),'utf8');
+ assert.match(shared,/prefers-reduced-motion: reduce/);
+ assert.match(shared,/boss-foil-diamond\.mp4/);
+ assert.match(shared,/boss-foil-diamond-poster\.jpg/);
+ assert.match(css,/boss-foil-video/);
+ assert.doesNotMatch(css,/boss-foil-light|boss-foil-grain\.svg/);
+ assert.match(source,/unmountBossFoil\(content\.querySelector\('\.boss-foil-stage'\)\)/);
  assert.match(css,/boss-original-backdrop\{display:block;width:100%;height:auto;aspect-ratio:1536 \/ 1151;object-fit:contain\}/);
 });
 test('GM-only API round trip saves foil, broadcasts, and rejects non-GM and malformed settings',async()=>{
@@ -47,4 +49,22 @@ test('GM-only API round trip saves foil, broadcasts, and rejects non-GM and malf
  assert.deepEqual((await response.json()).bossFoil,bossFoil);
  assert.deepEqual(w.entrySettings.bossFoil,bossFoil);assert.equal(w.entrySettings.guide,'keep');
  assert.equal(saved,1);assert.equal(broadcasts,1);
+});
+
+test('approved foil mounts one native video, supports reduced motion and releases media on close',async()=>{
+ const previous={document:globalThis.document,matchMedia:globalThis.matchMedia},listeners=new Set();
+ const preference={matches:false,addEventListener:(type,fn)=>listeners.add(fn),removeEventListener:(type,fn)=>listeners.delete(fn)};
+ const stage={style:{values:{},setProperty(k,v){this.values[k]=v;},getPropertyValue(k){return this.values[k];}},nodes:[],classList:{add(){},remove(){}},querySelector(selector){return this.nodes.find(n=>'.'+n.className===selector)||null;},append(n){n.owner=this;this.nodes.push(n);}};
+ let released=0;
+ const make=tag=>({tag,dataset:{},setAttribute(){},removeAttribute(k){delete this[k];},pause(){this.paused=true;},load(){released++;},play(){this.paused=false;this.onplaying?.();return Promise.resolve();},remove(){if(this.owner)this.owner.nodes=this.owner.nodes.filter(n=>n!==this);}});
+ try{
+  globalThis.matchMedia=()=>preference;
+  globalThis.document={hidden:false,createElement:make,addEventListener(){},removeEventListener(){}};
+  applyBossFoil(stage,{hue:0,saturation:100,intensity:78,speed:7});mountBossFoil(stage);assert.equal(stage.nodes.length,2);assert.equal(stage.style.values['--boss-foil-video-filter'],'none');
+  const video=stage.querySelector('.boss-foil-video');assert.ok(video.muted&&video.loop&&video.playsInline);assert.equal(video.playbackRate,1);
+  applyBossFoil(stage,{hue:123,saturation:43,intensity:100,speed:10});assert.equal(video.playbackRate,.7);assert.equal(stage.style.values['--boss-foil-video-opacity'],'1');assert.equal(stage.style.values['--boss-foil-video-brightness'],'1.15');
+  preference.matches=true;for(const fn of listeners)fn();assert.equal(stage.nodes.length,1);assert.equal(released,1);assert.ok(video.paused&&!video.src);
+  preference.matches=false;for(const fn of listeners)fn();const resumed=stage.querySelector('.boss-foil-video');assert.ok(resumed&&resumed!==video);assert.equal(resumed.playbackRate,.7);
+  unmountBossFoil(stage);assert.equal(stage.nodes.length,0);assert.equal(listeners.size,0);assert.equal(released,2);assert.ok(resumed.paused&&!resumed.src);
+ }finally{Object.assign(globalThis,previous);}
 });
