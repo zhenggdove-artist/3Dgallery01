@@ -133,7 +133,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  const dlg=document.createElement('dialog');dlg.id='paper-editor';dlg.className='wanted-window';dlg.lang=english?'en':'zh-Hant';
  dlg.innerHTML=`<style>
  #paper-editor{width:min(660px,94vw);max-height:90dvh;padding:18px;background:#ccc;color:#111;font:14px system-ui;overflow:hidden}
- #paper-editor [data-scroll]{max-height:calc(90dvh - 44px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+ #paper-editor [data-scroll]{max-height:calc(90dvh - 74px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
  #paper-editor .wanted-perimeter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
  #paper-editor [data-chip]{display:inline-block;position:relative;vertical-align:middle;width:36px;height:36px;background:#f00;border:2px inset white;border-radius:0}
  #paper-editor input[data-color]{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0;cursor:pointer}
@@ -145,14 +145,19 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  #paper-editor::backdrop{background:#15172d99}
  #paper-editor header,#paper-editor footer,#paper-editor nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
  #paper-editor button,#paper-editor select{color:#111;background:#eee;padding:5px;border:2px outset #ddd;font:inherit}
+ #paper-editor [data-titlebar]{flex-wrap:nowrap;justify-content:space-between;margin:0 0 6px;min-height:28px}
+ #paper-editor [data-titlebar] b{min-width:0;overflow-wrap:anywhere}
+ #paper-editor [data-close]{display:grid;place-items:center;flex:none;width:28px;height:28px;min-width:28px;box-sizing:border-box;padding:0;font:bold 22px/1 Tahoma,Arial,sans-serif;background:#c0c0c0;border:2px outset #eee}
+ #paper-editor [data-close]:active{border-style:inset}
  #paper-editor [aria-pressed=true],#paper-editor [data-save]{background:#122a84;color:white}
  #paper-editor [data-head-guide]{display:block;text-align:center;margin:4px 0 6px;color:#122a84;font-weight:bold}
  #paper-editor [data-viewport]{width:min(100%,44dvh);margin:auto;aspect-ratio:1;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:#dedede}
  #paper-editor [data-sheet]{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transform-origin:center;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
- <div data-scroll><header><b>${rig?t('GM / Edit skeleton','GM ／ 編輯骨架'):boss?t('BOSS drawing scroll','BOSS繪卷'):redeem?monsterIcon+' '+t('Monster drawing scroll','怪物繪卷'):t('GM / Paper enemy','GM ／ 紙片敵人')}</b><select data-type><option>${t('Biped','雙足')}</option><option>${t('Quadruped + tail','四足＋尾巴')}</option><option>${t('Wriggling / worm','蠕動／蟲型')}</option></select>
- <label>${t('Name ','名字 ')}<input data-name maxlength=32 required placeholder="${t('Monster name','怪物名稱')}"></label><span>${uiLanguage()==='zh-Hant'?'系統將評分怪物的藝術性':'The system will rate the monster’s artistic quality'} · Lv 1–20</span><button data-close style="margin-left:auto">${t('Close','關閉')}</button></header>
+ <header data-titlebar><b>${rig?t('GM / Edit skeleton','GM ／ 編輯骨架'):boss?t('BOSS drawing scroll','BOSS繪卷'):redeem?monsterIcon+' '+t('Monster drawing scroll','怪物繪卷'):t('GM / Paper enemy','GM ／ 紙片敵人')}</b><button type="button" data-close aria-label="${t('Close','關閉')}">×</button></header>
+ <div data-scroll><header><select data-type><option>${t('Biped','雙足')}</option><option>${t('Quadruped + tail','四足＋尾巴')}</option><option>${t('Wriggling / worm','蠕動／蟲型')}</option></select>
+ <label>${t('Name ','名字 ')}<input data-name maxlength=32 required placeholder="${t('Monster name','怪物名稱')}"></label><span>${uiLanguage()==='zh-Hant'?'系統將評分怪物的藝術性':'The system will rate the monster’s artistic quality'} · Lv 1–20</span></header>
  <nav><button data-tab=0>${t('1 Outline','1 輪廓')}</button><button data-tab=3>${t('2 Base color','2 底色')}</button><button data-tab=1>${t('3 Texture','3 紋理')}</button><button data-tab=2>${t('4 Skeleton','4 骨架')}</button><button data-tab=4>${t('5 Size','5 尺寸')}</button><button data-undo disabled>${t('Undo','復原')}</button><button data-redo disabled>${t('Redo','重做')}</button><button type="button" data-flip="x">${english?'Flip left/right':'左右翻轉'}</button><button type="button" data-flip="y">${english?'Flip up/down':'上下翻轉'}</button></nav>
  <div data-pens><label>${t('Color ','顏色 ')}<span data-chip><input data-color type=color value="#ff0000"></span></label><label>${t('Brush width ','筆寬 ')}<input type=range min=.5 max=60 step=.5 value=5 data-size></label><span data-width></span> <button data-erase>${t('Eraser','橡皮擦')}</button> <button data-pick>${t('Eyedropper','吸色')}</button><span data-outline><label><input type=checkbox data-fill-closed>${english?'Fill closed outlines':'線條閉合後填上底色'}</label></span></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>${t('Lock aspect ratio','等比例')}</label> <span data-measure></span></div>
