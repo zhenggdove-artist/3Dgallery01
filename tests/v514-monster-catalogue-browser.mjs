@@ -6,7 +6,7 @@ const root=new URL('../',import.meta.url),browser=await chromium.launch({headles
 try{
  for(const viewport of [{width:390,height:844},{width:1280,height:800}]){
  const page=await browser.newPage({viewport});const errors=[],mediaRequests=[];page.on('pageerror',e=>errors.push(e.message));
- const html=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/wanted-list.css"><body class="panel-open"><aside id="panel" class="collect-window"><header><h2>Collect</h2></header><main id="panel-content"></main></aside><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><script type="module">
+ const html=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/wanted-list.css"><body class="panel-open"><aside id="panel" class="wanted-window collect-window"><header><h2>Collect</h2></header><main id="panel-content"></main></aside><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><script type="module">
  import {bindCollect} from '/src/collect.js';import {setUiLanguage} from '/src/ui-language.js';
  setUiLanguage('en');
  const ui=new EventTarget();ui.panelName='collect';ui.content=document.querySelector('#panel-content');window.ui=ui;
@@ -35,7 +35,12 @@ try{
  const detail=await page.locator('.collect-monster-detail .collect-monster-stage').boundingBox();
  assert.ok(detail.width>thumb.width);
  assert.ok(await page.evaluate(()=>{const stage=document.querySelector('.collect-monster-detail .collect-monster-stage'),c=stage.querySelector('canvas'),a=stage.getBoundingClientRect(),b=c.getBoundingClientRect();return getComputedStyle(stage).backgroundSize==='contain'&&b.x>a.x&&b.y>a.y&&b.right<a.right&&b.bottom<a.bottom;}));
- await page.getByRole('button',{name:'← Back'}).click();
+ const close=page.getByRole('button',{name:'Close monster preview'});
+ assert.equal(await close.textContent(),'×');
+ assert.equal(await page.getByRole('button',{name:'← Back'}).count(),0);
+ assert.ok(await page.evaluate(()=>{const b=document.querySelector('.collect-detail-close'),r=b.getBoundingClientRect(),tabs=b.parentElement.getBoundingClientRect(),stage=document.querySelector('.collect-monster-stage').getBoundingClientRect();return tabs.right-r.right<=2&&r.top>=tabs.top&&r.bottom<=stage.top&&r.width>=26&&r.height>=26;}),'close sits at top-right, above the image');
+ await close.press('Enter');
+ assert.ok(await page.locator('.collect-monster-card').first().evaluate(b=>document.activeElement===b),'keyboard focus restored');
  assert.equal(await page.locator('.collect-monster-card').count(),3);
  assert.equal((await page.evaluate(()=>calls)).length,2);
  await page.evaluate(()=>{ui.panelName='';ui.dispatchEvent(new CustomEvent('panel',{detail:{open:false}}));});

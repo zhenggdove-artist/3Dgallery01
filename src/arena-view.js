@@ -101,6 +101,16 @@ export function artworkDepthInRegion(root,depth,anchor,distance){
  if(!anchor||!depth)return false;
  return !artworkDepthFar(root,depth,{eye:anchor,distance,frustum:noDirectionalIntersection});
 }
+// Never start another expensive entry-time GPU allocation while Safari is
+// backgrounded. This is event-driven and leaves the foreground path unchanged.
+export function waitForEntryForeground(doc=globalThis.document){
+  if(!doc?.hidden)return undefined;
+  return new Promise(resolve=>{
+    const resume=()=>{if(doc.hidden)return;doc.removeEventListener('visibilitychange',resume);resolve();};
+    doc.addEventListener('visibilitychange',resume);
+    resume();
+  });
+}
 export class TempleArena{
   constructor(scene,renderer){
     this.scene=scene;this.renderer=renderer;this.artworkRenderDistance=TERRAIN_DEFAULTS.artworkRenderDistance;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,strictScenePressure:true,overflowWorkingSetBytes:96*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members),verifiedSavings:()=>this.outerCity?.signPixelSavings()||0,verifiedBufferSavings:()=>(this.outerCity?.wallAttributeSavings()||0)+(this.islandEnemies?.immutableAttributeSavings()||0)}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
@@ -208,8 +218,10 @@ export class TempleArena{
     if(!pending?.length)return;
     const total=pending.length;
     while(pending.length){
+      const pause=waitForEntryForeground();if(pause)await pause;
       const {index,record}=pending[0];
       const root=this.artworks.get(PLATFORMS[index].id)||await this.loadBuiltinArtwork(record,index);
+      const pauseAfterDecode=waitForEntryForeground();if(pauseAfterDecode)await pauseAfterDecode;
       const image=artworkImageResidency.get(root),uploads=this.largeArtworkUploads;
       if(largeArtworkMember(image)){
         const speculative=uploads.visibility(image)<2;
@@ -959,6 +971,7 @@ export class TempleArena{
     // Decoding an image does not upload it to WebGL. Do this during loading
     // so a first turn does not synchronously upload several full-size maps.
     await new Promise(resolve=>setTimeout(resolve,0));
+    const pause=waitForEntryForeground();if(pause)await pause;
     if(this.renderer.getContext().isContextLost())break;
     if(image.lod){if(await this.largeArtworkUploads.restoreLODProxy(image))uploaded.add(texture);continue;}
     if(image.dormant){if(!largeArtworkMember(image))wakeOriginalArtworkImage(image);image.dormant=false;image.farSince=null;}if(largeArtworkMember(image)){if(!await this.largeArtworkUploads.upload(image))continue;this.largeArtworkUploads.releaseConfirmed(image);}else this.renderer.initTexture(texture);
