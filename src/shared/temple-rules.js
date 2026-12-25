@@ -22,7 +22,7 @@ import {saberWaveCrest} from './saber-wave.js';
 import {artworkLanding,artworkPosition} from './artwork-flight.js';
 import {publishArtBomb,resizeArtBomb,updateArtBombAppearance,resetPlayerArtworks,projectileHitsActor,artBombDamage,artworkBlastHits,ARTWORK_BLAST_RADIUS} from './art-bomb.js';
 import {addArtwork,artworkDefinitions,artworkPickupReach,validateAppearance,isArtwork22,labelStyleOnly,LABEL_STYLE_BATCH_FIELDS,ARTWORK_MAX_SCALE,ARTWORK_LAYOUT_BOUNDS,insideArtworkNoPlacementZone,ARTWORK_CENTRAL_ZONE_ERROR} from './artwork-library.js';
-import {ECONOMY,ITEMS,SHOP_ITEMS,STARTER_LOADOUT,isStarterWeaponChoice,EQUIPPABLE_SLOTS,attackStats,itemById,shopWeaponVariant,inventoryCapacity,RARITIES,isRetiredHeadgear,shopPrice,shopPriceKey,shopPurchaseVariant,shopResalePrice,registerCustomWings,groundDropRoll,monsterDropRoll,isRestorativeDrop} from './catalog.js';
+import {CONSUMABLE_QUICK_SLOTS,WELCOME_RESTORATIVES,ECONOMY,ITEMS,SHOP_ITEMS,STARTER_LOADOUT,isStarterWeaponChoice,EQUIPPABLE_SLOTS,attackStats,itemById,shopWeaponVariant,inventoryCapacity,RARITIES,isRetiredHeadgear,shopPrice,shopPriceKey,shopPurchaseVariant,shopResalePrice,registerCustomWings,groundDropRoll,monsterDropRoll,isRestorativeDrop} from './catalog.js';
 import {ARENA_RADIUS,GROUND_DROP_POINTS,MONSTER_SPAWNS,PLATFORMS,PLAYER_SPAWNS,SAFE_ZONE,distance2d,insideArena,insideSafeZone} from './arena.js';
 import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityGroundHeight,cityBlocked,cityWallPoint,roofPaintSurface,roofPaintPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
 import layoutDefaults from '../../temple-artwork-layout.json' with {type:'json'};
@@ -173,7 +173,7 @@ export function migrateWorld(raw,now=Date.now()){
 export function createProfile(key,name,color,now=Date.now(),admin=false,pendingStarter=false){
   const starterChoicePending=pendingStarter===true,starter=starterChoicePending&&!admin?null:STARTER_LOADOUT.weapon;
   return {key,name:String(name||'Pilgrim').slice(0,24),color:validColor(color)?color:'#43b59a',admin:!!admin,
-    wallet:1000,level:1,xp:0,hp:100,maxHp:100,mana:100,maxMana:100,manaAt:now,restorativeCooldowns:{health:0,mana:0},consumableCooldownUntil:0,deadUntil:0,starterChoicePending,starterWeaponId:starter,inventory:admin?ITEMS.filter(item=>item.slot!=='armor'&&!isRetiredHeadgear(item)).map(item=>item.id):starter?[starter]:[],quickSlots:[null,null,null],equipment:{...STARTER_LOADOUT,weapon:starter,wings:null},gmWingsInitialized:!!admin,gmInvincible:admin?true:undefined,focusMode:false,
+    wallet:1000,level:1,xp:0,hp:100,maxHp:100,mana:100,maxMana:100,manaAt:now,restorativeCooldowns:{health:0,mana:0},consumableCooldownUntil:0,deadUntil:0,starterChoicePending,starterWeaponId:starter,inventory:admin?ITEMS.filter(item=>item.slot!=='armor'&&!isRetiredHeadgear(item)).map(item=>item.id):starter?[starter]:[],quickSlots:Array(CONSUMABLE_QUICK_SLOTS).fill(null),equipment:{...STARTER_LOADOUT,weapon:starter,wings:null},gmWingsInitialized:!!admin,gmInvincible:admin?true:undefined,focusMode:false,
     gmAllItemsGranted:!!admin,gmKnownCustomWingIds:[],collectorSoldArtworks:{},
     fusion:{},wingTrialDraws:0,wingPaidDraws:0,monsterScrolls:0,maskScrolls:0,bossScrolls:0,wingDesignCredits:0,createdAt:now,updatedAt:now,lastAttackAt:0};
 }
@@ -220,7 +220,7 @@ export function ensureProfile(world,key,name,color,now=Date.now(),admin=false,pe
   // with a red depleted overlay and automatically reactivate after restock.
   current.restorativeCooldowns??={health:current.consumableCooldownUntil||0,mana:current.consumableCooldownUntil||0};
   const savedQuickSlots=Array.isArray(current.quickSlots)?current.quickSlots:[];
-  current.quickSlots=Array.from({length:3},(_,i)=>{
+  current.quickSlots=Array.from({length:CONSUMABLE_QUICK_SLOTS},(_,i)=>{
    const item=itemById(savedQuickSlots[i]);return item?.slot==='consumable'?item.id:null;
   });
   // One-time migration supplies every base item, including all premium wings.
@@ -305,6 +305,16 @@ export function ensureProfile(world,key,name,color,now=Date.now(),admin=false,pe
   return current;
 }
 
+// Authenticated entry migration; old profiles receive the same pack exactly
+// once. Grants never replace physical inventory instances or evict old items.
+export function grantWelcomeRestoratives(profile){
+ if(!profile||profile.ambientNpc===true||profile.welcomeRestorativesV1===true)return false;
+ for(const id of WELCOME_RESTORATIVES)appendInventoryInstances(profile,id,'grant',null,null,50);
+ profile.quickSlots=[...WELCOME_RESTORATIVES];
+ profile.welcomeRestorativesV1=true;
+ return true;
+}
+
 export function validColor(value){return typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);}
 export function validName(value){return typeof value==='string'&&value.trim().length>=1&&value.trim().length<=24&&!/[<>\u0000-\u001f]/.test(value);}
 
@@ -326,7 +336,7 @@ export function publicProfile(profile,spacePaintSuspended=false){
 
 export function worldProfileView(world,actorKey,now){
  const profile=world.profiles[actorKey];
- return profile?{guards:guardItems(world,profile),...(profile.guardSkillNotices?.length?{guardSkillNotices:clone(profile.guardSkillNotices)}:{}),...(profile.welcomeMonsterGrantedV1===true&&profile.starterSelectionId?{entryDrawingGuide:{dismissed:profile.entryDrawingGuide?.dismissed===true,wingClicked:profile.entryDrawingGuide?.wingClicked===true,monsterClicked:profile.entryDrawingGuide?.monsterClicked===true,maskClicked:profile.entryDrawingGuide?.maskClicked===true}}:{}),...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,starterSelectionId:profile.starterSelectionId||null,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,artistMarketGift:artistGiftView(profile),...(profile.admin?{artistMarketWallet:profile.wallet,wildMonsterSpawns:wildMonsterAdminView(world),bossHpMultiplier:bossHpMultiplier(world)}:{}),inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||[null,null,null]),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
+ return profile?{guards:guardItems(world,profile),...(profile.guardSkillNotices?.length?{guardSkillNotices:clone(profile.guardSkillNotices)}:{}),...(profile.welcomeMonsterGrantedV1===true&&profile.starterSelectionId?{entryDrawingGuide:{dismissed:profile.entryDrawingGuide?.dismissed===true,wingClicked:profile.entryDrawingGuide?.wingClicked===true,monsterClicked:profile.entryDrawingGuide?.monsterClicked===true,maskClicked:profile.entryDrawingGuide?.maskClicked===true}}:{}),...publicProfile(profile,world.environment?.spacePaintSuspended===true),stats:playerStats(world,profile,now),wanted:clone(profile.wanted||null),starterWeaponId:profile.starterWeaponId,starterChoicePending:profile.starterChoicePending===true,starterSelectionId:profile.starterSelectionId||null,inventoryCapacity:inventoryCapacity(profile),inventoryCount:profile.inventory.length,artistMarketGift:artistGiftView(profile),...(profile.admin?{artistMarketWallet:profile.wallet,wildMonsterSpawns:wildMonsterAdminView(world),bossHpMultiplier:bossHpMultiplier(world)}:{}),inventory:clone(profile.inventory),quickSlots:clone(profile.quickSlots||Array(CONSUMABLE_QUICK_SLOTS).fill(null)),inventoryInstances:clone(profile.inventoryInstances||[]),fusionByInstance:clone(profile.fusionByInstance||{}),equippedInstanceIds:clone(profile.equippedInstanceIds||{}),fusionIdentityMigrated:!!profile.fusionIdentityMigrated,fusionSuccessOnlyMigrated:!!profile.fusionSuccessOnlyMigrated,fusion:clone(profile.fusion),impulse:profile.impulse||null}:null;
 }
 
 export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,shareFrozenScene=false){
@@ -2158,20 +2168,20 @@ function buy(world,profile,body){
 }
 function assignConsumable(profile,body){
  const index=body.slot;
- if(!Number.isInteger(index)||index<0||index>=3)return {error:'Invalid consumable slot'};
+ if(!Number.isInteger(index)||index<0||index>=CONSUMABLE_QUICK_SLOTS)return {error:'Invalid consumable slot'};
  const itemId=body.itemId??null;
  if(itemId!==null){
   const item=itemById(itemId);
   if(item?.slot!=='consumable')return {error:'Not a restorative consumable'};
   if(!profile.inventory.includes(itemId))return {error:'You do not own this consumable'};
  }
- profile.quickSlots??=[null,null,null];
+ profile.quickSlots??=Array(CONSUMABLE_QUICK_SLOTS).fill(null);
  profile.quickSlots[index]=itemId;
  return {notice:itemId?`Quick slot ${index+1}: ${itemById(itemId).name}`:`Quick slot ${index+1} cleared`};
 }
 function useConsumable(world,profile,actor,body,now){
  const index=body.slot,itemId=profile.quickSlots?.[index];
- if(!Number.isInteger(index)||index<0||index>=3)return {error:'Invalid consumable slot'};
+ if(!Number.isInteger(index)||index<0||index>=CONSUMABLE_QUICK_SLOTS)return {error:'Invalid consumable slot'};
  const item=tunedEquipment(world,itemById(itemId));
  if(item?.slot!=='consumable')return {error:'No restorative consumable assigned'};
  const inventoryIndex=profile.inventory.indexOf(itemId);

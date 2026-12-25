@@ -27,7 +27,7 @@ import {bindBagDrag,reorderBag} from './bag-drag.js';
 import {PLATFORMS} from './shared/arena.js';
 import {wildRespawnSeconds} from './shared/monster-pack.js';
 import {playerArtworkAppearanceMarkup} from './art-editor-panel.js';
-import {ECONOMY,RARITIES,SHOP_ITEMS,SHOP_WEAPON_GRADES,shopWeaponGroups,EQUIPPABLE_SLOTS,ITEMS,itemById,attackStats,shopWeaponVariant,inventoryCapacity,shopOutfitCollection,shopPrice} from './shared/catalog.js';
+import {CONSUMABLE_QUICK_SLOTS,ECONOMY,RARITIES,SHOP_ITEMS,SHOP_WEAPON_GRADES,shopWeaponGroups,EQUIPPABLE_SLOTS,ITEMS,itemById,attackStats,shopWeaponVariant,inventoryCapacity,shopOutfitCollection,shopPrice} from './shared/catalog.js';
 import {shopGroupDelisted,isRemovedShopAsset,shopQualityIds,isDelisted} from './shared/shop-retirement.js';
 import {SOUND_PROFILES} from './game-audio.js';
 import {pvpShotDamage} from './shared/combat-balance.js';
@@ -426,7 +426,7 @@ export class TempleUI extends EventTarget{
         button.addEventListener(type,stop);
      }
      addEventListener('keydown',event=>{if(this.photoMode)return;if(!this.panelName&&this.self?.role==='fighter'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
-      !/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName)&&/^Digit[123]$/.test(event.code)){
+      !/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName)&&/^Digit[1234]$/.test(event.code)){
       event.preventDefault();this.emit('quick-use',{slot:Number(event.code.slice(-1))-1});return;
      }if(event.code==='Escape'&&this.panelName){event.preventDefault();this.closePanel();return;}if(/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName))return;const code=event.code;if(this.buildKind){if(code==='KeyE'||this.buildKind==='art-bomb'&&code==='KeyA'&&!event.ctrlKey&&!event.altKey&&!event.metaKey){event.preventDefault();if(!event.repeat)this.emit('build-confirm');}if(code==='KeyR')this.emit('build-rotate');if(code==='Escape')this.emit('build-cancel');return;}if(code==='Tab'&&this.self?.role==='spectator'){event.preventDefault();this.emit('spectator-cycle');return;}if(code==='KeyJ')this.emit('attack');if(code==='KeyB')this.openPanel('bag');if(code==='KeyI')this.openPanel('shop');if(code==='KeyV')this.openPanel('build');if(code==='Escape')this.closePanel();if(code==='KeyY'&&event.shiftKey&&!gmMobilePreviewActive()){event.preventDefault();this.openPanel('editor');}});
   }
@@ -555,19 +555,19 @@ export class TempleUI extends EventTarget{
    const root=$('comfort-hotbar');if(!root)return;
    if(!this.self||this.self.role!=='fighter'){root.hidden=true;return;}
    root.hidden=false;
-   const assigned=Array.isArray(profile?.quickSlots)?profile.quickSlots:[null,null,null];
+   const assigned=Array.isArray(profile?.quickSlots)?profile.quickSlots:Array(CONSUMABLE_QUICK_SLOTS).fill(null);
    const inventory=profile?.inventory||[];
    if(this.quickCountInventory!==inventory||!this.quickItemCounts){
     this.quickCountInventory=inventory;this.quickItemCounts=new Map();
     for(const id of inventory)if(itemById(id)?.slot==='consumable')this.quickItemCounts.set(id,(this.quickItemCounts.get(id)||0)+1);
    }
-   const slots=Array.from({length:3},(_,i)=>{
+   const slots=Array.from({length:CONSUMABLE_QUICK_SLOTS},(_,i)=>{
     const item=itemById(assigned[i]),count=item?.slot==='consumable'?(this.quickItemCounts.get(item.id)||0):0;
     return {item:item?.slot==='consumable'?item:null,count};
    });
    const until=slots.map(v=>v.item?restorativeCooldown(profile,v.item):0),remaining=until.some(v=>v>Date.now());
    const signature=JSON.stringify([slots.map(v=>[v.item?.id||null,v.count]),until]);
-   if(this.quickBarSignature===signature&&root.children.length===3){this.updateQuickCooldown();return;}
+   if(this.quickBarSignature===signature&&root.children.length===CONSUMABLE_QUICK_SLOTS){this.updateQuickCooldown();return;}
    this.quickBarSignature=signature;this.quickCooldownUntil=until;clearInterval(this.quickCooldownTimer);
    root.innerHTML=slots.map(({item,count},i)=>{
     const empty=!item,depleted=!!item&&count===0;
@@ -576,7 +576,7 @@ export class TempleUI extends EventTarget{
      aria-label="${escape(label)}" title="${escape(label)}">
      ${item?decodeURIComponent(comfortCashImage(item).split(',')[1]).replaceAll('id="shadow"',`id="quick-cash-shadow-${i}"`).replaceAll('url(#shadow)',`url(#quick-cash-shadow-${i})`):''}
      <span class="comfort-quick-key">${i+1}</span>${item?'<span class="comfort-cooldown" hidden></span>':''}
-     ${item?`<span class="comfort-quick-count">×${count}</span>`:'<span class="comfort-quick-blank">+</span>'}
+     ${item?`<span class="comfort-quick-effect">${item.manaFraction!==undefined?'MP':'HP'} ${Math.round((item.manaFraction??item.healFraction)*100)}%</span><span class="comfort-quick-count">×${count}</span>`:'<span class="comfort-quick-blank">+</span>'}
     </button>`;
    }).join('');
    this.updateQuickCooldown();if(remaining)this.quickCooldownTimer=setInterval(()=>this.updateQuickCooldown(),100);
@@ -966,7 +966,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
       </section>
       <section class="gm-admin-group" data-gm-group="ui">
        <h3>${uiLanguage()==='zh-Hant'?'登入與介面設定':'Entry & interface'}</h3>
-       <div class="gm-tools"><button type="button" data-gm-action="entry-settings">登入／Loading／操作說明</button><button type="button" data-gm-action="chat-position-edit">調整全服 CHAT 預設位置</button><button type="button" data-gm-action="chat-position-save">儲存目前 CHAT 位置為全服預設</button><button type="button" data-gm-action="control-layout-edit">調整全服方向鍵／A／跳躍／補品三格</button></div>
+       <div class="gm-tools"><button type="button" data-gm-action="entry-settings">登入／Loading／操作說明</button><button type="button" data-gm-action="chat-position-edit">調整全服 CHAT 預設位置</button><button type="button" data-gm-action="chat-position-save">儲存目前 CHAT 位置為全服預設</button><button type="button" data-gm-action="control-layout-edit">調整全服方向鍵／A／跳躍／補品四格</button></div>
       <h3>全服操作提示</h3>
       <p>直接在遊戲畫面拖曳提示框位置、右下角調整大小，拖曳透明度滑桿後儲存；手機與電腦皆可同步。</p>
       <button type="button" data-gm-action="operation-prompt-edit">編輯操作提示位置／尺寸／透明度</button>

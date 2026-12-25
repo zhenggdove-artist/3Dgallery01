@@ -1,5 +1,5 @@
 // Locally authored vector illustration of a thick stack of US dollar bills.
-// Shared image across SHOP, BAG and 1/2/3 quick-use slots; zero WebGL setup.
+// Shared image across SHOP, BAG and 1/2/3/4 quick-use slots; zero WebGL setup.
 const CACHE=new Map();
 export function comfortCashImage(item){
  if(item?.slot!=='consumable')return null;
@@ -10,7 +10,8 @@ export function comfortCashImage(item){
   100:{face:'#ff9d99',edge:'#aa4545',ink:'#752424',accent:'#ffe8ca'}
  };
  const den=Math.max(20,Math.min(100,Number(item.denomination)||20));
- const p=palette[den]||palette[20];
+ const p=item.restorativeVariant==='health50'?{face:'#a4e38e',edge:'#417c3d',ink:'#1e4a25',accent:'#ecffcc'}:item.restorativeVariant==='mana100'?{face:'#bdb6ff',edge:'#6151b5',ink:'#31256e',accent:'#f0edff'}:palette[den]||palette[20];
+ const label=item.restorativeVariant?(item.manaFraction!==undefined?'MP ':'HP ')+Math.round((item.manaFraction??item.healFraction)*100)+'%':'$ '+den+' · CASH';
  // Every banknote is a full outlined, shaded portrait-scale dollar bill.
  // Four visible bottom layers make the icon read as a STACK, not one flat card.
  const layers=Array.from({length:5},(_,i)=>{
@@ -33,7 +34,7 @@ export function comfortCashImage(item){
   <defs><filter id="shadow" x="-30%" y="-30%" width="170%" height="180%"><feDropShadow dx="1" dy="7" stdDeviation="6" flood-color="#0d2030" flood-opacity=".3"/></filter></defs>
   <g filter="url(#shadow)">${layers}</g>
   <rect x="32" y="174" width="158" height="15" rx="6" transform="rotate(-10 110 180)" fill="${p.ink}" opacity=".75"/>
-  <text x="110" y="186" transform="rotate(-10 110 180)" font-size="11" font-family="Arial,sans-serif" font-weight="800" letter-spacing="1.3" text-anchor="middle" fill="#ffffff">$ ${den} · CASH</text>
+  <text x="110" y="186" transform="rotate(-10 110 180)" font-size="11" font-family="Arial,sans-serif" font-weight="800" letter-spacing="1.3" text-anchor="middle" fill="#ffffff">${label}</text>
  </svg>`;
  const url='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
  CACHE.set(item.id,url);
@@ -45,11 +46,13 @@ export function comfortCashImage(item){
 const DROP_PALETTES={
  20:{paper:'#b8e2a7',light:'#eaf4cb',ink:'#235039',dark:'#173b29',edge:'#7eaa70',seal:'#397f48',effect:'HP +30%'},
  50:{paper:'#a4d8fa',light:'#e6f5ff',ink:'#245484',dark:'#17375e',edge:'#659cc6',seal:'#287ac2',effect:'MP +50%'},
- 100:{paper:'#f5a9a3',light:'#fff0d4',ink:'#8c3532',dark:'#632625',edge:'#c77d70',seal:'#b34c40',effect:'HP +100%'}
+ 100:{paper:'#f5a9a3',light:'#fff0d4',ink:'#8c3532',dark:'#632625',edge:'#c77d70',seal:'#b34c40',effect:'HP +100%'},
+ health50:{paper:'#a4e38e',light:'#ecffcc',ink:'#1e4a25',dark:'#173b29',edge:'#7eaa70',seal:'#397f48',effect:'HP +50%'},
+ mana100:{paper:'#bdb6ff',light:'#f0edff',ink:'#31256e',dark:'#241952',edge:'#9187d4',seal:'#6151b5',effect:'MP +100%'}
 };
 const dropAtlases=new Map();
-export function drawCashDropAtlas(ctx,den){
- const p=DROP_PALETTES[den];if(!p)throw Error('Unknown restorative denomination');
+export function drawCashDropAtlas(ctx,den,variant=null){
+ const p=DROP_PALETTES[variant||den];if(!p)throw Error('Unknown restorative denomination');
  const w=1024,h=448;
  const grad=ctx.createLinearGradient(0,0,w,h);grad.addColorStop(0,p.light);grad.addColorStop(.46,p.paper);grad.addColorStop(1,p.edge);ctx.fillStyle=grad;ctx.fillRect(0,0,w,h);
  ctx.fillStyle=p.ink;ctx.strokeStyle=p.ink;ctx.lineWidth=8;ctx.strokeRect(17,17,w-34,h-34);
@@ -95,7 +98,7 @@ export function createCashDropGeometry(T){
  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('normal',new T.Float32BufferAttribute(norm,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.computeBoundingBox();geo.computeBoundingSphere();return geo;
 }
 export function cashDropMaterial(T,item){
- const den=item?.denomination,p=DROP_PALETTES[den];if(!p)throw Error('Invalid cash drop');
- let tex=dropAtlases.get(den);if(!tex){const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;drawCashDropAtlas(canvas.getContext('2d'),den);tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;dropAtlases.set(den,tex);}
+ const den=item?.denomination,key=item?.restorativeVariant||den,p=DROP_PALETTES[key];if(!p)throw Error('Invalid cash drop');
+ let tex=dropAtlases.get(key);if(!tex){const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;drawCashDropAtlas(canvas.getContext('2d'),den,item.restorativeVariant);tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;dropAtlases.set(key,tex);}
  return new T.MeshStandardMaterial({map:tex,color:'#ffffff',roughness:.72,metalness:0,emissive:p.paper,emissiveIntensity:.16});
 }

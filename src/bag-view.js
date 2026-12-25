@@ -4,7 +4,7 @@ import {guardFace} from './monster-scroll-icon.js';
 import {equipmentStatRows,levelXpRequired} from './shared/player-stats.js';
 import {weaponManaQuote,weaponManaLabel,tunedEquipment} from './shared/equipment-tuning.js';
 import {equippedItem} from './shared/fusion-adapter.js';
-import {itemById,EQUIPPABLE_SLOTS,RARITIES,shopWeaponVariant,shopResalePrice,inventoryCapacity} from './shared/catalog.js';
+import {CONSUMABLE_QUICK_SLOTS,itemById,EQUIPPABLE_SLOTS,RARITIES,shopWeaponVariant,shopResalePrice,inventoryCapacity} from './shared/catalog.js';
 import {guardThumbnail,previewMarkup,hydrateItemPreviews} from './item-preview.js';
 import {weaponClass,explainEquipment} from './shared/weapon-info.js';
 import {weaponPresentation} from './shared/weapon-presentation.js';
@@ -29,11 +29,11 @@ function showConsumableSlotPicker(ui,item,profile){
  dialog.id='comfort-slot-dialog';
  dialog.className='comfort-slot-dialog';
  dialog.setAttribute('aria-label','Choose a consumable shortcut');
- const assigned=Array.isArray(profile.quickSlots)?profile.quickSlots:[null,null,null];
+ const assigned=Array.isArray(profile.quickSlots)?profile.quickSlots:Array(CONSUMABLE_QUICK_SLOTS).fill(null);
  dialog.innerHTML=`<div class="comfort-slot-dialog-inner">
   <h3>ASSIGN CONSUMABLE</h3>
-  <p>${esc(item.name)} · Select a quick slot (1 / 2 / 3).</p>
-  <div class="comfort-slot-choices">${[0,1,2].map(slot=>{
+  <p>${esc(item.name)} · Select a quick slot (1 / 2 / 3 / 4).</p>
+  <div class="comfort-slot-choices">${Array.from({length:CONSUMABLE_QUICK_SLOTS},(_,slot)=>{
    const previous=itemById(assigned[slot]);
    return `<button type="button" data-assign-comfort-slot="${slot}" aria-label="Assign ${esc(item.name)} to slot ${slot+1}">
     <strong>${slot+1}</strong><span>${esc(previous?.name||'EMPTY')}</span>
@@ -150,10 +150,11 @@ export function renderOriginalBag(ui,profile){
  (['all','wings'].includes(tab)&&profile.wingDesignCredits>0?`<button class="bag-cell wing-canvas-note" data-wing-canvas aria-label="${uiLanguage()==='zh-Hant'?'翅膀繪卷':'Wing drawing scroll'}" title="${uiLanguage()==='zh-Hant'?'翅膀繪卷':'Wing drawing scroll'}">${wingCanvasArtwork}<b>×${profile.wingDesignCredits}</b></button>`:'')+grouped.map(({item,index,count})=>cell(item,index,count)).join('')+
   '<div class="bag-cell" aria-hidden="true"></div>'.repeat(Math.max(0,42-grouped.length-((listing||tab==='monsters')?profile.guards?.length||0:0)-(tab==='monsters'?1:0)));}
  if(tab==='equipment'){
-  const quick=Array.isArray(profile.quickSlots)?profile.quickSlots:[null,null,null];
+  const quick=Array.isArray(profile.quickSlots)?profile.quickSlots:Array(CONSUMABLE_QUICK_SLOTS).fill(null);
   const stock=new Map();for(const {item} of items)if(item.slot==='consumable')
    stock.set(item.id,(stock.get(item.id)||0)+1);
-  const assigned=quick.map((id,slot)=>{
+  const assigned=Array.from({length:CONSUMABLE_QUICK_SLOTS},(_,slot)=>{
+   const id=quick[slot];
    const item=itemById(id),amount=stock.get(id)||0,empty=!item,selected=ui.selectedQuickSlot===slot;
    return `<button type="button" class="comfort-equip-slot ${empty?'empty':''} ${item&&!amount?'depleted':''} ${selected?'selected':''}"
      data-quick-slot-target="${slot}" aria-pressed="${selected}" title="Shortcut ${slot+1} · Double tap a consumable to assign">
@@ -168,7 +169,7 @@ export function renderOriginalBag(ui,profile){
   body+=`<section class="equip-stat-summary"><small data-equip-xp>XP ${Math.floor(profile.xp||0)} / ${levelXpRequired(profile.level)}</small>${statRows.map(({label,total,base,level,gear})=>`<div data-equip-stat="${label}"><b>${label} ${total}${['ATK','DEF','SPD','JUMP'].includes(label)?'%':''}</b> (<span class="stat-o">${base}</span> + <span class="stat-a">${level}</span> + <span class="stat-b">${gear}</span>)</div>`).join('')}<small>O Base · A Level · B Gear / active effects</small>${profile.equipment?.weapon?`<div class="bag-mana-cost">${esc(weaponManaLabel(weaponManaQuote(ui.world,equippedItem(profile,itemById(profile.equipment.weapon)),profile.fusion?.[profile.equipment.weapon])))}</div>`:''}</section>`;
   body+=`<section class="comfort-bag-gear" aria-label="Comfort for the Soul">
    <h3>Comfort for the Soul</h3>
-   <p>Double tap a consumable, then choose shortcut 1, 2 or 3 in the popup. Restock at SHOP.</p>
+   <p>Double tap a consumable, then choose shortcut 1, 2, 3 or 4 in the popup. Restock at SHOP.</p>
    <div class="comfort-equip-slots">${assigned}</div>
    <div class="comfort-bag-supplies">${supply||'<small>EMPTY · BUY AT SHOP</small>'}</div>
   </section>`;
@@ -294,7 +295,7 @@ export function renderOriginalBag(ui,profile){
  const ownedCount=profile.inventory.filter(id=>id===i.id).length;
  const comfort=i.slot==='consumable';
  const description=comfort?`<div class="comfort-bag-description">${esc(i.description)} · ${Math.round((i.manaFraction||i.healFraction)*100)}% ${i.manaFraction?'MP':'HP'} · CD ${i.cooldownMs/1000}s · STOCK ×${ownedCount}</div>
-  <div>Double tap to choose shortcut 1, 2 or 3. ${(profile.quickSlots||[]).map((id,j)=>id===i.id?'SLOT '+(j+1):'').filter(Boolean).join(' · ')}</div>`:'';
+  <div>Double tap to choose shortcut 1, 2, 3 or 4. ${(profile.quickSlots||[]).map((id,j)=>id===i.id?'SLOT '+(j+1):'').filter(Boolean).join(' · ')}</div>`:'';
  ui.content.querySelector('#bag-detail').innerHTML=`<strong>${esc(f.title)}</strong> <span>${esc(i.category||i.rarity)}</span>
   ${artistCreditMarkup(i)}  <div>${esc(explainEquipment(tunedEquipment(ui.world,i),record))}</div>${i.slot==='weapon'&&i.id!=='black-cat'?`<div class="bag-mana-cost">${esc(weaponManaLabel(weaponManaQuote(ui.world,equippedItem(profile,itemById(i.id),{...record,shopTier:i.shopTier??record?.shopTier??i.tier}),record)))}</div>`:''}${description}${(i.personalMask||i.personalWing)&&Number.isInteger(i.drawingScore)?`<div>${uiLanguage()==='zh-Hant'?'系統評分':'System rating'}: ${i.drawingScore}/100 — ${esc(drawingComment(i.drawingComment,uiLanguage()!=='zh-Hant',i.drawingScore))}</div>`:''}
   ${comfort||i.personalMask?'':`<div>Next Fusion: +${completed+1} · Success Chance: ${(odds*100).toFixed(5).replace(/0+$/,'').replace(/\.$/,'')}% · Failure consumes the ingredient but does not increase fusion level or lower future odds</div>`}
