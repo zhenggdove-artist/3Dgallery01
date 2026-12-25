@@ -55,10 +55,10 @@ export function bindGmBossRewards(ui,network){
     try{
      if(v.kind==='monster'){
       const canvas=el('canvas');canvas.width=canvas.height=256;canvas.setAttribute('aria-label',v.name);art.replaceChildren(canvas);await drawBoss(canvas,network.base||'',v.media,signal);
-     }else if(!itemPreview(art,v,ui.world)){
+     }else if(!await itemPreview(art,v,ui.world,null,signal)){
       const detail=await network.request('/api/gm/boss-reward?id='+encodeURIComponent(id)+'&art='+encodeURIComponent(v.id),{timeoutMs:8000,abortController:artAbort});
       if(signal.aborted||!art.isConnected)return;
-      if(!itemPreview(art,v,{customWings:[detail.art]}))throw Error('Artwork unavailable');
+      if(!await itemPreview(art,v,{customWings:[detail.art]},null,signal))throw Error('Artwork unavailable');
      }
     }catch{if(!signal.aborted&&art.isConnected){for(const canvas of art.querySelectorAll('canvas'))canvas.width=canvas.height=0;art.textContent=t('Art unavailable','圖案無法載入');}}
    }};
