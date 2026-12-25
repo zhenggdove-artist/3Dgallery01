@@ -1,9 +1,20 @@
+import {reviewConsentMarkup,reviewThumbnail,requestDrawingReview,reviewScoreLabel,reviewSourceLabel} from './ai-art-review-client.js';
 import {outlineExterior,newlyClosedOutline,outlineFillMask,bindDrawingWidthSlider,SUBPIXEL_OUTLINE_ALPHA} from './shared/drawing-outline.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
 import {createDrawingTrace,analyzeDrawingPixels,drawingComment,DRAWING_SCORE_VERSION} from './shared/monster-drawing-score.js';
 import {uiLanguage,drawingUiMessage} from './ui-language.js';
+
+// randomUUID is secure-context-only; legacy HTTP fixture/local play must still
+// save drawings. getRandomValues remains available without a secure context.
+function drawingRequestId(){
+ if(typeof crypto.randomUUID==='function')return crypto.randomUUID();
+ const bytes=crypto.getRandomValues(new Uint8Array(16));
+ bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+ const s=Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
+ return [s.slice(0,8),s.slice(8,12),s.slice(12,16),s.slice(16,20),s.slice(20)].join('-');
+}
 
 const human=[[128,88,128,155],[128,72,128,30],[109,64,145,64],[91,88,45,143],[165,88,211,143],[109,162,87,237],[147,162,169,237],[0,0,0,0]];
 const animal=[[85,114,165,114],[182,89,214,58],[193,91,236,98],[153,139,148,219],[177,139,199,219],[70,139,52,219],[94,139,105,219],[62,107,20,61]];
@@ -104,12 +115,12 @@ function showDrawingReview(result){
  dialog.style.cssText='width:min(360px,85vw);padding:16px;background:#d0d0d0;color:#111;border:3px outset #fff;box-shadow:3px 3px #242247;font:14px system-ui;text-align:center';
  const score=document.createElement('strong'),comment=document.createElement('p'),level=document.createElement('p'),button=document.createElement('button');
  score.style.cssText='display:block;font-size:23px;color:#142fb8';
- score.textContent=(english?'AI artistic rating: ':'AI 藝術性評分：')+result.drawingScore+' / 100';
+ score.textContent=reviewScoreLabel(result,english);
  comment.setAttribute('data-i18n-ignore','');comment.textContent=drawingComment(result.drawingComment,english,result.drawingScore);
  level.textContent=(english?'Initial level: ':'初始等級：')+'Lv '+result.level;
  button.type='button';button.textContent=english?'OK':'確認';
  button.style.cssText='background:#eee;border:2px outset #fff;padding:5px 24px;color:#111';
- dialog.append(score,comment,level);
+ dialog.append(score,comment,level);const source=reviewSourceLabel(result,english);if(source){const info=document.createElement('small');info.textContent=source;dialog.append(info);}
  if(result.guardStored){const note=document.createElement('p');note.textContent=english?'Three guardians are already summoned. Your new monster is saved in your bag.':'已召喚三隻守護怪物。新怪物已儲存至背包。';dialog.append(note);}
  dialog.append(button);document.body.append(dialog);
  dialog.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});
@@ -151,7 +162,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  <small>${uiLanguage()==='zh-Hant'?'AI 藝術性評分將決定初始等級、移速與積極度。':'The AI artistic rating determines starting level, movement speed and aggression.'}</small>
  </fieldset>
  <p data-skills>${boss?t('BOSS · 1.5× size · casts 3 skills at once · does not level up','BOSS · 1.5 倍尺寸 · 同時施放 3 種技能 · 不會升級'):t('Wild monster · 5 random weapon skills · does not level up','野生怪物 · 隨機 5 種武器技能 · 不會升級')}</p>
- <footer><button data-save>${boss?t('Register and spawn BOSS · costs 1 scroll','登記並生成 BOSS · 消耗 1 張BOSS繪卷'):t('Spawn at current location','在目前位置生成')+(redeem?t(' · costs 1 scroll',' · 消耗 1 張怪物繪卷'):'')}</button><strong data-status role=status></strong></footer></div>`;
+ <footer>${rig?'':reviewConsentMarkup(english)}<button data-save>${boss?t('Register and spawn BOSS · costs 1 scroll','登記並生成 BOSS · 消耗 1 張BOSS繪卷'):t('Spawn at current location','在目前位置生成')+(redeem?t(' · costs 1 scroll',' · 消耗 1 張怪物繪卷'):'')}</button><strong data-status role=status></strong></footer></div>`;
  // Suspend competing world/auxiliary submissions before allocating the
  // drawing canvases. Any failed initialization must leave the next tap free
  // to retry, and must return all allocated backing stores and listeners.
@@ -698,7 +709,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
     if(!blob)throw Error(t('Unable to export image','無法輸出圖像'));
     await verifyDrawing(blob,atlas,sample);
     const media=await uploadEncodedMedia(network,blob);
-    cached={media,pivots,bounds,bonePoints,evaluation};
+    cached={media,pivots,bounds,bonePoints,evaluation,...(rig?{}:{requestId:drawingRequestId()})};
    }
    const {media,pivots,bounds,bonePoints,evaluation}=cached;
    if(rig){
@@ -706,7 +717,12 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
     if(!result?.ok||result.monsterAdminId!==rig.id)throw Error(t('Skeleton save was not confirmed','伺服器未確認骨架儲存'));
     submitted=true;dlg.close();ui.emit?.('gm-monster-admin-updated',{id:rig.id});return;
    }
-   const result=await sendAction(boss?'redeem-boss-scroll':redeem?'redeem-monster-scroll':'gm-enemy-spawn',{paper:{name,wild:boss||!redeem||$('[data-wild]').checked,quad,...(worm?{worm:true}:{}),pivots,bounds,bones:bonePoints,sx,sy,
+   if($('[data-ai-review-consent]')?.checked&&!cached.reviewAttempted){
+    cached.reviewAttempted=true;
+    status.textContent=t('AI critic is looking at the drawing…','AI 評論家正在看畫…');
+    await requestDrawingReview(network,{kind:boss?'boss':'monster',value:media.id,requestId:cached.requestId,image:reviewThumbnail(flat.canvas),consent:true});
+   }
+   const result=await sendAction(boss?'redeem-boss-scroll':redeem?'redeem-monster-scroll':'gm-enemy-spawn',{requestId:cached.requestId,paper:{name,wild:boss||!redeem||$('[data-wild]').checked,quad,...(worm?{worm:true}:{}),pivots,bounds,bones:bonePoints,sx,sy,
     path:$('[data-path]').value,evaluation},media},{throwOnError:true});
    if(!result)throw Error(t('Please reconnect','請重新連線'));
    submitted=true;drafts.delete(slot);dlg.close();ui.closePanel();

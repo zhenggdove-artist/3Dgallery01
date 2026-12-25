@@ -49,7 +49,7 @@ function updateGuardDetailText(ui,node,guard,stats){
  const {drive,path,pace}=stats;
  const names=(stats.skills||[]).map(s=>skillNames[s]||((itemById(s.replace(/^basic:/,''))?.name||s)+(s.startsWith('basic:')?'（普通）':'')));
  const line='HP '+Math.ceil(hp)+' / '+maxHp+' · ATK '+damage+' · 減傷 '+(stats.defense||0)+'% · 移速 '+Math.round(100*pace)+'% · 積極度 '+drive+' · '+({direct:'直追',flank:'側翼包抄',weave:'蛇行'}[path]||path)+' · 技能 '+names.join('、');
- const rating=Number.isInteger(stats.drawingScore)?t('AI artistic rating: ','AI 藝術性評分：')+stats.drawingScore+'/100 · '+drawingComment(stats.drawingComment,uiLanguage()!=='zh-Hant',stats.drawingScore):'';
+ const rating=Number.isInteger(stats.drawingScore)?(stats.drawingComment?.source==='ai'?t('Artistic rating (AI + game): ','藝術性評分（AI＋遊戲）：'):t('Local artistic rating: ','遊戲藝術性評分：'))+stats.drawingScore+'/100 · '+drawingComment(stats.drawingComment,uiLanguage()!=='zh-Hant',stats.drawingScore):'';
  if(node.guardDetailLine.textContent!==line)node.guardDetailLine.textContent=line;
  if(node.guardRating.textContent!==rating)node.guardRating.textContent=rating;
  if(node.guardRating.hidden===!!rating)node.guardRating.hidden=!rating;
