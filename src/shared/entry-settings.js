@@ -93,12 +93,28 @@ const validBossArtistTitle=v=>typeof v==='string'&&v.trim().length>0&&v.length<=
 export function normalizeBossArtistTitle(value){
  return {zh:validBossArtistTitle(value?.zh)?value.zh.trim():BOSS_ARTIST_TITLE_DEFAULT.zh,en:validBossArtistTitle(value?.en)?value.en.trim():BOSS_ARTIST_TITLE_DEFAULT.en};
 }
+export const BOSS_FOIL_DEFAULT=Object.freeze({hue:0,saturation:100,intensity:78,speed:7});
+const bossFoilRanges=Object.freeze({hue:[0,359],saturation:[0,100],intensity:[0,100],speed:[3,16]});
+export function normalizeBossFoil(value){
+ return Object.fromEntries(Object.entries(bossFoilRanges).map(([key,[min,max]])=>[key,bounded(value?.[key],BOSS_FOIL_DEFAULT[key],min,max)]));
+}
+function validBossFoil(value){
+ return value&&Object.entries(bossFoilRanges).every(([key,[min,max]])=>Number.isInteger(value[key])&&value[key]>=min&&value[key]<=max);
+}
+// Apply only numeric, bounded settings to the independently composited foil.
+export function applyBossFoil(element,value){
+ const foil=normalizeBossFoil(value);
+ element.style.setProperty('--boss-foil-hue',foil.hue+'deg');
+ element.style.setProperty('--boss-foil-saturation',foil.saturation+'%');
+ element.style.setProperty('--boss-foil-opacity',String(foil.intensity/100));
+ element.style.setProperty('--boss-foil-duration',foil.speed+'s');
+}
 export function normalizeEntrySettings(value){
  const s=value||{},size=d=>({width:bounded(s.loadingSize?.[d]?.width,480,160,1000),height:bounded(s.loadingSize?.[d]?.height,0,0,700)});
  return {revision:bounded(s.revision,0,0,Number.MAX_SAFE_INTEGER),guide:typeof s.guide==='string'&&s.guide.length<=4000?s.guide:ENTRY_GUIDE_DEFAULT,
   guideEn:typeof s.guideEn==='string'&&s.guideEn.length<=4000&&s.guideEn.trim()?s.guideEn:ENTRY_GUIDE_EN_DEFAULT,
   guideFormats:{guide:normalizeGuideFormats(s.guideFormats?.guide,typeof s.guide==='string'&&s.guide.length<=4000?s.guide.length:ENTRY_GUIDE_DEFAULT.length),guideEn:normalizeGuideFormats(s.guideFormats?.guideEn,typeof s.guideEn==='string'&&s.guideEn.length<=4000&&s.guideEn.trim()?s.guideEn.length:ENTRY_GUIDE_EN_DEFAULT.length)},
-  drawingGuide:normalizeDrawingGuide(s.drawingGuide),monsterGuildBook:normalizeMonsterGuildBook(s.monsterGuildBook),seasonBossId:imageId(s.seasonBossId),bossArtistTitle:normalizeBossArtistTitle(s.bossArtistTitle),
+  drawingGuide:normalizeDrawingGuide(s.drawingGuide),monsterGuildBook:normalizeMonsterGuildBook(s.monsterGuildBook),seasonBossId:imageId(s.seasonBossId),bossArtistTitle:normalizeBossArtistTitle(s.bossArtistTitle),bossFoil:normalizeBossFoil(s.bossFoil),
   loadingBackground:{desktop:imageId(s.loadingBackground?.desktop),mobile:imageId(s.loadingBackground?.mobile)},
   loadingSize:{desktop:size('desktop'),mobile:size('mobile')},
   loadingOpacity:bounded(s.loadingOpacity,100,10,100),loginOpacity:bounded(s.loginOpacity,100,10,100)};
@@ -108,6 +124,11 @@ export function updateEntrySettings(current,patch){
  if(patch&&Object.keys(patch).length===1&&Object.hasOwn(patch,'seasonBossId')){
   if(patch.seasonBossId!==null&&!imageId(patch.seasonBossId))throw Error('Invalid season BOSS');
   return normalizeEntrySettings({...old,seasonBossId:patch.seasonBossId,revision:old.revision+1});
+ }
+
+ if(patch&&Object.keys(patch).length===1&&Object.hasOwn(patch,'bossFoil')){
+  if(!validBossFoil(patch.bossFoil))throw Error('Invalid BOSS foil settings');
+  return normalizeEntrySettings({...old,bossFoil:patch.bossFoil,revision:old.revision+1});
  }
 
  // Dedicated title update merges with the latest world settings.

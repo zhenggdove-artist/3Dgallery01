@@ -273,3 +273,26 @@
 
 #panel .collect-tabs .collect-detail-close{flex:none;margin-left:auto;width:29px;min-width:29px;height:28px;min-height:28px;align-self:center;padding:0;display:grid;place-items:center;box-sizing:border-box;font:bold 22px/1 Tahoma,Arial,sans-serif;color:#111;background:#c0c0c0;border:2px outset #eee}
 #panel .collect-tabs .collect-detail-close:active{border-style:inset}
+
+/* BOSS spotlight holographic foil, not the collector or reward catalogue.
+   The original art stays on its own image plane; only the small foil layer
+   moves. No animated filter, canvas redraw, GIF decode or JS timer. */
+.boss-foil-stage{position:relative;isolation:isolate;overflow:hidden}
+.boss-foil-stage::before{content:"";position:absolute;z-index:1;inset:-28%;pointer-events:none;opacity:var(--boss-foil-opacity,.78);mix-blend-mode:color;
+ background-image:radial-gradient(circle at 28% 25%,#fff8 0 1px,transparent 1.8px),radial-gradient(circle at 71% 62%,#eee9 0 .7px,transparent 1.5px),repeating-linear-gradient(128deg,transparent 0 6px,#fff5 7px,transparent 9px 17px),linear-gradient(128deg,
+ hsl(calc(var(--boss-foil-hue,0deg) + 180deg) var(--boss-foil-saturation,100%) 55%) 5%,
+ hsl(calc(var(--boss-foil-hue,0deg) + 230deg) var(--boss-foil-saturation,100%) 55%) 18%,
+ hsl(calc(var(--boss-foil-hue,0deg) + 280deg) var(--boss-foil-saturation,100%) 65%) 32%,
+ hsl(calc(var(--boss-foil-hue,0deg) + 330deg) var(--boss-foil-saturation,100%) 62%) 45%,
+ hsl(calc(var(--boss-foil-hue,0deg) + 20deg) var(--boss-foil-saturation,100%) 55%) 58%,
+ hsl(calc(var(--boss-foil-hue,0deg) + 55deg) var(--boss-foil-saturation,100%) 60%) 70%,
+ hsl(calc(var(--boss-foil-hue,0deg) + 120deg) var(--boss-foil-saturation,100%) 52%) 85%,
+ hsl(calc(var(--boss-foil-hue,0deg) + 180deg) var(--boss-foil-saturation,100%) 55%) 100%);
+ background-size:19px 23px,31px 29px,100% 100%,100% 100%;
+ transform:translate3d(-13%,10%,0)}
+.boss-spotlight-dialog[open]:not(.boss-fading) .boss-foil-stage::before,.entry-boss-foil-preview.boss-foil-stage::before{animation:boss-foil-slide var(--boss-foil-duration,7s) ease-in-out infinite alternate}
+.boss-foil-stage canvas,.boss-foil-stage .boss-original-error{z-index:2}
+.entry-boss-foil-preview{width:min(100%,280px);aspect-ratio:1536/1151;margin:8px auto;background:#e2d773;border:2px inset #eee;box-sizing:border-box}
+.entry-boss-foil-preview .boss-original-backdrop{display:block;width:100%;height:100%;object-fit:contain}
+@keyframes boss-foil-slide{from{transform:translate3d(-13%,10%,0)}to{transform:translate3d(13%,-10%,0)}}
+@media(prefers-reduced-motion:reduce){.boss-spotlight-dialog[open]:not(.boss-fading) .boss-foil-stage::before,.entry-boss-foil-preview.boss-foil-stage::before{animation:none}}
