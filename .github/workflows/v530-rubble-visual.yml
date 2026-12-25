@@ -1,0 +1,54 @@
+name: V530 player-house rubble visual comparison
+on:
+  push:
+    branches:
+      - 'diagnostic/v530-ruin-**'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: Focused material, final-state and archive tests
+        run: node --test tests/v523-burnt-house-ruins.test.js
+      - run: npm test
+  visual:
+    name: Player rubble pixels (${{ matrix.engine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - if: matrix.engine == 'webkit'
+        run: npx playwright install --with-deps webkit
+      - name: Isolated static server only, no Worker or production data
+        run: |
+          npm run start > /tmp/temple-v530-static.log 2>&1 &
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:8000/ >/dev/null && exit 0; sleep 1; done
+          cat /tmp/temple-v530-static.log; exit 1
+      - name: Render real before/after shader on same lower and raised remnants
+        run: node tests/v530-ruin-texture-browser.mjs ${{ matrix.engine }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v530-player-rubble-${{ matrix.engine }}
+          path: output/temple-ui-smoke/v530-rubble-comparison-*.png
+          if-no-files-found: ignore
+      - if: failure()
+        run: cat /tmp/temple-v530-static.log || true
