@@ -1,7 +1,7 @@
 import {pickHomeWall} from './house-wall.js';
 import * as THREE from 'three';
 import {SpacePainter} from './space-painter.js';
-import {cityPaintHit,structureSignPaintHit,ROOF_PAINT_RAY_RANGE,isRooftopPaintWall,paintPointInReach,CITY_PAINT_DECAL_OUTSET} from './shared/city-layout.js';
+import {cityPaintHit,structureSignPaintHit,ROOF_PAINT_RAY_RANGE,paintPointInReach,CITY_PAINT_DECAL_OUTSET} from './shared/city-layout.js';
 
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 export class CityWallPainter{
@@ -98,6 +98,7 @@ export class CityWallPainter{
   if(enabled===this.mode3D)return;
   if(this.mode3D){if(!this.can3D())this.space.stroke=null;this.space.end();}else{this.finish();const pointer=this.pointer;this.pointer=null;if(pointer!==null&&this.canvas.hasPointerCapture(pointer))this.canvas.releasePointerCapture(pointer);}
   this.resetPaintPointers();this.space.hideGuide();this.mode3D=enabled;if(this.active)this.syncPaintFlight();this.spaceToggle?.classList.toggle('active',enabled);this.spaceToggle?.setAttribute('aria-pressed',String(enabled));if(this.spaceSettings)this.spaceSettings.hidden=!enabled;
+  if(enabled)this.arena.outerCity?.wallPaint?.clearDrawingHistory();
   if(!enabled&&this.tool==='eyedropper')this.setTool('brush');
  }
  syncPaintFlight(){
@@ -135,7 +136,7 @@ export class CityWallPainter{
  setActive(active){
   if(active&&this.role()!=='fighter'){this.ui.toast('Enter the arena to paint');return;}
   if(this.active===active)return;
-  if(!active){this.active=false;this.setMode3D(false);this.finishTouchStroke(false);this.resetPaintPointers();this.space.hideGuide();}
+  if(!active){this.active=false;this.setMode3D(false);this.finishTouchStroke(false);this.resetPaintPointers();this.space.hideGuide();this.arena.outerCity?.wallPaint?.clearDrawingHistory();}
   if(active)this.beforeStart();
   this.active=active;this.refresh3D();this.syncPaintFlight();
   if(this.toolbar)this.toolbar.hidden=!active;
@@ -161,13 +162,17 @@ export class CityWallPainter{
   if(!ray){const x=(event.clientX-rect.left)/rect.width*2-1,y=1-(event.clientY-rect.top)/rect.height*2;
    this.camera.updateMatrixWorld(true);const origin=new THREE.Vector3().setFromMatrixPosition(this.camera.matrixWorld);
    ray={origin:origin.toArray(),direction:new THREE.Vector3(x,y,.5).unproject(this.camera).sub(origin).normalize().toArray()};}
-  const {origin,direction}=ray;
-  const cityWall=cityPaintHit(origin,direction,18,this.arena.world?.cityDamage||{},ROOF_PAINT_RAY_RANGE,CITY_PAINT_DECAL_OUTSET);
-  const builtSign=structureSignPaintHit(this.arena.world?.structures,origin,direction,18,ROOF_PAINT_RAY_RANGE);
+  const {origin,direction}=ray,player=this.controller()?.root?.position;
+  if(!player)return null;
+  const playerPosition=player.toArray();
+  const cameraOffset=Math.hypot(origin[0]-playerPosition[0],origin[1]-playerPosition[1]-1.4,origin[2]-playerPosition[2]);
+  const rayRange=19+cameraOffset,roofRayRange=ROOF_PAINT_RAY_RANGE+cameraOffset;
+  const cityWall=cityPaintHit(origin,direction,rayRange,this.arena.world?.cityDamage||{},roofRayRange,CITY_PAINT_DECAL_OUTSET);
+  const builtSign=structureSignPaintHit(this.arena.world?.structures,origin,direction,rayRange,roofRayRange);
   const nearest=builtSign&&(!cityWall||builtSign.distance<cityWall.distance)?builtSign:cityWall;
-  const hit=pickHomeWall(this.arena.stuffMesh?.userData.homes,origin,direction,Math.min(18,nearest?.distance??18))||nearest;
-  const disc=this.arena.displayPlatforms?.paint.pick(origin,direction),player=this.controller()?.root?.position;
-  const wall=hit&&isRooftopPaintWall(hit.wall)&&!paintPointInReach(player?.toArray(),hit.position,hit.wall)?null:hit;
+  const hit=pickHomeWall(this.arena.stuffMesh?.userData.homes,origin,direction,Math.min(rayRange,nearest?.distance??rayRange))||nearest;
+  const disc=this.arena.displayPlatforms?.paint.pick(origin,direction);
+  const wall=hit&&paintPointInReach(playerPosition,hit.position,hit.wall)?hit:null;
   const near=disc&&player&&disc.point.distanceTo(player.clone().add(new THREE.Vector3(0,1.4,0)))<=19;
   const existing=near&&(!wall||disc.distance<(wall.distance??Infinity))?disc:wall;
   const space=this.space.pickSurface(event,player,ray);return space&&(!existing||space.distance<(existing.distance??Infinity))?space:existing;

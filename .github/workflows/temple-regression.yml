@@ -131,6 +131,8 @@ jobs:
         run: |
           npx wrangler dev --local --port 8787 > /tmp/temple-browser-worker.log 2>&1 &
           npm run start > /tmp/temple-browser-static.log 2>&1 &
+      - name: Verify wall paint frame coalescing, reach and archive parity
+        run: node tests/wall-paint-frame-cache-browser.mjs
       - name: Verify Apple JPEG upload/source residency in Chromium
         run: node tests/v306-jpeg-browser.mjs chromium
       - name: Verify oversized artwork preparation and alpha
