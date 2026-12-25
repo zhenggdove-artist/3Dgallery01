@@ -274,31 +274,14 @@
 #panel .collect-tabs .collect-detail-close{flex:none;margin-left:auto;width:29px;min-width:29px;height:28px;min-height:28px;align-self:center;padding:0;display:grid;place-items:center;box-sizing:border-box;font:bold 22px/1 Tahoma,Arial,sans-serif;color:#111;background:#c0c0c0;border:2px outset #eee}
 #panel .collect-tabs .collect-detail-close:active{border-style:inset}
 
-/* Quarter-century-style etched metallic foil: a single tiny repeated grain
-   tile and one localized moving specular band. No new canvas, timer, shader,
-   filters or GPU texture ownership. Original backdrop and creature unchanged. */
-.boss-foil-stage{position:relative;isolation:isolate;overflow:hidden;--boss-foil-grain:url('./art/boss-foil-grain.svg')}
+/* Approved Diamond Dust: one immutable source background and one short
+   muted native media plane; no shaders, animated gradients or JS frame work. */
+.boss-foil-stage{position:relative;isolation:isolate;overflow:hidden}
 .boss-foil-layer{position:relative;isolation:isolate;overflow:hidden;width:100%;z-index:0}
 .boss-original-art .boss-original-drawing{position:absolute;z-index:2;top:50%;left:50%;width:auto;height:84%;max-width:84%;aspect-ratio:1;transform:translate(-50%,-50%);min-width:0;min-height:0;object-fit:contain;display:block;pointer-events:none}
-:is(.boss-foil-layer,.entry-boss-foil-preview.boss-foil-stage)::before{content:"";position:absolute;z-index:1;inset:0;pointer-events:none;opacity:var(--boss-foil-opacity,.78);mix-blend-mode:soft-light;
- background-image:var(--boss-foil-grain),repeating-linear-gradient(135deg,#fff9 0 .45px,transparent .9px 2px,#1a140d60 2.2px,transparent 2.6px 3.5px),repeating-linear-gradient(45deg,#fff5 0 .4px,transparent .8px 3px,#231f1c45 3.3px,transparent 3.7px 4.8px),
- radial-gradient(ellipse at 16% 24%,hsl(calc(var(--boss-foil-hue,0deg) + 46deg) var(--boss-foil-saturation,100%) 67% / .9),transparent 58%),
- radial-gradient(ellipse at 86% 22%,hsl(calc(var(--boss-foil-hue,0deg) + 205deg) var(--boss-foil-saturation,100%) 39% / .8),transparent 57%),
- radial-gradient(ellipse at 69% 82%,hsl(calc(var(--boss-foil-hue,0deg) + 290deg) var(--boss-foil-saturation,100%) 43% / .7),transparent 55%),
- linear-gradient(135deg,#42351b,#b88e4a 43%,#877243 60%,#342d25);
- background-size:96px 96px,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%;}
-/* Specular glitter is etched rather than oversized dots. The static micro
-   pattern is masked to a narrow oblique metallic reflection; only the layer's
-   transform changes, letting the foil catch light while retaining dark lines. */
-:is(.boss-foil-layer,.entry-boss-foil-preview.boss-foil-stage)::after{content:"";position:absolute;inset:-13%;z-index:1;pointer-events:none;opacity:calc(var(--boss-foil-opacity,.78) * .88);
- background-image:var(--boss-foil-grain),repeating-linear-gradient(135deg,#fff 0 .45px,#b19a6533 .8px 1.3px,transparent 1.6px 2px),repeating-linear-gradient(45deg,#fff9 0 .35px,transparent .65px 3.1px),linear-gradient(128deg,hsl(calc(var(--boss-foil-hue,0deg) + 205deg) var(--boss-foil-saturation,100%) 72% / .5),#fffaecbb 42%,#fffdebdd 51%,hsl(calc(var(--boss-foil-hue,0deg) + 43deg) var(--boss-foil-saturation,100%) 74% / .5) 65%,#ffffff44);
- background-size:96px 96px,100% 100%,100% 100%,100% 100%;
- mask-image:linear-gradient(123deg,transparent 24%,#0002 34%,#0009 43%,#000 50%,#0009 56%,#0002 64%,transparent 74%);
- -webkit-mask-image:linear-gradient(123deg,transparent 24%,#0002 34%,#0009 43%,#000 50%,#0009 56%,#0002 64%,transparent 74%);
- transform:translate(-32%,0)}
-.boss-spotlight-dialog[open]:not(.boss-fading) .boss-foil-layer::after,.entry-boss-foil-preview.boss-foil-stage::after{animation:boss-foil-light var(--boss-foil-duration,7s) ease-in-out infinite alternate}
+.boss-foil-stage :is(.boss-foil-poster,.boss-foil-video){position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:1;display:block;pointer-events:none;opacity:var(--boss-foil-video-opacity,1);filter:var(--boss-foil-video-filter,none)}
+.boss-foil-stage .boss-foil-video:not([data-playing=true]){opacity:0}
+.boss-foil-playing .boss-foil-poster{visibility:hidden}
 .boss-foil-stage canvas,.boss-foil-stage .boss-original-error{z-index:2}
 .entry-boss-foil-preview{width:min(100%,280px);aspect-ratio:1536/1151;margin:8px auto;background:#e2d773;border:2px inset #eee;box-sizing:border-box}
 .entry-boss-foil-preview .boss-original-backdrop{display:block;width:100%;height:100%;object-fit:contain}
-@keyframes boss-foil-light{from{transform:translate(-32%,0)}to{transform:translate(32%,0)}}
-@media(prefers-reduced-motion:reduce){.boss-spotlight-dialog[open]:not(.boss-fading) .boss-foil-layer::after,.entry-boss-foil-preview.boss-foil-stage::after{animation:none}}

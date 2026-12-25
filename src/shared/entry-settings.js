@@ -108,6 +108,56 @@ export function applyBossFoil(element,value){
  element.style.setProperty('--boss-foil-saturation',foil.saturation+'%');
  element.style.setProperty('--boss-foil-opacity',String(foil.intensity/100));
  element.style.setProperty('--boss-foil-duration',foil.speed+'s');
+ // The selected preview is authored at full strength. The existing 78%
+ // default reproduces it exactly, while 0 restores the unmodified source.
+ element.style.setProperty('--boss-foil-video-opacity',String(Math.min(1,foil.intensity/78)));
+ const brightness=1+Math.max(0,foil.intensity-78)/22*.15;
+ element.style.setProperty('--boss-foil-video-brightness',String(brightness));
+ element.style.setProperty('--boss-foil-video-filter',foil.hue===0&&foil.saturation===100&&brightness===1?'none':`hue-rotate(${foil.hue}deg) saturate(${foil.saturation}%) brightness(${brightness})`);
+ const video=element.querySelector?.('.boss-foil-video');
+ if(video)setBossFoilRate(video,foil.speed);
+}
+const activeBossFoils=new WeakMap();
+function setBossFoilRate(video,speed){try{const rate=Math.max(.5,Math.min(2,BOSS_FOIL_DEFAULT.speed/speed));video.defaultPlaybackRate=rate;video.playbackRate=rate;}catch{}}
+export function unmountBossFoil(element){if(element)activeBossFoils.get(element)?.();}
+export function mountBossFoil(element){
+ if(!element)return;
+ unmountBossFoil(element);
+ const layer=element.querySelector('.boss-foil-layer')||element;
+ const poster=document.createElement('img');poster.className='boss-foil-poster';poster.alt='';poster.decoding='async';
+ poster.onerror=()=>{poster.onerror=null;poster.remove();};
+ poster.src=new URL('../../art/boss-foil-diamond-poster.jpg',import.meta.url).href;
+ layer.append(poster);
+ const preference=matchMedia('(prefers-reduced-motion: reduce)');
+ let video=null,closed=false,failed=false;
+ const release=()=>{
+  if(!video)return;const current=video;video=null;
+  layer.classList.remove('boss-foil-playing');current.onplaying=current.onerror=null;current.pause();current.removeAttribute('src');current.removeAttribute('poster');current.load();current.remove();
+ };
+ const synchronize=()=>{
+  if(closed)return;
+  if(preference.matches||document.hidden){release();return;}
+  if(video||failed)return;
+  const current=document.createElement('video');video=current;current.className='boss-foil-video';current.setAttribute('aria-hidden','true');
+  current.muted=true;current.defaultMuted=true;current.playsInline=true;current.autoplay=true;current.loop=true;current.preload='metadata';
+  current.setAttribute('muted','');current.setAttribute('playsinline','');
+  setBossFoilRate(current,parseFloat(element.style.getPropertyValue('--boss-foil-duration'))||BOSS_FOIL_DEFAULT.speed);
+  const unavailable=()=>{if(video!==current)return;failed=true;release();};
+  current.onplaying=()=>{if(video===current){current.dataset.playing='true';layer.classList.add('boss-foil-playing');}};
+  current.onerror=unavailable;
+  current.src=new URL('../../art/boss-foil-diamond.mp4',import.meta.url).href;
+  layer.append(current);
+  // A denied autoplay/unsupported decoder never obscures the static poster.
+  try{current.play()?.catch(unavailable);}catch{unavailable();}
+ };
+ const cleanup=()=>{
+  if(closed)return;closed=true;release();poster.onerror=null;poster.removeAttribute('src');poster.remove();
+  if(preference.removeEventListener)preference.removeEventListener('change',synchronize);else preference.removeListener?.(synchronize);document.removeEventListener('visibilitychange',synchronize);activeBossFoils.delete(element);
+ };
+ activeBossFoils.set(element,cleanup);
+ if(preference.addEventListener)preference.addEventListener('change',synchronize);else preference.addListener?.(synchronize);document.addEventListener('visibilitychange',synchronize);
+ synchronize();
+ return cleanup;
 }
 export function normalizeEntrySettings(value){
  const s=value||{},size=d=>({width:bounded(s.loadingSize?.[d]?.width,480,160,1000),height:bounded(s.loadingSize?.[d]?.height,0,0,700)});

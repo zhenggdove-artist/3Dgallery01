@@ -1,5 +1,5 @@
 import {mountGmAiReview} from './ai-art-review-client.js';
-import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX,normalizeDrawingGuide,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat,MONSTER_GUILD_BOOK_MAX,normalizeMonsterGuildBook,BOSS_ARTIST_TITLE_MAX,normalizeBossFoil,applyBossFoil} from './shared/entry-settings.js';
+import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX,normalizeDrawingGuide,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat,MONSTER_GUILD_BOOK_MAX,normalizeMonsterGuildBook,BOSS_ARTIST_TITLE_MAX,normalizeBossFoil,applyBossFoil,mountBossFoil,unmountBossFoil} from './shared/entry-settings.js';
 import {uiLanguage} from './ui-language.js';
 import {DRAWING_REVIEW_TIERS,DRAWING_REVIEW_MAX,DRAWING_REVIEW_TIER_LIMIT,normalizeDrawingReviews} from './shared/monster-drawing-score.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
@@ -153,10 +153,11 @@ export function bindEntrySettings(ui,network){
   };
  });
 
- let openDrawingPreview;
- ui.addEventListener('panel',e=>{if(!e.detail.open||ui.panelName!=='entry-settings'){stopWantedFrame(openDrawingPreview);openDrawingPreview=null;}});
+ let openDrawingPreview,openFoilPreview;
+ ui.addEventListener('panel',e=>{if(!e.detail.open||ui.panelName!=='entry-settings'){stopWantedFrame(openDrawingPreview);openDrawingPreview=null;unmountBossFoil(openFoilPreview);openFoilPreview=null;}});
  ui.addEventListener('entry-settings-open',()=>{
   if(!ui.isGM())return;
+  unmountBossFoil(openFoilPreview);openFoilPreview=null;
   let draft=normalizeEntrySettings(ui.world?.entrySettings),device='desktop',busy=false;
   const active=()=>ui.panelName==='entry-settings'&&form.isConnected;
   ui.content.innerHTML=`<form data-entry-settings class="entry-settings-form"><h3>Loading／登入共用背景</h3><p>上傳後同時套用於 Loading 與登入畫面。JPG / PNG / WebP，每張最大 5 MB。電腦版建議 1920 × 1080（16:9）；手機版建議 1080 × 1920（直式 9:16）。畫面等比例填滿，邊緣可能裁切。</p>
@@ -206,7 +207,7 @@ export function bindEntrySettings(ui,network){
   const showFoil=(value)=>{const foil=normalizeBossFoil(value);for(const [key,input] of Object.entries(foilFields)){input.value=foil[key];form.querySelector('[data-boss-foil-value="'+key+'"]').textContent=foil[key]+(key==='hue'?'°':key==='speed'?' s':'%');}applyBossFoil(foilPreview,foil);};
   const readFoil=()=>Object.fromEntries(Object.entries(foilFields).map(([key,input])=>[key,+input.value]));
   if(current.revision>draft.revision)draft.bossFoil=current.bossFoil;
-  showFoil(draft.bossFoil);
+  showFoil(draft.bossFoil);openFoilPreview=foilPreview;mountBossFoil(foilPreview);
   for(const input of Object.values(foilFields))input.addEventListener('input',()=>showFoil(readFoil()));
   form.querySelector('[data-save-boss-foil]').onclick=async()=>{
    if(busy)return;const label=form.querySelector('[data-boss-foil-status]'),bossFoil=readFoil();
