@@ -14,7 +14,7 @@ export class NativeArtworkLoadQueue {
    this.pending.push(job);this.drain();
   });
  }
- prioritize(id,priority=2){const job=this.pending.find(j=>j.id===id);if(job){job.priority=Math.max(job.priority,priority===true?2:Number(priority)||0);this.drain();}}
+ prioritize(id,priority=2,{allowDeferred=false}={}){const job=this.pending.find(j=>j.id===id);if(job){job.priority=Math.max(job.priority,priority===true?2:Number(priority)||0);if(allowDeferred)job.defer=null;this.drain();}}
  // Only call this at a direct await boundary before allocating GPU pixels.
  // Do not yield an in-flight texture upload, shared decode, or install.
  async waitForMedia(job,work,options={}){

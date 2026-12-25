@@ -106,6 +106,22 @@ export function paintScreenRay(event,rect,frame){
  const direction=new THREE.Vector3(u*2-1,v*2-1,.5).applyMatrix4(frame.projectionMatrixInverse).applyMatrix4(frame.matrixWorld).sub(origin).normalize();
  return {origin:origin.toArray(),direction:direction.toArray()};
 }
+// Startup shader selection is lossless: enumerate material nodes (including
+// hidden nodes) once, and capture the original visible light objects once.
+// Three r160 compile traverses targetScene only to gather visible lights; the
+// prototype inherits the exact scene environment/fog and all other properties.
+export async function prepareBootSceneBatches(world,compile,{check=()=>{},onBatch=()=>{},yieldFrame=()=>new Promise(resolve=>setTimeout(resolve,0)),batchSize=12}={}){
+ const nodes=[],lights=[];world.traverse(node=>{if(node.material)nodes.push(node);});world.traverseVisible(node=>{if(node.isLight)lights.push(node);});
+ const lighting=Object.create(world);Object.defineProperty(lighting,'traverseVisible',{value:fn=>{for(const light of lights)fn(light);}});
+ const size=Math.max(1,Math.min(32,Math.floor(batchSize)||12));
+ for(let i=0;i<nodes.length;i+=size){
+  check();const batch=nodes.slice(i,i+size),subset={traverse:fn=>{for(const node of batch)fn(node);},traverseVisible:()=>{}};
+  onBatch(i,nodes.length);await compile(subset,lighting);check();
+  if(i+size<nodes.length){await yieldFrame();check();}
+ }
+ return nodes.length;
+}
+
 export function createVHS(renderer){
  const target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType});
  const material=new THREE.ShaderMaterial({...VHSShader,depthTest:false,depthWrite:false}),quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),material),scene=new THREE.Scene(),camera=new THREE.Camera();scene.add(quad);
@@ -138,6 +154,9 @@ export function createVHS(renderer){
    if(performance.now()-slice>=8){await new Promise(resolve=>setTimeout(resolve,0));slice=performance.now();}
   }
  }
+ async function prepareBootWorld(world,view,options){
+  return prepareBootSceneBatches(world,(subset,lighting)=>prepareWorld(subset,view,lighting),options);
+ }
  // Recovery only: select genuine existing mesh/material permutations,
  // not clones or substitute shaders. One small compile batch at a time
  // using the actual scene lights and the same HalfFloat target as play.
@@ -164,7 +183,7 @@ export function createVHS(renderer){
   }
   return {prepared,total:nodes.length,ms:performance.now()-started};
  }
- return {prepareWorld,prepareRestoredWorld,async warm(world,view,time,renderWorld=null){
+ return {prepareWorld,prepareBootWorld,prepareRestoredWorld,async warm(world,view,time,renderWorld=null){
   // Prepare the actual HalfFloat variant used during play.
   await prepareWorld(world,view);
   this.render(world,view,time,renderWorld);presented=false;
