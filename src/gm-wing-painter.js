@@ -1,3 +1,4 @@
+import {bindDrawingNameValidation} from './action-feedback.js';
 import {reviewConsentMarkup,reviewThumbnail} from './ai-art-review-client.js';
 import {uiLanguage,drawingUiMessage} from './ui-language.js';
 import {drawingOutlineJoin,bindDrawingWidthSlider} from './shared/drawing-outline.js';
@@ -116,7 +117,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   pan=[0,0],zoom=1,side=design.editorSide==='right'?'right':'left',active=null,pointerId=null,history=[],redo=[],touches=new Map(),pinch=null,gestureConsumed=false,strokeBefore=null;
  ui.content.innerHTML=`<section class="wing-painter" data-i18n-ignore lang="${english?'en':'zh-Hant'}" aria-label="${t('Wing painting editor','翅膀繪製介面')}">
   <div class="wing-painter-tools">
-   <label>${t('Wing name','翅膀名稱')}<input data-wing-field="name" value="${safe(design.name)}" maxlength="50" placeholder="${t('Name your wings','請命名翅膀')}"></label>
+   <label>${t('Wing name','翅膀名稱')}<input data-wing-field="name" value="${safe(design.name)}" maxlength="50" required placeholder="${t('Name your wings','請命名翅膀')}"></label>
    <div class="wing-outline-note">${t('Draw only the left wing. The system mirrors it to create the right wing. The red area may overlap. Enable Fill closed outlines to fill every enclosed region formed by the strokes; otherwise open lines remain unfilled.','只需繪製左翅，系統會自動鏡像生成右翅。紅色區域為可能重疊的位置。勾選填底色後，只要線條形成封閉面即可填色；未閉合的線條保持原樣。')}</div>
    <div class="wing-side-switch"><button type="button" data-wing-side="left" aria-pressed="${side==='left'}">${t('Left wing','左翅')}</button><button type="button" data-wing-side="right" aria-pressed="${side==='right'}">${t('Right wing','右翅')}</button></div>
    <div class="wing-view-tools"><button type="button" data-wing-zoom="out">−</button><button type="button" data-wing-zoom="reset">100%</button><button type="button" data-wing-zoom="in">＋</button></div>
@@ -152,6 +153,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   </div><small data-wing-status>${t('Canvas 768 × 640 · 60 undo steps','畫布 768 × 640 · 操作記錄上限 60 步')}</small></div>
  </section>`;
  const root=ui.content.querySelector('.wing-painter'),canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d');
+ const nameValidation=bindDrawingNameValidation(root.querySelector('[data-wing-field=name]'));
  bindDrawingWidthSlider(root.querySelector('[data-wing-size]'));
  const fillClosed=root.querySelector('[data-wing-fill-closed]');
  fillClosed.onchange=()=>{ui[draftKey+'FillClosed']=fillClosed.checked;};
@@ -257,8 +259,9 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
   if(b.hasAttribute('data-wing-publish')){
    if(publishing)return;
    if(active)finishStroke(false);
+   const name=nameValidation.value();if(!name)return report(t('Name your wings first','請先命名翅膀'));
    const input=side==='right'?reflectWingArtwork(copy(design)):copy(design);delete input.editorSide;
-   input.name=String(root.querySelector('[data-wing-field=name]').value||'').trim();
+   input.name=name;
    input.tier=isGm?Number(root.querySelector('[data-wing-field=tier]').value):3;
    input.color=root.querySelector('[data-wing-field=color]').value;
    // Match the server's existing 4-decimal normalization before measuring
@@ -270,7 +273,6 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    input.drawRatePct=isGm?Number(root.querySelector('[data-wing-field=drawRatePct]').value):0;
    if(isGm)for(const field of ['impulse','gravity','flapMs'])input[field]=Number(root.querySelector(`[data-wing-field="${field}"]`).value);
     else Object.assign(input,{impulse:10.15,gravity:.585,flapMs:300});
-   if(input.name.length<1)return report(t('Name your wings first','請先命名翅膀'));
    if(!wingContours(input).length)return hint();
    if(!Number.isFinite(input.drawRatePct)||input.drawRatePct<0||input.drawRatePct>100)
     return report(t('Draw chance must be 0–100%','中獎率必須為 0–100%'));
@@ -467,7 +469,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  ui.disposeWingPainter=()=>{
   if(active)finishStroke(true);
   cancelGesture();cancelPaintFrame();if(colorFrame)cancelAnimationFrame(colorFrame);clearTimeout(hintTimer);
-  surface.dispose();root.remove();
+  nameValidation.dispose();surface.dispose();root.remove();
  };
 
 }

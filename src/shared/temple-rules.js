@@ -33,7 +33,7 @@ import {fuseTemple,successfulFusion} from './temple-fusion.js';
 import {projectFusionForInstance,ensureFusionIdentity,ensureWeaponAffixes,appendInventoryInstance,appendInventoryInstances,removeInventoryInstance,selectEquipmentInstance,swapInventoryInstances,reorderInventoryInstances,removeInventoryInstances} from './fusion-instances.js';
 import {sniperMaterialStat} from './fusion-balance.js';
 import {advanceIslandEnemy,ISLAND_ENEMIES,ENEMY_HEIGHT,ENEMY_RADIUS} from './island-combat.js';
-import {spawnMonsterPack,spawnGmTestMonster,monsterPosition,MONSTER_PACK_SIZE} from './monster-pack.js';
+import {spawnMonsterPack,spawnGmTestMonster,monsterPosition,MONSTER_PACK_SIZE,WILD_MIN_SECONDS,WILD_MAX_SECONDS,wildRespawnSeconds} from './monster-pack.js';
 import {patrolMonster} from './monster-patrol.js';
 import {calicoPellets,shotgunDistanceScale} from './calico-pellets.js';
 import {pvpShotDamage,projectileFlightMs,sniperHitsHead,contactDamageIntervalMs,visibleCollisionLifetimeMs,SNIPER_RANGE,PALM_STORM_DURATION_MS,PALM_STORM_TICK_MS,balancedBossDamage,balancedWildDamage} from './combat-balance.js';
@@ -552,7 +552,6 @@ function publicMonster(m){
  const {paperBrain,paper,artistListing,artistKey,bossExitRoute,bossExitRetryAt,bossDamageBudget,wildDamageBudget,...visible}=m;visible.drawn=true;visible.wild=!paperBrain.owner;if(visible.wild)delete visible.xp;if(visible.effects)visible.effects=visibleCombatEffects(visible.effects);return visible;
 }
 const paperProfiles=new WeakMap();
-const WILD_DEFAULT_SECONDS=300,WILD_MIN_SECONDS=10,WILD_MAX_SECONDS=86400;
 const MAX_ENABLED_WILD=12,MAX_WILD_DESIGNS=96;
 const BOSS_COMBAT_SCALE=10,WILD_HP_SCALE=2,WILD_ATTACK_SCALE=1.5;
 const drawingAttackScale=monster=>monster?.wildSpawnId?(monster.boss===true?BOSS_COMBAT_SCALE:WILD_ATTACK_SCALE):1;
@@ -586,7 +585,7 @@ function wildMapSlots(world){
 }
 export function wildMonsterAdminView(world){
  const live=new Set((world.monsters||[]).filter(m=>m.active&&m.wildSpawnId).map(m=>m.wildSpawnId));
- return wildSpawns(world).map(({id,name,artistName,respawnSeconds,enabled,nextSpawnAt,boss})=>({id,name,...(artistName?{artistName}:{}),respawnSeconds,enabled,nextSpawnAt,active:live.has(id),...(boss?{boss:true}:{})}));
+ return wildSpawns(world).map(({id,name,artistName,respawnSeconds,enabled,nextSpawnAt,boss})=>({id,name,...(artistName?{artistName}:{}),respawnSeconds:wildRespawnSeconds({boss,respawnSeconds}),enabled,nextSpawnAt,active:live.has(id),...(boss?{boss:true}:{})}));
 }
 function isOpenWildGround(world,p,radius){
  return insideArena(p,-4)&&Math.hypot(p[0],p[2])>57&&!insideArtSanctuary(p)&&
@@ -804,7 +803,7 @@ function keepWildSpacing(world,m,point,minGap){
 function wildDrawingDefeated(world,m,now){
  const entry=wildSpawns(world).find(e=>e.id===m.wildSpawnId);
  if(entry){
-  entry.defeatedAt=now;entry.nextSpawnAt=entry.enabled?now+entry.respawnSeconds*1000:0;
+  entry.defeatedAt=now;entry.nextSpawnAt=entry.enabled?now+wildRespawnSeconds(entry)*1000:0;
  }
  const caster='paper:'+m.id;
  if(world.persistentAttacks)world.persistentAttacks=world.persistentAttacks.filter(f=>f.owner!==caster);
@@ -1395,7 +1394,7 @@ export function applyAction(world,actor,body,context={}){
     const entries=world.wildMonsterSpawns??=[];
     if(wildMapSlots(world).size>=MAX_ENABLED_WILD||entries.length>=MAX_WILD_DESIGNS)
      return {error:'野生怪物已達安全上限，繪卷未扣除'};
-    const entry={id:crypto.randomUUID(),...custom,enabled:true,respawnSeconds:WILD_DEFAULT_SECONDS,nextSpawnAt:0,...(boss?{initialBossAuthor:actor.key}:{initialWildAuthor:actor.key})};
+    const entry={id:crypto.randomUUID(),...custom,enabled:true,respawnSeconds:wildRespawnSeconds(custom),nextSpawnAt:0,...(boss?{initialBossAuthor:actor.key}:{initialWildAuthor:actor.key})};
     const monster=spawnWildDrawing(world,entry,now,rng,actor);
     if(!monster)entry.nextSpawnAt=now+5000;
     entries.push(entry);gm[scroll]--;world.revision++;

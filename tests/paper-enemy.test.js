@@ -629,7 +629,7 @@ test('wild species preserve exact atlas and combat traits on respawn, have rebal
  const tame=w.monsters.at(-1);
  assert.equal(instance.level,tame.level);assert.equal(instance.maxHp,tame.maxHp*2);assert.equal(instance.damage,tame.damage*1.5);
  const all=worldView(w,gm.key,now).profile.wildMonsterSpawns;
- assert.deepEqual(all,[{id:wild.wildSpawnId,name:'Ink',artistName:playerProfile.name,respawnSeconds:300,enabled:true,nextSpawnAt:0,active:true}]);
+ assert.deepEqual(all,[{id:wild.wildSpawnId,name:'Ink',artistName:playerProfile.name,respawnSeconds:60,enabled:true,nextSpawnAt:0,active:true}]);
  assert.equal(worldView(w,player.key,now).profile.wildMonsterSpawns,undefined);
  const publicMob=worldView(w,player.key,now).monsters.find(m=>m.id===instance.id);
  assert.equal(publicMob.wild,true);assert.equal(publicMob.xp,undefined);

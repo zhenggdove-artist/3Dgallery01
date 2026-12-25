@@ -25,6 +25,7 @@ import {weaponRangeClass} from './reletter/odd-weapons.js';
 import {ART_ACCEPT} from './artwork-upload.js';
 import {bindBagDrag,reorderBag} from './bag-drag.js';
 import {PLATFORMS} from './shared/arena.js';
+import {wildRespawnSeconds} from './shared/monster-pack.js';
 import {playerArtworkAppearanceMarkup} from './art-editor-panel.js';
 import {ECONOMY,RARITIES,SHOP_ITEMS,SHOP_WEAPON_GRADES,shopWeaponGroups,EQUIPPABLE_SLOTS,ITEMS,itemById,attackStats,shopWeaponVariant,inventoryCapacity,shopOutfitCollection,shopPrice} from './shared/catalog.js';
 import {shopGroupDelisted,isRemovedShopAsset,shopQualityIds,isDelisted} from './shared/shop-retirement.js';
@@ -1045,7 +1046,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     controls.querySelector('[data-gm-wild-empty]').hidden=rows.length>0;
     const retained=new Map([...list.children].map(row=>[row.dataset.gmWildId,row]));
     for(const data of rows){
-      const id=String(data.id),seconds=Math.max(10,Math.min(86400,Number(data.respawnSeconds)||300)),enabled=data.enabled!==false;
+      const id=String(data.id),seconds=wildRespawnSeconds(data),enabled=data.enabled!==false;
       let row=retained.get(id);retained.delete(id);
       if(!row){
         row=document.createElement('article');row.dataset.gmWildId=id;row.className='gm-presence-row';
