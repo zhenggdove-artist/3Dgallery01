@@ -190,13 +190,16 @@ export function createPaperModel(paper,height,load=loadAtlas){
   pivot.position.y=((bottom===-Infinity?base:bottom)-256)*scale*pivot.scale.y;
   positions.needsUpdate=true;
  };
- // Draw once per name change. The existing health bar handles camera alignment.
- let label,attemptedName;
- root.paperName=(bar,name)=>{
+ // Draw once per name/artist change. Reuse the existing health-bar mesh
+ // (one draw call), keeping its original name position and pixel scale.
+ let label,attemptedName,attemptedArtist;
+ root.paperName=(bar,name,artistName='')=>{
   if(texture.userData.missing)name+=' · 圖檔讀取失敗';
-  if(!bar||!name||attemptedName===name)return;
-  attemptedName=name;
-  const c=document.createElement('canvas');c.width=256;c.height=40;
+  const artist=typeof artistName==='string'?artistName:'';
+  if(!bar||!name||(attemptedName===name&&attemptedArtist===artist))return;
+  attemptedName=name;attemptedArtist=artist;
+  const credit=artist.trim();
+  const c=document.createElement('canvas');c.width=256;c.height=credit?80:40;
   const ctx=c.getContext('2d');
   if(!ctx||ctx.isContextLost?.()){
    c.width=c.height=0;
@@ -205,13 +208,21 @@ export function createPaperModel(paper,height,load=loadAtlas){
   }
   if(!label){
    label=new T.Mesh(bar.children[0].geometry,new T.MeshBasicMaterial({transparent:true,depthWrite:false,toneMapped:false}));
-   label.position.y=.38;label.scale.set(3.84,.6,1);bar.add(label);
+   bar.add(label);
   }
+  // The top line stays centered at y=.38; the credit baseline is below
+  // the health bar (whose lower edge is y=-.065). No author, no extra area.
+  label.position.y=credit ? .08 : .38;label.scale.set(3.84,credit?1.2:.6,1);
   label.name=name;
   ctx.clearRect(0,0,c.width,c.height);ctx.font='bold 28px system-ui';
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.lineWidth=5;
   ctx.strokeStyle='#151127';ctx.strokeText(name,128,20,248);
   ctx.fillStyle='#fff';ctx.fillText(name,128,20,248);
+  if(credit){
+   ctx.font='bold 18px system-ui';ctx.lineWidth=3;
+   const by='by '+credit;
+   ctx.strokeText(by,128,62,248);ctx.fillStyle='#fff';ctx.fillText(by,128,62,248);
+  }
   const map=snapshotLabelTexture(T,c);map.colorSpace=T.SRGBColorSpace;
   map.generateMipmaps=false;map.minFilter=T.LinearFilter;
   label.material.map?.dispose();label.material.map=map;

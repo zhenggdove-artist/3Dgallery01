@@ -113,17 +113,19 @@ export class TempleArena{
     const readArt=()=>fetch('./state.min.json').then(r=>{if(!r.ok)throw Error('Artwork state missing');return r.json();});
     let earlyArt=null;if(this.largeArtworkUploads){earlyArt=await readArt();await prepareBuiltinNativeMips(this,(earlyArt.artworks||[]).slice(0,PLATFORMS.length).filter(r=>r.type!=='model').map(r=>artworkDelivery[r.src]||r.src),(done,total)=>progress(.08,`Preparing built-in gallery ${done}/${total}`));}
     progress(.08,'Loading sign portraits');await loadSignPortraits();await this.buildEnvironment(progress);
-    const loadArt=()=>Promise.resolve(earlyArt||readArt()).then(state=>this.loadArtworks(state.artworks||[],value=>progress(.1+value*.65,'Loading 13 artworks')));
-    const loadCharacter=()=>this.loader.loadAsync('./temple-assets/character.temple.glb');
-    const loadCoin=()=>this.loader.loadAsync('./temple-assets/coin_small.temple.glb');
+    const phase=async(code,load)=>{globalThis.templeIphoneDiag?.mark('entry-asset-stage',code,0);const value=await load();globalThis.templeIphoneDiag?.mark('entry-asset-stage',code,1);return value;};
+    const loadArt=()=>phase(4,()=>Promise.resolve(earlyArt||readArt()).then(state=>this.loadArtworks(state.artworks||[],value=>progress(.1+value*.65,'Loading 13 artworks'))));
+    const loadCharacter=()=>phase(1,()=>this.loader.loadAsync('./temple-assets/character.temple.glb'));
+    const loadCoin=()=>phase(2,()=>this.loader.loadAsync('./temple-assets/coin_small.temple.glb'));
+    const loadMonsters=()=>phase(3,()=>this.islandEnemies.load());
     let character,coin;
     if(useStablePaintPixels()){
       character=await loadCharacter();
       coin=await loadCoin();
-      await this.islandEnemies.load();
+      await loadMonsters();
       await loadArt();
     }else{
-      [character,coin]=await Promise.all([loadCharacter(),loadCoin(),this.islandEnemies.load(),loadArt()]);
+      [character,coin]=await Promise.all([loadCharacter(),loadCoin(),loadMonsters(),loadArt()]);
     }
     // Built-ins keep their original boot path. Stream desktop uploads through
     // the existing native queue and retain exact native maps, never proxies.
@@ -159,9 +161,10 @@ export class TempleArena{
     finally{this.modelDecodeJobs--;this.releaseIdleModelDecoder();}
   }
   async buildEnvironment(progress=()=>{}){
-    const staged=globalThis.window?.TEMPLE_CONFIG?.preview===true;
-    // Yield only during isolated Preview startup. Gameplay never observes a
-    // partially built arena; every original geometry and texture is retained.
+    const staged=globalThis.window?.TEMPLE_CONFIG?.preview===true||useStablePaintPixels();
+    // Reuse the tested staged city startup on the low-peak Apple route.
+    // Gameplay never observes a partially built arena; every original
+    // geometry and texture is retained, with a yield between allocations.
     const step=async(value,label,code)=>{progress(value,label);globalThis.templeIphoneDiag?.mark('entry-build-stage',code);if(staged)await new Promise(resolve=>setTimeout(resolve,0));};
     await step(.081,'Building arena',1);
     this.insects=createPlantInsects(this.scene);
