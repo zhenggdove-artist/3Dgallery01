@@ -1,4 +1,4 @@
-import {ENTRY_DEVICES,ENTRY_IMAGE_MAX,normalizeEntrySettings,updateEntrySettings,entryImageType} from '../src/shared/entry-settings.js';
+import {ENTRY_DEVICES,ENTRY_IMAGE_MAX,normalizeEntrySettings,normalizeBossFoil,updateEntrySettings,entryImageType} from '../src/shared/entry-settings.js';
 import {normalizeDrawingReviews,addDrawingReview} from '../src/shared/monster-drawing-score.js';
 import {wantedSettings} from '../src/shared/wanted-list.js';
 const CHUNK=512*1024;
@@ -14,6 +14,17 @@ export function entryBackgroundResponse(sql,id){
  return new Response(new ReadableStream({start(c){for(const row of sql.exec('SELECT data FROM entry_background_chunks WHERE id=? ORDER BY part',id))c.enqueue(new Uint8Array(row.data));c.close();}}),{headers:{'Content-Type':meta.type,'Content-Length':String(meta.size),'Cache-Control':'public,max-age=31536000,immutable','X-Content-Type-Options':'nosniff'}});
 }
 function publish(room,world,next){world.entrySettings=next;world.revision=(world.revision||0)+1;room.save(world);}
+// One-time, compare-and-set repair for the invisible configuration observed
+// immediately after the approved Diamond Dust release. Zero intensity remains
+// a valid intentional setting for every other revision/tuple.
+export function repairApprovedBossFoil(room){
+ const matches=s=>s?.revision===15&&s.bossFoil?.hue===359&&s.bossFoil?.saturation===0&&s.bossFoil?.intensity===0&&s.bossFoil?.speed===3;
+ if(!matches(room.readWorld().entrySettings))return false;
+ const world=room.world(),old=world.entrySettings;
+ if(!matches(old))return false;
+ publish(room,world,{...old,bossFoil:normalizeBossFoil(null),revision:16});
+ room.broadcastWorld(world);return true;
+}
 function drop(sql,id){if(id){sql.exec('DELETE FROM entry_background_chunks WHERE id=?',id);sql.exec('DELETE FROM entry_backgrounds WHERE id=?',id);}}
 export async function entrySettingsApi(room,request,session,url){
  if(room.readWorld().profiles?.[session.profile_key]?.admin!==true)return json({error:'GM only'},403);

@@ -5,7 +5,7 @@ import {chromium,webkit} from 'playwright';
 const engine=process.env.BOSS_FOIL_ENGINE==='webkit'?'webkit':'chromium';
 const origin='http://boss-spotlight.test',root=new URL('../',import.meta.url);
 const html=`<!doctype html><html lang="en"><meta name=viewport content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/sketch-hud.css"><link rel="stylesheet" href="/fidelity-ui.css"><link rel="stylesheet" href="/wanted-list.css"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}#game{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#hud{position:fixed;inset:0}#entry-drawing-guide{z-index:10500}#attack-button{position:fixed;right:8px;bottom:8px}</style>
-<canvas id="game"></canvas><div id="gm-fixture" hidden style="position:fixed;inset:0;overflow:auto;z-index:20000;background:white"></div><div id="hud" class="functions-open"><button id="function-toggle">MENU</button><div id="map-cluster"><button id="monster-gift-button">M</button><button id="wing-gift-button">W</button></div><nav id="dock"><button id="paint-button">Paint</button><button id="shop-button" data-panel="shop">Shop</button><button id="player-social-button">Social</button><button data-panel="wanted" id="wanted-button"><span>Wanted List</span></button><button data-panel="boss-spotlight" id="boss-spotlight-button"><span>bosssssss</span></button><button data-panel="collect" id="collect-button">Collect</button><button id="attack-button">A</button></nav></div>
+<main id="entry" data-guest-login-disabled hidden></main><canvas id="game"></canvas><div id="gm-fixture" hidden style="position:fixed;inset:0;overflow:auto;z-index:20000;background:white"></div><div id="hud" class="functions-open"><button id="function-toggle">MENU</button><div id="map-cluster"><button id="monster-gift-button">M</button><button id="wing-gift-button">W</button></div><nav id="dock"><button id="paint-button">Paint</button><button id="shop-button" data-panel="shop">Shop</button><button id="player-social-button">Social</button><button data-panel="wanted" id="wanted-button"><span>Wanted List</span></button><button data-panel="boss-spotlight" id="boss-spotlight-button"><span>bosssssss</span></button><button data-panel="collect" id="collect-button">Collect</button><button id="attack-button">A</button></nav></div>
 <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
 <script type=module>
 import {bindBossSpotlight} from '/src/boss-spotlight.js';
@@ -21,7 +21,7 @@ const world={customWings:[{id:'test-face',design:'painted-mask',strokes:[{tool:'
 const ui=new EventTarget();ui.hud=document.getElementById('hud');ui.content=document.getElementById('gm-fixture');ui.isGM=()=>true;ui.world=world;world.entrySettings=normalizeEntrySettings();
 document.getElementById('attack-button').addEventListener('click',()=>actions.push('attack'));
 document.getElementById('boss-spotlight-button').onclick=()=>ui.dispatchEvent(new Event('boss-spotlight-open'));
-const network={base:location.origin,async request(path,options){if(path==='/api/gm/entry-settings'){world.entrySettings=updateEntrySettings(world.entrySettings,options.body);return world.entrySettings;}requests++;return {boss:{...boss,artistTitle:world.entrySettings.bossArtistTitle,foil:world.entrySettings.bossFoil}};}};
+const network={base:location.origin,async request(path,options){if(path==='/api/gm/entry-settings'){world.entrySettings=updateEntrySettings(world.entrySettings,options.body);return world.entrySettings;}requests++;return {boss:{...boss,artistTitle:world.entrySettings.bossArtistTitle,foil:world.entrySettings.bossFoil,foilRevision:world.entrySettings.revision}};}};
 bindEntrySettings(ui,network);
 const spot=bindBossSpotlight({ui,network,world:()=>world,ready:()=>active,canOpen:()=>document.getElementById('entry-drawing-guide')?.hidden===true,lock:v=>locks.push(v)});
 const guide=bindEntryDrawingGuide({profile:()=>profile,active:()=>active,send:async kind=>{profile.entryDrawingGuide.dismissed=true;return {drawingGuideAcknowledged:kind}},onDismiss:()=>spot.sync()});
@@ -29,7 +29,7 @@ let originalFetch=window.fetch;
 const atlas=document.createElement('canvas');atlas.width=1024;atlas.height=512;const ctx=atlas.getContext('2d');ctx.fillStyle='#ff1122';ctx.fillRect(65,65,125,125);
 const blob=await new Promise(resolve=>atlas.toBlob(resolve));atlas.width=atlas.height=0;
 window.fetch=(url,opts)=>String(url).includes('/api/media/')?Promise.resolve(new Response(blob)):originalFetch(url,opts);
-window.fixture={openGM(){ui.panelName='entry-settings';ui.content.hidden=false;ui.dispatchEvent(new Event('entry-settings-open'))},closeGM(){ui.panelName=null;ui.content.hidden=true;ui.dispatchEvent(new CustomEvent('panel',{detail:{open:false}}))},begin(){active=true;guide.sync();spot.sync()},end(){active=false;guide.sync();spot.sync()},sync(){spot.sync()},menu(){ui.hud.classList.add('functions-open')},guide,spot};window.ready=true;
+window.fixture={seedFoil(value){world.entrySettings=updateEntrySettings(world.entrySettings,{bossFoil:value});spot.sync()},openGM(){ui.panelName='entry-settings';ui.content.hidden=false;ui.dispatchEvent(new Event('entry-settings-open'))},closeGM(){ui.panelName=null;ui.content.hidden=true;ui.dispatchEvent(new CustomEvent('panel',{detail:{open:false}}))},begin(){active=true;guide.sync();spot.sync()},end(){active=false;guide.sync();spot.sync()},sync(){spot.sync()},menu(){ui.hud.classList.add('functions-open')},guide,spot};window.ready=true;
 </script>`;
 const output=new URL('../output/temple-ui-smoke/',import.meta.url);
 const safariOutput=new URL('../output/temple-safari-startup/',import.meta.url);
@@ -124,6 +124,14 @@ try{
   const wanted=await page.locator('#wanted-button').boundingBox(),boss=await page.locator('#boss-spotlight-button').boundingBox(),collect=await page.locator('#collect-button').boundingBox();
   assert.ok(wanted&&boss&&collect&&wanted.y+wanted.height<=boss.y+1&&boss.y+boss.height<=collect.y+1&&collect.y+collect.height<=viewport.height+1,JSON.stringify({wanted,boss,collect}));
   await page.evaluate(()=>fixture.openGM());
+  if(viewport.width===1024){
+   const guestToggle=page.locator('[name=guestLoginEnabled]'),guestSave=page.locator('[data-save-guest-login]');
+   assert.equal(await guestToggle.isChecked(),false);assert.equal(await page.locator('#entry').getAttribute('data-guest-login-disabled'),'');
+   await guestToggle.check();await guestSave.click();await page.waitForFunction(()=>!document.getElementById('entry').hasAttribute('data-guest-login-disabled'));
+   await page.evaluate(()=>{fixture.closeGM();fixture.openGM()});assert.equal(await guestToggle.isChecked(),true);
+   await guestToggle.uncheck();await guestSave.click();await page.waitForFunction(()=>document.getElementById('entry').hasAttribute('data-guest-login-disabled'));
+   await page.evaluate(()=>{fixture.closeGM();fixture.openGM()});assert.equal(await guestToggle.isChecked(),false);
+  }
   const zh=page.locator('[name=bossArtistTitleZh]'),en=page.locator('[name=bossArtistTitleEn]');
   assert.equal(await zh.inputValue(),'怪物製造者');assert.equal(await en.inputValue(),'MONSTER MAKER');
   await zh.fill('創造怪物的人');await en.fill('CREATURE CREATOR');await page.locator('[data-save-boss-artist-title]').click();
@@ -138,7 +146,31 @@ try{
   assert.equal(await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>Number(e.style.getPropertyValue('--boss-foil-video-opacity'))),64/78);
   await page.waitForFunction(()=>{const p=document.querySelector('.boss-foil-poster');return p?.complete&&p.naturalWidth>0&&!document.querySelector('.boss-foil-video');});assert.ok(await dlg.locator('.boss-foil-poster').isVisible(),'failed MP4 must retain exact approved poster');
   await page.waitForFunction(()=>document.querySelector('.boss-original-drawing')?.naturalWidth===256);assert.ok(atlasRequests>=2,'direct original image path exercised on reopen');
-  await dlg.press('Escape');await dlg.waitFor({state:'hidden'});assert.deepEqual(errors,[]);await page.close();
+  await dlg.press('Escape');await dlg.waitFor({state:'hidden'});
+  if(viewport.width===1024){
+   // Simulate the exact previous saved values that disabled the foil, then
+   // exercise the real GM UI and both player openings (not a forced CSS state).
+   blockVideo=false;await page.evaluate(()=>{fixture.seedFoil({hue:359,saturation:0,intensity:0,speed:3});fixture.openGM()});
+   assert.match(await page.locator('[data-boss-foil-effect-state]').textContent(),/強度 0%/);
+   assert.equal(await page.locator('[name=bossFoilIntensity]').inputValue(),'0');
+   await page.locator('[data-apply-approved-foil]').click();
+   await page.waitForFunction(()=>document.querySelector('[data-boss-foil-status]').textContent.includes('已套用 C Diamond Dust'));
+   assert.equal(await page.locator('[name=bossFoilHue]').inputValue(),'0');assert.equal(await page.locator('[name=bossFoilSaturation]').inputValue(),'100');assert.equal(await page.locator('[name=bossFoilIntensity]').inputValue(),'78');assert.equal(await page.locator('[name=bossFoilSpeed]').inputValue(),'7');
+   await page.evaluate(()=>{fixture.closeGM();fixture.menu()});await page.locator('#boss-spotlight-button').tap();await dlg.waitFor({state:'visible'});
+   const approved=()=>page.waitForFunction(()=>{const e=document.querySelector('.boss-original-art');return e?.style.getPropertyValue('--boss-foil-video-opacity')==='1'&&e.querySelector('.boss-foil-poster')?.naturalWidth>0;});
+   await approved();if(engine==='chromium')await page.waitForFunction(()=>document.querySelector('.boss-foil-video')?.dataset.playing==='true');
+   // The next authoritative world revision must change the visible settings
+   // without restarting the decoder or waiting for another modal opening.
+   await page.evaluate(()=>{window.activeApprovedVideo=document.querySelector('.boss-foil-video');fixture.seedFoil({hue:140,saturation:73,intensity:62,speed:10})});
+   assert.equal(await dlg.locator('.boss-original-art').evaluate(e=>e.style.getPropertyValue('--boss-foil-hue')),'140deg');
+   assert.ok(await page.evaluate(()=>window.activeApprovedVideo===document.querySelector('.boss-foil-video')));
+   await page.evaluate(()=>fixture.seedFoil({hue:0,saturation:100,intensity:78,speed:7}));await approved();
+   await dlg.press('Escape');await dlg.waitFor({state:'hidden'});
+   await page.evaluate(()=>{fixture.end();fixture.begin()});await dlg.waitFor({state:'visible'});await approved();
+   if(engine==='chromium')await page.waitForFunction(()=>document.querySelector('.boss-foil-video')?.dataset.playing==='true');
+   await dlg.press('Escape');await dlg.waitFor({state:'hidden'});
+  }
+  assert.deepEqual(errors,[]);await page.close();
  }
  console.log('V495_BOSS_SPOTLIGHT_BROWSER_OK: guided entry, exact drawn pixels, live curved border, modal fade, no click-through, reopen, idle cleanup, mobile and desktop');
 }finally{await browser.close();}

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
@@ -54,5 +56,55 @@ try{
  const live=await checked(call('/api/entry-settings'));assert.equal(live.zalgo.speed,91);assert.equal(live.zalgo.marks,7);assert.equal(live.zalgo.color,'#aabbcc');assert.equal(live.guide,patch.guide);assert.equal(live.guideEn,patch.guideEn);
  const world=await checked(call('/api/world',undefined,guest.token));assert.equal(world.world.entrySettings.guide,patch.guide);assert.equal(world.world.entrySettings.guideEn,patch.guideEn);assert.equal(world.world.entrySettings.loadingBackground.mobile,mobileId);
  const cleared=await checked(call('/api/gm/entry-background?device=mobile&clear=1',{},gm.token));assert.equal(cleared.loadingBackground.mobile,null);assert.equal(cleared.loadingBackground.desktop,changed.loadingBackground.desktop);assert.equal((await call('/api/entry-background/'+mobileId)).status,404);
+ const approved={hue:0,saturation:100,intensity:78,speed:7},disabled={hue:359,saturation:0,intensity:0,speed:3};
+ let foil=await checked(call('/api/gm/entry-settings',{guestLoginEnabled:true},gm.token));assert.ok(foil.revision<=14);
+ while(foil.revision<14)foil=await checked(call('/api/gm/entry-settings',{bossFoil:approved},gm.token));
+ const persisted=await checked(call('/api/gm/entry-settings',{bossFoil:disabled},gm.token));assert.equal(persisted.revision,15);assert.deepEqual(persisted.bossFoil,disabled);
+ const repaired=await checked(call('/api/entry-settings'));assert.equal(repaired.revision,16);assert.deepEqual(repaired.bossFoil,approved);assert.equal(repaired.guide,patch.guide);assert.deepEqual(repaired.loadingBackground,cleared.loadingBackground);assert.equal(repaired.guestLoginEnabled,true);
+ assert.deepEqual((await checked(call('/api/entry-settings'))).bossFoil,approved);assert.equal((await checked(call('/api/world',undefined,guest.token))).world.entrySettings.revision,16);
+ const intentional=await checked(call('/api/gm/entry-settings',{bossFoil:disabled},gm.token));assert.equal(intentional.revision,17);assert.deepEqual((await checked(call('/api/entry-settings'))).bossFoil,disabled);
  console.log('V160 isolated Worker verified: GM writes, guest denial, public metadata, independent image upload/replace/clear, guide sync and shared Wanted parameters.');
 }finally{await mf.dispose();}
+
+// Production-mode login gate: actual Worker join, signed Firebase JWTs and
+// real verification logic; only the external Google signing-key fetch is mocked.
+const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+const jwk={...publicKey.export({format:'jwk'}),kid:'fixture-key',alg:'RS256'};
+const keyset=JSON.stringify({keys:[jwk]});
+const project='fixture-project';
+const jwt=(uid,provider='google.com')=>{
+ const b64=obj=>Buffer.from(JSON.stringify(obj)).toString('base64url');
+ const now=Math.floor(Date.now()/1000),parts=b64({alg:'RS256',kid:jwk.kid})+'.'+b64({aud:project,iss:'https://securetoken.google.com/'+project,sub:uid,exp:now+3600,iat:now,auth_time:now,firebase:{sign_in_provider:provider}});
+ return parts+'.'+sign('RSA-SHA256',Buffer.from(parts),privateKey).toString('base64url');
+};
+const productionBundle=await build({entryPoints:[fileURLToPath(new URL('../cloudflare/worker.js',import.meta.url))],bundle:true,write:false,format:'esm',target:'es2022',external:['cloudflare:workers'],logLevel:'error',plugins:[{name:'fixture-google-keys',setup(b){b.onLoad({filter:/firebase-auth\.js$/},async args=>{
+ const original=await readFile(args.path,'utf8'),needle='const response=await fetch(CERT_URL);';assert.ok(original.includes(needle));
+ return {contents:original.replace(needle,'const response=new Response('+JSON.stringify(keyset)+');'),loader:'js'};
+});}}]});
+const publicMf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'public-entry-fixture',modules:[{type:'ESModule',path:'worker.mjs',contents:productionBundle.outputFiles[0].text}],compatibilityDate:'2026-10-13',bindings:{FIREBASE_PROJECT_ID:project,FIREBASE_GM_UID:'gm-uid',SPACE_PAINT_SUSPENDED:'true'},durableObjects:{TEMPLE_ROOM:{className:'TempleRoom',useSQLite:true}}}],host:'127.0.0.1',port:0}));
+try{
+ const base=await publicMf.ready;
+ const call=(path,body,token)=>fetch(new URL(path,base),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+ const checked=async r=>{const res=await r,data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;};
+ const initial=await checked(call('/api/entry-settings'));assert.equal(initial.guestLoginEnabled,false);
+ const guestBody={mode:'guest',name:'Visitor',color:'#abcdee',chooseStarterAfterEntry:true};
+ assert.equal((await call('/api/join',guestBody)).status,403);
+ assert.equal((await call('/api/join',guestBody,jwt('anonymous','anonymous'))).status,401);
+ assert.equal((await call('/api/join',{...guestBody,previewGmKey:'bypass'})).status,403);
+ assert.equal((await call('/api/gm/entry-settings',{guestLoginEnabled:true})).status,401);
+ const gm=await checked(call('/api/join',{name:'Ely',color:'#43b59a'},jwt('gm-uid')));assert.equal(gm.self.profile.admin,true);
+ const google=await checked(call('/api/join',{name:'Google visitor',color:'#abcdee'},jwt('player-uid')));assert.equal(google.authMode,'firebase');assert.equal(google.self.profile.admin,false);
+ assert.equal((await call('/api/gm/entry-settings',{guestLoginEnabled:true},google.token)).status,403);
+ assert.equal((await call('/api/gm/entry-settings',{guestLoginEnabled:'true'},gm.token)).status,400);
+ const on=await checked(call('/api/gm/entry-settings',{guestLoginEnabled:true},gm.token));assert.equal(on.guestLoginEnabled,true);assert.equal(on.guide,initial.guide);assert.equal(on.revision,initial.revision+1);
+ assert.equal((await checked(call('/api/entry-settings'))).guestLoginEnabled,true);
+ const guest=await checked(call('/api/join',guestBody));assert.equal(guest.authMode,'guest');assert.equal(guest.self.profile.admin,false);
+ assert.equal((await call('/api/join',guestBody,jwt('anonymous','anonymous'))).status,401);
+ const off=await checked(call('/api/gm/entry-settings',{guestLoginEnabled:false},gm.token));assert.equal(off.guestLoginEnabled,false);assert.equal(off.revision,on.revision+1);
+ assert.equal((await checked(call('/api/entry-settings'))).guestLoginEnabled,false);
+ assert.equal((await call('/api/join',guestBody)).status,403);
+ assert.equal((await call('/api/join',guestBody,guest.token)).status,401);
+ assert.equal((await call('/api/world',undefined,guest.token)).status,200);
+ const continued=await checked(call('/api/join',{name:'Google visitor',color:'#abcdee'},jwt('player-uid')));assert.equal(continued.authMode,'firebase');assert.equal(continued.self.profile.admin,false);
+ console.log('Production-mode guest gate: off, signed Google GM on, guest entry, off, existing session continuity, Google entry and anonymous-token denial verified.');
+}finally{await publicMf.dispose();}

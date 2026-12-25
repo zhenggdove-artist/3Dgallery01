@@ -161,7 +161,7 @@ export function mountBossFoil(element){
 }
 export function normalizeEntrySettings(value){
  const s=value||{},size=d=>({width:bounded(s.loadingSize?.[d]?.width,480,160,1000),height:bounded(s.loadingSize?.[d]?.height,0,0,700)});
- return {revision:bounded(s.revision,0,0,Number.MAX_SAFE_INTEGER),guide:typeof s.guide==='string'&&s.guide.length<=4000?s.guide:ENTRY_GUIDE_DEFAULT,
+ return {revision:bounded(s.revision,0,0,Number.MAX_SAFE_INTEGER),guestLoginEnabled:s.guestLoginEnabled===true,guide:typeof s.guide==='string'&&s.guide.length<=4000?s.guide:ENTRY_GUIDE_DEFAULT,
   guideEn:typeof s.guideEn==='string'&&s.guideEn.length<=4000&&s.guideEn.trim()?s.guideEn:ENTRY_GUIDE_EN_DEFAULT,
   guideFormats:{guide:normalizeGuideFormats(s.guideFormats?.guide,typeof s.guide==='string'&&s.guide.length<=4000?s.guide.length:ENTRY_GUIDE_DEFAULT.length),guideEn:normalizeGuideFormats(s.guideFormats?.guideEn,typeof s.guideEn==='string'&&s.guideEn.length<=4000&&s.guideEn.trim()?s.guideEn.length:ENTRY_GUIDE_EN_DEFAULT.length)},
   drawingGuide:normalizeDrawingGuide(s.drawingGuide),monsterGuildBook:normalizeMonsterGuildBook(s.monsterGuildBook),seasonBossId:imageId(s.seasonBossId),bossArtistTitle:normalizeBossArtistTitle(s.bossArtistTitle),bossFoil:normalizeBossFoil(s.bossFoil),
@@ -171,6 +171,10 @@ export function normalizeEntrySettings(value){
 }
 export function updateEntrySettings(current,patch){
  const old=normalizeEntrySettings(current);
+ if(patch&&Object.keys(patch).length===1&&Object.hasOwn(patch,'guestLoginEnabled')){
+  if(typeof patch.guestLoginEnabled!=='boolean')throw Error('Invalid guest entry setting');
+  return normalizeEntrySettings({...old,guestLoginEnabled:patch.guestLoginEnabled,revision:old.revision+1});
+ }
  if(patch&&Object.keys(patch).length===1&&Object.hasOwn(patch,'seasonBossId')){
   if(patch.seasonBossId!==null&&!imageId(patch.seasonBossId))throw Error('Invalid season BOSS');
   return normalizeEntrySettings({...old,seasonBossId:patch.seasonBossId,revision:old.revision+1});

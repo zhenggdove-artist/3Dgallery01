@@ -22,12 +22,12 @@ export function bossRewardArtView(world,id,revision){
  return {id,design,artRevision:revision,color,outline,contours,shape,scaleX,scaleY,offsetX,offsetY,strokes:strokes||[]};
 }
 export function bossSpotlightView(world){
- const {bossArtistTitle,bossFoil}=normalizeEntrySettings(world.entrySettings),boss=featuredBoss(world);
+ const {bossArtistTitle,bossFoil,revision:foilRevision}=normalizeEntrySettings(world.entrySettings),boss=featuredBoss(world);
  if(!boss)return {boss:null};
  const p=world.profiles?.[boss.artistKey],wanted=p?.wanted&&!p.wanted.hidden?p.wanted:null;
  const artist={name:wanted?.name||boss.artistName||'',quote:wanted?.quote||'',avatar:wanted?.avatar||null,crop:wanted?.crop||null,website:wanted?.website||''};
  const rewards=bossArtistRewardCandidates(world,boss);
  const reward=rewards[0];
- return {boss:{id:boss.id,name:boss.name,media:boss.paper.media,artist,artistTitle:bossArtistTitle,foil:bossFoil,
+ return {boss:{id:boss.id,name:boss.name,media:boss.paper.media,artist,artistTitle:bossArtistTitle,foil:bossFoil,foilRevision,
   reward:reward?{id:reward.id,name:reward.name,kind:reward.rewardKind==='monster'?'monster':reward.design==='painted-mask'?'headwear':'wing',artistName:reward.artistName||artist.name,...(reward.rewardKind==='monster'?{media:reward.record.paper.media}:{artRevision:artRevision(reward)}),count:rewards.length}:null}};
 }

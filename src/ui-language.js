@@ -30,6 +30,7 @@ Continue with Google|使用 Google 登入
 Choose Google Account|選擇 Google 帳號
 Preparing sign-in…|正在準備登入…
 Play as Guest|以訪客身分遊玩
+Guest entry is temporarily closed. Please sign in with Google.|訪客登入暫時關閉，請使用 Google 帳號登入。
 Google sign-in is used to save and restore character progress. Only the basic account information needed for sign-in is used; Gmail, Contacts, and Google Drive are not accessed.|Google 登入用於儲存及恢復角色進度；僅使用 Google 登入驗證所需的基本帳號資訊，不會讀取 Gmail、聯絡人或雲端硬碟內容。
 Guests can play without a Google account, but cannot restore character progress.|訪客無須 Google 帳號即可遊玩，但無法恢復角色進度。
 GGTEMPLE Sign In|GGTEMPLE 登入
