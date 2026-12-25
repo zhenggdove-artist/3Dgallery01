@@ -61,13 +61,15 @@ test('Mixed batch preserves geometry, one existing attribute and the cube and wi
 });
 
 test('Player houses bypass scene-light accumulation without changing the cube light path',()=>{
- const m=stuffMaterial(),shader={vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
+ const m=stuffMaterial(),shader={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
  m.onBeforeCompile(shader);
  assert.match(shader.vertexShader,/else if\(bay==-1\.\)/);
  assert.match(shader.vertexShader,/faceCount\/vec2\(40\.,16\.\)/);
  assert.match(shader.fragmentShader,/texture2D\(map,vMapUv\)/);
  assert.equal((shader.fragmentShader.match(/texture2D\(map,vMapUv\)/g)||[]).length,1);
- assert.match(shader.fragmentShader,/if\(vStuffTone!=0\.\)/);
+ assert.match(shader.fragmentShader,/if\(vStuffTone!=0\.&&vStuffTone<4\.\)/);
+ assert.equal((shader.fragmentShader.match(/texture2D\(uPlayerRuin,vMapUv\)/g)||[]).length,1,'final player rubble uses the one shared texture instead of the intact atlas');
+ assert.ok(shader.uniforms.uPlayerRuin.value.isDataTexture);
  assert.match(shader.fragmentShader,/else\{\s*#include <lights_fragment_begin>/);
  assert.match(shader.fragmentShader,/#include <lights_fragment_end>\s*\}/);
  m.dispose();
@@ -116,7 +118,7 @@ test('V390 smooth metal, aged concrete and darker glazing share the original atl
  }
  assert.ok(dark>1000&&bright>100,'shadowed room and visible ironwork coexist');
  assert.ok(Math.max(...Array.from({length:96},(_,i)=>g(480,i+60)))-Math.min(...Array.from({length:96},(_,i)=>g(480,i+60)))>15,'smooth metal has baked wear');
- const m=stuffMaterial(),shader={vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};m.onBeforeCompile(shader);
+ const m=stuffMaterial(),shader={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};m.onBeforeCompile(shader);
  assert.equal((shader.fragmentShader.match(/texture2D\(map,vMapUv\)/g)||[]).length,1);m.dispose();
 });
 
