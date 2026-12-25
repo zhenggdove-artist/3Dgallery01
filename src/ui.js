@@ -352,6 +352,14 @@ export class TempleUI extends EventTarget{
   if(invincible)this.emit('gm-invincible',{enabled:invincible.checked});
  });
      this.content.addEventListener('click',event=>{const action=event.target.closest('[data-gm-action]')?.dataset.gmAction;if(!action||!this.isGM())return;if(action==='artworks')this.openPanel('gm-artworks');else if(action==='asset-retry')this.emit('gm-artwork-retry');else if(action==='compile-artwork-renders')this.emit('gm-compile-artwork-renders');else if(action==='copy-runtime')this.emit('gm-copy-runtime');else if(action==='refresh')this.requestGmPresence();else if(action==='editor')this.openPanel('editor');else if(action==='wanted')this.openPanel('wanted-gm');else if(action==='entry-settings')this.openPanel('entry-settings');else if(action==='monster-guild-book')this.openPanel('monster-guild-book-gm');else if(action==='monster-drawing-reviews')this.openPanel('monster-drawing-reviews-gm');else if(action==='help')this.openPanel('help');else if(action==='wing-painter')this.openPanel('wing-painter');else if(action==='wing-player-preview')this.openPanel('wing-player-preview');else if(action==='wing-manage')this.openPanel('wing-manage');
+      else if(action==='player-kick'){
+       if(this.gmPlayerActionPending||this.panelName!=='gm')return;
+       const player=(this.players||[]).find(p=>p.key===this.gmTargetKey&&p.id&&p.key!==this.self?.key&&p.profile?.admin!==true);
+       if(!player)return this.toast('Select an online player first.');
+       const label=player.name+' · #'+player.key.slice(-8);
+       if(!confirm(uiLanguage()==='zh-Hant'?'確認將 '+label+' 踢出遊戲？角色存檔與作品保留。':'Remove '+label+' from the game? Saved character and artworks will be preserved.'))return;
+       this.emit('gm-player-kick',{targetKey:player.key,targetSessionId:player.id});
+      }
       else if(['player-all-item','player-all-canvas','player-all-monster','player-all-mask'].includes(action)){
        if(this.gmPlayerActionPending)return;
        const gift=action==='player-all-item'?this.shopGift:null;
@@ -432,7 +440,7 @@ export class TempleUI extends EventTarget{
      }if(event.code==='Escape'&&this.panelName){event.preventDefault();this.closePanel();return;}if(/INPUT|TEXTAREA|SELECT/.test(event.target?.tagName))return;const code=event.code;if(this.buildKind){if(code==='KeyE'||this.buildKind==='art-bomb'&&code==='KeyA'&&!event.ctrlKey&&!event.altKey&&!event.metaKey){event.preventDefault();if(!event.repeat)this.emit('build-confirm');}if(code==='KeyR')this.emit('build-rotate');if(code==='Escape')this.emit('build-cancel');return;}if(code==='Tab'&&this.self?.role==='spectator'){event.preventDefault();this.emit('spectator-cycle');return;}if(code==='KeyJ')this.emit('attack');if(code==='KeyB')this.openPanel('bag');if(code==='KeyI')this.openPanel('shop');if(code==='KeyV')this.openPanel('build');if(code==='Escape')this.closePanel();if(code==='KeyY'&&event.shiftKey&&!gmMobilePreviewActive()){event.preventDefault();this.openPanel('editor');}});
   }
   setLoading(progress,label){$('loading-fill').style.width=`${Math.round(progress*100)}%`;$('loading-detail').textContent=label;$('loading-percent').textContent=`${Math.round(progress*100)}%`;}
-  ready(){document.body.classList.add('ready');document.body.classList.remove('booting');}
+  ready(){document.body.classList.add('ready');document.body.classList.remove('booting');try{const kicked=sessionStorage.getItem('temple-removed-by-gm')==='1',renew=sessionStorage.getItem('temple-renew-sign-in')==='1';if(kicked||renew){sessionStorage.removeItem('temple-removed-by-gm');sessionStorage.removeItem('temple-renew-sign-in');const notice=document.createElement('p');notice.className='temple-guest-notice';notice.setAttribute('role','alert');notice.textContent=kicked?'You have been removed from the game by a GM.':'Your previous session has ended. Please sign in again.';document.getElementById('account-login')?.before(notice);}}catch{}}
   setFirebaseLoginStatus(enabled,message=''){
     this.googleLoginBusy=false;
     const button=this.entry.querySelector('[data-google-login]');
@@ -861,6 +869,7 @@ export class TempleUI extends EventTarget{
    for(const button of this.content.querySelectorAll('.gm-player-controls [data-gm-action^="player-"]')){
     const action=button.dataset.gmAction;
     if(action.startsWith('player-all-')){button.disabled=!!pending;continue;}
+    if(action==='player-kick'){button.disabled=!!pending||!selected||selected.key===this.self.key||!this.players?.some(p=>p.key===selected.key&&p.id&&p.profile?.admin!==true);continue;}
     if(action==='player-mail-artists'){button.disabled=!!pending||!!this.gmMailPending;continue;}
     button.disabled=!!pending||(action==='player-mail-send'&&(this.gmMailPending||selected?.key===(this.gmMailSender||this.self.key)))||(action==='player-prev'?this.gmTargetPage===0:action==='player-next'?this.gmTargetPage>=pages-1:!selected||((action==='player-canvas'||action==='player-monster'||action==='player-mask'||action==='player-boss'||action.startsWith('player-gift-'))&&!selected.online&&selected.persistent===false));
    }
@@ -911,6 +920,7 @@ export class TempleUI extends EventTarget{
        <div class="gm-player-row"><input id="gm-self-level" data-gm-self-level type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(selfLevel??targets[0].level)}"><button type="button" data-gm-action="self-level" ${disabled}>調整自身等級</button></div>
        <label for="gm-target-player">指定玩家</label>
        ${this.gmRosterMarkup(saved['player-search']||'',saved['player-filter']||'all')}
+       <button type="button" data-gm-action="player-kick" disabled>${uiLanguage()==='zh-Hant'?'踢出指定在線玩家':'Kick selected online player'}</button>
        <div class="gm-player-row"><input data-gm-level aria-label="指定玩家等級" type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(target?(selectedLevel??target.level):1)}"><button type="button" data-gm-action="player-level" ${disabled}>調整玩家等級</button></div>
        <button class="gm-canvas-gift" type="button" data-gm-action="player-canvas" ${disabled}>贈送翅膀繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-canvas">普發翅膀繪卷 ×1</button>
        <button class="gm-canvas-gift" type="button" data-gm-action="player-monster" ${disabled}>贈送怪物繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-monster">普發怪物繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-mask" ${disabled}>贈送頭飾繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-mask">普發頭飾繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-boss" ${disabled}>贈送 BOSS繪卷 ×1</button>

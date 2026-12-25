@@ -32,7 +32,7 @@ import {mergeWingCatalog,createPresentedWingMerger,reuseHttpSceneFields} from '.
 import {registerCustomWings,SHOP_CATALOG_REVISION} from './shared/catalog.js';
 import {ARTIST_MARKET_ACTIONS} from './shared/artist-market.js';
 import {beginWingCheckout,resumeWingCheckout} from './wing-payment-client.js';
-import {primeGoogleLogin,prepareFirebase,signInWithGoogle} from './firebase-login.js';
+import {primeGoogleLogin,prepareFirebase,signInWithGoogle,existingGoogleToken} from './firebase-login.js';
 import * as THREE from 'three';
 import {WriteCinematic} from './write-cinematic.js';
 import {ChargeTargetPreview} from './charge-target-preview.js';
@@ -938,6 +938,8 @@ network.addEventListener('state-rejected',event=>{
   toastErrorAt=performance.now();ui.toast(rejection.error||'STATE REJECTED');
  }
 });
+network.addEventListener('gm-kicked',()=>window.location.reload());
+network.addEventListener('session-renewal',()=>window.location.reload());
 network.addEventListener('connection',event=>{if(event.detail.connected&&joined&&roomSceneReady)network.sendAmbientReady();if(!event.detail.connected&&(ambientPlayers.length||ambientRoots.size))clearAmbientPlayers();if(event.detail.connected&&joined&&!roomSceneReady&&self?.role==='fighter'&&controller&&!network.spawnConfirmed)network.sendState(controller.state());if(joined)ui.toast(event.detail.connected?'REALTIME CONNECTED':'RECONNECTING…');});
 
 ui.addEventListener('attack',()=>performAttack());
@@ -1363,6 +1365,17 @@ ui.addEventListener('plant',async event=>{
  });
 ui.addEventListener('save-code',async()=>{try{const data=await network.createSaveCode();self.saveCode=data.code;ui.self=self;ui.showSaveCode(data.code);ui.toast('存檔代碼已產生 · 請保存');}catch(error){ui.toast(error.message);}});
 ui.addEventListener('gm-chat-history-request',async event=>{if(!gmEditingEnabled(self?.profile))return;try{ui.setGmChatHistory(await network.gmChatHistory(event.detail),!!event.detail);}catch(error){ui.setGmChatHistoryError(error.message);}});
+ui.addEventListener('gm-player-kick',async event=>{
+ if(!gmEditingEnabled(self?.profile)||ui.gmPlayerActionPending)return;
+ const zh=document.documentElement.lang==='zh-Hant';
+ ui.setGmPlayerActionState(true,zh?'正在踢出玩家…':'Removing player…');
+ try{
+  const gmIdentityToken=window.TEMPLE_CONFIG.preview?'':await existingGoogleToken()||'';
+  const result=await network.gmKick(event.detail.targetKey,event.detail.targetSessionId,gmIdentityToken);
+  ui.setGmPlayerActionState(false,(zh?'已踢出：':'Removed: ')+result.name);
+  ui.requestGmPresence();
+ }catch(error){ui.setGmPlayerActionState(false,error.message);ui.requestGmPresence();}
+});
 ui.addEventListener('gm-presence-request',async()=>{if(!gmEditingEnabled(self?.profile))return;try{ui.setGmPresence(await network.gmPresence());}catch(error){ui.setGmPresenceError(error.message);}});
 function applyRoleTransition(data){
    if(!data?.self||!data.world)throw Error('Role transition missing authoritative world');

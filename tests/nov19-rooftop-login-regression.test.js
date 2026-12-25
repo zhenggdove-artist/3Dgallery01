@@ -68,7 +68,15 @@ test('explicit Google chooser keeps legacy GM/profile join working without auto-
  assert.match(auth,/await auth\.authStateReady\(\)/);
  assert.doesNotMatch(auth,/setPersistence\(auth/);
  assert.doesNotMatch(auth,/if\(auth\.currentUser\)await module\.signOut\(auth\)/);
- assert.doesNotMatch(main,/existingGoogleToken\(/);
+ // A fresh Google token is allowed only for the explicit GM kick request,
+ // not at bootstrap, on cached identity discovery, or elsewhere in entry.
+ const kickStart=main.indexOf("ui.addEventListener('gm-player-kick'"),kickEnd=main.indexOf("ui.addEventListener('gm-presence-request'",kickStart);
+ assert.ok(kickStart>=0&&kickEnd>kickStart);
+ const kick=main.slice(kickStart,kickEnd);
+ assert.match(kick,/if\(!gmEditingEnabled\(self\?\.profile\)\|\|ui\.gmPlayerActionPending\)return/);
+ assert.match(kick,/await existingGoogleToken\(\)/);
+ assert.match(kick,/await network\.gmKick\(event\.detail\.targetKey,event\.detail\.targetSessionId,gmIdentityToken\)/);
+ assert.doesNotMatch(main.slice(0,kickStart)+main.slice(kickEnd),/existingGoogleToken\(/);
  assert.match(main,/if\(account\.existing&&account\.profile\)/);
  assert.match(main,/name:account\.profile\.name,color:account\.profile\.color/);
  assert.match(main,/firebaseIdToken,backendUrl:network\.base/);

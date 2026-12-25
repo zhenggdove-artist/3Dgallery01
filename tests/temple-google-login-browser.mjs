@@ -4,6 +4,9 @@
 // never accessed or printed.
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {build} from 'esbuild';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {fileURLToPath} from 'node:url';
 
 const FRONT='http://127.0.0.1:8000';
 const BASE='http://127.0.0.1:8787';
@@ -161,9 +164,93 @@ try{
   assert.equal(profiles.length,1,'Google token must be verified by profile endpoint exactly once');
   assert.equal(profiles[0],'Bearer ci-firebase-token');
   assert.equal(joins[0].headers.authorization,'Bearer ci-firebase-token');
+  assert.equal(joins[0].body.sessionCredentialsV527,true,'Google flow advertises separate session credentials');
+  assert.equal(await page.evaluate(()=>{const bearer=sessionStorage.getItem('temple-session-token');return /^[0-9a-f]{64}$/.test(bearer||'')&&bearer!==templeTest.ui.self?.id;}),true,'public entity ID is not the private bearer');
   assert.deepEqual(errors,[],'Browser errors: '+errors.join('; '));
   console.log(existing?'Existing Google account selected, profile restored, game joined':
     'New Google account selected, new character created, game joined');
   await page.close();
  }
+ // Native Chromium moderation transport, independent of the Miniflare
+ // JS WebSocket adapter's missing CLOSE-event propagation. Import the real
+ // game client on a minimal page, with an isolated local Worker only.
+ // Serve both the actual client module and the fixture HTML from the
+ // *same* isolated Worker origin as /api/socket. Chromium's local-network
+ // access controls remain enabled; no synthetic route or browser flag bypass.
+ const clientBundle=await build({entryPoints:[fileURLToPath(new URL('../src/network.js',import.meta.url))],bundle:true,write:false,format:'esm',target:'es2022',logLevel:'error'});
+ const fixtureHtml=`<!doctype html><meta charset="utf-8"><p id="notice"></p><script>
+if(sessionStorage.getItem('temple-removed-by-gm')==='1'){
+ document.getElementById('notice').textContent='You have been removed from the game by a GM.';
+ window.__kickReturned=true;
+}
+</script>`;
+ const bundle=await build({stdin:{contents:`
+import worker,{TempleRoom} from './worker.js';
+export {TempleRoom};
+export default {fetch(request,env,ctx){
+ const path=new URL(request.url).pathname;
+ if(path==='/__gm-kick-fixture')return new Response(${JSON.stringify(fixtureHtml)},{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+ if(path==='/__gm-kick-client.js')return new Response(${JSON.stringify(clientBundle.outputFiles[0].text)},{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}});
+ return worker.fetch(request,env,ctx);
+}};
+`,resolveDir:fileURLToPath(new URL('../cloudflare/',import.meta.url)),sourcefile:'browser-kick-fixture.mjs'},bundle:true,write:false,format:'esm',target:'es2022',external:['cloudflare:workers'],logLevel:'error'});
+ const fixtureKey='local-browser-moderation-fixture';
+ const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'browser-kick-fixture',modules:[{type:'ESModule',path:'worker.mjs',contents:bundle.outputFiles[0].text}],compatibilityDate:'2026-10-13',bindings:{TEMPLE_ADMIN_KEY:fixtureKey,SPACE_PAINT_SUSPENDED:'true',TEMPLE_PREVIEW:'true',PREVIEW_SHA:'browser-kick-fixture'},durableObjects:{TEMPLE_ROOM:{className:'TempleRoom',useSQLite:true}}}],host:'127.0.0.1',port:0}));
+ const moderationPage=await browser.newPage();
+ try{
+  const base=await mf.ready;
+  const call=(path,body,token)=>fetch(new URL(path,base),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+  const checked=async result=>{const res=await result,data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;};
+  const gm=await checked(call('/api/join',{mode:'guest',name:'Ely',color:'#43b59a',previewGmKey:fixtureKey}));
+  const ordinary=await checked(call('/api/join',{mode:'guest',name:'Browser target',color:'#abcdee'}));
+  const pageUrl=new URL('/__gm-kick-fixture',base).href;
+  // Drive module import/connect explicitly so a
+  // module error or blocked socket rejects this test rather than silently
+  // stalling an inline async script.
+  const socketDiagnostics={opened:0,frames:0,errors:[]},browserErrors=[];
+  moderationPage.on('pageerror',e=>browserErrors.push(e.message));
+  moderationPage.on('console',msg=>{if(msg.type()==='error')browserErrors.push(msg.text().replace(/token=[^&\s]+/g,'token=[redacted]'));});
+  moderationPage.on('websocket',ws=>{socketDiagnostics.opened++;ws.on('framereceived',()=>socketDiagnostics.frames++);ws.on('socketerror',error=>socketDiagnostics.errors.push(String(error).replace(/token=[^&\s]+/g,'token=[redacted]')));});
+  await moderationPage.goto(pageUrl,{waitUntil:'domcontentloaded'});
+  try{
+   const welcomeId=await moderationPage.evaluate(async fixture=>{
+    if(location.origin!==new URL(fixture.base).origin)throw Error('Moderation page/socket origin mismatch');
+    const {TempleNetwork}=await import('/__gm-kick-client.js');
+    window.__kickFixture=true;
+    const NativeSocket=window.WebSocket;
+    // Instrument the real browser transport, never fake the socket or reply.
+    window.WebSocket=class extends NativeSocket{
+     constructor(...args){super(...args);this.addEventListener('close',event=>sessionStorage.setItem('fixture-observed-close',String(event.code)));}
+     close(code,reason){sessionStorage.setItem('fixture-requested-close',String(code));return super.close(code,reason);}
+    };
+    const network=new TempleNetwork({backendUrl:fixture.base});
+    network.token=fixture.token;network.closedByUser=false;
+    sessionStorage.setItem('temple-session-token',fixture.token);
+    const welcome=new Promise(resolve=>network.addEventListener('welcome',event=>resolve(event.detail.self.id),{once:true}));
+    network.addEventListener('gm-kicked',()=>{
+     sessionStorage.setItem('fixture-client-kick',JSON.stringify({tokenCleared:network.token==='',closedByUser:network.closedByUser,socketDetached:network.socket===null}));
+     // Same event-to-reload behavior as the production entry flow.
+     window.location.reload();
+    });
+    await network.connect();
+    return Promise.race([welcome,new Promise((_,reject)=>setTimeout(()=>reject(Error('Native welcome not received')),12000))]);
+   },{base:base.toString(),token:ordinary.token});
+   assert.equal(welcomeId,ordinary.self.id,'native browser received authoritative welcome for the exact target');
+  }catch(error){throw Error('Native browser socket startup failed: '+String(error.message).replace(/token=[^&\s]+/g,'token=[redacted]')+'; '+JSON.stringify({browserErrors,socketDiagnostics}));}
+  const before=await moderationPage.evaluate(()=>performance.timeOrigin);
+  const result=await checked(call('/api/gm/kick',{targetKey:ordinary.self.key,targetSessionId:ordinary.self.id},gm.token));
+  assert.equal(result.socketsClosed,1,'server requested close of exactly the real browser socket');
+  await moderationPage.waitForFunction(()=>window.__kickReturned===true,null,{timeout:20000});
+  const after=await moderationPage.evaluate(()=>({timeOrigin:performance.timeOrigin,bearer:sessionStorage.getItem('temple-session-token'),oldFixturePresent:!!window.__kickFixture,kick:JSON.parse(sessionStorage.getItem('fixture-client-kick')),requested:sessionStorage.getItem('fixture-requested-close'),observed:sessionStorage.getItem('fixture-observed-close')}));
+  assert.ok(after.timeOrigin>before,'real Chromium navigated to a new document');
+  assert.equal(after.bearer,null);assert.equal(after.oldFixturePresent,false);
+  assert.deepEqual(after.kick,{tokenCleared:true,closedByUser:true,socketDetached:true});
+  assert.ok(after.requested==='4003'||after.observed==='4003','browser requested or observed moderation close code');
+  if(after.observed!==null)assert.equal(after.observed,'4003');
+  assert.equal(await moderationPage.locator('#notice').textContent(),'You have been removed from the game by a GM.');
+  assert.equal((await call('/api/world',undefined,ordinary.token)).status,401);
+  assert.ok(!(await checked(call('/api/world',undefined,gm.token))).players.some(p=>p.id===ordinary.self.id));
+  console.log('Native Chromium moderation: authoritative packet, real transport close request and actual reload verified; close event='+String(after.observed));
+ }finally{await moderationPage.close();await mf.dispose();}
 } finally {await browser.close();}
+
