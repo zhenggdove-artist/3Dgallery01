@@ -48,6 +48,7 @@ jobs:
           CHROMIUM_PATH="$(command -v google-chrome)" node tests/v508-house-toolbar-browser.mjs
           CHROMIUM_PATH="$(command -v google-chrome)" node tests/v509-ai-review-browser.mjs
           CHROMIUM_PATH="$(command -v google-chrome)" node tests/monster-artist-caption-browser.mjs
+          CHROMIUM_BIN="$(command -v google-chrome)" node tests/drawing-submission-validation-browser.mjs
           node tests/v176-player-social-browser.mjs
           node tests/v476-gm-monster-browser.mjs
           node tests/v340-artwork-fit-browser.mjs chromium
