@@ -10,7 +10,7 @@ import {initializeCollect,collectApi,newCollectSales,prepareCollectSales,persist
 import {getCollectThumbnail,uploadCollectThumbnail} from './collect-thumbnail.js';
 import {initializeArtworkComments,artworkCommentsApi,initializeMonsterComments,monsterCommentsApi,removeArtworkComments,artworkCreditCount} from './artwork-comments.js';
 import {GIF_MAX_BYTES,GIF_MAX_EDGE,GIF_MAX_FRAMES,GIF_MAX_PIXELS} from '../src/shared/artwork-gif.js';
-import {initializeEntryMedia,publicEntrySettings,entryBackgroundResponse,entrySettingsApi,monsterDrawingReviewsApi} from './entry-settings.js';
+import {initializeEntryMedia,publicEntrySettings,repairApprovedBossFoil,entryBackgroundResponse,entrySettingsApi,monsterDrawingReviewsApi} from './entry-settings.js';
 import {initializeWanted,wantedApi,wantedMedia} from './wanted-api.js';
 import {initializeSpacePaintCheckpoints,readSpacePaintCheckpoint,readSpacePaintCheckpointOwners,verifySpacePaintCheckpoint,prepareSpacePaintCheckpoints,commitSpacePaintCheckpoints} from './space-paint-checkpoints.js';
 import {initializeArtMedia,uploadArtMedia,getArtMedia,deleteArtMedia,artMediaHealth,artworkRenderInfo,getArtworkRender,uploadArtworkRender} from './art-media.js';
@@ -178,7 +178,7 @@ export class TempleRoom extends DurableObject{
       }
       if(path.startsWith('/api/iphone-capture/'))return withCors(request,await iphoneCaptureApi(this,request,path.slice('/api/iphone-capture/'.length)),this.env);
       if(path.startsWith('/api/iphone-diagnostic/'))return withCors(request,await iphoneDiagnosticApi(this,request,path.slice('/api/iphone-diagnostic/'.length)),this.env);
-      if(path==='/api/entry-settings'&&request.method==='GET')return withCors(request,json(publicEntrySettings(this.readWorld())),this.env);
+      if(path==='/api/entry-settings'&&request.method==='GET'){repairApprovedBossFoil(this);return withCors(request,json(publicEntrySettings(this.readWorld())),this.env);}
       if(path.startsWith('/api/entry-background/')&&request.method==='GET')return withCors(request,entryBackgroundResponse(this.sql,path.slice('/api/entry-background/'.length)),this.env);
       if(path==='/api/shop-assets'&&request.method==='GET')return withCors(request,json({removedShopAssets:this.readWorld().removedShopAssets||{}}),this.env);
       if(path==='/api/join'&&request.method==='POST')return withCors(request,await this.join(request),this.env);
@@ -203,7 +203,7 @@ export class TempleRoom extends DurableObject{
         const item=bossRewardArtView(this.readWorld(),url.searchParams.get('rewardId'),revision);
         return withCors(request,Response.json(item?{item}:{error:'Selected reward art unavailable'},{status:item?200:404,headers:{'Cache-Control':'no-store'}}),this.env);
        }
-       return withCors(request,Response.json(bossSpotlightView(this.readWorld()),{headers:{'Cache-Control':'no-store'}}),this.env);
+       repairApprovedBossFoil(this);return withCors(request,Response.json(bossSpotlightView(this.readWorld()),{headers:{'Cache-Control':'no-store'}}),this.env);
       }
       if(path==='/api/gm/drawn-monsters'&&request.method==='GET'){
        const world=this.readWorld();
@@ -323,6 +323,11 @@ export class TempleRoom extends DurableObject{
     const profileKey=identity?firebaseProfileKey(identity):
       saved?.profile_key||'guest:'+crypto.randomUUID();
     const world=this.world();
+    // Public visitors cannot mint a new session while GM has closed guest entry.
+    // Isolated preview and localhost legacy fixtures are not public entry routes.
+    // An already-issued Temple session may reconnect for normal session lifetime.
+    if(firebaseEnabled&&!identity&&guestRequested&&world.entrySettings?.guestLoginEnabled!==true)
+      return json({error:'Guest entry is temporarily closed. Please sign in with Google.'},403);
     let existing=world.profiles?.[profileKey];
     // Preserve the original GM inventory/works/progression when the securely
     // configured Firebase GM UID logs in for the first time. Keep source copy.

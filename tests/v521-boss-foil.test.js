@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {normalizeEntrySettings, normalizeBossFoil, updateEntrySettings, applyBossFoil, mountBossFoil, unmountBossFoil} from '../src/shared/entry-settings.js';
-import {entrySettingsApi} from '../cloudflare/entry-settings.js';
+import {entrySettingsApi,repairApprovedBossFoil} from '../cloudflare/entry-settings.js';
 import {bossSpotlightView} from '../src/shared/boss-spotlight.js';
 
 test('foil color parameters are bounded and legacy saves receive colorful defaults',()=>{
@@ -67,4 +67,17 @@ test('approved foil mounts one native video, supports reduced motion and release
   preference.matches=false;for(const fn of listeners)fn();const resumed=stage.querySelector('.boss-foil-video');assert.ok(resumed&&resumed!==video);assert.equal(resumed.playbackRate,.7);
   unmountBossFoil(stage);assert.equal(stage.nodes.length,0);assert.equal(listeners.size,0);assert.equal(released,2);assert.ok(resumed.paused&&!resumed.src);
  }finally{Object.assign(globalThis,previous);}
+});
+
+test('exact observed invisible configuration is restored once, preserving all other settings',()=>{
+ const old={revision:15,bossFoil:{hue:359,saturation:0,intensity:0,speed:3},guide:'unchanged',guestGate:false,other:{keep:1}},w={revision:800,entrySettings:structuredClone(old),wildMonsterSpawns:[{id:'00000000-0000-4000-8000-000000000001',name:'BOSS',boss:true,enabled:true,paper:{media:'art'}}]};
+ let saved=0,broadcast=0;const room={readWorld:()=>w,world:()=>w,save(){saved++;},broadcastWorld(){broadcast++;}};
+ assert.equal(repairApprovedBossFoil(room),true);assert.equal(saved,1);assert.equal(broadcast,1);
+ assert.deepEqual(w.entrySettings,{...old,revision:16,bossFoil:normalizeBossFoil(null)});assert.equal(w.revision,801);
+ assert.deepEqual(bossSpotlightView(w).boss.foil,normalizeBossFoil(null));assert.equal(bossSpotlightView(w).boss.foilRevision,16);
+ assert.equal(repairApprovedBossFoil(room),false);assert.equal(saved,1);
+ w.entrySettings={...old,revision:17};assert.equal(repairApprovedBossFoil(room),false);assert.equal(w.entrySettings.bossFoil.intensity,0);
+ w.entrySettings={...old,bossFoil:{...old.bossFoil,hue:0}};assert.equal(repairApprovedBossFoil(room),false);
+ const newer={entrySettings:{...old,revision:18}};assert.equal(repairApprovedBossFoil({...room,readWorld:()=>({entrySettings:old}),world:()=>newer}),false);
+ assert.equal(newer.entrySettings.bossFoil.intensity,0);assert.equal(saved,1);
 });

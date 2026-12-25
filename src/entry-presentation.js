@@ -25,6 +25,10 @@ export function applyEntryPresentation(value,backend,style){
  const next=normalizeEntrySettings(value),z=normalizeZalgo(style??value?.zalgo),key=JSON.stringify([next,z,backend]);
  if(backend===base&&next.revision<current.revision)return;
  if(key===signature)return;signature=key;current=next;zalgo=z;base=backend;
+ const entry=document.getElementById('entry');
+ // Preview is isolated and must retain its guest/GM sign-in route.
+ const localHost=/^(localhost|127\.0\.0\.1)$/.test(globalThis.location?.hostname||'')&&/^https?:\/\/(localhost|127\.0\.0\.1)(?::\d+)?(?:\/|$)/.test(backend);
+ entry?.toggleAttribute('data-guest-login-disabled',!window.TEMPLE_CONFIG?.preview&&!localHost&&!next.guestLoginEnabled);
  const root=document.documentElement.style;
  document.documentElement.toggleAttribute('data-entry-march-mobile',next.loadingBackground.mobile==='e6dbe66d-cede-4c13-80ec-8b24a99e09af');
  document.documentElement.toggleAttribute('data-entry-march-desktop',next.loadingBackground.desktop==='72b70c79-909f-48be-9459-11d94c2cf592');
@@ -168,6 +172,7 @@ export function bindEntrySettings(ui,network){
    <button type="button" data-auto-height>恢復自動高度</button>
    <label>Loading 視窗不透明度 <output data-value="loadingOpacity"></output><input name="loadingOpacity" type="range" min="10" max="100" step="1"></label>
    <h3>登入視窗</h3><label>不透明度 <output data-value="loginOpacity"></output><input name="loginOpacity" type="range" min="10" max="100" step="1"></label><div class="entry-login-preview"><div class="entry-login-sample"><div>GGTEMPLE — Sign In</div><p>GGTEMPLE</p><button type="button" disabled>Choose Google Account</button></div></div><small>藍色亂碼邊帶同步使用 Wanted List 設定。</small>
+   <h3 data-i18n-ignore>${uiLanguage()==='en'?'Guest entry':'訪客登入'}</h3><label data-i18n-ignore><input name="guestLoginEnabled" type="checkbox"> ${uiLanguage()==='en'?'Allow new guest sessions':'允許訪客登入'}</label><small data-i18n-ignore>${uiLanguage()==='en'?'Google entry and existing sessions are unchanged.':'不影響 Google 登入及已登入玩家。'}</small><button type="button" data-save-guest-login data-i18n-ignore>${uiLanguage()==='en'?'Save guest entry':'儲存訪客登入設定'}</button><small role="status" data-guest-login-status data-i18n-ignore></small>
    <h3>首次進場小視窗</h3><p>新玩家選好武器後顯示。依玩家的語言設定選擇中文或英文，不會改動右上燈泡的操作說明。</p>
    <label>中文<textarea name="drawingGuideZh" lang="zh-Hant" rows="4" maxlength="${DRAWING_GUIDE_MAX}" required></textarea></label>
    <label>English<textarea name="drawingGuideEn" lang="en" rows="4" maxlength="${DRAWING_GUIDE_MAX}" required></textarea></label>
@@ -177,15 +182,26 @@ export function bindEntrySettings(ui,network){
    <div class="entry-drawing-guide-preview-stage" data-drawing-guide-preview-stage><div class="entry-drawing-guide-window" data-drawing-guide-preview><p data-i18n-ignore></p></div></div>
    <h3>當期 BOSS 藝術家</h3><p>自動顯示最近建立的啟用 BOSS，或指定當期 BOSS。使用該作者的公開 Wanted List Profile、原始怪物圖案及實際掉落物。</p><label>當期 BOSS<select name="seasonBoss"><option value="">自動（最新啟用）</option></select></label><button type="button" data-save-season-boss>儲存當期 BOSS</button><small role="status" data-season-boss-status></small>
    <h3>怪物製造者標題 / Monster maker title</h3><p>此標題顯示於當期 BOSS 視窗的藝術家姓名上方。</p><label>中文<input name="bossArtistTitleZh" lang="zh-Hant" maxlength="${BOSS_ARTIST_TITLE_MAX}" data-i18n-ignore></label><label>English<input name="bossArtistTitleEn" lang="en" maxlength="${BOSS_ARTIST_TITLE_MAX}" data-i18n-ignore></label><button type="button" data-save-boss-artist-title>儲存 BOSS 藝術家標題</button><small role="status" data-boss-artist-title-status></small>
-   <h3>當期 BOSS 七彩底圖</h3><p>只套用當期 BOSS 底圖。保留原畫線條與比例；怪物本身不會變色。</p>
+   <h3>當期 BOSS 閃卡底圖 · C Diamond Dust</h3><p>只套用當期 BOSS 底圖。下方可調整色彩，或一鍵套用已核准的 C 原版；怪物本身不會變色。</p>
    <div class="entry-boss-foil-preview boss-foil-stage" data-boss-foil-preview><img class="boss-original-backdrop" src="${new URL('../art/boss-spotlight-background.jpg',import.meta.url).href}" width="1536" height="1151" alt=""></div>
    <label>色相旋轉 <output data-boss-foil-value="hue"></output><input name="bossFoilHue" type="range" min="0" max="359" step="1"></label>
    <label>飽和度 <output data-boss-foil-value="saturation"></output><input name="bossFoilSaturation" type="range" min="0" max="100" step="1"></label>
-   <label>七彩強度 <output data-boss-foil-value="intensity"></output><input name="bossFoilIntensity" type="range" min="0" max="100" step="1"></label>
+   <label>閃卡強度（0% = 關閉） <output data-boss-foil-value="intensity"></output><input name="bossFoilIntensity" type="range" min="0" max="100" step="1"></label>
    <label>流光週期（秒） <output data-boss-foil-value="speed"></output><input name="bossFoilSpeed" type="range" min="3" max="16" step="1"></label>
-   <button type="button" data-save-boss-foil>儲存 BOSS 底圖色彩</button><small role="status" data-boss-foil-status></small>
+   <small data-boss-foil-effect-state role="status"></small><button type="button" data-apply-approved-foil>套用已核准 C 閃卡（全服）</button><button type="button" data-save-boss-foil>儲存自訂 BOSS 底圖色彩</button><small role="status" data-boss-foil-status></small>
    <h3>右上燈泡操作說明</h3><label>中文（中）<textarea name="guide" lang="zh-Hant" rows="10" maxlength="4000" required></textarea></label><label>English (EN)<textarea name="guideEn" lang="en" rows="10" maxlength="4000" required></textarea></label><section data-guide-format-tools><h3>選取文字格式</h3><small>先在中文或英文欄位反白文字，再套用格式。</small><label>語言<select name="formatLanguage"><option value="guide">中文</option><option value="guideEn">English</option></select></label><label><input name="useColor" type="checkbox"> 字色 <input name="formatColor" type="color" value="#d00000"></label><label><input name="useBackground" type="checkbox"> 底色 <input name="formatBackground" type="color" value="#fff275"></label><label><input name="formatBold" type="checkbox"> 粗體</label><label><input name="formatItalic" type="checkbox"> 斜體</label><button type="button" data-apply-guide-format>套用至選取文字</button><button type="button" data-clear-guide-format>清除選取文字格式</button><p class="gallery-guide-copy" style="white-space:pre-wrap" data-guide-format-preview></p></section><button type="submit">儲存全服設定</button><small data-entry-status role="status"></small></form>`;
   const form=ui.content.querySelector('[data-entry-settings]'),f=form.elements,stage=form.querySelector('.entry-preview-stage'),sample=stage.querySelector('.loading-window'),login=form.querySelector('.entry-login-sample'),status=form.querySelector('[data-entry-status]'),backgrounds=form.querySelector('[data-entry-backgrounds]');
+  if(current.revision>draft.revision)draft.guestLoginEnabled=current.guestLoginEnabled;
+  f.guestLoginEnabled.checked=draft.guestLoginEnabled;
+  form.querySelector('[data-save-guest-login]').onclick=async()=>{
+   if(busy)return;const label=form.querySelector('[data-guest-login-status]'),guestLoginEnabled=f.guestLoginEnabled.checked;
+   setBusy(true);try{
+    const data=await network.request('/api/gm/entry-settings',{method:'POST',body:{guestLoginEnabled},timeoutMs:15000});
+    if(data?.guestLoginEnabled!==guestLoginEnabled)throw Error(uiLanguage()==='en'?'Guest setting could not be verified.':'無法確認訪客設定已儲存。');
+    applyEntryPresentation(data,network.base,data.zalgo);
+    if(active()){draft.guestLoginEnabled=guestLoginEnabled;label.textContent=uiLanguage()==='en'?'Guest entry saved.':'已儲存訪客登入設定';}
+   }catch(e){if(active())label.textContent=e.message;}finally{if(active())setBusy(false);}
+  };
   const bosses=ui.world?.profile?.wildMonsterSpawns||[];
   for(const b of bosses.filter(b=>b.boss)){const option=document.createElement('option');option.value=b.id;option.textContent=(b.name||'BOSS')+(b.artistName?' · '+b.artistName:'')+(b.enabled?'':'（停用）');f.seasonBoss.append(option);}
   if(draft.seasonBossId&&!Array.from(f.seasonBoss.options).some(o=>o.value===draft.seasonBossId)){const option=document.createElement('option');option.value=draft.seasonBossId;option.textContent='已移除的 BOSS';f.seasonBoss.append(option);}
@@ -204,20 +220,23 @@ export function bindEntrySettings(ui,network){
    }catch(e){if(active())label.textContent=e.message;}finally{if(active())setBusy(false);}
   };
   const foilPreview=form.querySelector('[data-boss-foil-preview]'),foilFields={hue:f.bossFoilHue,saturation:f.bossFoilSaturation,intensity:f.bossFoilIntensity,speed:f.bossFoilSpeed};
-  const showFoil=(value)=>{const foil=normalizeBossFoil(value);for(const [key,input] of Object.entries(foilFields)){input.value=foil[key];form.querySelector('[data-boss-foil-value="'+key+'"]').textContent=foil[key]+(key==='hue'?'°':key==='speed'?' s':'%');}applyBossFoil(foilPreview,foil);};
-  const readFoil=()=>Object.fromEntries(Object.entries(foilFields).map(([key,input])=>[key,+input.value]));
+  const showFoil=(value)=>{const foil=normalizeBossFoil(value);for(const [key,input] of Object.entries(foilFields)){input.value=foil[key];form.querySelector('[data-boss-foil-value="'+key+'"]').textContent=foil[key]+(key==='hue'?'°':key==='speed'?' s':'%');}applyBossFoil(foilPreview,foil);form.querySelector('[data-boss-foil-effect-state]').textContent=foil.intensity===0?'閃卡已關閉（強度 0%）；玩家只會看到原始底圖。':foil.saturation===0?'飽和度 0%：閃卡不會顯示彩色。':'閃卡已啟用；C 原版為色相 0°、飽和度 100%、強度 78%、週期 7 秒。';};
+  const readFoil=()=>{const entries=Object.entries(foilFields);if(entries.some(([,input])=>!Number.isInteger(input.valueAsNumber)||!input.checkValidity()))return null;return Object.fromEntries(entries.map(([key,input])=>[key,input.valueAsNumber]));};
   if(current.revision>draft.revision)draft.bossFoil=current.bossFoil;
   showFoil(draft.bossFoil);openFoilPreview=foilPreview;mountBossFoil(foilPreview);
-  for(const input of Object.values(foilFields))input.addEventListener('input',()=>showFoil(readFoil()));
-  form.querySelector('[data-save-boss-foil]').onclick=async()=>{
-   if(busy)return;const label=form.querySelector('[data-boss-foil-status]'),bossFoil=readFoil();
+  for(const input of Object.values(foilFields))input.addEventListener('input',()=>{const foil=readFoil();if(foil)showFoil(foil);});
+  const saveFoil=async approved=>{
+   if(busy)return;const label=form.querySelector('[data-boss-foil-status]'),bossFoil=approved?normalizeBossFoil(null):readFoil();
+   if(!bossFoil){label.textContent='請輸入有效的閃卡色彩設定';return;}if(approved)showFoil(bossFoil);
    setBusy(true);try{
     const data=await network.request('/api/gm/entry-settings',{method:'POST',body:{bossFoil},timeoutMs:15000});
     if(!data?.bossFoil||Object.keys(bossFoil).some(k=>data.bossFoil[k]!==bossFoil[k]))throw Error('無法確認底圖設定已儲存，請重新操作');
     applyEntryPresentation(data,network.base);
-    if(active()){draft.bossFoil=normalizeBossFoil(data.bossFoil);showFoil(draft.bossFoil);label.textContent='已儲存當期 BOSS 底圖色彩';}
+    if(active()){draft.bossFoil=normalizeBossFoil(data.bossFoil);showFoil(draft.bossFoil);label.textContent=approved?'已套用 C Diamond Dust 原版至全服':bossFoil.intensity===0?'已儲存（閃卡關閉）':'已儲存當期 BOSS 底圖色彩';}
    }catch(e){if(active())label.textContent=e.message;}finally{if(active())setBusy(false);}
   };
+  form.querySelector('[data-save-boss-foil]').onclick=()=>void saveFoil(false);
+  form.querySelector('[data-apply-approved-foil]').onclick=()=>void saveFoil(true);
   f.guide.value=draft.guide;f.guideEn.value=draft.guideEn;f.loadingOpacity.value=draft.loadingOpacity;f.loginOpacity.value=draft.loginOpacity;
   const drawingPreview=form.querySelector('[data-drawing-guide-preview]'),drawingSize=form.querySelector('[data-drawing-guide-size]');
   stopWantedFrame(openDrawingPreview);openDrawingPreview=drawingPreview;

@@ -247,6 +247,7 @@ export class TempleUI extends EventTarget{
     $('guest-form').addEventListener('submit',event=>{
       event.preventDefault();
       if(this.joining)return;
+      if(this.entry.hasAttribute('data-guest-login-disabled')){this.pendingLoginMode='guest';this.joinError('Guest entry is temporarily closed. Please sign in with Google.');return;}
        if(this.googleAuthenticated||this.firebaseIdToken){
         this.pendingLoginMode='firebase';
         this.joinError('Google account already selected. Create or enter with Google.');
