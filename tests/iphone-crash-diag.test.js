@@ -19,7 +19,7 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V526-diag-r805');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V527-diag-r809');
  }
 });
 test('bounded current and prior record and privacy-safe numeric payload',()=>{
@@ -88,10 +88,10 @@ test('a native WebGL loss exposes recovery, and a failed optional atlas cannot t
  const start=main.indexOf("let gpuRecoveryWarmJob=null");
  const end=main.indexOf('function frame(now)',start);
  assert.ok(start>=0&&end>start);
- const handlers={};let notice=null,prevented=false,restoreCalls=0,contextReads=0;
+ const handlers={},holds=[];let notice=null,prevented=false,restoreCalls=0,contextReads=0;
  const sandbox={
   canvas:{addEventListener:(name,callback)=>{handlers[name]=callback;}},contextLost:false,joined:false,roomSceneReady:false,appleTouch:false,geometryCapture:null,
-  arena:{largeArtworkUploads:{invalidate(){}},outerCity:{signs:{visible:true,userData:{}},restoreSignPixels(){throw Error('fixture: atlas allocation failed');}}},
+  arena:{setGalleryRecoveryHold:value=>holds.push(value),largeArtworkUploads:{invalidate(){}},outerCity:{signs:{visible:true,userData:{}},restoreSignPixels(){throw Error('fixture: atlas allocation failed');}}},
   gpuFrames:{reset(){},restore(){restoreCalls++;}},
   renderDiagnostics:{contextLosses:0,contextRestores:0},
   showGpuRecovery:state=>{notice=state;},suspendGpuAuxiliary(){},localStorage:{setItem(){}},runtimeHealthKey:'fixture',
@@ -102,11 +102,18 @@ test('a native WebGL loss exposes recovery, and a failed optional atlas cannot t
  vm.runInNewContext(main.slice(start,end),sandbox);
  handlers.webglcontextlost({preventDefault(){prevented=true;}});
  assert.equal(prevented,true);assert.equal(notice,'lost');assert.equal(sandbox.contextLost,true);
- assert.equal(sandbox.renderDiagnostics.contextLosses,1);
+ assert.equal(sandbox.renderDiagnostics.contextLosses,1);assert.deepEqual(holds,[true]);
  handlers.webglcontextrestored();
  assert.equal(sandbox.contextLost,false);assert.equal(restoreCalls,1);assert.equal(contextReads,1);
  assert.equal(sandbox.renderDiagnostics.contextRestores,1);
- assert.equal(sandbox.arena.outerCity.signs.visible,false);
+ assert.equal(sandbox.arena.outerCity.signs.visible,false);assert.deepEqual(holds,[true],'native restoration alone must not release background admission');
+ const drawStart=main.indexOf("if(renderer.getContext().isContextLost())throw Error('Context lost during world/compositor submission')"),drawEnd=main.indexOf('const submittedAt=',drawStart);
+ assert.ok(drawStart>=0&&drawEnd>drawStart);
+ const submit=main.slice(drawStart,drawEnd);let nativeLost=true,cleared=0;const suspended=[];
+ Object.assign(sandbox,{renderer:{getContext:()=>({isContextLost:()=>nativeLost})},fpsFrames:0,gpuAuxSuspended:true,clearGpuRecovery:()=>cleared++,setItemPreviewGpuSuspended:value=>suspended.push(value)});
+ assert.throws(()=>vm.runInNewContext(submit,sandbox),/Context lost during world\/compositor submission/);assert.deepEqual(holds,[true]);assert.equal(cleared,0);
+ nativeLost=false;vm.runInNewContext(submit,sandbox);assert.deepEqual(holds,[true,false]);assert.equal(cleared,1);assert.equal(sandbox.gpuRecoveryState,'idle');assert.deepEqual(suspended,[false]);
+ vm.runInNewContext(submit,sandbox);assert.deepEqual(holds,[true,false],'ordinary later frames do not repeatedly release the gallery queue');
  assert.match(main,/new GPUFrameQueue\(renderer\.getContext\(\),true,2/);
  assert.match(main,/fpsFrames\+\+;clearGpuRecovery\(\)/);
 });
@@ -128,11 +135,11 @@ test('a backed-up mobile or desktop queue never forces a GPU context reset',()=>
 test('loss recovery state and main fence resume survive failures in optional recovery stages',()=>{
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
  const start=main.indexOf("let gpuRecoveryWarmJob=null");
- const end=main.indexOf('function frame(now)',start),handlers={},marks=[],steps=[];
+ const end=main.indexOf('function frame(now)',start),handlers={},marks=[],steps=[],holds=[];
  const fail=label=>{steps.push(label);throw Error(label);};
  const sandbox={canvas:{addEventListener:(name,cb)=>handlers[name]=cb},contextLost:false,joined:false,roomSceneReady:false,appleTouch:false,
   gpuRecoveryState:'idle',renderDiagnostics:{contextLosses:0,contextRestores:0},
-  geometryCapture:{reset:()=>fail('geometry')},arena:{largeArtworkUploads:{invalidate:lost=>fail(lost?'lost':'restore')},
+  geometryCapture:{reset:()=>fail('geometry')},arena:{setGalleryRecoveryHold:value=>holds.push(value),largeArtworkUploads:{invalidate:lost=>fail(lost?'lost':'restore')},
     outerCity:{signs:{visible:true,userData:{}},restoreSignPixels:()=>fail('signs')}},
   showGpuRecovery:state=>steps.push(state),suspendGpuAuxiliary:()=>fail('suspend'),
   gpuFrames:{pending:[1,2],reset(){steps.push('reset');this.pending.length=0;},restore(){steps.push('queue restore');}},
@@ -145,15 +152,15 @@ test('loss recovery state and main fence resume survive failures in optional rec
  handlers.webglcontextlost({preventDefault(){}});handlers.webglcontextlost({preventDefault(){}});
  assert.equal(sandbox.contextLost,true);assert.equal(sandbox.gpuRecoveryState,'lost');
  assert.equal(sandbox.renderDiagnostics.contextLosses,1);
- assert.deepEqual(steps,['lost','geometry','lost','suspend','reset','persist']);
+ assert.deepEqual(steps,['lost','geometry','lost','suspend','reset','persist']);assert.deepEqual(holds,[true],'duplicate native loss must not open a second hold');
  assert.deepEqual(marks.find(m=>m[0]==='main-loss-resources'),['main-loss-resources',7,8,2,1]);
  handlers.webglcontextrestored();
  assert.equal(sandbox.contextLost,false);assert.equal(sandbox.gpuRecoveryState,'restored');
- assert.equal(sandbox.renderDiagnostics.contextRestores,1);assert.equal(sandbox.iphoneRecoveryFrame,true);
+ assert.equal(sandbox.renderDiagnostics.contextRestores,1);assert.equal(sandbox.iphoneRecoveryFrame,true);assert.deepEqual(holds,[true],'optional restore failures still preserve hold until first successful draw');
  assert.deepEqual(steps.slice(-4),['queue restore','restore','signs','paint']);
  assert.equal(sandbox.arena.outerCity.signs.visible,false);
  assert.deepEqual(marks.filter(m=>m[0]==='gpu-recovery-step-failed').map(m=>m[1]),[1,2,3,4,5]);
- assert.match(main,/fpsFrames\+\+;clearGpuRecovery\(\);if\(gpuAuxSuspended\)\{gpuAuxSuspended=false;setItemPreviewGpuSuspended\(false\);\}gpuRecoveryState='idle'/);
+ assert.match(main,/fpsFrames\+\+;clearGpuRecovery\(\);if\(gpuAuxSuspended\)\{gpuAuxSuspended=false;setItemPreviewGpuSuspended\(false\);\}if\(gpuRecoveryState!=='idle'\)arena\.setGalleryRecoveryHold\(false\);gpuRecoveryState='idle'/);
  assert.match(main,/if\(graphicsResizePending\).*?applyGraphicsResolution\(true\)/);
 });
 

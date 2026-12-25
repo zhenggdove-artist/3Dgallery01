@@ -6,7 +6,7 @@ import {createMipDemandSnapshot,createRegionalMipSnapshot,nativeMipDemand,classi
 import {supportsNativeMipTail,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {artworkLODNear} from './artwork-lod.js';
 import {TERRAIN_DEFAULTS} from './shared/terrain-style.js';
-import {artworkRenderClass,artworkWithinRange,ART_RANGE,ART_SURFACE,ART_LABEL} from './artwork-visibility.js';
+import {artworkRenderClass,artworkWithinRange,deferColdArtworkInstall,ART_RANGE,ART_SURFACE,ART_LABEL} from './artwork-visibility.js';
 import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-prepared-preview.js';
 import {equalHttpSceneValue} from './shared/world-patch.js';
 import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
@@ -113,7 +113,7 @@ export function waitForEntryForeground(doc=globalThis.document){
 }
 export class TempleArena{
   constructor(scene,renderer){
-    this.scene=scene;this.renderer=renderer;this.artworkRenderDistance=TERRAIN_DEFAULTS.artworkRenderDistance;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,strictScenePressure:true,overflowWorkingSetBytes:96*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members),verifiedSavings:()=>this.outerCity?.signPixelSavings()||0,verifiedBufferSavings:()=>(this.outerCity?.wallAttributeSavings()||0)+(this.islandEnemies?.immutableAttributeSavings()||0)}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
+    this.scene=scene;this.renderer=renderer;this.appleGalleryGuard=useStablePaintPixels();this.artworkRenderDistance=TERRAIN_DEFAULTS.artworkRenderDistance;this.largeArtworkUploads=useStablePaintPixels()?new LargeArtworkUploads(renderer,{wait:awaitNativeWarmGpu,budgetBytes:192*1024*1024,peakBudgetBytes:384*1024*1024,strictScenePressure:true,overflowWorkingSetBytes:96*1024*1024,externalBytes:members=>estimateExternalArtworkBytes(scene,renderer,members),verifiedSavings:()=>this.outerCity?.signPixelSavings()||0,verifiedBufferSavings:()=>(this.outerCity?.wallAttributeSavings()||0)+(this.islandEnemies?.immutableAttributeSavings()||0)}):null;this.dracoLoader=new DRACOLoader();this.dracoLoader.setDecoderPath('./vendor/three/examples/jsm/libs/draco/');if(useStablePaintPixels())this.dracoLoader.setWorkerLimit(1);this.loader=new GLTFLoader().setDRACOLoader(this.dracoLoader);this.modelDecodeJobs=0;this.bootModelsLoaded=false;this.decoderWorkersReleased=0;this.clock=0;this.world=null;this.players=[];this.dropMeshes=[];
     this.heartDrops=new Map();this.artworks=new Map();
     // The first interactive frame and diagnostic probes can precede native decode.
     this.customLoads=new Map();this.localArtworkFlights=new Map();this.coinMesh=null;this.dropMesh=null;this.dropIds=[];this.dropCoinFlights=[];this.coinFlights=new Map();this.pickupPreviews=new PickupPreviewLedger(entry=>this.cancelPickupPreview(entry));this.structureGroup=new THREE.Group();this.structureGroup.name='Persistent structures';scene.add(this.structureGroup);this.plantGroup=new THREE.Group();this.plantGroup.name='Permanent message plants';scene.add(this.plantGroup);
@@ -425,7 +425,7 @@ export class TempleArena{
      }
      return;
     }
-    if(!background)this.nativeArtworkQueue?.prioritize(record.id);
+    if(!background)this.nativeArtworkQueue?.prioritize(record.id,2,{allowDeferred:true});
     if(!this.customLoads.has(record.id)){
      // Publication of our completed static preview is authoritative now.
      // Move the existing owner, native pixels, GPU texture and geometry;
@@ -495,7 +495,7 @@ export class TempleArena{
       // allocations. The queue includes installation and shader warmup.
       const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
       const staticInstall=!video;
-      const defer=background?()=>{if(!this.deferColdGallery||!this.artworkCamera)return false;const position=this.world?.artworkLayout?.[record.id]?.position??layouts?.[record.id]?.position??record.position;if(!Array.isArray(position)||position.length!==3)return false;const eye=this.artworkCamera.position,range=this.artworkRenderDistance;return (position[0]-eye.x)**2+(position[1]-eye.y)**2+(position[2]-eye.z)**2>range*range;}:null;
+      const defer=background?()=>{if(this.galleryRecoveryHold)return true;const pressure=this.appleGalleryGuard&&this.largeArtworkUploads?.scenePressure()===true;if(!this.deferColdGallery&&!pressure||!this.artworkCamera)return false;const position=this.world?.artworkLayout?.[record.id]?.position??layouts?.[record.id]?.position??record.position;return deferColdArtworkInstall(position,this.artworkCamera.position,this.artworkRenderDistance,{busy:this.deferColdGallery,pressure});}:null;
       pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),staticInstall?STATIC_INSTALL_PRIORITY:!background,null,staticInstall?()=>current()?STATIC_INSTALL_PRIORITY:0:null,{staticInstall,defer});
      }else{
       const lanes=video?(this.customVideoLanes??=Array.from({length:1},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:2},()=>Promise.resolve()));
@@ -991,6 +991,14 @@ export class TempleArena{
     applyArtworkAppearance(root,layout?.appearance);
    }
    this.displayPlatforms?.sync();
+  }
+  setGalleryRecoveryHold(value){
+   const hold=!!value;if(this.galleryRecoveryHold===hold)return;
+   this.galleryRecoveryHold=hold;
+   // Native recovery already owns the GPU. Leave active decodes and explicit
+   // visible restores alone; only new background installs wait. The existing
+   // first successful draw releases this gate, with one normal queue drain.
+   if(!hold)this.nativeArtworkQueue?.drain();
   }
   updateGalleryAdmission(now,busy){
    const previous=this.deferColdGallery;this.deferColdGallery=busy;

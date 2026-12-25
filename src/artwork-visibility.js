@@ -35,6 +35,15 @@ export function orderArtworkEntry(records,layouts,eye){
   .sort((a,b)=>(a.rank-b.rank)||a.index-b.index).map(({record})=>record);
 }
 
+// Background media may wait only when its authoritative root is completely
+// outside the already-established camera range. Unknown positions never defer.
+// Apple native-pressure uses the existing 75m artwork guard so a fast turn or
+// approach can admit the original before it enters the ordinary render range.
+export function deferColdArtworkInstall(position,eye,range,{busy=false,pressure=false,guardRange=75}={}){
+ if(!busy&&!pressure||!Array.isArray(position)||position.length!==3||!position.every(Number.isFinite)||![eye?.x,eye?.y,eye?.z,range].every(Number.isFinite)||range<0)return false;
+ const distance=(position[0]-eye.x)**2+(position[1]-eye.y)**2+(position[2]-eye.z)**2,guard=Math.max(range,guardRange);
+ return busy&&distance>range*range||pressure&&distance>guard*guard;
+}
 // A single center-ray test per artwork jump. No triangle raycast or frame polling.
 export function artworkOccluders(artworks,target,eye,center){
  const direction=new THREE.Vector3().subVectors(center,eye),distance=direction.length(),hits=[];
