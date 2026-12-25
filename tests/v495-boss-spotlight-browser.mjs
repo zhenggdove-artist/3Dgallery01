@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {chromium,webkit} from 'playwright';
 const engine=process.env.BOSS_FOIL_ENGINE==='webkit'?'webkit':'chromium';
@@ -31,12 +31,17 @@ const blob=await new Promise(resolve=>atlas.toBlob(resolve));atlas.width=atlas.h
 window.fetch=(url,opts)=>String(url).includes('/api/media/')?Promise.resolve(new Response(blob)):originalFetch(url,opts);
 window.fixture={openGM(){ui.panelName='entry-settings';ui.content.hidden=false;ui.dispatchEvent(new Event('entry-settings-open'))},closeGM(){ui.panelName=null;ui.content.hidden=true;ui.dispatchEvent(new CustomEvent('panel',{detail:{open:false}}))},begin(){active=true;guide.sync();spot.sync()},end(){active=false;guide.sync();spot.sync()},sync(){spot.sync()},menu(){ui.hud.classList.add('functions-open')},guide,spot};window.ready=true;
 </script>`;
+const output=new URL('../output/temple-ui-smoke/',import.meta.url);
+const safariOutput=new URL('../output/temple-safari-startup/',import.meta.url);
+await mkdir(output,{recursive:true});if(engine==='webkit')await mkdir(safariOutput,{recursive:true});
+const saveFoilPhase=async(page,phase)=>{const name='boss-foil-ipad-'+engine+'-'+phase+'.png',bytes=await page.screenshot();await writeFile(new URL(name,output),bytes);if(engine==='webkit')await writeFile(new URL(name,safariOutput),bytes);};
 const browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
 try{
- for(const viewport of (engine==='webkit'?[{width:390,height:844}]:[{width:320,height:568},{width:375,height:628},{width:390,height:844},{width:390,height:654},{width:844,height:390},{width:1280,height:800}])){
+ for(const viewport of (engine==='webkit'?[{width:390,height:844},{width:1024,height:768}]:[{width:320,height:568},{width:375,height:628},{width:390,height:844},{width:390,height:654},{width:844,height:390},{width:1024,height:768},{width:1280,height:800}])){
   const page=await browser.newPage({viewport,hasTouch:true,isMobile:viewport.width<900});const errors=[];let backgroundLoads=0,atlasBytes=null,atlasRequests=0;page.on('pageerror',e=>errors.push(e.message));
   await page.route(origin+'/**',async r=>{const p=new URL(r.request().url()).pathname;if(p==='/')return r.fulfill({contentType:'text/html',body:html});
    if(p.startsWith('/api/media/')){atlasRequests++;return atlasBytes?r.fulfill({contentType:'image/png',body:atlasBytes}):r.abort();}
+   if(p==='/art/boss-foil-grain.svg')return r.fulfill({contentType:'image/svg+xml',body:await readFile(new URL(p.slice(1),root))});
    if(p==='/art/boss-spotlight-background.jpg'){
     const body=await readFile(new URL(p.slice(1),root));assert.equal(createHash('sha256').update(body).digest('hex'),'87b931a9ef3b8b92bade2a26ef9573954718efd41cc243327fcdc23b569667ed');backgroundLoads++;
     return r.fulfill({contentType:'image/jpeg',body});
@@ -58,16 +63,34 @@ try{
   const art=await page.locator('.boss-original-art').evaluate(e=>{const i=e.querySelector('.boss-original-backdrop'),c=e.querySelector('.boss-original-drawing'),b=i.getBoundingClientRect(),d=c.getBoundingClientRect();return {ratio:b.width/b.height,expected:i.naturalWidth/i.naturalHeight,fit:getComputedStyle(i).objectFit,frameW:e.clientWidth,frameH:e.clientHeight,w:b.width,h:b.height,canvasW:d.width,canvasH:d.height,dx:Math.abs((b.left+b.right-d.left-d.right)/2),dy:Math.abs((b.top+b.bottom-d.top-d.bottom)/2)};});
   assert.ok(Math.abs(art.ratio-art.expected)<.005,JSON.stringify(art));assert.equal(art.fit,'contain');assert.ok(Math.abs(art.frameW-art.w)<=1&&Math.abs(art.frameH-art.h)<=1,JSON.stringify(art));assert.ok(art.canvasW<=art.w*.85&&art.canvasH<=art.h*.85&&art.dx<1&&art.dy<1,JSON.stringify(art));
   const foil=await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>{const layer=e.querySelector('.boss-foil-layer'),s=getComputedStyle(layer,'::before'),light=getComputedStyle(layer,'::after');return {animation:s.animationName,blend:s.mixBlendMode,opacity:s.opacity,canvasZ:getComputedStyle(e.querySelector('.boss-original-drawing')).zIndex,layerZ:getComputedStyle(layer).zIndex,light:light.animationName};});
-  assert.deepEqual(foil,{animation:'boss-foil-slide',blend:'color',opacity:'0.78',canvasZ:'2',layerZ:'0',light:'boss-foil-light'});
-  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>getComputedStyle(e.querySelector('.boss-foil-layer'),'::before').animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
+  assert.deepEqual(foil,{animation:'none',blend:'soft-light',opacity:'0.78',canvasZ:'2',layerZ:'0',light:'boss-foil-light'});
+  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>getComputedStyle(e.querySelector('.boss-foil-layer'),'::after').animationName),'none');
+  if(viewport.width===1024){
+   // Isolate etched texture from movement and original drawing; compare actual
+   // screenshots with intensity 0 and with the default foil intensity.
+   const stage=dlg.locator('.boss-foil-layer');
+   const withGrain=await stage.screenshot();
+   await stage.evaluate(e=>e.style.setProperty('--boss-foil-opacity','0'));
+   const original=await stage.screenshot();
+   await stage.evaluate(e=>e.style.removeProperty('--boss-foil-opacity'));
+   const grain=await page.evaluate(async frames=>{
+    const decode=async base64=>{const img=new Image();img.src='data:image/png;base64,'+base64;await img.decode();const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const g=c.getContext('2d');g.drawImage(img,0,0);const p=g.getImageData(0,0,c.width,c.height).data,w=c.width,h=c.height;c.width=c.height=0;return {p,w,h};};
+    const [a,b]=await Promise.all(frames.map(decode));const luminance=(p,i)=>.2126*p[i]+.7152*p[i+1]+.0722*p[i+2];let texture=0,total=0;
+    for(let y=5;y<a.h-5;y++)for(let x=5;x<a.w-6;x++){const i=4*(y*a.w+x),j=i+4;const d1=luminance(a.p,i)-luminance(b.p,i),d2=luminance(a.p,j)-luminance(b.p,j);if(Math.abs(d1-d2)>7)texture++;total++;}
+    return texture/total;
+   },[withGrain.toString('base64'),original.toString('base64')]);
+   assert.ok(grain>.025,'iPad stage requires actual fine-grain reflection pixels: '+grain);
+  }
+  await page.emulateMedia({reducedMotion:'no-preference'});
   assert.equal(await page.locator('.boss-headline').textContent(),'The Boss');
   assert.equal(await page.locator('.boss-kicker').textContent(),viewport.width===390?'怪物製造者':'MONSTER MAKER');
   assert.equal(await dlg.getAttribute('aria-label'),viewport.width===390?'怪物製造者':'Monster maker');
-  // The actual boss stays a separate transparent canvas above the original background.
+  // The original creature stays a separate transparent image above the etched backdrop.
   const exact=await page.locator('.boss-original-drawing').evaluate(img=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.drawImage(img,0,0);const p=[...g.getImageData(80,80,1,1).data],empty=g.getImageData(0,0,1,1).data[3];c.width=c.height=0;return {p,empty};});assert.deepEqual(exact,{p:[255,17,34,255],empty:0});
   assert.equal(await page.locator('.boss-original-art canvas').count(),0,'scratch canvas promptly retired');
   const motion=dlg.locator('.boss-foil-layer');
-  const first=await motion.screenshot();await page.waitForTimeout(1400);const second=await motion.screenshot();assert.notDeepEqual(first,second,'backdrop must show actual time-varying pixels');
+  if(viewport.width===1024)await saveFoilPhase(page,'phase-a');
+  const first=await motion.screenshot();await page.waitForTimeout(1400);const second=await motion.screenshot();if(viewport.width===1024)await saveFoilPhase(page,'phase-b');assert.notDeepEqual(first,second,'backdrop must show actual time-varying pixels');
   const brightness=await page.evaluate(async frames=>{
    const pixels=async base64=>{const img=new Image();img.src='data:image/png;base64,'+base64;await img.decode();const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const g=c.getContext('2d');g.drawImage(img,0,0);const p=g.getImageData(0,0,c.width,c.height).data;c.width=c.height=0;return p;};
    const [a,b]=await Promise.all(frames.map(pixels));let changed=0;for(let i=0;i<a.length;i+=4){const luminance=.2126*(a[i]-b[i])+.7152*(a[i+1]-b[i+1])+.0722*(a[i+2]-b[i+2]);if(Math.abs(luminance)>16)changed++;}

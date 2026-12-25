@@ -1,4 +1,4 @@
-import {wingIcon} from './reletter/garden-art.js';
+import {wingCanvas} from './reletter/garden-art.js';
 import {renderMaskCanvas} from './reletter/painted-mask-art.js';
 import {itemById} from './shared/catalog.js';
 const el=tag=>document.createElement(tag);
@@ -28,14 +28,31 @@ export function renderOriginalBossAtlas(canvas,image){
 function loadAtlasImage(src,signal,crossOrigin=false){
  const image=new Image();
  return new Promise((resolve,reject)=>{
-  const cleanup=()=>{image.onload=image.onerror=null;signal.removeEventListener('abort',cancel);};
+  let timer;
+  const cleanup=()=>{clearTimeout(timer);image.onload=image.onerror=null;signal.removeEventListener('abort',cancel);};
   const cancel=()=>{cleanup();image.removeAttribute('src');reject(Error('Boss art load cancelled'));};
   image.onload=()=>{cleanup();resolve(image);};
   image.onerror=()=>{cleanup();image.removeAttribute('src');reject(Error('Boss art image unavailable'));};
   if(signal.aborted){cancel();return;}
   signal.addEventListener('abort',cancel,{once:true});
+  timer=setTimeout(()=>{cleanup();image.removeAttribute('src');reject(Error('Boss art image timed out'));},5000);
   if(crossOrigin)image.crossOrigin='anonymous';
   image.src=src;
+ });
+}
+async function bounded(signal,fn,ms=5000){
+ if(signal.aborted)throw Error('Boss asset cancelled');
+ const controller=new AbortController(),cancel=()=>controller.abort();
+ signal.addEventListener('abort',cancel,{once:true});
+ const timer=setTimeout(cancel,ms);
+ try{return await fn(controller);}finally{clearTimeout(timer);signal.removeEventListener('abort',cancel);}
+}
+async function reloadImage(src,signal){
+ return bounded(signal,async controller=>{
+  const res=await fetch(src,{signal:controller.signal,cache:'reload'});
+  if(!res.ok)throw Error('Boss art unavailable');
+  const blob=await res.blob();if(!blob.size)throw Error('Empty boss art');
+  return URL.createObjectURL(blob);
  });
 }
 // Original atlas is public and immutable. Use the same browser Image path
@@ -55,21 +72,76 @@ export async function drawBoss(canvas,base,id,signal,requireConnected=true){
    // A failed/blank decode or tainted pixel read also gets the one original
    // media retry; reset the scratch surface before the fresh same-origin blob.
    canvas.width=canvas.height=256;
-   const res=await fetch(src,{signal,cache:'reload'});
-   if(!res.ok)throw Error('Boss art unavailable');
-   url=URL.createObjectURL(await res.blob());
+   url=await reloadImage(src,signal);
    image=await loadAtlasImage(url,signal);
    if(signal.aborted||requireConnected&&!canvas.isConnected)return;
    renderOriginalBossAtlas(canvas,image);
   }
  }finally{image?.removeAttribute('src');if(url)URL.revokeObjectURL(url);}
 }
-export function itemPreview(slot,reward,world){
- const item=(world?.customWings||[]).find(v=>v.id===reward.id)||itemById(reward.id);
- if(!item||reward.artRevision!=null&&reward.artRevision!==(item.updatedAt||item.createdAt||0))return false;
+// Do not expose a broken <img> while an authored avatar is loading. Retry
+// the identical public resource once, then retain a readable fallback label.
+export async function loadBossPortrait(slot,src,alt,crop,signal){
+ let image,url;
  try{
-  if(item.design==='painted-wing'){const img=el('img');img.alt=reward.name;img.src=wingIcon(item);slot.replaceChildren(img);return true;}
-  else if(item.design==='painted-mask'){const canvas=el('canvas');canvas.width=canvas.height=256;renderMaskCanvas(canvas,item.strokes||[]);slot.replaceChildren(canvas);return true;}
- }catch{}
+  try{image=await loadAtlasImage(src,signal);}
+  catch(error){if(signal.aborted||!slot.isConnected)throw error;url=await reloadImage(src,signal);image=await loadAtlasImage(url,signal);}
+  if(signal.aborted||!slot.isConnected){image.removeAttribute('src');return false;}
+  image.alt=alt;image.decoding='async';image.style.objectPosition=(crop?.x??50)+'% '+(crop?.y??50)+'%';
+  slot.replaceChildren(image);
+  if(url){const ownedUrl=url;signal.addEventListener('abort',()=>{image.removeAttribute('src');URL.revokeObjectURL(ownedUrl);},{once:true});url=null;}
+  return true;
+ }catch{return false;}
+ finally{if(url)URL.revokeObjectURL(url);}
+}
+// Actual custom artwork is fetched only if the exact visible reward isn't
+// already resident. In a paginated catalogue it might not be present at all.
+// No PNG encode/decode: use the existing full-size, lossless Canvas renderer.
+const actualRevision=item=>item?.artRevision??(item?.updatedAt||item?.createdAt||0);
+function matchesReward(item,reward){
+ if(!item||item.id!==reward.id||actualRevision(item)!==(reward.artRevision??actualRevision(item)))return false;
+ if(reward.kind==='wing')return item.design==='painted-wing'&&(item.contours?.length||item.outline?.length);
+ return reward.kind==='headwear'&&item.design==='painted-mask'&&Array.isArray(item.strokes);
+}
+function renderReward(item,reward){
+ let canvas;
+ try{
+  if(item.design==='painted-wing')canvas=wingCanvas(item,false);
+  else {canvas=el('canvas');canvas.width=canvas.height=256;renderMaskCanvas(canvas,item.strokes||[]);}
+  if(!canvas.width||!canvas.height||canvas.getContext('2d')?.isContextLost?.())throw Error('Reward art unavailable');
+  canvas.setAttribute('role','img');canvas.setAttribute('aria-label',reward.name);
+  return canvas;
+ }catch(error){if(canvas)canvas.width=canvas.height=0;throw error;}
+}
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+export async function itemPreview(slot,reward,world,network,signal){
+ if(!signal||signal.aborted)return false;
+ // Leave initial dialog/entry rendering free; only this one selected icon
+ // is drawn afterwards, never every catalogue item or from the frame loop.
+ await wait(0);
+ const alive=()=>!signal.aborted&&slot.isConnected;
+ if(!alive())return false;
+ let item=(world?.customWings||[]).find(v=>v.id===reward.id)||itemById(reward.id);
+ for(let tries=0;tries<2;tries++){
+  try{
+   if(!matchesReward(item,reward)){
+    if(!network?.request||!Number.isSafeInteger(reward.artRevision)||reward.artRevision<0)return false;
+    const path='/api/boss-spotlight?rewardId='+encodeURIComponent(reward.id)+'&artRevision='+reward.artRevision;
+    const data=await bounded(signal,controller=>network.request(path,{abortController:controller,timeoutMs:5000}));
+    item=data?.item;
+    if(!matchesReward(item,reward))throw Error('Reward art changed');
+   }
+   if(!alive())return false;
+   const canvas=renderReward(item,reward);
+   if(!alive()){canvas.width=canvas.height=0;return false;}
+   slot.replaceChildren(canvas);return true;
+  }catch(error){
+   if(!alive()||tries===1)return false;
+   // Reuse exact art after a raster allocation failure. Refetch once only
+   // after transient network failure; no polling or broad catalogue reload.
+   await wait(200);
+   if(!alive())return false;
+  }
+ }
  return false;
 }

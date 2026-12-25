@@ -8,7 +8,7 @@ import {createHeadgear,disposeHeadgear} from './reletter/headgear-model.js';
 import {attachOutfit,disposeOutfit,poseWheelchair} from './reletter/outfit-model.js';
 import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
 import {orientPortraitModel} from './equipment-portrait.js';
-import {wingIcon,createWings,disposeGardenModel} from './reletter/garden-art.js';
+import {wingIcon,invalidateWingIcon,createWings,disposeGardenModel} from './reletter/garden-art.js';
 import {itemById} from './shared/catalog.js';
 import {activePreviewItems} from './shared/shop-retirement.js';
 import {comfortCashImage} from './comfort-cash-art.js';
@@ -77,7 +77,7 @@ export const previewCount=()=>({ready:finished.size,pending:pending.size,failed:
 export function itemPreview(item){
  if(!item||excludedPreview(item))return Promise.resolve(null);
  const key=keyOf(item);
- if(item.design==='painted-wing'){const image=wingIcon(item);for(const old of finished.keys())if(old!==key&&old.startsWith(item.id+':'))finished.delete(old);finished.set(key,image);return Promise.resolve(image);}
+ if(item.design==='painted-wing'){const image=wingIcon(item);for(const old of finished.keys())if(old!==key&&old.startsWith(item.id+':'))finished.delete(old);if(image)finished.set(key,image);else finished.delete(key);return Promise.resolve(image);}
  if(item.slot==='consumable'){
   const image=comfortCashImage(item);
   finished.set(key,image);
@@ -248,7 +248,7 @@ export async function hydrateItemPreviews(root){
  observeInventoryPreviews(root);
  for(const img of root.querySelectorAll('img[data-preview]')){
   if(img.dataset.previewRecovery)continue;img.dataset.previewRecovery='1';
-  const recover=()=>{if(!img.isConnected||!previewRootVisible(root)||!img.getAttribute('src'))return;const item=itemById(img.dataset.preview);if(!item)return;const key=keyOf(item),url=finished.get(key);if(url===img.getAttribute('src')){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}
+  const recover=()=>{if(!img.isConnected||!previewRootVisible(root)||!img.getAttribute('src'))return;const item=itemById(img.dataset.preview);if(!item)return;const key=keyOf(item),url=finished.get(key);if(item.design==='painted-wing')invalidateWingIcon(item,img.getAttribute('src'));if(url===img.getAttribute('src')){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}
    const placeholder=document.createElement('span');placeholder.className='equipment-preview-pending';placeholder.dataset.preview=item.id;img.replaceWith(placeholder);void hydrateItemPreviews(root);};
   img.addEventListener('error',recover,{once:true});if(img.hasAttribute('src')&&img.complete&&img.naturalWidth===0)recover();
  }
@@ -266,7 +266,7 @@ export async function hydrateItemPreviews(root){
   if(node.closest('.shop-grid,#bag-items:not(.equipment-view)')){img.loading='eager';img.dataset.previewSrc=url;}
   else img.src=url;
   node.replaceWith(img);
-  img.addEventListener('error',()=>{if(!img.isConnected||!previewRootVisible(root)||!img.getAttribute('src'))return;const key=keyOf(item);if(finished.get(key)===url){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}const fallback=document.createElement('span');fallback.className='equipment-preview-pending';fallback.dataset.preview=item.id;fallback.textContent='Preview unavailable';img.replaceWith(fallback);},{once:true});
+  img.addEventListener('error',()=>{if(!img.isConnected||!previewRootVisible(root)||!img.getAttribute('src'))return;const key=keyOf(item);if(item.design==='painted-wing')invalidateWingIcon(item,url);if(finished.get(key)===url){finished.delete(key);if(url.startsWith('blob:'))URL.revokeObjectURL(url);}const fallback=document.createElement('span');fallback.className='equipment-preview-pending';fallback.dataset.preview=item.id;fallback.textContent='Preview unavailable';img.replaceWith(fallback);},{once:true});
  }
  observeInventoryPreviews(root);
 }

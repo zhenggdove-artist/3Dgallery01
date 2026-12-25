@@ -93,8 +93,8 @@ function paintBorders(ctx,shapes,w,h){
 // erasure; historical items without trace metadata keep the old renderer.
 function usesTrace(item){return wingContours(item).some(c=>c.tracePoints)||(item.strokes||[]).some(s=>s.afterContours!==undefined);}
 function traceSurface(w,h){
- const make=()=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d',{willReadFrequently:true});};
- const body=make(),border=make();
+ const make=()=>{const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx){c.width=c.height=0;throw Error('Wing raster unavailable');}return ctx;};
+ const body=make();let border;try{border=make();}catch(error){body.canvas.width=body.canvas.height=0;throw error;}
  let item=null,shapes=[],count=0,thin=false;
  function contour(c){
   let before=null;
@@ -141,7 +141,8 @@ function traceSurface(w,h){
 }
 export function renderPaintedWing(canvas,item){
  const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
- if(usesTrace(item)){const surface=traceSurface(w,h);surface.rebuild(item);surface.present(ctx);surface.dispose();return canvas;}
+ if(!ctx)throw Error('Wing raster unavailable');
+ if(usesTrace(item)){const surface=traceSurface(w,h);try{surface.rebuild(item);surface.present(ctx);}finally{surface.dispose();}return canvas;}
  ctx.clearRect(0,0,w,h);
  const shapes=wingShapes(item);
  ctx.save();transformWing(ctx,item,w,h);
@@ -203,5 +204,5 @@ export function createWingEditorSurface(canvas){
 }
 export function paintedWingCanvas(item){
  const c=document.createElement('canvas');c.width=768;c.height=640;
- return renderPaintedWing(c,item);
+ try{return renderPaintedWing(c,item);}catch(error){c.width=c.height=0;throw error;}
 }

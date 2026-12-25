@@ -1,4 +1,4 @@
-import {drawBoss,itemPreview} from './boss-reward-art.js';
+import {drawBoss,itemPreview,loadBossPortrait} from './boss-reward-art.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {uiLanguage} from './ui-language.js';
 import {normalizeBossArtistTitle,applyBossFoil} from './shared/entry-settings.js';
@@ -42,8 +42,8 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
   else{
    const profile=el('section','boss-profile');
    const portrait=el('div','boss-profile-image');
-   if(validId(boss.artist?.avatar)){const img=el('img');img.alt=boss.artist.name||'';img.decoding='async';img.src=source(network.base,'/api/wanted/media/',boss.artist.avatar);img.style.objectPosition=(boss.artist.crop?.x??50)+'% '+(boss.artist.crop?.y??50)+'%';portrait.append(img);}
-   else portrait.textContent=t('藝術家','ARTIST');
+   portrait.textContent=t('藝術家','ARTIST');
+   if(validId(boss.artist?.avatar))void loadBossPortrait(portrait,source(network.base,'/api/wanted/media/',boss.artist.avatar),boss.artist.name||'',boss.artist.crop,signal);
    const info=el('div','boss-profile-info');info.append(el('small','boss-kicker',t(artistTitle.zh,artistTitle.en)),el('h2','',boss.artist?.name||t('藝術家未署名','Artist uncredited')));
    if(boss.artist?.quote)info.append(el('p','boss-artist-quote',boss.artist.quote));
    if(boss.artist?.website)info.append(el('small','boss-artist-site',boss.artist.website));
@@ -54,7 +54,7 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
    const reward=el('section','boss-reward');reward.append(el('span','boss-reward-badge',t('擊敗獎勵','DEFEAT REWARD')));
    const row=el('div','boss-reward-row'),slot=el('div','boss-reward-image');const info2=el('div','boss-reward-description');row.append(slot,info2);reward.append(row);
    if(boss.reward){const reward=boss.reward,kind=reward.kind==='monster'?t('怪物','monster'):reward.kind==='headwear'?t('頭飾','headwear'):t('翅膀','wing');slot.textContent=kind;info2.append(el('strong','',reward.name),el('small','boss-reward-artist',t('作者：','Artist: ')+(reward.artistName||boss.artist?.name||t('未記錄','Unrecorded'))),el('p','',reward.count>1?t('擊敗後隨機掉落作者的 '+reward.count+' 款物件之一','One of '+reward.count+' artist-designed rewards drops on defeat'):t('擊敗後掉落藝術家自繪'+kind,'Artist-designed '+kind+' drops on defeat')));
-    if(reward.kind==='monster'){const canvas=el('canvas');canvas.width=canvas.height=256;slot.replaceChildren(canvas);void drawBoss(canvas,network.base,reward.media,signal).catch(()=>{if(!signal.aborted&&canvas.isConnected)slot.textContent=kind;});}else itemPreview(slot,reward,world());
+    if(reward.kind==='monster'){const canvas=el('canvas');canvas.width=canvas.height=256;slot.replaceChildren(canvas);void drawBoss(canvas,network.base,reward.media,signal).catch(()=>{if(!signal.aborted&&canvas.isConnected)slot.textContent=kind;});}else void itemPreview(slot,reward,world(),network,signal);
    }
    else {slot.textContent='BOSS';info2.append(el('strong','',t('BOSS 繪卷','BOSS drawing scroll')),el('p','',t('藝術家尚無可掉落物件時，獎勵繪卷','Awarded when no artist-designed item is available')));}
    content.append(profile,hero,reward);

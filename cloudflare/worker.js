@@ -1,7 +1,7 @@
 import {initializeAiReviews,aiReviewApi,verifiedActionCritique} from './ai-art-review.js';
 import {reviewKind} from '../src/shared/ai-art-review.js';
 import {bossRewardSettingsApi} from './boss-reward-settings.js';
-import {bossSpotlightView} from '../src/shared/boss-spotlight.js';
+import {bossSpotlightView,bossRewardArtView} from '../src/shared/boss-spotlight.js';
 import {persistRuins,readRuins} from './ruins.js';
 import {ARTIST_MARKET_ACTIONS,guardMarketPage,migrateDrawingArtists} from '../src/shared/artist-market.js';
 import {grantWelcomeWing,grantWelcomeMonster,grantWelcomeMask} from '../src/shared/collect-reward.js';
@@ -198,6 +198,11 @@ export class TempleRoom extends DurableObject{
       if(path==='/api/gm/boss-reward'&&['GET','POST'].includes(request.method))return withCors(request,await bossRewardSettingsApi(this,request,session,url),this.env);
       if(path==='/api/boss-spotlight'&&request.method==='GET'){
        if(!this.consumeRate('boss-spotlight:'+session.profile_key,16,60000))return withCors(request,json({error:'Too many requests'},429),this.env);
+       if(url.searchParams.has('rewardId')){
+        const raw=url.searchParams.get('artRevision'),revision=raw!==null&&/^\d+$/.test(raw)?Number(raw):NaN;
+        const item=bossRewardArtView(this.readWorld(),url.searchParams.get('rewardId'),revision);
+        return withCors(request,Response.json(item?{item}:{error:'Selected reward art unavailable'},{status:item?200:404,headers:{'Cache-Control':'no-store'}}),this.env);
+       }
        return withCors(request,Response.json(bossSpotlightView(this.readWorld()),{headers:{'Cache-Control':'no-store'}}),this.env);
       }
       if(path==='/api/gm/drawn-monsters'&&request.method==='GET'){
