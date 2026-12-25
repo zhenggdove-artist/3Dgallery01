@@ -278,7 +278,10 @@
    The original art stays on its own image plane; only the small foil layer
    moves. No animated filter, canvas redraw, GIF decode or JS timer. */
 .boss-foil-stage{position:relative;isolation:isolate;overflow:hidden}
-.boss-foil-stage::before{content:"";position:absolute;z-index:1;inset:-28%;pointer-events:none;opacity:var(--boss-foil-opacity,.78);mix-blend-mode:color;
+/* Never let the animated backdrop and original creature share a blend group. */
+.boss-foil-layer{position:relative;isolation:isolate;overflow:hidden;width:100%;z-index:0}
+.boss-original-art .boss-original-drawing{position:absolute;z-index:2;top:50%;left:50%;width:auto;height:84%;max-width:84%;aspect-ratio:1;transform:translate(-50%,-50%);min-width:0;min-height:0;object-fit:contain;display:block;pointer-events:none}
+:is(.boss-foil-layer,.entry-boss-foil-preview.boss-foil-stage)::before{content:"";position:absolute;z-index:1;inset:-28%;pointer-events:none;opacity:var(--boss-foil-opacity,.78);mix-blend-mode:color;
  background-image:radial-gradient(circle at 28% 25%,#fff8 0 1px,transparent 1.8px),radial-gradient(circle at 71% 62%,#eee9 0 .7px,transparent 1.5px),repeating-linear-gradient(128deg,transparent 0 6px,#fff5 7px,transparent 9px 17px),linear-gradient(128deg,
  hsl(calc(var(--boss-foil-hue,0deg) + 180deg) var(--boss-foil-saturation,100%) 55%) 5%,
  hsl(calc(var(--boss-foil-hue,0deg) + 230deg) var(--boss-foil-saturation,100%) 55%) 18%,
@@ -289,10 +292,16 @@
  hsl(calc(var(--boss-foil-hue,0deg) + 120deg) var(--boss-foil-saturation,100%) 52%) 85%,
  hsl(calc(var(--boss-foil-hue,0deg) + 180deg) var(--boss-foil-saturation,100%) 55%) 100%);
  background-size:19px 23px,31px 29px,100% 100%,100% 100%;
- transform:translate3d(-13%,10%,0)}
-.boss-spotlight-dialog[open]:not(.boss-fading) .boss-foil-stage::before,.entry-boss-foil-preview.boss-foil-stage::before{animation:boss-foil-slide var(--boss-foil-duration,7s) ease-in-out infinite alternate}
+ transform:translate(-13%,10%)}
+.boss-spotlight-dialog[open]:not(.boss-fading) .boss-foil-layer::before,.entry-boss-foil-preview.boss-foil-stage::before{animation:boss-foil-slide var(--boss-foil-duration,7s) ease-in-out infinite alternate}
+/* Separate moving light: color blending alone cannot change brightness. Normal
+   opacity on this tiny static gradient is robust in mobile WebKit, unlike an
+   animated GPU blend/filter group covering a live canvas. */
+:is(.boss-foil-layer,.entry-boss-foil-preview.boss-foil-stage)::after{content:"";position:absolute;inset:-20%;z-index:1;pointer-events:none;opacity:calc(var(--boss-foil-opacity,.78) * .65);background-image:linear-gradient(122deg,transparent 22%,#fff0 30%,#fffd 40%,#fff0 51%,transparent 70%),radial-gradient(circle,#fff 0 1px,#fff8 1px 2px,transparent 3px);background-size:100% 100%,27px 29px;transform:translate(-35%,0)}
+.boss-spotlight-dialog[open]:not(.boss-fading) .boss-foil-layer::after,.entry-boss-foil-preview.boss-foil-stage::after{animation:boss-foil-light var(--boss-foil-duration,7s) ease-in-out infinite alternate}
 .boss-foil-stage canvas,.boss-foil-stage .boss-original-error{z-index:2}
 .entry-boss-foil-preview{width:min(100%,280px);aspect-ratio:1536/1151;margin:8px auto;background:#e2d773;border:2px inset #eee;box-sizing:border-box}
 .entry-boss-foil-preview .boss-original-backdrop{display:block;width:100%;height:100%;object-fit:contain}
-@keyframes boss-foil-slide{from{transform:translate3d(-13%,10%,0)}to{transform:translate3d(13%,-10%,0)}}
-@media(prefers-reduced-motion:reduce){.boss-spotlight-dialog[open]:not(.boss-fading) .boss-foil-stage::before,.entry-boss-foil-preview.boss-foil-stage::before{animation:none}}
+@keyframes boss-foil-slide{from{transform:translate(-13%,10%)}to{transform:translate(13%,-10%)}}
+@keyframes boss-foil-light{from{transform:translate(-35%,0)}to{transform:translate(35%,0)}}
+@media(prefers-reduced-motion:reduce){.boss-spotlight-dialog[open]:not(.boss-fading) .boss-foil-layer::before,.boss-spotlight-dialog[open]:not(.boss-fading) .boss-foil-layer::after,.entry-boss-foil-preview.boss-foil-stage::before,.entry-boss-foil-preview.boss-foil-stage::after{animation:none}}

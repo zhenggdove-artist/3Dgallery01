@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {chromium} from 'playwright';
+import {chromium,webkit} from 'playwright';
+const engine=process.env.BOSS_FOIL_ENGINE==='webkit'?'webkit':'chromium';
 const origin='http://boss-spotlight.test',root=new URL('../',import.meta.url);
 const html=`<!doctype html><html lang="en"><meta name=viewport content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/sketch-hud.css"><link rel="stylesheet" href="/fidelity-ui.css"><link rel="stylesheet" href="/wanted-list.css"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}#game{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#hud{position:fixed;inset:0}#entry-drawing-guide{z-index:10500}#attack-button{position:fixed;right:8px;bottom:8px}</style>
 <canvas id="game"></canvas><div id="gm-fixture" hidden style="position:fixed;inset:0;overflow:auto;z-index:20000;background:white"></div><div id="hud" class="functions-open"><button id="function-toggle">MENU</button><div id="map-cluster"><button id="monster-gift-button">M</button><button id="wing-gift-button">W</button></div><nav id="dock"><button id="paint-button">Paint</button><button id="shop-button" data-panel="shop">Shop</button><button id="player-social-button">Social</button><button data-panel="wanted" id="wanted-button"><span>Wanted List</span></button><button data-panel="boss-spotlight" id="boss-spotlight-button"><span>bosssssss</span></button><button data-panel="collect" id="collect-button">Collect</button><button id="attack-button">A</button></nav></div>
@@ -30,11 +31,12 @@ const blob=await new Promise(resolve=>atlas.toBlob(resolve));atlas.width=atlas.h
 window.fetch=(url,opts)=>String(url).includes('/api/media/')?Promise.resolve(new Response(blob)):originalFetch(url,opts);
 window.fixture={openGM(){ui.panelName='entry-settings';ui.content.hidden=false;ui.dispatchEvent(new Event('entry-settings-open'))},closeGM(){ui.panelName=null;ui.content.hidden=true;ui.dispatchEvent(new CustomEvent('panel',{detail:{open:false}}))},begin(){active=true;guide.sync();spot.sync()},end(){active=false;guide.sync();spot.sync()},sync(){spot.sync()},menu(){ui.hud.classList.add('functions-open')},guide,spot};window.ready=true;
 </script>`;
-const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
+const browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
 try{
- for(const viewport of [{width:320,height:568},{width:375,height:628},{width:390,height:844},{width:390,height:654},{width:844,height:390},{width:1280,height:800}]){
-  const page=await browser.newPage({viewport,hasTouch:true,isMobile:viewport.width<900});const errors=[];let backgroundLoads=0;page.on('pageerror',e=>errors.push(e.message));
+ for(const viewport of (engine==='webkit'?[{width:390,height:844}]:[{width:320,height:568},{width:375,height:628},{width:390,height:844},{width:390,height:654},{width:844,height:390},{width:1280,height:800}])){
+  const page=await browser.newPage({viewport,hasTouch:true,isMobile:viewport.width<900});const errors=[];let backgroundLoads=0,atlasBytes=null,atlasRequests=0;page.on('pageerror',e=>errors.push(e.message));
   await page.route(origin+'/**',async r=>{const p=new URL(r.request().url()).pathname;if(p==='/')return r.fulfill({contentType:'text/html',body:html});
+   if(p.startsWith('/api/media/')){atlasRequests++;return atlasBytes?r.fulfill({contentType:'image/png',body:atlasBytes}):r.abort();}
    if(p==='/art/boss-spotlight-background.jpg'){
     const body=await readFile(new URL(p.slice(1),root));assert.equal(createHash('sha256').update(body).digest('hex'),'87b931a9ef3b8b92bade2a26ef9573954718efd41cc243327fcdc23b569667ed');backgroundLoads++;
     return r.fulfill({contentType:'image/jpeg',body});
@@ -48,19 +50,31 @@ try{
   await page.touchscreen.tap(28,viewport.height-28);
   const dlg=page.locator('#boss-spotlight-dialog');await dlg.waitFor({state:'visible'});
   assert.equal(await page.locator('#entry-drawing-guide').isVisible(),false);
-  await page.waitForFunction(()=>document.querySelector('.boss-original-art canvas')?.getContext('2d').getImageData(80,80,1,1).data[0]===255);
+  await page.waitForFunction(()=>document.querySelector('.boss-original-drawing')?.naturalWidth===256);
+  assert.ok(atlasRequests>0,'first original image request must fail and recover from fallback');
+  atlasBytes=Buffer.from(await page.evaluate(async()=>{const c=document.createElement('canvas');c.width=1024;c.height=512;const g=c.getContext('2d');g.fillStyle='#ff1122';g.fillRect(65,65,125,125);const b=await new Promise(r=>c.toBlob(r));c.width=c.height=0;return Array.from(new Uint8Array(await b.arrayBuffer()));}));
   await page.waitForFunction(()=>{const img=document.querySelector('.boss-original-backdrop');return img?.complete&&img.naturalWidth===1536&&img.naturalHeight===1151});
   assert.ok(backgroundLoads>0);
-  const art=await page.locator('.boss-original-art').evaluate(e=>{const i=e.querySelector('img'),c=e.querySelector('canvas'),b=i.getBoundingClientRect(),d=c.getBoundingClientRect();return {ratio:b.width/b.height,expected:i.naturalWidth/i.naturalHeight,fit:getComputedStyle(i).objectFit,frameW:e.clientWidth,frameH:e.clientHeight,w:b.width,h:b.height,canvasW:d.width,canvasH:d.height,dx:Math.abs((b.left+b.right-d.left-d.right)/2),dy:Math.abs((b.top+b.bottom-d.top-d.bottom)/2)};});
+  const art=await page.locator('.boss-original-art').evaluate(e=>{const i=e.querySelector('.boss-original-backdrop'),c=e.querySelector('.boss-original-drawing'),b=i.getBoundingClientRect(),d=c.getBoundingClientRect();return {ratio:b.width/b.height,expected:i.naturalWidth/i.naturalHeight,fit:getComputedStyle(i).objectFit,frameW:e.clientWidth,frameH:e.clientHeight,w:b.width,h:b.height,canvasW:d.width,canvasH:d.height,dx:Math.abs((b.left+b.right-d.left-d.right)/2),dy:Math.abs((b.top+b.bottom-d.top-d.bottom)/2)};});
   assert.ok(Math.abs(art.ratio-art.expected)<.005,JSON.stringify(art));assert.equal(art.fit,'contain');assert.ok(Math.abs(art.frameW-art.w)<=1&&Math.abs(art.frameH-art.h)<=1,JSON.stringify(art));assert.ok(art.canvasW<=art.w*.85&&art.canvasH<=art.h*.85&&art.dx<1&&art.dy<1,JSON.stringify(art));
-  const foil=await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>{const s=getComputedStyle(e,'::before');return {animation:s.animationName,blend:s.mixBlendMode,opacity:s.opacity,canvasZ:getComputedStyle(e.querySelector('canvas')).zIndex};});
-  assert.deepEqual(foil,{animation:'boss-foil-slide',blend:'color',opacity:'0.78',canvasZ:'2'});
-  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>getComputedStyle(e,'::before').animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
+  const foil=await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>{const layer=e.querySelector('.boss-foil-layer'),s=getComputedStyle(layer,'::before'),light=getComputedStyle(layer,'::after');return {animation:s.animationName,blend:s.mixBlendMode,opacity:s.opacity,canvasZ:getComputedStyle(e.querySelector('.boss-original-drawing')).zIndex,layerZ:getComputedStyle(layer).zIndex,light:light.animationName};});
+  assert.deepEqual(foil,{animation:'boss-foil-slide',blend:'color',opacity:'0.78',canvasZ:'2',layerZ:'0',light:'boss-foil-light'});
+  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>getComputedStyle(e.querySelector('.boss-foil-layer'),'::before').animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
   assert.equal(await page.locator('.boss-headline').textContent(),'The Boss');
   assert.equal(await page.locator('.boss-kicker').textContent(),viewport.width===390?'怪物製造者':'MONSTER MAKER');
   assert.equal(await dlg.getAttribute('aria-label'),viewport.width===390?'怪物製造者':'Monster maker');
   // The actual boss stays a separate transparent canvas above the original background.
-  assert.equal(await page.locator('.boss-original-art canvas').evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[3]),0);
+  const exact=await page.locator('.boss-original-drawing').evaluate(img=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.drawImage(img,0,0);const p=[...g.getImageData(80,80,1,1).data],empty=g.getImageData(0,0,1,1).data[3];c.width=c.height=0;return {p,empty};});assert.deepEqual(exact,{p:[255,17,34,255],empty:0});
+  assert.equal(await page.locator('.boss-original-art canvas').count(),0,'scratch canvas promptly retired');
+  const motion=dlg.locator('.boss-foil-layer');
+  const first=await motion.screenshot();await page.waitForTimeout(1400);const second=await motion.screenshot();assert.notDeepEqual(first,second,'backdrop must show actual time-varying pixels');
+  const brightness=await page.evaluate(async frames=>{
+   const pixels=async base64=>{const img=new Image();img.src='data:image/png;base64,'+base64;await img.decode();const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const g=c.getContext('2d');g.drawImage(img,0,0);const p=g.getImageData(0,0,c.width,c.height).data;c.width=c.height=0;return p;};
+   const [a,b]=await Promise.all(frames.map(pixels));let changed=0;for(let i=0;i<a.length;i+=4){const luminance=.2126*(a[i]-b[i])+.7152*(a[i+1]-b[i+1])+.0722*(a[i+2]-b[i+2]);if(Math.abs(luminance)>16)changed++;}
+   return changed/(a.length/4);
+  },[first.toString('base64'),second.toString('base64')]);
+  assert.ok(brightness>.01,'foil brightness must vary visibly: '+brightness);
+  const draw=dlg.locator('.boss-original-drawing');assert.ok(await draw.isVisible());
   assert.match(await dlg.textContent(),/Test artist.*Profile text.*Tod.*Test mask/s);
   await page.waitForFunction(()=>Number(document.querySelector('.boss-spotlight-window .wanted-perimeter')?.dataset.offset)>0);
   const pos=await page.locator('.boss-spotlight-window').boundingBox();assert.ok(pos.x>=0&&pos.y>=0&&pos.y+pos.height<=viewport.height+1);const reward=await page.locator('.boss-reward-row').boundingBox(),content=await page.locator('.boss-spotlight-content').boundingBox();assert.ok(reward.y+reward.height<=content.y+content.height+1,JSON.stringify({reward,content}));
@@ -84,7 +98,8 @@ try{
   assert.equal(await page.locator('[name=bossFoilHue]').inputValue(),'123');assert.equal(await page.locator('[name=bossFoilIntensity]').inputValue(),'64');await page.evaluate(()=>fixture.closeGM());
   await page.locator('#boss-spotlight-button').tap();await dlg.waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('.boss-kicker')?.textContent==='創造怪物的人'||document.querySelector('.boss-kicker')?.textContent==='CREATURE CREATOR');assert.equal(await page.locator('.boss-kicker').textContent(),viewport.width===390?'創造怪物的人':'CREATURE CREATOR');assert.equal(await page.evaluate(()=>requests),2);
   assert.equal(await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>e.style.getPropertyValue('--boss-foil-hue')),'123deg');
-  assert.equal(await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>getComputedStyle(e,'::before').opacity),'0.64');
+  assert.equal(await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>getComputedStyle(e.querySelector('.boss-foil-layer'),'::before').opacity),'0.64');
+  await page.waitForFunction(()=>document.querySelector('.boss-original-drawing')?.naturalWidth===256);assert.ok(atlasRequests>=2,'direct original image path exercised on reopen');
   await dlg.press('Escape');await dlg.waitFor({state:'hidden'});assert.deepEqual(errors,[]);await page.close();
  }
  console.log('V495_BOSS_SPOTLIGHT_BROWSER_OK: guided entry, exact drawn pixels, live curved border, modal fade, no click-through, reopen, idle cleanup, mobile and desktop');

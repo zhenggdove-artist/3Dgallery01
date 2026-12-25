@@ -50,7 +50,7 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
    if(!boss.artist?.quote&&!boss.artist?.website)info.append(el('p','boss-artist-quote',t('尚未提供個人簡介','Profile not provided')));
    profile.append(portrait,info);
    const hero=el('section','boss-hero');hero.append(el('h2','boss-headline','The Boss'));
-   const imageArea=el('div','boss-original-art'),backdrop=el('img','boss-original-backdrop'),drawing=el('canvas');backdrop.width=1536;backdrop.height=1151;backdrop.alt='';backdrop.decoding='async';backdrop.src=new URL('../art/boss-spotlight-background.jpg',import.meta.url).href;drawing.width=drawing.height=256;drawing.setAttribute('aria-label',boss.name);imageArea.classList.add('boss-foil-stage');applyBossFoil(imageArea,boss.foil);imageArea.append(backdrop,drawing);hero.append(imageArea,el('p','boss-art-name',boss.name));
+   const imageArea=el('div','boss-original-art'),foilLayer=el('div','boss-foil-layer'),backdrop=el('img','boss-original-backdrop'),drawing=el('canvas');backdrop.width=1536;backdrop.height=1151;backdrop.alt='';backdrop.decoding='async';backdrop.src=new URL('../art/boss-spotlight-background.jpg',import.meta.url).href;drawing.width=drawing.height=256;drawing.setAttribute('aria-label',boss.name);imageArea.classList.add('boss-foil-stage');applyBossFoil(imageArea,boss.foil);foilLayer.append(backdrop);imageArea.append(foilLayer,drawing);hero.append(imageArea,el('p','boss-art-name',boss.name));
    const reward=el('section','boss-reward');reward.append(el('span','boss-reward-badge',t('擊敗獎勵','DEFEAT REWARD')));
    const row=el('div','boss-reward-row'),slot=el('div','boss-reward-image');const info2=el('div','boss-reward-description');row.append(slot,info2);reward.append(row);
    if(boss.reward){const reward=boss.reward,kind=reward.kind==='monster'?t('怪物','monster'):reward.kind==='headwear'?t('頭飾','headwear'):t('翅膀','wing');slot.textContent=kind;info2.append(el('strong','',reward.name),el('small','boss-reward-artist',t('作者：','Artist: ')+(reward.artistName||boss.artist?.name||t('未記錄','Unrecorded'))),el('p','',reward.count>1?t('擊敗後隨機掉落作者的 '+reward.count+' 款物件之一','One of '+reward.count+' artist-designed rewards drops on defeat'):t('擊敗後掉落藝術家自繪'+kind,'Artist-designed '+kind+' drops on defeat')));
@@ -58,7 +58,17 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
    }
    else {slot.textContent='BOSS';info2.append(el('strong','',t('BOSS 繪卷','BOSS drawing scroll')),el('p','',t('藝術家尚無可掉落物件時，獎勵繪卷','Awarded when no artist-designed item is available')));}
    content.append(profile,hero,reward);
-   void drawBoss(drawing,network.base,boss.media,signal).catch(()=>{if(!signal.aborted&&drawing.isConnected){drawing.remove();const message=el('p','boss-original-error',t('原始圖案暫時無法載入','Original drawing unavailable'));message.style.cssText='position:absolute;inset:0;margin:0;display:grid;place-items:center;text-align:center;pointer-events:none';imageArea.append(message);}});
+   void drawBoss(drawing,network.base,boss.media,signal).then(()=>{
+    if(signal.aborted||!drawing.isConnected)return;
+    // Use an ordinary immutable image on the separate foreground plane. Keep
+    // the already decoded canvas until the lossless PNG is actually displayed.
+    let src;try{src=drawing.toDataURL('image/png');}catch{return;}
+    if(!src.startsWith('data:image/png'))return;
+    const img=el('img','boss-original-drawing');img.alt=boss.name;
+    img.onload=()=>{img.onload=img.onerror=null;if(signal.aborted||!drawing.isConnected)return;drawing.replaceWith(img);drawing.width=drawing.height=0;};
+    img.onerror=()=>{img.onload=img.onerror=null;img.removeAttribute('src');};
+    img.src=src;
+   }).catch(()=>{if(!signal.aborted&&drawing.isConnected){drawing.remove();const message=el('p','boss-original-error',t('原始圖案暫時無法載入','Original drawing unavailable'));message.style.cssText='position:absolute;inset:0;margin:0;display:grid;place-items:center;text-align:center;pointer-events:none';imageArea.append(message);}});
   }
   if(!modal.open){modal.showModal();lock(true);mountWantedFrame(panel,world()?.wantedSettings?.zalgo);}
  }

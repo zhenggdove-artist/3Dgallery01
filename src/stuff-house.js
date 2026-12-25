@@ -150,6 +150,15 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
 
 const kits=[home(0),home(1),home(2)],block=[{x:0,y:1,z:0,w:2,h:2,d:2,c:'#c6a5dc',slot:-1,yaw:0}];
 const transform=new THREE.Object3D(),parent=new THREE.Matrix4(),color=new THREE.Color();
+// Burnt concrete, oxidised edges and soot-blackened fragments. Reuse the
+// existing instance-color channel and original surface texture. Four shared
+// swatches provide deterministic part-to-part variation without new media.
+const ruinSoot=['#3e3530','#61584c','#4b3931','#514d47'].map(c=>new THREE.Color(c));
+export function ruinedHouseTint(target,p){
+ const index=(Math.round(Math.abs(p.x)*100)+Math.round(Math.abs(p.y)*100)*3+Math.round(Math.abs(p.z)*100)*7+Math.round(p.h*100))&3;
+ return target.set(p.c).lerp(ruinSoot[index],p.h<.35?.70:.58).multiplyScalar(.75);
+}
+
 function place(p){
  transform.position.set(p.x,p.y,p.z);transform.rotation.set(0,p.yaw,0);transform.scale.set(p.w,p.h,p.d);
 }
@@ -261,6 +270,19 @@ export function poseHome(lot,tier){
  for(let i=lot.first;i<lot.end;i++){
   const m=d.baseMatrices[i].copy(d.pristineMatrices[i]);
   mesh.setMatrixAt(i,deform(m,d.parts[i]));
+ }
+ // Final player-house fragments receive the same soot tones as the
+ // archived ruin after the animation settles. Rewrite only on transition,
+ // never each collapse frame; the pristine intact colors stay unchanged.
+ const burnt=tier>=10&&lot.playerHome===true;
+ if(mesh.instanceColor&&lot.sootTinted!==burnt){
+  if(burnt||lot.sootTinted===true){
+   for(let i=lot.first;i<lot.end;i++){
+    const p=d.parts[i];mesh.setColorAt(i,burnt?ruinedHouseTint(color,p):color.set(p.c));
+   }
+   markMergedUpdateRange(mesh.instanceColor,lot.first*3,(lot.end-lot.first)*3);
+  }
+  lot.sootTinted=burnt;
  }
  lot.visible=tier;
  if(lot.paintWalls)for(const pose of lot.paintWalls)pose();
