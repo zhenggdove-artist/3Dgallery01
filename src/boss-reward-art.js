@@ -1,28 +1,60 @@
-import {restorePaperAtlas} from './paper-editor.js';
 import {wingIcon} from './reletter/garden-art.js';
 import {renderMaskCanvas} from './reletter/painted-mask-art.js';
 import {itemById} from './shared/catalog.js';
 const el=tag=>document.createElement(tag);
 const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/i.test(id);
 const source=(base,path,id)=>base+path+encodeURIComponent(id);
-// The atlas retains the actual original 256px drawing. Reassemble its tiles
-// once on demand using the same lossless overlap rule as the GM rig editor.
-// No second WebGL renderer or persistent decode canvas is created.
+// Merge original art tile-by-tile at its source canvas coordinates. Use the
+// visible 256px target as scratch, rather than allocating a second 1024px
+// canvas (which can fail on resource-constrained mobile browsers).
+export function renderOriginalBossAtlas(canvas,image){
+ if(image.naturalWidth!==1024||image.naturalHeight!==512)throw Error('Invalid BOSS drawing atlas');
+ const out=canvas.getContext('2d',{willReadFrequently:true});
+ if(!out)throw Error('Canvas2D drawing resources unavailable');
+ const flat=out.createImageData(256,256),dest=flat.data;
+ try{
+  for(let tile=0;tile<8;tile++){
+   out.clearRect(0,0,256,256);
+   out.drawImage(image,(tile%4)*256,(tile>>2)*256,256,256,0,0,256,256);
+   const pixels=out.getImageData(0,0,256,256).data;
+   for(let i=0;i<dest.length;i+=4)if(pixels[i+3]>dest[i+3]){
+    dest[i]=pixels[i];dest[i+1]=pixels[i+1];dest[i+2]=pixels[i+2];dest[i+3]=pixels[i+3];
+   }
+  }
+  out.putImageData(flat,0,0);
+ }catch(error){out.clearRect(0,0,256,256);throw error;}
+}
+function loadAtlasImage(src,signal,crossOrigin=false){
+ const image=new Image();
+ return new Promise((resolve,reject)=>{
+  const cleanup=()=>{image.onload=image.onerror=null;signal.removeEventListener('abort',cancel);};
+  const cancel=()=>{cleanup();image.removeAttribute('src');reject(Error('Boss art load cancelled'));};
+  image.onload=()=>{cleanup();resolve(image);};
+  image.onerror=()=>{cleanup();image.removeAttribute('src');reject(Error('Boss art image unavailable'));};
+  if(signal.aborted){cancel();return;}
+  signal.addEventListener('abort',cancel,{once:true});
+  if(crossOrigin)image.crossOrigin='anonymous';
+  image.src=src;
+ });
+}
+// Original atlas is public and immutable. Use the same browser Image path
+// as the game model. A single fallback refetch handles a failed cached image
+// or transient network error; no manufactured or replacement artwork.
 export async function drawBoss(canvas,base,id,signal,requireConnected=true){
  if(!validId(id)||signal.aborted)throw Error('Original art unavailable');
- const res=await fetch(source(base,'/api/media/',id),{signal});
- if(!res.ok)throw Error('Boss art unavailable');
- const blob=await res.blob();
- const url=URL.createObjectURL(blob),image=new Image();image.src=url;
- const scratch=document.createElement('canvas');
+ const src=source(base,'/api/media/',id);let image,url;
  try{
-  await image.decode();if(signal.aborted||requireConnected&&!canvas.isConnected)return;
-  if(image.naturalWidth!==1024||image.naturalHeight!==512)throw Error('Invalid BOSS drawing atlas');
-  scratch.width=1024;scratch.height=512;
-  const ctx=scratch.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);
-  const bytes=restorePaperAtlas(ctx.getImageData(0,0,1024,512).data);
-  const out=canvas.getContext('2d');out.putImageData(new ImageData(bytes,256,256),0,0);
- }finally{scratch.width=scratch.height=0;image.removeAttribute('src');URL.revokeObjectURL(url);}
+  try{image=await loadAtlasImage(src,signal,true);}
+  catch(error){
+   if(signal.aborted)throw error;
+   const res=await fetch(src,{signal,cache:'reload'});
+   if(!res.ok)throw Error('Boss art unavailable');
+   url=URL.createObjectURL(await res.blob());
+   image=await loadAtlasImage(url,signal);
+  }
+  if(signal.aborted||requireConnected&&!canvas.isConnected)return;
+  renderOriginalBossAtlas(canvas,image);
+ }finally{image?.removeAttribute('src');if(url)URL.revokeObjectURL(url);}
 }
 export function itemPreview(slot,reward,world){
  const item=(world?.customWings||[]).find(v=>v.id===reward.id)||itemById(reward.id);

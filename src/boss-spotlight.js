@@ -58,7 +58,7 @@ export function bindBossSpotlight({ui,network,world,ready,canOpen,lock=()=>{}}){
    }
    else {slot.textContent='BOSS';info2.append(el('strong','',t('BOSS 繪卷','BOSS drawing scroll')),el('p','',t('藝術家尚無可掉落物件時，獎勵繪卷','Awarded when no artist-designed item is available')));}
    content.append(profile,hero,reward);
-   void drawBoss(drawing,network.base,boss.media,signal).catch(()=>{if(!signal.aborted&&drawing.isConnected){drawing.remove();imageArea.textContent=t('原始圖案暫時無法載入','Original drawing unavailable');}});
+   void drawBoss(drawing,network.base,boss.media,signal).catch(()=>{if(!signal.aborted&&drawing.isConnected){drawing.remove();const message=el('p','boss-original-error',t('原始圖案暫時無法載入','Original drawing unavailable'));message.style.cssText='position:absolute;inset:0;margin:0;display:grid;place-items:center;text-align:center;pointer-events:none';imageArea.append(message);}});
   }
   if(!modal.open){modal.showModal();lock(true);mountWantedFrame(panel,world()?.wantedSettings?.zalgo);}
  }
