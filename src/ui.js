@@ -783,7 +783,7 @@ export class TempleUI extends EventTarget{
     if(this.panelName==='terrain-style'){this.renderTerrainStyle();return;}
     if(this.panelName==='entry-settings'){if(this.isGM())this.emit('entry-settings-open');return;}
     if(this.panelName==='monster-guild-book-gm'){if(this.isGM()&&!this.self?.gmSpectatorPreview)this.emit('monster-guild-book-gm-open');return;}
-    if(this.panelName==='monster-drawing-reviews-gm'){if(this.isGM()&&!this.self?.gmSpectatorPreview)this.emit('monster-drawing-reviews-gm-open');return;}
+    if(this.panelName==='monster-drawing-reviews-gm'){if(this.isGM()&&!this.self?.gmSpectatorPreview){this.emit('monster-drawing-reviews-gm-open');this.content.scrollTop=0;}return;}
     if(this.panelName==='gallery-guide'){this.renderGalleryGuide();this.markGalleryGuideRead();return;}
     if(this.panelName==='collect'){this.emit('collect-open');return;}
     if(['wanted','wanted-gm'].includes(this.panelName)){this.emit('wanted-open',{admin:this.panelName==='wanted-gm'});return;}
@@ -791,7 +791,7 @@ export class TempleUI extends EventTarget{
     if(this.panelName==='gm-artworks'){this.renderGmArtworks();return;}
      if(this.panelName==='mask-painter'){if(!this.disposeWingPainter)mountMaskPainter(this);return;}
      if(['wing-painter','wing-personal-painter','wing-player-preview'].includes(this.panelName)){mountWingPainter(this,{personal:this.panelName==='wing-personal-painter',preview:this.panelName==='wing-player-preview'});return;}
-    if(this.panelName==='help'){this.content.innerHTML='<h3>GM 編輯快捷鍵</h3><p>點擊作品選取。<br>Shift + Y：設定／匯出／上傳／新增圓盤<br>Shift + T：縮放（四角等比、中點單軸）<br>Shift + R：三軸旋轉<br>Shift + G：三軸移動<br>Shift + O：圓盤／三角檯座編輯（點選變藍，可修改座標與尺寸、DELETE 刪除、ESC 離開）<br>滑鼠中鍵拖曳：編輯模式下自由旋轉視角<br>跟隨 GM：讓作品隨玩家移動<br>儲存：發布預設位置與尺寸<br>ESC：取消尚未儲存修改</p><h3>GM 指令</h3><p><code>/enemy+1</code>：在 GM 所在地單次召喚測試 Art Master<br><code>/reset building</code>：復原全部破損房屋（保留塗鴉）<br><code>/clean graffic</code>：永久清除牆面塗鴉<br><code>/reset message</code>：永久清空中央留言與聊天室<br><code>/reset</code>：清空玩家上傳作品<br><code>/recovery</code>：還原藝術品</p>';return;}if(this.panelName==='save')this.renderSave();if(this.panelName==='bag')this.renderBag(profile);if(['shop','shop-prices'].includes(this.panelName))this.renderShop(profile);if(this.panelName==='wing-shop')this.renderWingShop(profile);if(this.panelName==='wing-manage')this.renderWingManage(profile);if(this.panelName==='build')this.renderBuild(profile);if(this.panelName==='social')this.renderSocial(profile);if(this.panelName==='plant')this.renderPlant();if(this.panelName==='plant-list')this.renderPlantList();if(this.panelName==='editor'){this.renderEditor();if(this.isGM())this.content.insertAdjacentHTML('beforeend',`<section class="gm-wing-workspace"><h3>GM 觀眾模式測試</h3><p>使用正式觀眾權限及無模型自由鏡頭；測試期間保留 GM 戰鬥席。</p><button type="button" class="panel-button" data-gm-action="spectator-test">${this.self.gmSpectatorPreview?'結束測試／返回 GM':'以觀眾模式遊玩（實際測試）'}</button><hr><h3>GM 翅膀編輯工作區</h3><p>繪製、上架、設定中獎率及下架管理。</p><div class="gm-tools"><button type="button" data-gm-action="wing-painter">畫翅膀／上架</button><button type="button" data-gm-action="wing-player-preview">測試玩家已開通的繪圖介面</button><button type="button" data-gm-action="wing-manage">已上架翅膀／機率／下架</button></div></section><hr><h3>編輯展示圓盤與檯座</h3>
+    if(this.panelName==='help'){this.content.innerHTML='<h3>GM 編輯快捷鍵</h3><p>點擊作品選取。<br>Shift + Y：設定／匯出／上傳／新增圓盤<br>Shift + T：縮放（四角等比、中點單軸）<br>Shift + R：三軸旋轉<br>Shift + G：三軸移動<br>Shift + O：圓盤／三角檯座編輯（點選變藍，可修改座標與尺寸、DELETE 刪除、ESC 離開）<br>滑鼠中鍵拖曳：編輯模式下自由旋轉視角<br>跟隨 GM：讓作品隨玩家移動<br>儲存：發布預設位置與尺寸<br>ESC：取消尚未儲存修改</p><h3>GM 指令</h3><p><code>/enemy+1</code>：在 GM 所在地單次召喚測試 Art Master<br><code>/reset building</code>：復原全部破損房屋（保留塗鴉）<br><code>/clean graffic</code>：永久清除牆面塗鴉<br><code>/reset message</code>：永久清空中央留言與聊天室<br><code>/reset</code>：清空玩家上傳作品<br><code>/recovery</code>：還原藝術品</p>';return;}if(this.panelName==='save')this.renderSave();if(this.panelName==='bag')this.renderBag(profile);if(['shop','shop-prices'].includes(this.panelName))this.renderShop(profile);if(this.panelName==='wing-shop')this.renderWingShop(profile);if(this.panelName==='wing-manage')this.renderWingManage(profile);if(this.panelName==='build')this.renderBuild(profile);if(this.panelName==='social')this.renderSocial(profile);if(this.panelName==='plant')this.renderPlant();if(this.panelName==='plant-list')this.renderPlantList();if(this.panelName==='editor'){this.renderEditor();if(this.isGM())this.content.insertAdjacentHTML('beforeend',`<section class="gm-wing-workspace"><h3>GM 觀眾模式測試</h3><p>使用正式觀眾權限及無模型自由鏡頭；測試期間保留 GM 戰鬥席。</p><button type="button" class="panel-button" data-gm-action="spectator-test">${this.self.gmSpectatorPreview?'結束測試／返回 GM':'以觀眾模式遊玩（實際測試）'}</button><hr><h3>GM 翅膀編輯工作區</h3><p>繪製、上架及下架管理。</p><div class="gm-tools"><button type="button" data-gm-action="wing-painter">畫翅膀／上架</button><button type="button" data-gm-action="wing-player-preview">測試玩家已開通的繪圖介面</button><button type="button" data-gm-action="wing-manage">已上架翅膀／下架</button></div></section><hr><h3>編輯展示圓盤與檯座</h3>
  <div class="gm-tools">
   <button type="button" data-gm-platform-tool="edit">編輯圓盤／三角檯座</button>
   <button type="button" data-gm-platform-tool="place" data-gm-platform-kind="disc">增加圓盤</button>
@@ -903,43 +903,9 @@ export class TempleUI extends EventTarget{
     const saved=Object.fromEntries(['player-search','player-filter','gift-coins'].map(k=>[k,this.content.querySelector('[data-gm-'+k+']')?.value]));
     const focused=document.activeElement,focusKey=Object.keys(saved).find(k=>focused?.matches('[data-gm-'+k+']')),caret=focusKey&&focused.selectionStart,scroll=this.content.scrollTop;
     this.content.innerHTML=`<section class="gm-admin" data-paint-suspended="${suspended}">
-      <section class="gm-player-controls" aria-label="GM 玩家測試與贈送">
-       <h3>GM 玩家測試與贈送</h3>
-       <label for="gm-self-level" data-gm-self-level-label>自身等級 · LV ${targets[0].level}</label>
-       <div class="gm-player-row"><input id="gm-self-level" data-gm-self-level type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(selfLevel??targets[0].level)}"><button type="button" data-gm-action="self-level" ${disabled}>調整自身等級</button></div>
-       <label for="gm-target-player">指定玩家</label>
-       ${this.gmRosterMarkup(saved['player-search']||'',saved['player-filter']||'all')}
-       <div class="gm-player-row"><input data-gm-level aria-label="指定玩家等級" type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(target?(selectedLevel??target.level):1)}"><button type="button" data-gm-action="player-level" ${disabled}>調整玩家等級</button></div>
-       <button class="gm-canvas-gift" type="button" data-gm-action="player-canvas" ${disabled}>贈送翅膀繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-canvas">普發翅膀繪卷 ×1</button>
-       <button class="gm-canvas-gift" type="button" data-gm-action="player-monster" ${disabled}>贈送怪物繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-monster">普發怪物繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-mask" ${disabled}>贈送頭飾繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-mask">普發頭飾繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-boss" ${disabled}>贈送 BOSS繪卷 ×1</button>
-       <small>商店商品請直接在 SHOP 選擇品質與數量後按「贈送」。</small>
-       <label>贈送金幣</label><div class="gm-player-row"><input data-gm-gift-coins type="number" inputmode="numeric" min="1" step="1" value="${escape(saved['gift-coins']??'')}" placeholder="金幣數量" aria-label="金幣數量"><button type="button" data-gm-action="player-gift-coins" ${disabled}>贈送金幣</button></div>
-${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使用（全服）</small>':`       <div class="gm-player-row"><button type="button" data-gm-action="player-3d-grant" ${disabled}>開通 3D PAINT</button><button type="button" data-gm-action="player-3d-revoke" ${disabled}>回收 3D PAINT</button></div>
-       <button type="button" data-gm-action="player-3d-clear" ${disabled}>移除指定玩家全部 3D 筆跡</button>`}
-       <small data-gm-player-status role="status">${escape(this.gmPlayerActionMessage||'可贈送曾登入的玩家（包含離線）。')}</small>
-       <h3>玩家私訊</h3><small>寄件人：<span data-gm-mail-sender data-i18n-ignore></span>。先從上方名單選擇寄件人並設定，再選擇收件人。</small>
-       <button type="button" data-gm-action="player-mail-from">將指定玩家設為寄件人</button>
-       <textarea data-gm-mail-body maxlength="500" rows="3" placeholder="輸入訊息" aria-label="訊息內容"></textarea>
-       <button type="button" data-gm-action="player-mail-send">寄送給指定玩家</button>
-       <button type="button" data-gm-action="player-mail-artists">以 GM 身分寄送給所有參與藝術家</button><small>包含目前有上傳作品的離線藝術家，每個帳號只寄一封。</small>
-      </section>
-      <h3>GM 功能</h3><div class="gm-tools">
-        <button type="button" data-gm-action="copy-runtime">複製目前效能診斷</button><button type="button" data-gm-action="artworks">Manage Artworks</button>
-        <button type="button" data-gm-action="editor">Artwork & Disc Editor</button><button type="button" data-gm-platform-tool="place" data-gm-platform-kind="house">GM 蓋房子</button><button type="button" data-gm-platform-tool="edit" data-gm-platform-kind="house">GM 編輯房屋</button><button type="button" data-gm-action="wanted">Wanted List 管理</button><button type="button" data-gm-action="entry-settings">登入／Loading／操作說明</button><button type="button" data-gm-action="monster-guild-book">怪物 Guild Book 文字內容</button><button type="button" data-gm-action="monster-drawing-reviews">${uiLanguage()==='zh-Hant'?'怪物藝術評語管理':'Monster art critiques'}</button><button type="button" data-open-sky-color>星空環境底色</button><button type="button" data-open-terrain-style>草地／地板／迷霧／圓盤顏色</button><button type="button" data-gm-action="chat-position-edit">調整全服 CHAT 預設位置</button><button type="button" data-gm-action="chat-position-save">儲存目前 CHAT 位置為全服預設</button><button type="button" data-gm-action="control-layout-edit">調整全服方向鍵／A／跳躍／補品三格</button><button type="button" data-open-shop-prices>商品售價／裝備數值編輯</button>
-         <button type="button" data-gm-action="spectator-test">${this.self.gmSpectatorPreview?'結束測試／返回 GM':'以觀眾模式遊玩（實際測試）'}</button>
-        <button type="button" data-gm-action="mobile-preview">切換手機版畫面預覽（直式 9:16）</button>
-         <button type="button" data-gm-action="help" aria-label="GM instructions and shortcuts">！ GM 說明與快捷鍵</button>
-        <button type="button" data-gm-action="wing-painter">畫翅膀／上架翅膀</button><button type="button" data-gm-action="wing-player-preview">測試玩家已開通的繪圖介面</button>
-        <button type="button" data-gm-action="wing-manage">翅膀上架管理／刪除／中獎率</button>
-
-        <button type="button" data-gm-action="paper-enemy">Paper enemy · 繪製敵人</button>
-        <button type="button" data-gm-action="bookstore">Build gg bookstore · 建造書店</button>
-        <button type="button" data-gm-action="reset-buildings">/reset building · 復原所有房屋（保留塗鴉）</button>
-         <button type="button" data-gm-action="clean-graffiti">/clean graffic · 永久清除牆面塗鴉</button>
-        <button type="button" data-gm-action="reset-messages">/reset message · 清空留言</button>
-        <button type="button" data-gm-action="refresh" data-gm-presence-refresh>${this.gmPresenceLoading?'讀取中…':'重新整理紀錄'}</button>
-      </div>
-
+      <section class="gm-admin-group" data-gm-group="monsters">
+       <h3>${uiLanguage()==='zh-Hant'?'怪物與藝術評論':'Monsters & art critiques'}</h3>
+       <div class="gm-tools"><button class="gm-review-primary" type="button" data-gm-action="monster-drawing-reviews">${uiLanguage()==='zh-Hant'?'怪物藝術評語管理':'Monster art critiques'}</button><button type="button" data-gm-action="monster-guild-book">怪物 Guild Book 文字內容</button><button type="button" data-gm-action="paper-enemy">Paper enemy · 繪製敵人</button></div>
       <details class="gm-wild-controls" data-gm-guard-heal-controls>
        <summary>守護怪物 · 補血閃光</summary>
        <label>全服補血顏色 <input type="color" data-gm-guard-heal-color value="${normalizeGuardHealFlashColor(this.world?.guardHealFlashColor)||DEFAULT_GUARD_HEAL_FLASH_COLOR}"></label>
@@ -965,29 +931,89 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
        <div class="gm-tools"><input data-gm-monster-search type="search" maxlength="100" placeholder="${uiLanguage()==='zh-Hant'?'怪物／玩家名稱或 ID':'Monster / player name or ID'}" value="${escape(this.gmMonsterAdminQuery||'')}"><button type="button" data-gm-monster-search-submit>${uiLanguage()==='zh-Hant'?'搜尋／重新整理':'Find / refresh'}</button></div>
        <p role="status" data-gm-monster-admin-status></p><div class="gm-presence-list" data-gm-monster-admin-list></div><div class="gm-tools"><button type="button" data-gm-monster-admin-prev>${uiLanguage()==='zh-Hant'?'上一頁':'Previous'}</button><button type="button" data-gm-monster-admin-next>${uiLanguage()==='zh-Hant'?'下一頁':'Next'}</button></div>
       </details>
-      <p><strong>GM 指令：</strong><code>/enemy+1</code> 單次召喚測試 Art Master · <code>/recoverposition</code> 找回座標 -100 的作品 · <code>/reset building</code> 復原房屋（保留塗鴉） · <code>/clean graffic</code> 清除塗鴉 · <code>/reset message</code> 清空留言 · <code>/reset</code> 清空玩家作品 · <code>/recovery</code> 還原藝術品</p>
+
+      </section>
+      <section class="gm-admin-group" data-gm-group="world">
+       <h3>${uiLanguage()==='zh-Hant'?'展場、建築與環境':'Exhibition, buildings & environment'}</h3>
+       <div class="gm-tools"><button type="button" data-gm-action="artworks">Manage Artworks</button><button type="button" data-gm-action="editor">Artwork & Disc Editor</button><button type="button" data-gm-platform-tool="place" data-gm-platform-kind="house">GM 蓋房子</button><button type="button" data-gm-platform-tool="edit" data-gm-platform-kind="house">GM 編輯房屋</button><button type="button" data-gm-action="bookstore">Build gg bookstore · 建造書店</button><button type="button" data-gm-action="wanted">Wanted List 管理</button><button type="button" data-open-sky-color>星空環境底色</button><button type="button" data-open-terrain-style>草地／地板／迷霧／圓盤顏色</button></div>
+
+      </section>
+      <section class="gm-admin-group" data-gm-group="equipment">
+       <h3>${uiLanguage()==='zh-Hant'?'物品、繪圖與商店':'Items, drawing & shop'}</h3>
+       <div class="gm-tools"><button type="button" data-gm-action="wing-painter">畫翅膀／上架翅膀</button><button type="button" data-gm-action="wing-player-preview">測試玩家已開通的繪圖介面</button><button type="button" data-gm-action="wing-manage">翅膀上架管理／下架</button><button type="button" data-open-shop-prices>商品售價／裝備數值編輯</button></div>
+
+      </section>
+      <section class="gm-admin-group" data-gm-group="players">
+       <h3>${uiLanguage()==='zh-Hant'?'玩家與贈送':'Players & gifts'}</h3>
+      <section class="gm-player-controls" aria-label="GM 玩家測試與贈送">
+       <h3>指定玩家與全服贈送</h3>
+       <label for="gm-self-level" data-gm-self-level-label>自身等級 · LV ${targets[0].level}</label>
+       <div class="gm-player-row"><input id="gm-self-level" data-gm-self-level type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(selfLevel??targets[0].level)}"><button type="button" data-gm-action="self-level" ${disabled}>調整自身等級</button></div>
+       <label for="gm-target-player">指定玩家</label>
+       ${this.gmRosterMarkup(saved['player-search']||'',saved['player-filter']||'all')}
+       <div class="gm-player-row"><input data-gm-level aria-label="指定玩家等級" type="number" inputmode="numeric" min="1" max="999" step="1" value="${escape(target?(selectedLevel??target.level):1)}"><button type="button" data-gm-action="player-level" ${disabled}>調整玩家等級</button></div>
+       <button class="gm-canvas-gift" type="button" data-gm-action="player-canvas" ${disabled}>贈送翅膀繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-canvas">普發翅膀繪卷 ×1</button>
+       <button class="gm-canvas-gift" type="button" data-gm-action="player-monster" ${disabled}>贈送怪物繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-monster">普發怪物繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-mask" ${disabled}>贈送頭飾繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-all-mask">普發頭飾繪卷 ×1</button><button class="gm-canvas-gift" type="button" data-gm-action="player-boss" ${disabled}>贈送 BOSS繪卷 ×1</button>
+       <small>商店商品請直接在 SHOP 選擇品質與數量後按「贈送」。</small>
+       <label>贈送金幣</label><div class="gm-player-row"><input data-gm-gift-coins type="number" inputmode="numeric" min="1" step="1" value="${escape(saved['gift-coins']??'')}" placeholder="金幣數量" aria-label="金幣數量"><button type="button" data-gm-action="player-gift-coins" ${disabled}>贈送金幣</button></div>
+${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使用（全服）</small>':`       <div class="gm-player-row"><button type="button" data-gm-action="player-3d-grant" ${disabled}>開通 3D PAINT</button><button type="button" data-gm-action="player-3d-revoke" ${disabled}>回收 3D PAINT</button></div>
+       <button type="button" data-gm-action="player-3d-clear" ${disabled}>移除指定玩家全部 3D 筆跡</button>`}
+       <small data-gm-player-status role="status">${escape(this.gmPlayerActionMessage||'可贈送曾登入的玩家（包含離線）。')}</small>
+       <h3>玩家私訊</h3><small>寄件人：<span data-gm-mail-sender data-i18n-ignore></span>。先從上方名單選擇寄件人並設定，再選擇收件人。</small>
+       <button type="button" data-gm-action="player-mail-from">將指定玩家設為寄件人</button>
+       <textarea data-gm-mail-body maxlength="500" rows="3" placeholder="輸入訊息" aria-label="訊息內容"></textarea>
+       <button type="button" data-gm-action="player-mail-send">寄送給指定玩家</button>
+       <button type="button" data-gm-action="player-mail-artists">以 GM 身分寄送給所有參與藝術家</button><small>包含目前有上傳作品的離線藝術家，每個帳號只寄一封。</small>
+      </section>
+
+      </section>
+      <section class="gm-admin-group" data-gm-group="ui">
+       <h3>${uiLanguage()==='zh-Hant'?'登入與介面設定':'Entry & interface'}</h3>
+       <div class="gm-tools"><button type="button" data-gm-action="entry-settings">登入／Loading／操作說明</button><button type="button" data-gm-action="chat-position-edit">調整全服 CHAT 預設位置</button><button type="button" data-gm-action="chat-position-save">儲存目前 CHAT 位置為全服預設</button><button type="button" data-gm-action="control-layout-edit">調整全服方向鍵／A／跳躍／補品三格</button></div>
       <h3>全服操作提示</h3>
       <p>直接在遊戲畫面拖曳提示框位置、右下角調整大小，拖曳透明度滑桿後儲存；手機與電腦皆可同步。</p>
       <button type="button" data-gm-action="operation-prompt-edit">編輯操作提示位置／尺寸／透明度</button>
-      <h3>GM 聊天歷史紀錄</h3>
-      <div class="gm-tools"><button type="button" data-gm-action="gm-chat-refresh" ${this.gmChatLoading?'disabled':''}>讀取／重新整理聊天紀錄</button><button type="button" data-gm-action="gm-chat-older" ${!this.gmChatCursor||this.gmChatLoading?'disabled':''}>載入更早紀錄</button></div>
-      <p role="alert" data-gm-chat-error hidden></p>
-      <div class="gm-presence-list" role="log" data-gm-chat-log style="max-height:320px;overflow:auto;overflow-wrap:anywhere"></div>
-      <h3>GM 個人設定</h3>
-       <label style="display:flex;gap:10px;align-items:center"><input data-gm-invincible type="checkbox" ${this.world?.profile?.gmInvincible!==false?'checked':''}>自身無敵（可關閉以接受正常傷害）</label>
-       <label style="display:grid;grid-template-columns:7em 1fr 4em;align-items:center;gap:8px">合成成功率
-         <input data-gm-fusion-chance type="range" min="0" max="100" step="1" value="${Math.round((this.world?.profile?.gmFusionChance??1)*100)}">
-         <output>${Math.round((this.world?.profile?.gmFusionChance??1)*100)}%</output>
-       </label><small>僅影響 GM 自己的合成；其他玩家每次嘗試 50% / 25% / 12.5% 依次減半。失敗消耗素材。</small>
+
+      </section>
+      <section class="gm-admin-group" data-gm-group="audio">
+       <h3>${uiLanguage()==='zh-Hant'?'音樂與音效':'Music & sound'}</h3>
        <h3>GM 背景音樂（MP3）</h3><p>上傳後取代所有玩家的背景音樂，循環播放。支援最大 7.5 MB。</p><label>選擇背景 MP3<input data-gm-music-file type="file" accept=".mp3,audio/mpeg"></label><small data-gm-music-status>${this.world?.musicVersion?'已上傳 · '+escape(new Date(this.world.musicVersion).toLocaleString('zh-TW')):'尚未上傳專用背景音樂，使用預設曲目'}</small><h3>全服音效控制（GM）</h3><p>調整後放開滑桿即同步所有玩家。100% 為預設值。</p>
       <details data-gm-audio="sound"><summary>音效類型與背景音樂</summary></details>
       <details data-gm-audio="weapon"><summary>每把武器的獨立音量</summary></details>
+
+      </section>
+      <section class="gm-admin-group" data-gm-group="monitor">
+       <h3>${uiLanguage()==='zh-Hant'?'玩家與聊天紀錄':'Player & chat records'}</h3>
+       <div class="gm-tools"><button type="button" data-gm-action="refresh" data-gm-presence-refresh>${this.gmPresenceLoading?'讀取中…':'重新整理紀錄'}</button></div>
       <h3 data-gm-online-heading>目前在線（0）</h3>
       <div class="gm-presence-live"></div>
       <h3>玩家上下線紀錄</h3>
       <p>以伺服器時間記錄登入及離線，顯示最近 200 筆；斷線重連的 45 秒寬限期不視為離線。</p>
       <p role="alert" data-gm-presence-error hidden></p>
       <div class="gm-presence-list" role="log" data-gm-presence-log></div>
+      <h3>GM 聊天歷史紀錄</h3>
+      <div class="gm-tools"><button type="button" data-gm-action="gm-chat-refresh" ${this.gmChatLoading?'disabled':''}>讀取／重新整理聊天紀錄</button><button type="button" data-gm-action="gm-chat-older" ${!this.gmChatCursor||this.gmChatLoading?'disabled':''}>載入更早紀錄</button></div>
+      <p role="alert" data-gm-chat-error hidden></p>
+      <div class="gm-presence-list" role="log" data-gm-chat-log style="max-height:320px;overflow:auto;overflow-wrap:anywhere"></div>
+
+      </section>
+      <section class="gm-admin-group" data-gm-group="diagnostics">
+       <h3>${uiLanguage()==='zh-Hant'?'測試、診斷與 GM 個人設定':'Testing, diagnostics & GM settings'}</h3>
+       <div class="gm-tools"><button type="button" data-gm-action="copy-runtime">複製目前效能診斷</button><button type="button" data-gm-action="spectator-test">${this.self.gmSpectatorPreview?'結束測試／返回 GM':'以觀眾模式遊玩（實際測試）'}</button><button type="button" data-gm-action="mobile-preview">切換手機版畫面預覽（直式 9:16）</button><button type="button" data-gm-action="help" aria-label="GM instructions and shortcuts">！ GM 說明與快捷鍵</button></div>
+      <h3>GM 個人設定</h3>
+       <label style="display:flex;gap:10px;align-items:center"><input data-gm-invincible type="checkbox" ${this.world?.profile?.gmInvincible!==false?'checked':''}>自身無敵（可關閉以接受正常傷害）</label>
+       <label style="display:grid;grid-template-columns:7em 1fr 4em;align-items:center;gap:8px">合成成功率
+         <input data-gm-fusion-chance type="range" min="0" max="100" step="1" value="${Math.round((this.world?.profile?.gmFusionChance??1)*100)}">
+         <output>${Math.round((this.world?.profile?.gmFusionChance??1)*100)}%</output>
+       </label><small>僅影響 GM 自己的合成；其他玩家每次嘗試 50% / 25% / 12.5% 依次減半。失敗消耗素材。</small>
+      <p><strong>GM 指令：</strong><code>/enemy+1</code> 單次召喚測試 Art Master · <code>/recoverposition</code> 找回座標 -100 的作品 · <code>/reset building</code> 復原房屋（保留塗鴉） · <code>/clean graffic</code> 清除塗鴉 · <code>/reset message</code> 清空留言 · <code>/reset</code> 清空玩家作品 · <code>/recovery</code> 還原藝術品</p>
+
+      </section>
+      <section class="gm-admin-group" data-gm-group="maintenance">
+       <h3>${uiLanguage()==='zh-Hant'?'全服維護（請謹慎操作）':'World maintenance (use with care)'}</h3>
+       <div class="gm-tools"><button type="button" data-gm-action="reset-buildings">/reset building · 復原所有房屋（保留塗鴉）</button><button type="button" data-gm-action="clean-graffiti">/clean graffic · 永久清除牆面塗鴉</button><button type="button" data-gm-action="reset-messages">/reset message · 清空留言</button></div>
+
+      </section>
     </section>`;
     this.content.querySelector('[data-gm-player-filter]').value=saved['player-filter']||'all';
     const admin=this.content.querySelector('.gm-admin');
@@ -1352,22 +1378,19 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
    const all=(this.world?.customWings||[]).filter(w=>w.design!=='painted-mask');
    const active=all.filter(wing=>wing.retired!==true);
    const retired=all.filter(wing=>wing.retired===true);
-   const total=active.reduce((n,wing)=>n+Number(wing.drawRatePct??1),0);
    this.content.innerHTML=`<section class="wing-manage-app">
-    <div class="wing-manage-header"><strong>▣ WING MANAGER.EXE</strong><p>管理 GM 自製翅膀。中獎率為每次抽獎的絕對百分比；所有自訂翅膀合計不超過 100%。</p>
-     <p>上架數量：${active.length}/24 · 自訂機率合計：${total.toFixed(3)}% · 基本圖鑑剩餘機率：${Math.max(0,100-total).toFixed(3)}%</p>
-     <div class="wing-support-gm-tools"><button class="panel-button" type="button" data-open-wing-painter>新增翅膀</button><button class="panel-button" type="button" data-open-wing-shop>返回 SUPPORT 抽獎機</button></div></div>
+    <div class="wing-manage-header"><strong>▣ WING MANAGER.EXE</strong><p>管理 GM 自製翅膀，可編輯或下架；已取得的玩家仍可使用。</p>
+     <p>上架數量：${active.length}/24</p>
+     <div class="wing-support-gm-tools"><button class="panel-button" type="button" data-open-wing-painter>新增翅膀</button><button class="panel-button" type="button" data-open-wing-shop>返回贊助頁面</button></div></div>
     <div class="wing-manage-list">${active.map(item=>`
      <article class="wing-manage-row" data-managed-wing="${escape(item.id)}">
       <img alt="${escape(item.name)}" data-wing-icon="${escape(item.id)}" loading="lazy">
       <div class="wing-manage-meta"><strong>${escape(item.name)}</strong><small>${escape(WING_QUALITY_NAMES[wingRarity(item)])} · ${escape(item.id)}</small></div>
-      <label>中獎率 % <input data-wing-rate type="number" min="0" max="100" step=".001" value="${Number(item.drawRatePct??1)}" aria-label="${escape(item.name)} 中獎率"></label>
-      <button class="panel-button" type="button" data-wing-rate-save="${escape(item.id)}">儲存機率</button>
        <button class="panel-button" type="button" data-wing-edit="${escape(item.id)}">編輯後重新上架</button>
       <button class="panel-button wing-remove-button" type="button" data-wing-remove="${escape(item.id)}">刪除上架</button>
      </article>`).join('')||'<p>目前沒有上架的 GM 自製翅膀。</p>'}</div>
     ${retired.length?`<details class="wing-manage-retired"><summary>已下架翅膀（${retired.length}）</summary>
-      <p>已下架翅膀不會再被抽到；過去已取得的玩家仍可使用。</p>
+      <p>已下架翅膀保留原有資料；過去已取得的玩家仍可使用。</p>
       ${retired.map(item=>`<div>${escape(item.name)} · 已下架</div>`).join('')}
      </details>`:''}
    </section>`;
@@ -1614,7 +1637,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
      const wingId=button.dataset.wingRemove;
      const wing=(this.world?.customWings||[]).find(item=>item.id===wingId&&item.retired!==true);
      if(!wing)return;
-     if(!window.confirm('確定要將「'+wing.name+'」從抽獎池刪除？已取得的玩家仍可裝備。'))return;
+     if(!window.confirm('確定要將「'+wing.name+'」下架？已取得的玩家仍可裝備。'))return;
      this.emit('server-action',{action:'gm-wing-remove',wingId});return;
     }
     if(button.hasAttribute('data-draw-wing')){if(this.beginWingDraw())this.emit('server-action',{action:this.isGM()?'gm-wing-draw':'wing-draw'});return;}

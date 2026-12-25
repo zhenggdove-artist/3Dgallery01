@@ -1587,3 +1587,11 @@ body.panel-open #panel:has(.original-bag #bag-detail[data-guard-inspection]){
 #hud #build-mode.build-minimized{width:42px;height:42px;max-width:42px;padding:0;gap:0;background:#080808;border:1px solid #626262}
 #hud #build-mode.build-minimized>:not(#build-toggle){display:none!important}
 #hud #build-mode.build-minimized #build-toggle{width:40px;height:40px;min-height:40px;min-width:40px;padding:0;flex:none;background:#080808;border:0;font-size:20px}
+
+/* V513: organize existing GM controls without altering their actions. */
+#panel .gm-admin-group{min-width:0;margin:0 0 12px;padding:10px;border:1px solid #b9a4ca;background:#f6f0fa;border-radius:8px}
+#panel .gm-admin-group>h3{margin:0 0 6px;color:#402a53;font-size:16px}
+#panel .gm-admin-group>.gm-tools{margin:4px 0 8px}
+#panel .gm-admin-group .gm-review-primary{flex:1 0 100%;min-height:48px;background:#244bae;border:2px solid #142b7a;color:#fff;font-size:15px;letter-spacing:.02em}
+#panel .gm-admin-group[data-gm-group="maintenance"]{border-color:#b66a7d;background:#fff1f3}
+#panel .gm-admin-group[data-gm-group="maintenance"]>.gm-tools button{border-color:#b66a7d;color:#8a2441;background:#fff7f8}
