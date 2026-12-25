@@ -78,3 +78,26 @@ test('production authenticated join grants inside persisted transaction, all HUD
  assert.match(file('src/control-layout.js'),/\(r\.w-12\)\/4/);
  assert.match(file('sketch-hud.css'),/4 \* var\(--comfort-slot-size\) \+ 12px/);
 });
+
+test('welcome supplies never enable keep-current for new profiles before choosing a weapon',()=>{
+ const world=createInitialWorld(now);
+ const p=ensureProfile(world,actor.key,actor.name,actor.color,now,false,true);
+ grantWelcomeRestoratives(p);
+ assert.equal(p.inventory.length,200);
+ const invalid=applyAction(world,actor,{action:'choose-starter',itemId:'keep-current'},{now:now+10});
+ assert.ok(invalid.error);assert.equal(p.starterChoicePending,true);
+ const selected=applyAction(world,actor,{action:'choose-starter',itemId:'black-cat'},{now:now+20});
+ assert.equal(selected.starterSelected,'black-cat');
+ assert.equal(p.inventory.length,201);assert.deepEqual(counts(p),[50,50,50,50]);
+});
+
+test('returning account with previously equipped weapon can still keep it after one-time grants',()=>{
+ const world=createInitialWorld(now),p=ensureProfile(world,actor.key,actor.name,actor.color,now);
+ const previous=p.equipment.weapon,previousUid=p.equippedInstanceIds.weapon;
+ p.starterChoicePending=true;p.starterSelectionId=null;
+ grantWelcomeRestoratives(p);
+ const retained=applyAction(world,actor,{action:'choose-starter',itemId:'keep-current'},{now:now+20});
+ assert.equal(retained.starterSelected,'keep-current');assert.equal(p.starterChoicePending,false);
+ assert.equal(p.equipment.weapon,previous);assert.equal(p.equippedInstanceIds.weapon,previousUid);
+ assert.deepEqual(counts(p),[50,50,50,50]);
+});

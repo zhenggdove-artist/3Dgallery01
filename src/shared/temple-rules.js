@@ -1365,7 +1365,7 @@ export function applyAction(world,actor,body,context={}){
    if(!starterProfile)return {error:'Starter selection unavailable'};
    if(!starterProfile.starterChoicePending)return (starterProfile.starterSelectionId||starterProfile.starterWeaponId)===id?{starterSelected:id}:{error:'Starter already selected'};
    if(id==='keep-current'){
-    if(!starterProfile.starterWeaponId&&!starterProfile.inventory.length)return {error:'Choose an available starter weapon'};
+    if(!starterProfile.starterWeaponId&&!starterProfile.inventory.some(id=>itemById(id)?.slot==='weapon'))return {error:'Choose an available starter weapon'};
    }else{
     if(!isStarterWeaponChoice(id)||isDelisted(world,id))return {error:'Choose an available starter weapon'};
     const equipped=starterProfile.equippedInstanceIds?.weapon;

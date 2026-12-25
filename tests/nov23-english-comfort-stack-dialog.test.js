@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {COMFORT_ITEMS,itemById} from '../src/shared/catalog.js';
+import {COMFORT_ITEMS,itemById,CONSUMABLE_QUICK_SLOTS} from '../src/shared/catalog.js';
 import {groupInventoryStacks} from '../src/shared/inventory-stacks.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('English comfort metadata',()=>{
@@ -27,7 +27,8 @@ test('slot picker is explicit and badges render upper-left',()=>{
  assert.match(bag,/if\(comfort\)showConsumableSlotPicker\(ui,i,profile\)/);
  assert.match(bag,/dialog\.showModal\(\)/);
  assert.match(bag,/data-assign-comfort-slot/);
- assert.match(bag,/\[0,1,2\]\.map\(slot=>/);
+ assert.equal(CONSUMABLE_QUICK_SLOTS,4);
+ assert.match(bag,/Array\.from\(\{length:CONSUMABLE_QUICK_SLOTS\},\(_?,slot\)=>/);
  assert.match(bag,/action:'assign-consumable',slot,itemId:item\.id/);
  assert.doesNotMatch(bag,/const free=assigned\.findIndex/);
  assert.match(css,/\.bag-cell>\.bag-stack-count\{[\s\S]*?top:1px;left:1px/);
