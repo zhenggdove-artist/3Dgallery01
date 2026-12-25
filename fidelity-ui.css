@@ -1576,3 +1576,14 @@ body.panel-open #panel:has(.original-bag #bag-detail[data-guard-inspection]){
 #central-artwork-notice button{cursor:pointer;color:#111;background:#c0c0c0;border:2px outset #eee}
 #central-artwork-notice>p,#central-artwork-notice>small{display:block;margin:12px}
 #central-artwork-notice>small{font-size:12px}
+
+/* V512: build placement floats independently; minimized is a black chat-like +. */
+#hud #build-mode #build-drag,#hud #build-mode #build-toggle{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+#hud #build-mode #build-drag{flex:0 1 auto;text-align:left;white-space:nowrap}
+#hud #build-mode #build-toggle{min-width:36px;background:#080808;color:#fff;border-color:#626262;font-size:20px;line-height:1}
+#hud #build-mode #build-random-continuous-label{display:inline-flex;align-items:center;gap:4px;color:#fff;opacity:1;font:700 12px/1.3 system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+#hud #build-mode #build-random-continuous-label[hidden]{display:none}
+#hud #build-mode #build-random-continuous{width:17px;height:17px;margin:0;accent-color:#8da8cf}
+#hud #build-mode.build-minimized{width:42px;height:42px;max-width:42px;padding:0;gap:0;background:#080808;border:1px solid #626262}
+#hud #build-mode.build-minimized>:not(#build-toggle){display:none!important}
+#hud #build-mode.build-minimized #build-toggle{width:40px;height:40px;min-height:40px;min-width:40px;padding:0;flex:none;background:#080808;border:0;font-size:20px}
