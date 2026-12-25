@@ -1,5 +1,5 @@
 import {bindDrawingNameValidation} from './action-feedback.js';
-import {reviewConsentMarkup,reviewThumbnail} from './ai-art-review-client.js';
+import {reviewPrivacyMarkup,submittedReviewThumbnail} from './ai-art-review-client.js';
 import {uiLanguage,drawingUiMessage} from './ui-language.js';
 import {drawingOutlineJoin,bindDrawingWidthSlider} from './shared/drawing-outline.js';
 import {viewScale,viewClientX,viewClientY,previewLocalRect} from './gm-mobile-preview.js';
@@ -141,7 +141,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    <label>${t('Opacity','不透明度')}<input data-wing-opacity type="range" min=".1" max="1" step=".05" value="1"></label>
    <label><span>${t('Fill closed outlines','線條閉合後填上底色')}</span><input type="checkbox" data-wing-fill-closed ${ui[draftKey+'FillClosed']?'checked':''}></label>
    <label>${t('Base color','基底色')}<input data-wing-field="color" type="color" value="${design.color}"></label>
-    ${!isGm?reviewConsentMarkup(english):''}<button type="button" class="panel-button" data-wing-publish>${isGm?(design.id?t('Save changes and relist','儲存修改並重新上架'):t('Save, list and equip','儲存、上架並自動裝備')):t('Save to bag','儲存至背包')}</button>
+    ${!isGm?reviewPrivacyMarkup(english,ui):''}<button type="button" class="panel-button" data-wing-publish>${isGm?(design.id?t('Save changes and relist','儲存修改並重新上架'):t('Save, list and equip','儲存、上架並自動裝備')):t('Save to bag','儲存至背包')}</button>
 
   </div>
   <div class="wing-painter-stage"><div class="wing-left-wing-label"><strong data-wing-side-label>${side==='left'?t('LEFT WING','左翅'):t('RIGHT WING','右翅')}</strong><span>${t('Pinch to zoom','雙指縮放')}</span></div><div class="wing-painter-checker">
@@ -278,17 +278,17 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
     return report(t('Drawing exceeds listing capacity. Reduce the number of strokes.','繪圖資料超過上架容量，請減少筆畫'));
    if(preview){try{normalizePaintedWing(input,'preview-wing');report(t('GM test: drawing validated. Normal players save to their bag, equip automatically and spend one credit. This test does not list, deduct or create records.','GM 測試：繪圖驗證通過；正式玩家將存入背包、自動裝備並消耗一次權限。測試不會上架、扣除或新增任何資料。'));}catch(error){report(t('GM test: ','GM 測試：')+drawingUiMessage(error.message));}return;}
    publishing=true;b.disabled=true;
-   report(t('Saving wings to the server…','正在儲存翅膀至伺服器…'));
+   report(isGm?t('Saving wings to the server…','正在儲存翅膀至伺服器…'):t('System rating…','系統評分中…'));
    // A one-way server-action left this text on screen forever on errors.
    // Receive an explicit success/error callback and always unlock the button.
    const timeout=setTimeout(()=>{
     if(!publishing)return;
     publishing=false;b.disabled=false;
     report(t('Save response timed out. Check your bag before retrying.','儲存回覆逾時；請先檢查背包，再決定是否重新送出'));
-   },root.querySelector('[data-ai-review-consent]')?.checked?45000:35000);
+   },isGm?35000:45000);
    const payload=JSON.stringify(input);if(ui.wingSaveAttempt?.payload!==payload)ui.wingSaveAttempt={payload,requestId:crypto.randomUUID()};
    ui.emit('wing-publish-request',{
-    requestId:ui.wingSaveAttempt.requestId,aiImage:!isGm&&root.querySelector('[data-ai-review-consent]')?.checked?reviewThumbnail(null,c=>renderPaintedWing(c,input)):null,wing:input,wingId:isGm?design.id||null:null,personal:!isGm,
+    requestId:ui.wingSaveAttempt.requestId,aiImage:!isGm?submittedReviewThumbnail(ui,null,c=>renderPaintedWing(c,input)):null,wing:input,wingId:isGm?design.id||null:null,personal:!isGm,
     resolve:result=>{
      clearTimeout(timeout);
      if(!publishing)return;
