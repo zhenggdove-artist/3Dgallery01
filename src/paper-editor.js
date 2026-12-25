@@ -1,3 +1,4 @@
+import {bindDrawingNameValidation,confirmWildMonsterRelease} from './action-feedback.js';
 import {reviewConsentMarkup,reviewThumbnail,requestDrawingReview,reviewScoreLabel,reviewSourceLabel} from './ai-art-review-client.js';
 import {outlineExterior,newlyClosedOutline,outlineFillMask,bindDrawingWidthSlider,SUBPIXEL_OUTLINE_ALPHA} from './shared/drawing-outline.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
@@ -167,7 +168,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  // drawing canvases. Any failed initialization must leave the next tap free
  // to retry, and must return all allocated backing stores and listeners.
  const initialCanvases=[],layoutEvents=new AbortController();
- let focused=false,disposed=false,cancelEditorFrame=()=>{};
+ let focused=false,disposed=false,nameValidation=null,cancelEditorFrame=()=>{};
  function allocate(canvas){
   const ctx=canvas?drawingContext(canvas):layer();
   initialCanvases.push(ctx.canvas);return ctx;
@@ -175,7 +176,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  function dispose(){
   if(disposed)return;disposed=true;
   try{cancelEditorFrame();}catch{}
-  layoutEvents.abort();
+  layoutEvents.abort();nameValidation?.dispose();
   try{stopWantedFrame(dlg);}catch{}
   for(const c of initialCanvases){try{c.width=c.height=0;}catch{}}
   initialCanvases.length=0;
@@ -188,6 +189,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
   document.body.append(dlg);
   ui.paperEditorActive=true;focused=true;ui.emit?.('paper-editor-focus',{open:true});
  const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),viewport=$('[data-viewport]'),view=allocate(canvas),layers=[allocate(),allocate()],flat=allocate();
+ nameValidation=bindDrawingNameValidation($('[data-name]'));
  let mask=allocate(),base=allocate(),thinOutline=false;
  const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
  const history=[],redo=[],snapshotPool=[];
@@ -697,11 +699,15 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  };
  $('[data-save]').onclick=async()=>{
   if(busy||drag||gestureConsumed)return;
+  const status=$('[data-status]'),name=rig?$('[data-name]').value.trim():nameValidation.value();
+  if(!rig&&!name){status.textContent=t('Name your monster first','請先為怪物取名');return;}
   flushQueuedPaint();
-  const status=$('[data-status]'),name=$('[data-name]').value.trim();
-  if(!rig&&!name){status.textContent=t('Name your monster first','請先為怪物取名');$('[data-name]').focus();return;}
-  busy=true;dlg.inert=true;status.textContent=rig?t('Saving skeleton…','儲存骨架中…'):t('Spawning…','生成中…');
+  const wildRequested=!rig&&redeem&&!boss&&$('[data-wild]')?.checked===true;
+  busy=true;
   try{
+   if(wildRequested&&!await confirmWildMonsterRelease(english,layoutEvents.signal))return;
+   if(disposed||!dlg.open)return;
+   dlg.inert=true;status.textContent=rig?t('Saving skeleton…','儲存骨架中…'):t('Spawning…','生成中…');
    if(!cached){
     const {canvas:atlas,pivots,bounds,bonePoints,sample,evaluation}=bake(rig?base:flat,bones,quad,rig?null:trace);
     const blob=await new Promise(resolve=>atlas.toBlob(resolve,rig?'image/png':'image/webp',.9));
@@ -722,7 +728,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
     status.textContent=t('AI critic is looking at the drawing…','AI 評論家正在看畫…');
     await requestDrawingReview(network,{kind:boss?'boss':'monster',value:media.id,requestId:cached.requestId,image:reviewThumbnail(flat.canvas),consent:true});
    }
-   const result=await sendAction(boss?'redeem-boss-scroll':redeem?'redeem-monster-scroll':'gm-enemy-spawn',{requestId:cached.requestId,paper:{name,wild:boss||!redeem||$('[data-wild]').checked,quad,...(worm?{worm:true}:{}),pivots,bounds,bones:bonePoints,sx,sy,
+   const result=await sendAction(boss?'redeem-boss-scroll':redeem?'redeem-monster-scroll':'gm-enemy-spawn',{requestId:cached.requestId,paper:{name,wild:boss||!redeem||wildRequested,quad,...(worm?{worm:true}:{}),pivots,bounds,bones:bonePoints,sx,sy,
     path:$('[data-path]').value,evaluation},media},{throwOnError:true});
    if(!result)throw Error(t('Please reconnect','請重新連線'));
    submitted=true;drafts.delete(slot);dlg.close();ui.closePanel();

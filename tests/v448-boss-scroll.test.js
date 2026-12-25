@@ -221,3 +221,33 @@ test('boss loot respects delisted weapons and does not alter ordinary wild drops
  assert.equal(ordinary.find(d=>d.materials).materials.length,3);
  assert.ok(ordinary.find(d=>d.kind==='coin').amount<9999);assert.equal(p.bossScrolls,before);
 });
+
+test('drawn wild respawn defaults are 60 seconds and BOSS defaults 300 seconds; saved GM intervals survive',()=>{
+ for(const boss of [false,true])for(const configured of [undefined,300,127,null]){
+  const {w,gm,player,body,now,act}=fixture(),p=w.profiles.visitor;
+  p.monsterScrolls=1;p.bossScrolls=1;
+  const action=boss?'redeem-boss-scroll':'redeem-monster-scroll';
+  const r=act(player,action,{...body,paper:{...body.paper,wild:true}});
+  assert.ok(r.monsterId,r.error);
+  const entry=w.wildMonsterSpawns[0],expectedDefault=boss?300:60;
+  assert.equal(entry.respawnSeconds,expectedDefault);
+  if(configured===null)delete entry.respawnSeconds; // legacy incomplete record
+  else if(configured!==undefined)assert.ok(!act(gm,'gm-wild-monster-settings',{id:entry.id,enabled:true,respawnSeconds:configured}).error);
+  const seconds=configured??expectedDefault;
+  const m=w.monsters.find(x=>x.id===r.monsterId);
+  assert.equal(worldView(w,gm.key,now).profile.wildMonsterSpawns[0].respawnSeconds,seconds);
+  m.hp=1;m.effects={burn:{owner:player.key,power:20,next:now+1,until:now+3000}};
+  player.position=[...m.position];
+  const tick=(world,t)=>tickWorld(world,{now:now+t,actors:[player],activeFighters:1,rng:()=>.8});
+  tick(w,1);
+  assert.ok(!w.monsters.some(m=>m.id===r.monsterId));
+  assert.equal(entry.nextSpawnAt,now+1+seconds*1000);
+  const restored=forkCombatWorld(encodeCombatWorld(w)),saved=restored.wildMonsterSpawns[0];
+  assert.equal(saved.respawnSeconds,configured===null?undefined:seconds);
+  assert.equal(worldView(restored,gm.key,now).profile.wildMonsterSpawns[0].respawnSeconds,seconds);
+  tick(restored,seconds*1000);
+  assert.ok(!restored.monsters.some(m=>m.wildSpawnId===entry.id));
+  tick(restored,1+seconds*1000);
+  assert.ok(restored.monsters.some(m=>m.wildSpawnId===entry.id&&m.active));
+ }
+});

@@ -1,3 +1,4 @@
+import {bindDrawingNameValidation} from './action-feedback.js';
 import {reviewConsentMarkup,reviewThumbnail,reviewScoreLabel,reviewSourceLabel} from './ai-art-review-client.js';
 import {createDrawingTrace,analyzeDrawingPixels,DRAWING_SCORE_VERSION,drawingComment} from './shared/monster-drawing-score.js';
 import {uiLanguage,translateUi} from './ui-language.js';
@@ -10,7 +11,7 @@ export function mountMaskPainter(ui){
  ui.content.innerHTML=`<section class="wing-painter mask-painter" data-i18n-ignore lang="${zh?'zh-Hant':'en'}">
  <div class="wing-painter-tools"><div class="mask-brush-controls"><label>${t('Color','顏色')}<input data-mask-color type="color" value="#181818"></label>
  <label>${t('Brush width','筆寬')} <output data-mask-width>12 px</output><input type="range" data-mask-size min="0.5" max="${MASK_MAX_WIDTH}" step="0.5" value="12"></label></div>
- <div class="mask-name-field"><label for="mask-name">${t('Mask name','面具名稱')}</label><input id="mask-name" data-mask-name type="text" maxlength="50" placeholder="${t('Name your mask','替你的面具命名')}" aria-describedby="mask-drawing-help"></div>
+ <div class="mask-name-field"><label for="mask-name">${t('Mask name','面具名稱')}</label><input id="mask-name" data-mask-name type="text" maxlength="50" required placeholder="${t('Name your mask','替你的面具命名')}" aria-describedby="mask-drawing-help"></div>
  <p id="mask-drawing-help" class="wing-outline-note">${t('Draw a face here. Your drawing wraps around the same curved face as the Trump mask. The dashed outline is only a guide.','在這裡畫出自己的臉，系統會像川普面具一樣映射到有鼻梁與臉頰弧度的立體臉部。虛線僅供定位，不會出現在成品上。')}</p>
  <div class="wing-tools-row"><button type="button" data-mask-brush aria-pressed="true">${t('Brush','畫筆')}</button><button type="button" data-mask-eraser aria-pressed="false">${t('Eraser','橡皮擦')}</button><button type="button" data-mask-undo>${t('Undo','復原')}</button><button type="button" data-mask-redo>${t('Redo','重做')}</button><button type="button" data-mask-clear>${t('Clear','清空')}</button></div>
  ${reviewConsentMarkup(!zh)}<button type="button" data-mask-save class="panel-button">${t('Save & equip','儲存並裝備')}</button><p data-mask-status role="status"></p></div>
@@ -18,6 +19,7 @@ export function mountMaskPainter(ui){
  const root=ui.content.querySelector('.mask-painter'),canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d');
  if(!ctx){root.textContent=t('Drawing canvas unavailable. Reopen to retry.','畫布無法開啟，請關閉後重試。');return;}
  const pick=s=>root.querySelector(s),report=s=>{pick('[data-mask-status]').textContent=s;};
+ const nameValidation=bindDrawingNameValidation(pick('[data-mask-name]'));
  let tool='brush',strokes=[],redo=[],active=null,pointer=null,points=0,saving=false,disposed=false,saveRequest=null,trace=createDrawingTrace();
  const redraw=()=>renderMaskCanvas(canvas,strokes);redraw();
  const finish=()=>{if(active){trace.finish();strokes.push(active);active=null;redo=[];}pointer=null;};
@@ -37,8 +39,10 @@ export function mountMaskPainter(ui){
  pick('[data-mask-redo]').onclick=()=>{if(saving)return;finish();const s=redo.pop();if(s){strokes.push(s);points+=s.points.length;redraw();}};
  pick('[data-mask-clear]').onclick=()=>{if(saving)return;finish();strokes=[];redo=[];points=0;trace=createDrawingTrace();redraw();};
  const save=pick('[data-mask-save]');
- save.onclick=()=>{if(saving)return;finish();const mask={name:pick('[data-mask-name]').value.trim(),strokes};
-  if(!mask.name||!strokes.some(s=>s.tool==='brush'))return report(t('Name and draw your mask first.','請先命名並繪製面具。'));
+ save.onclick=()=>{if(saving)return;finish();const name=nameValidation.value();
+  if(!name)return report(t('Name your mask first.','請先命名面具。'));
+  const mask={name,strokes};
+  if(!strokes.some(s=>s.tool==='brush'))return report(t('Draw your mask first.','請先繪製面具。'));
   // One small CPU readback only on submit. The live canvas is never read.
   const sample=document.createElement('canvas');sample.width=sample.height=256;
   try{const px=sample.getContext('2d',{willReadFrequently:true});if(!px)throw Error(t('Unable to evaluate drawing','無法評分，請重試'));
@@ -49,7 +53,7 @@ export function mountMaskPainter(ui){
   saving=true;save.disabled=true;report(t('Saving…','儲存中…'));
   ui.emit('mask-save-request',{mask:JSON.parse(payload),requestId:saveRequest.id,aiImage:pick('[data-ai-review-consent]').checked?reviewThumbnail(canvas):null,resolve:result=>{showMaskDrawingReview(result);if(!disposed){saving=false;save.disabled=false;report(t('Saved and equipped!','已儲存並裝備！'));}},reject:e=>{if(!disposed){saving=false;save.disabled=false;report(translateUi(String(e?.message||e)));}}});
  };
- ui.disposeWingPainter=()=>{disposed=true;finish();canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=null;canvas.width=canvas.height=0;};
+ ui.disposeWingPainter=()=>{disposed=true;nameValidation.dispose();finish();canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=null;canvas.width=canvas.height=0;};
 }
 
 export function showMaskDrawingReview(result){

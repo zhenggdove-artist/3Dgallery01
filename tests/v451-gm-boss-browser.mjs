@@ -41,6 +41,20 @@ try{
  await respawn.tap();assert.deepEqual(await page.evaluate(()=>actions[4]),{action:'gm-wild-monster-respawn',id:'boss-a'});
  await page.evaluate(()=>ui.setGmWildActionState(false,'伺服器拒絕：暫無安全位置',true));
  assert.match(await status.innerText(),/伺服器拒絕/);assert.equal(await respawn.isDisabled(),false);
+ await page.evaluate(()=>{
+  const c=structuredClone(ui.gmWildControlReceipt.controls);
+  c.wildMonsterSpawns=[
+   {id:'wild-default',name:'New wild',enabled:true,active:true},
+   {id:'boss-default',name:'New boss',boss:true,enabled:true,active:true},
+   {id:'wild-legacy',name:'Legacy wild',enabled:true,active:true,respawnSeconds:300},
+   {id:'wild-custom',name:'Custom interval',enabled:true,active:true,respawnSeconds:127}
+  ];
+  receive(c,'已儲存',6);refresh();
+ });
+ for(const [id,expected] of [['wild-default','60'],['boss-default','300'],['wild-legacy','300'],['wild-custom','127']]){
+  const row=page.locator('[data-gm-wild-id="'+id+'"]');
+  assert.equal(await row.locator('[data-gm-wild-seconds]').inputValue(),expected);
+ }
  assert.deepEqual(errors,[]);
  console.log('GM_BOSS_TOUCH_OK',safari?'webkit':'chromium');
 }finally{await browser.close();}

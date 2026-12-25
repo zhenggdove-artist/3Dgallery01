@@ -3,6 +3,14 @@ import {ISLAND_ENEMIES,ENEMY_HEIGHT,ENEMY_RADIUS} from './island-combat.js';
 const rngInt=(rng,n)=>Math.min(n-1,Math.floor(Math.max(0,Math.min(.999999,rng()))*n));
 export const MONSTER_PACK_SIZE=10;
 export const MONSTER_SCALE=6;
+export const WILD_MIN_SECONDS=10,WILD_MAX_SECONDS=86400;
+// Existing managed drawings retain their configured interval. Only newly
+// created drawings and records lacking a valid interval use the type default.
+export function wildRespawnSeconds(record){
+ const seconds=Number(record?.respawnSeconds);
+ return Number.isInteger(seconds)&&seconds>=WILD_MIN_SECONDS&&seconds<=WILD_MAX_SECONDS?seconds:record?.boss===true?300:60;
+}
+
 // These live test entities have no spawn slots or respawn schedule.
 export const MAX_GM_TEST_MONSTERS=10;
 export function spawnGmTestMonster(world,position,now=Date.now(),{guardian=false}={}){
