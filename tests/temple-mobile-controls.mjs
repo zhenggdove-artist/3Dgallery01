@@ -58,6 +58,23 @@ try {
  for(let cycle=0;cycle<5;cycle++){
   await page.locator('#gm-title').tap();
   await page.locator('.gm-admin').waitFor({state:'visible'});
+  if(cycle===0){
+   const review=page.locator('[data-gm-action="monster-drawing-reviews"]');
+   const layout=await page.evaluate(()=>{
+    const content=templeTest.ui.content,button=content.querySelector('.gm-review-primary'),r=button.getBoundingClientRect(),c=content.getBoundingClientRect();
+    return {groups:[...content.querySelectorAll('[data-gm-group]')].map(x=>x.dataset.gmGroup),visible:r.top>=c.top-1&&r.bottom<=c.bottom+1&&r.width<=c.width&&r.height>=44,reviewCount:content.querySelectorAll('[data-gm-action="monster-drawing-reviews"]').length,
+     building:!!content.querySelector('[data-gm-group=world] [data-gm-platform-tool=place][data-gm-platform-kind=house]'),
+     lottery:/抽獎|中獎率/.test(content.textContent)};
+   });
+   assert.deepEqual(layout.groups,['players','monsters','world','equipment','ui','audio','monitor','diagnostics','maintenance']);
+   assert.equal(layout.visible,true);assert.equal(layout.reviewCount,1);assert.equal(layout.building,true);assert.equal(layout.lottery,false);
+   await review.tap();
+   await page.locator('[data-monster-review-form]').waitFor({state:'attached'});
+   assert.ok(await page.locator('[data-ai-enable]').isVisible());
+   await page.locator('[data-review-back]').tap();
+   await page.locator('.gm-admin').waitFor({state:'visible'});
+   assert.ok(await review.isVisible());
+  }
   const result=await page.evaluate(async()=>{
    const ui=templeTest.ui,content=ui.content,admin=content.querySelector('.gm-admin'),search=content.querySelector('[data-gm-player-search]');
    const collapsed=content.querySelectorAll('[data-gm-volume]').length;

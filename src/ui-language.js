@@ -116,6 +116,9 @@ Chat message|聊天訊息
 Send chat|送出訊息
 BUILD PREVIEW|佈展預覽
 RANDOM SEED|隨機種子
+CONTINUOUS RANDOM|隨機連續
+Minimize build preview|縮小建造預覽
+Expand build preview|展開建造預覽
 STRUCTURE|結構
 R · ROTATE|R · 旋轉
 E · PLACE|E · 放置

@@ -1324,7 +1324,7 @@ ui.addEventListener('server-action',event=>{const {action,...data}=event.detail;
   void sendAction(action,data).then(result=>{if(action==='buy'&&!result)ui.showPurchaseStatus('error',ui.inventoryActionError||'PURCHASE NOT CONFIRMED');}).finally(()=>{ui.setShopPurchasePending(false);});
  }else void sendAction(action,data);
 });
-ui.addEventListener('build-rotate',()=>rotateBuildPlacement());ui.addEventListener('build-randomize',()=>randomizeBuildHouse());ui.addEventListener('build-confirm',()=>confirmBuildPlacement());ui.addEventListener('build-cancel',()=>cancelBuildPlacement());
+ui.addEventListener('build-rotate',()=>rotateBuildPlacement());ui.addEventListener('build-randomize',()=>randomizeBuildHouse());ui.addEventListener('build-random-continuous',({detail})=>{const draft=buildPlacement;if(draft?.kind==='house'&&!draft.bookstore&&!draft.publishing)draft.randomContinuous=detail.enabled===true;});ui.addEventListener('build-confirm',()=>confirmBuildPlacement());ui.addEventListener('build-cancel',()=>cancelBuildPlacement());
 ui.addEventListener('chat',async event=>{const text=String(event.detail||'').trim();if(/^\/enemy\+1$/i.test(text)){if(!gmEditingEnabled(self?.profile))return ui.toast('GM only');await sendAction('gm-enemy-spawn');return;}if(text==='/recovery'){await sendAction('recover-artworks');return;}if(/^\/recoverposition$/i.test(text)){if(!gmEditingEnabled(self?.profile))return ui.toast('GM only');await sendAction('recover-misplaced-artwork');return;}if(/^\/reset$/i.test(text)){if(!gmEditingEnabled(self?.profile))return ui.toast('GM only');await sendAction('reset-player-artworks');return;}
  if(/^\/reset\s+building$/i.test(text)){if(!gmEditingEnabled(self?.profile))return ui.toast('GM only');await sendAction('reset-buildings');return;}
  if(/^\/clean\s+(?:graffic|graffiti)$/i.test(text)){if(!gmEditingEnabled(self?.profile))return ui.toast('GM only');await sendAction('clean-graffiti');return;}
@@ -1732,7 +1732,7 @@ async function confirmBuildPlacement(){
  if(!draft.valid)return ui.toast('CANNOT BUILD HERE');
  // All inputs (E, PLACE and mobile A) converge on this synchronous lock.
  draft.publishing=true;const button=document.getElementById('build-confirm');if(button)button.disabled=true;
- const randomize=document.getElementById('build-randomize');if(randomize)randomize.disabled=true;
+ const randomize=document.getElementById('build-randomize');if(randomize)randomize.disabled=true;const continuous=document.getElementById('build-random-continuous');if(continuous)continuous.disabled=true;
  const feedback=button?.dataset?actionFeedback(button,null,true):null;
  if(draft.kind==='cube'||draft.kind==='house'){
   try{
@@ -1748,10 +1748,11 @@ async function confirmBuildPlacement(){
      // Keep the selected design, rotation and preview alive for the next site.
      draft.requestId=crypto.randomUUID();
      draft.valid=false; // Recompute against the updated world next frame.
+     if(draft.randomContinuous)randomizeBuildHouse();
     }else cancelBuildPlacement();
    }
   }finally{
-   draft.publishing=false;if(button)button.disabled=false;if(randomize)randomize.disabled=false;
+   draft.publishing=false;if(button)button.disabled=false;if(randomize)randomize.disabled=false;if(continuous)continuous.disabled=false;
    if(buildPlacement===draft&&draft.exitRequested)cancelBuildPlacement();
   }
   return;
@@ -1767,7 +1768,7 @@ async function confirmBuildPlacement(){
   if(result&&buildPlacement===draft){draft.publishing=false;cancelBuildPlacement();}
  }finally{
   if(preview){delete preview.userData.publishOwner;delete preview.userData.publishKnownIds;}
-  draft.publishing=false;if(button)button.disabled=false;if(randomize)randomize.disabled=false;
+  draft.publishing=false;if(button)button.disabled=false;if(randomize)randomize.disabled=false;if(continuous)continuous.disabled=false;
  }
 }
 function cancelBuildPlacement(){if(buildPlacement?.publishing){if(buildPlacement.kind==='house'&&!buildPlacement.bookstore)buildPlacement.exitRequested=true;return;}buildPlacement=null;arena.clearBuildPreview();ui.clearBuildMode();if(artworkWork?.mode==='upload')endArtworkWork();}
