@@ -11,7 +11,7 @@ import {claimPreparedStaticArtwork,needsArtworkResidencyPass} from './artwork-pr
 import {equalHttpSceneValue} from './shared/world-patch.js';
 import {useStablePaintPixels,snapshotLabelTexture} from './paint-texture-source.js';
 import {artworkGifOwners,tickGif,pauseGif,retireGif,resumeGif} from './artwork-gif-view.js';
-import {artworkVideoOwners,parkArtworkVideo,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireOutgoingArtworkVideoTexture,retireVideoWorkerScratch,videoScratchDiagnostics,sampleArtworkVideoAudio,setArtworkVideoAudio} from './artwork-video-view.js';
+import {artworkVideoOwners,parkArtworkVideo,releaseParkedArtworkVideoSource,setArtworkVideoPlaying,updateArtworkVideoFrame,retireArtworkVideoScratch,retireOutgoingArtworkVideoTexture,retireVideoWorkerScratch,videoScratchDiagnostics,sampleArtworkVideoAudio,setArtworkVideoAudio} from './artwork-video-view.js';
 import {disposeGardenModel} from './reletter/garden-art.js';
 import * as THREE from 'three';
 import {registerRenderOwner} from './shared-render-resources.js';
@@ -482,8 +482,11 @@ export class TempleArena{
        }
       }
       if(!current()){disposeArtworkRoot(root);return;}
-      if(video&&this.artworkCamera&&this.artworkCamera.position.distanceToSquared(root.position)>=900&&!record.audioEnabled)
-       parkArtworkVideo(artworkVideoOwners.get(root));
+      if(video&&this.artworkCamera&&this.artworkCamera.position.distanceToSquared(root.position)>=900&&!record.audioEnabled){
+       const state=artworkVideoOwners.get(root);
+       parkArtworkVideo(state);
+       if(this.largeArtworkUploads?.scenePressure())releaseParkedArtworkVideoSource(state);
+      }
       this.scene.add(root);this.artworks.set(record.id,root);this.failedArtworkMedia.delete(record.id);const diag=globalThis.templeIphoneDiag;diag?.rare(video?'art-video-installed':'art-media-installed',this.customLoads.size,this.artworks.size);if(diag){const dim=image&&(originalArtworkDimensions(image.texture)||image.texture.image);diag.mark('art-installed-size',dim?.width||root.userData.video?.videoWidth||0,dim?.height||root.userData.video?.videoHeight||0,Number(!!root.userData.gpuCompressed),this.artworks.size,this.renderer.info.memory.textures);}
      };
      let pending;
@@ -1070,6 +1073,21 @@ export class TempleArena{
    if(!parts?.length)return render();
    for(const part of parts)part.visible=false;
    try{return render();}finally{for(const part of parts)part.visible=true;parts.length=0;}
+  }
+  // Called only at an actual video decoder admission under the existing
+  // pressure signal. Use the same playback radius; do not interrupt an
+  // audible, currently playing or wanted source, and retain exact pixels.
+  releaseInactiveArtworkVideoSources(){
+   if(!this.artworkCamera)return 0;
+   let released=0;
+   for(const root of this.artworks.values()){
+    const state=artworkVideoOwners.get(root);
+    if(!state||state.disposed||state.wanted||state.audible||!state.video.paused)continue;
+    if(!state.parked&&(!root.visible||!root.userData.record?.audioEnabled&&this.artworkCamera.position.distanceToSquared(root.position)>=900))parkArtworkVideo(state);
+    if(releaseParkedArtworkVideoSource(state))released++;
+   }
+   if(released)globalThis.templeIphoneDiag?.mark('video-parked-source-released',released);
+   return released;
   }
   retireIdleMediaScratch(now,manager){return retireVideoWorkerScratch(now,manager);}
   videoScratchDiagnostics(){return videoScratchDiagnostics();}

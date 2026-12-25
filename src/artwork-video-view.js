@@ -196,6 +196,27 @@ export function setArtworkVideoAudio(s,gain,audio){
  if(s.video.muted&&!s.unlockAudio&&gain>0)s.video.muted=false;
  return gain>0;
 }
+// Only parked, inactive decoders may drop their shared encoded Blob lease.
+// CacheStorage retains the immutable original and the DataTexture retains the
+// exact frame. Active/visible playback never waits for pressure reclamation.
+export function releaseParkedArtworkVideoSource(s){
+ if(!s?.parked||s.disposed||s.wanted||s.audible||!s.cachedSource?.lease)return false;
+ const lease=s.cachedSource.lease;s.cachedSource.lease=null;
+ s.mobileSource=null;lease.release();return true;
+}
+function cancelSourceRequest(s){
+ const request=s.sourceRequest;if(request){s.sourceRequest=null;request.abort();}
+}
+function requestParkedSource(s){
+ if(s.sourceRequest||!s.cachedSource)return;
+ const controller=new AbortController(),generation=s.generation;s.sourceRequest=controller;
+ const valid=()=>s.sourceRequest===controller&&!controller.signal.aborted&&!s.disposed&&s.wanted&&s.parked&&s.generation===generation;
+ s.cachedSource.open(controller.signal).then(lease=>{
+  if(!valid()){lease.release();return;}
+  s.cachedSource.lease=lease;s.mobileSource=lease.url;attachSource(s);
+  setArtworkVideoPlaying(s,true,performance.now());
+ },()=>{if(valid())s.retryAt=performance.now()+1000;}).finally(()=>{if(s.sourceRequest===controller)s.sourceRequest=null;});
+}
 export function parkArtworkVideo(s){
  if(!s?.mobileSource||s.parked||s.disposed||s.wanted||s.audible)return false;
  const v=s.video;
@@ -230,6 +251,7 @@ function retryMuted(s,error){
 export function setArtworkVideoPlaying(s,wanted,now){
  if(!s||s.disposed)return;const v=s.video;
  if(!wanted){
+  cancelSourceRequest(s);
   if(s.wanted||!v.paused){s.wanted=false;cancelFrame(s);v.pause();}
   if(s.mobileSource&&!s.parked){
    s.idleAt??=now;
@@ -240,7 +262,7 @@ export function setArtworkVideoPlaying(s,wanted,now){
  s.idleAt=null;cancelParkedArchive(s);
  if(!s.wanted){s.wanted=true;s.dirty=true;}
  if(now<s.retryAt)return;
- if(s.parked)attachSource(s);
+ if(s.parked){if(!s.mobileSource){requestParkedSource(s);return;}attachSource(s);}
  if(s.playPending||!v.paused)return;
  let result;try{result=v.play();}catch(error){s.retryAt=now+(retryMuted(s,error)?0:1000);return;}
  const pending=Promise.resolve(result);s.playPending=pending;
@@ -364,6 +386,7 @@ export function releaseArtworkVideo(root){
  artworkVideoOwners.delete(root);
  releaseWearable(s,()=>{
   if(s.unlockAudio)document.removeEventListener('pointerdown',s.unlockAudio,true);
+  cancelSourceRequest(s);s.cachedSource?.lease?.release();s.cachedSource=null;
   s.video.onloadedmetadata=null;s.mobileSource=null;s.unlockAudio=null;
   s.disposed=true;s.wanted=false;cancelFrame(s);cancelQueuedExtractions(s);s.video.pause();s.ready=null;
   s.audioSource?.disconnect();s.audioGain?.disconnect();s.audioSource=s.audioGain=null;s.video.muted=true;

@@ -8,7 +8,8 @@ import {renderMaskSolid} from './shared/artwork-render-format.js';
 import {prepareOriginalImageSource,registerOriginalImageMember,removeOriginalImageMember,ensureOriginalImageSource,pinOriginalImageSource,releaseOriginalImageSource,largeArtworkMember,originalArtworkDimensions,isStaticArtworkImage,originalArtworkLOD,originalArtworkDeferred} from './artwork-image-residency.js';
 import {supportsNativeMipTail,nativeMipTailSize,exactImplicitMipLevel} from './artwork-native-mip-pages.js';
 import {loadGifArtwork,artworkGifOwners,releaseGifArtwork} from './artwork-gif-view.js';
-import {createArtworkVideo,releaseArtworkVideo} from './artwork-video-view.js';
+import {createArtworkVideo,releaseArtworkVideo,artworkVideoOwners} from './artwork-video-view.js';
+import {VISIBLE_ARTWORK_PRIORITY} from './native-artwork-load-queue.js';
 import * as THREE from 'three';
 import {registerRenderOwner,renderOwnerKind,releaseWearable} from './shared-render-resources.js';
 import {artworkAppearanceDefaults,LABEL_STYLE_DEFAULTS} from './shared/artwork-library.js';
@@ -284,10 +285,20 @@ export async function loadBuiltinNativeTexture(root,arena,url){
  const prepared=preparedMip(arena,'builtin:'+url,source);if(prepared?.mask)root.userData.renderMask=prepared.mask;if(!prepared)await ensureOriginalImageSource(source);
  const texture=new THREE.Texture();texture.needsUpdate=true;texture.source=source;return texture;
 }
-export async function loadCustomArtwork(arena,record,base,signal,waitForMedia=work=>work()){const root=new THREE.Group();registerRenderOwner(root,'artwork');root.name='Artwork '+record.title;root.userData={platformId:record.id,record,base:record.position};const url=base+'/api/art-media/'+encodeURIComponent(record.mediaId);
+// Each encoded source lease is independently cancellable. Shared media still
+// uses the existing ImmutableArtworkAssets pool, not another cache.
+async function acquireVideoSource(url,signal){
+ const owner={};
+ try{const cached=await acquireCachedArtworkVideoURL(owner,url,signal);return {url:cached||url,cached:!!cached,release:()=>releaseArtworkAssets(owner)};}
+ catch(error){releaseArtworkAssets(owner);throw error;}
+}
+export async function loadCustomArtwork(arena,record,base,signal,waitForMedia=work=>work()){let videoSource=null;const root=new THREE.Group();registerRenderOwner(root,'artwork');root.name='Artwork '+record.title;root.userData={platformId:record.id,record,base:record.position};const url=base+'/api/art-media/'+encodeURIComponent(record.mediaId);
  try{if(record.type==='model'){const encoded=await waitForMedia(()=>artworkResponse(url,signal,'buffer'),{transportOnly:true});if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');if(arena.largeArtworkUploads&&!await arena.largeArtworkUploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');const gltf=await arena.parseArtworkModel(encoded),model=gltf.scene;model.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(model,true),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),scale=3/Math.max(size.x,size.y,size.z,.001);model.position.copy(center).negate();const holder=new THREE.Group();holder.add(model);holder.scale.setScalar(scale);root.add(holder);root.userData.model=true;if(gltf.animations.length){const mixer=new THREE.AnimationMixer(model);mixer.clipAction(gltf.animations[0]).play();arena.mixers.push(mixer);artworkAnimations.set(root,{arena,mixer,model});}}
  else{let texture,width,height;if(record.mime==='image/gif'){({texture,width,height}=await loadGifArtwork(root,url,signal));}else if(record.type==='video'){
- const localURL=await waitForMedia(async()=>{globalThis.templeIphoneDiag?.mark('video-blob-start');const result=await acquireCachedArtworkVideoURL(root,url,signal);globalThis.templeIphoneDiag?.mark('video-blob-ready',Number(!!result));return result;},{transportOnly:true});
+ // Never pin the next encoded video Blob before retiring already parked
+ // sources at the previous admission's measured pressure boundary.
+ if(arena.largeArtworkUploads?.scenePressure())arena.releaseInactiveArtworkVideoSources?.();
+ const localURL=await waitForMedia(async()=>{globalThis.templeIphoneDiag?.mark('video-blob-start');videoSource=await acquireVideoSource(url,signal);globalThis.templeIphoneDiag?.mark('video-blob-ready',Number(videoSource.cached));return videoSource.cached?videoSource.url:null;},{transportOnly:true});
  if(signal?.aborted)throw signal.reason;
  // Bind this decoder to the currently healthy GPU generation. Safari can
  // clear videoWidth/videoHeight during context loss even after a first-frame
@@ -296,6 +307,7 @@ export async function loadCustomArtwork(arena,record,base,signal,waitForMedia=wo
  const current=()=>!signal?.aborted&&!arena.renderer?.getContext?.()?.isContextLost?.()&&(!uploads||(!uploads.lost&&uploads.generation===generation));
  const check=()=>{if(!current()){globalThis.templeIphoneDiag?.mark('video-first-frame-interrupted');throw signal?.reason||Error('Video first frame context interrupted');}};
  check();if(uploads&&!await uploads.beforeDecode())throw Error('Artwork GPU retirement not confirmed');check();
+ if(uploads?.scenePressure())arena.releaseInactiveArtworkVideoSources?.();
  const v=await waitForMedia(async interrupt=>{try{return await loadArtworkVideo(localURL||url,record.title,signal,20000,interrupt);}catch(error){if(!localURL||signal?.aborted||interrupt?.aborted||!current())throw error;return loadArtworkVideo(url,record.title,signal,20000,interrupt);}},{interruptible:true});
  root.userData.video=v;check();
  width=v.videoWidth;height=v.videoHeight;
@@ -305,6 +317,15 @@ export async function loadCustomArtwork(arena,record,base,signal,waitForMedia=wo
  if(v.videoWidth!==width||v.videoHeight!==height)throw Error('Video first frame context interrupted');
  globalThis.templeIphoneDiag?.mark('video-pixels-start',width,height);
  texture=await createArtworkVideo(root,v,undefined,current);check();
+ const state=artworkVideoOwners.get(root);
+ if(videoSource?.cached&&v.src===videoSource.url){
+  // Pressure-reclaimed encoded sources rejoin the same native lane on
+  // wake. Several videos entering range cannot allocate simultaneous
+  // cached Blobs; a cancelled source request is revalidated before read.
+  const open=signal=>arena.nativeArtworkQueue?.enqueue(record.id+':video-source',()=>acquireVideoSource(url,signal),VISIBLE_ARTWORK_PRIORITY,null,()=>signal.aborted?0:VISIBLE_ARTWORK_PRIORITY)??acquireVideoSource(url,signal);
+  state.cachedSource={lease:videoSource,open};videoSource=null;
+ }
+ else {videoSource?.release();videoSource=null;}
  if(v.videoWidth!==width||v.videoHeight!==height||texture.image.width!==width||texture.image.height!==height)throw Error('Video first frame context interrupted');
  globalThis.templeIphoneDiag?.mark('video-pixels-ready',width,height);globalThis.templeIphoneDiag?.mark('video-texture-ready',width,height);
 }else{
@@ -319,7 +340,7 @@ export async function loadCustomArtwork(arena,record,base,signal,waitForMedia=wo
  root.userData.titleOverride=initialLayout?.title;root.userData.authorOverride=initialLayout?.author;
  addArtworkTitlePlate(root,initialLayout?.title??record.title,initialAppearance?.labelBackground,initialAppearance);
  root.position.fromArray(record.position);applyArtworkAppearance(root,initialAppearance);if(signal?.aborted)throw signal.reason||Error('Artwork load cancelled');return root;
- }catch(error){disposeArtworkRoot(root);throw error;}
+ }catch(error){videoSource?.release();disposeArtworkRoot(root);throw error;}
 }
 
 /**
