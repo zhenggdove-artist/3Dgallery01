@@ -220,15 +220,23 @@ function observeInventoryPreviews(root){
  for(const img of state.images)if(!images.has(img)){const target=state.byImage.get(img);state.observer.unobserve(target);state.targets.delete(target);state.byImage.delete(img);state.images.delete(img);}
  // Only new cells require layout measurements; old cells never lose src on selection.
  let viewport=null;const clips=new Map(),entering=[],visible=[];
+ // For a large BAG, let the already-installed native IntersectionObserver
+ // do visibility in its normal layout pass instead of synchronously querying
+ // every cell (including thousands of off-screen slots) during panel mount.
+ // Small panels retain the immediate visible-preview path; original pixels,
+ // item order, observer margin, scrolling and acquisition are unchanged.
+ const eagerGeometry=images.size<=96;
  for(const img of images){
   if(state.images.has(img))continue;
   state.images.add(img);
-  viewport??=root.getBoundingClientRect();
   // A partially visible product card must load even if its image is clipped.
   const target=img.closest('.shop-cell,.bag-cell')||img;
-  const box=target.getBoundingClientRect(),grid=img.closest('.shop-grid,#bag-items');
-  let clip=viewport;if(grid){if(!clips.has(grid))clips.set(grid,grid.getBoundingClientRect());clip=clips.get(grid);}
-  if(box.width&&box.height&&box.bottom>Math.max(viewport.top,clip.top)&&box.top<Math.min(viewport.bottom,clip.bottom)&&box.right>Math.max(viewport.left,clip.left)&&box.left<Math.min(viewport.right,clip.right))visible.push(img);
+  if(eagerGeometry){
+   viewport??=root.getBoundingClientRect();
+   const box=target.getBoundingClientRect(),grid=img.closest('.shop-grid,#bag-items');
+   let clip=viewport;if(grid){if(!clips.has(grid))clips.set(grid,grid.getBoundingClientRect());clip=clips.get(grid);}
+   if(box.width&&box.height&&box.bottom>Math.max(viewport.top,clip.top)&&box.top<Math.min(viewport.bottom,clip.bottom)&&box.right>Math.max(viewport.left,clip.left)&&box.left<Math.min(viewport.right,clip.right))visible.push(img);
+  }
   state.targets.set(target,img);state.byImage.set(img,target);entering.push(target);
  }
  // Batch geometry reads before src writes to avoid forced layout during opening.
