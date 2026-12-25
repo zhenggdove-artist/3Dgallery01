@@ -52,7 +52,7 @@ test('quantity orders reject unaffordable or overflowing purchases without losin
  assert.match(execute(world,'buy',{itemId:'comfort-dollar-20',quantity:2}).error,/Inventory full.*3000/);
  assert.equal(p.wallet,first);
 });
-test('server protects 1/2/3 slots: correct heal, exact stock consumption, red slot persistence and restock',()=>{
+test('server protects original 1/2/3 slots: correct heal, exact stock consumption, red slot persistence and restock',()=>{
  const {world,p}=setup();
  const offers=[
   {id:'comfort-dollar-20',fraction:.30,expected:30},
@@ -101,7 +101,8 @@ test('desktop and touch quickbar, grouped money stacks and shop quantity emit th
  const html=read('index.html'),ui=read('src/ui.js'),bag=read('src/bag-view.js'),
   main=read('src/main.js'),css=read('fidelity-ui.css');
  assert.match(html,/id="comfort-hotbar"/);
- assert.match(ui,/\/\^Digit\[123\]\$\//); // digit shortcut dispatch
+ assert.equal([...html.matchAll(/data-quick-use="[0-3]"/g)].length,4);
+ assert.match(ui,/\/\^Digit\[1234\]\$\//); // digit shortcut dispatch
  assert.match(ui,/data-shop-quantity/);
  assert.match(ui,/action:'buy',itemId:button\.dataset\.buy,quantity/);
  assert.match(ui,/comfort:'Comfort for the Soul'/);

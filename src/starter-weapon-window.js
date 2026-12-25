@@ -41,7 +41,7 @@ export function bindStarterWeaponWindow({world,choose,lock}){
   }
   // Returning characters may retain their saved equipment rather than being
   // forced to replace it; new characters must select one of the three.
-  if(state.profile.starterWeaponId||state.profile.inventory?.length){
+  if(state.profile.starterWeaponId||state.profile.inventory?.some(id=>itemById(id)?.slot==='weapon')){
    const keep=document.createElement('button');keep.type='button';keep.className='starter-option starter-keep';keep.dataset.starterWeapon='keep-current';keep.setAttribute('aria-pressed','false');keep.textContent='Keep current equipment';options.append(keep);
   }
   dialog.showModal();

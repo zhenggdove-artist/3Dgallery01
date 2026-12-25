@@ -141,18 +141,22 @@ try{
    const picker=page.locator('#starter-weapon-dialog');
    await picker.waitFor({state:'visible'});
    assert.equal(await picker.locator('[data-starter-weapon]').count(),3);
+   assert.equal(await picker.locator('[data-starter-weapon="keep-current"]').count(),0,'welcome consumables must not let a new player skip choosing a weapon');
    assert.equal(await picker.locator('.collect-zalgo i').count(),4);
    const zalgo=await picker.locator('.collect-zalgo-top').evaluate(node=>({name:getComputedStyle(node,'::before').animationName,image:getComputedStyle(node,'::before').backgroundImage,pointer:getComputedStyle(node.parentElement).pointerEvents}));
    assert.equal(zalgo.name,'collect-zalgo-x');assert.ok(zalgo.image.includes('collect-zalgo-h.svg'));assert.equal(zalgo.pointer,'none');
    await page.waitForFunction(()=>[...document.querySelectorAll('#starter-weapon-options img')].every(i=>i.complete&&i.naturalWidth>0));
-   assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),0);
+   assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),200);
+   assert.deepEqual(await page.evaluate(()=>templeTest.ui.world.profile.quickSlots.map(id=>templeTest.ui.world.profile.inventory.filter(x=>x===id).length)),[50,50,50,50]);
+   assert.equal(await page.locator('#comfort-hotbar [data-quick-use]').count(),4);
    assert.equal(await page.evaluate(()=>templeTest.controller().enabled),false);
    await picker.locator('[data-starter-weapon="black-cat"]').click();
    await picker.locator('#starter-weapon-confirm').click();
    await picker.waitFor({state:'hidden'});
    await page.locator('#entry-drawing-guide-dismiss').click({position:{x:8,y:8},timeout:30000});
    assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.equipment.weapon),'black-cat');
-   assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),1);
+   assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),201);
+   assert.deepEqual(await page.evaluate(()=>templeTest.ui.world.profile.quickSlots.map(id=>templeTest.ui.world.profile.inventory.filter(x=>x===id).length)),[50,50,50,50]);
   }
   assert.equal(profiles.length,1,'Google token must be verified by profile endpoint exactly once');
   assert.equal(profiles[0],'Bearer ci-firebase-token');

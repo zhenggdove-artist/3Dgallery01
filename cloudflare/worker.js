@@ -19,7 +19,7 @@ import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm}
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
 import {resetPlayerArtworks} from '../src/shared/art-bomb.js';
 import {DurableObject} from 'cloudflare:workers';
-import {reconcileGuardPresence,guardDetails,applyAction,createInitialWorld,ensureProfile,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,tickArtworkFlights,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,wildMonsterAdminView,gmDrawnMonsterView,monsterCatalogueView,worldReferencesMedia,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
+import {reconcileGuardPresence,guardDetails,applyAction,createInitialWorld,ensureProfile,grantWelcomeRestoratives,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,tickArtworkFlights,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,wildMonsterAdminView,gmDrawnMonsterView,monsterCatalogueView,worldReferencesMedia,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
 import {playerStats} from '../src/shared/player-stats.js';
@@ -344,6 +344,7 @@ export class TempleRoom extends DurableObject{
     const profile=ensureProfile(world,profileKey,existing?null:name,
       existing?null:color,now,admin,pendingStarter);
     if(pendingStarter)prepareStarterChoice(profile);
+    grantWelcomeRestoratives(profile); // One-time, including returning and guest profiles.
     grantWelcomeWing(profile,now); // Persisted atomically with the authenticated join below.
     grantWelcomeMonster(profile,!existing&&!saved);
     grantWelcomeMask(profile,!existing&&!saved);

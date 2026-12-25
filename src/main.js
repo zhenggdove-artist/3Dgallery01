@@ -1050,7 +1050,7 @@ ui.addEventListener('jump',()=>{audio.unlock();controller?.jump();});
 const pendingQuickUses=new Set();
 ui.addEventListener('quick-use',event=>{
  const slot=event.detail?.slot;
- if(!Number.isInteger(slot)||slot<0||slot>2||pendingQuickUses.has(slot))return;
+ if(!Number.isInteger(slot)||slot<0||slot>3||pendingQuickUses.has(slot))return;
  if(!joined||self?.role!=='fighter'||!controller?.enabled||ui.panelName||document.body.classList.contains('chat-typing')||Date.now()<restorativeCooldown(world?.profile,itemById(world?.profile?.quickSlots?.[slot])))return;
  pendingQuickUses.add(slot);
  void sendAction('use-consumable',{slot}).finally(()=>pendingQuickUses.delete(slot));
