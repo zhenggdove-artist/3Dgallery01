@@ -1,3 +1,4 @@
+import {requestDrawingReview,showWingAiReview} from './ai-art-review-client.js';
 import {bindGmBossRewards} from './gm-boss-rewards.js';
 import {bindBossSpotlight} from './boss-spotlight.js';
 import {insideArtworkNoPlacementZone,ARTWORK_CENTRAL_ZONE_ERROR} from './shared/artwork-library.js';
@@ -1192,8 +1193,9 @@ async function confirmSavedWing(result,wingId){
  if(!ready())throw Error(receipt?.inventory?.includes(wingId)?'翅膀已儲存，背包同步未完成；請重新開啟 BAG':'伺服器未確認背包內的翅膀');
 }
 ui.addEventListener('mask-save-request',async event=>{
- const {mask,requestId,resolve,reject}=event.detail;
+ const {mask,requestId,resolve,reject,aiImage}=event.detail;
  try{
+  if(aiImage)await requestDrawingReview(network,{kind:'mask',value:mask,requestId,image:aiImage,consent:true});
   const result=await sendAction('create-preview-mask',{mask,requestId},{throwOnError:true});
   if(!result?.personalMaskId)throw Error('Mask save was not confirmed');
   await confirmSavedWing(result,result.personalMaskId);
@@ -1201,17 +1203,18 @@ ui.addEventListener('mask-save-request',async event=>{
  }catch(e){reject(e);}
 });
 ui.addEventListener('wing-publish-request',async event=>{
- const {wing,wingId,personal,resolve,reject,requestId}=event.detail;
+ const {wing,wingId,personal,resolve,reject,requestId,aiImage}=event.detail;
  if(!personal&&!gmEditingEnabled(self?.profile)){reject(new Error('僅 GM 可以上架翅膀'));return;}
  if(personal&&!world?.profile?.wingDesignCredits){reject(new Error('未取得已付款的翅膀繪卷'));return;}
  try{
   const updating=!!wingId&&!personal;
+  if(personal&&aiImage)await requestDrawingReview(network,{kind:'wing',value:wing,requestId,image:aiImage,consent:true});
   const result=await sendAction(personal?'redeem-wing-design':updating?'gm-wing-update':'gm-wing-publish',{wing,wingId,...(requestId?{requestId}:{})},{throwOnError:true});
   if(personal){
    if(!result?.personalWingId||result.equippedWingId!==result.personalWingId)
     throw new Error('伺服器尚未確認個人翅膀已儲存');
    await confirmSavedWing(result,result.personalWingId);
-   resolve({...result,wingName:wing.name});
+   resolve({...result,wingName:wing.name});showWingAiReview(result);
    ui.wingPersonalDraft=null;ui.bagCategory='wings';ui.openPanel('bag');
    ui.toast((uiLanguage()==='zh-Hant'?'翅膀已存入背包並自動裝備：':'Wings saved to bag and equipped: ')+wing.name);return;
   }

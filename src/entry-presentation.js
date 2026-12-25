@@ -1,3 +1,4 @@
+import {mountGmAiReview} from './ai-art-review-client.js';
 import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX,normalizeDrawingGuide,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat,MONSTER_GUILD_BOOK_MAX,normalizeMonsterGuildBook,BOSS_ARTIST_TITLE_MAX} from './shared/entry-settings.js';
 import {uiLanguage} from './ui-language.js';
 import {DRAWING_REVIEW_TIERS,DRAWING_REVIEW_MAX,DRAWING_REVIEW_TIER_LIMIT,normalizeDrawingReviews} from './shared/monster-drawing-score.js';
@@ -123,6 +124,7 @@ export function bindEntrySettings(ui,network){
    }catch(error){if(active())status.textContent=error.message;}
    finally{if(active())setBusy(false);}
   };
+  mountGmAiReview(ui,network,ui.content,active);
   form.onsubmit=e=>{e.preventDefault();const zh=f.zh.value.trim(),en=f.en.value.trim();if(!zh||!en){status.textContent=t('Both languages are required','中英文評語均須填寫');return;}void mutate({action:'add',tier:f.tier.value,zh,en});};
   refresh.onclick=()=>void load();form.querySelector('[data-review-back]').onclick=()=>ui.openPanel('gm');
   void load();
