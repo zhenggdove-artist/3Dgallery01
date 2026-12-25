@@ -119,8 +119,19 @@ try{
  for(const [kind,asset] of [['wing',wing.personalWingId],['headwear',mask.personalMaskId]]){
   const saved=await call('/api/gm/boss-reward',{bossId:id,selection:{kind,id:asset}},gm.token);
   assert.deepEqual(saved.effectiveIds,[asset]);assert.deepEqual((await call(rewardPath,undefined,gm.token)).selection,{kind,id:asset});
-  assert.equal((await call('/api/boss-spotlight',undefined,p.token)).boss.reward.id,asset);
-  const artwork=await call(rewardPath+'&art='+asset,undefined,gm.token);assert.equal(artwork.art.id,asset);assert.ok(!artwork.art.ownerKey);
+  const selected=(await call('/api/boss-spotlight',undefined,p.token)).boss.reward;
+  assert.equal(selected.id,asset);assert.ok(Number.isSafeInteger(selected.artRevision));assert.equal(selected.strokes,undefined);
+  const scoped='/api/boss-spotlight?rewardId='+encodeURIComponent(asset)+'&artRevision='+selected.artRevision;
+  await call(scoped,undefined,undefined,'application/json',401);
+  const {item}=await call(scoped,undefined,p.token);
+  assert.equal(item.id,asset);assert.equal(item.artRevision,selected.artRevision);
+  assert.equal(item.design,kind==='wing'?'painted-wing':'painted-mask');
+  assert.ok(!Object.hasOwn(item,'ownerKey')&&!Object.hasOwn(item,'artistKey')&&!Object.hasOwn(item,'owner'));
+  assert.ok(!Object.hasOwn(item,'tier')&&!Object.hasOwn(item,'price'));
+  assert.ok(Array.isArray(item.strokes));if(kind==='wing')assert.ok(item.contours?.length||item.outline?.length);
+  await call('/api/boss-spotlight?rewardId='+encodeURIComponent(asset)+'&artRevision='+(selected.artRevision+1),undefined,p.token,'application/json',404);
+  await call('/api/boss-spotlight?rewardId='+encodeURIComponent(kind==='wing'?mask.personalMaskId:wing.personalWingId)+'&artRevision='+selected.artRevision,undefined,p.token,'application/json',404);
+  const artwork=await call(rewardPath+'&art='+asset,undefined,gm.token);assert.equal(artwork.art.id,asset);assert.ok(!artwork.art.ownerKey);assert.deepEqual(item.strokes,artwork.art.strokes||[]);if(kind==='wing')assert.deepEqual(item.contours,artwork.art.contours);
   await call(rewardPath+'&art='+asset,undefined,p.token,'application/json',403);
   const kill=await call('/api/test-fatal-boss-hit',{token:p.token,bossId:id},p.token);
   assert.equal(kill.drops.length,1);assert.equal(kill.drops[0].itemId,asset);

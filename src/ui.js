@@ -1418,9 +1418,10 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     const confetti=epic?Array.from({length:70},(_,i)=>`<i class="wing-confetti" style="--i:${i};--h:${(i*47)%360}deg;--x:${(i*73)%100}vw;--d:${(i%11)*.035}s"></i>`).join(''):'';
     const poppers=epic?'<span class="wing-party-popper wing-party-left"></span><span class="wing-party-popper wing-party-right"></span>':'';
     overlay.classList.toggle('wing-epic-win',epic);
+    const icon=item?wingIcon(item):null;
     overlay.innerHTML=`<div class="gacha-animation gacha-result">${confetti}${poppers}
      <h3>${epic?'恭喜！PURPLE · EPIC！':'恭喜抽中翅膀'}</h3>
-     <div class="gacha-result-image">${item?`<img src="${wingIcon(item)}" alt="${escape(item.name)}">`:''}</div>
+     <div class="gacha-result-image">${icon?`<img src="${escape(icon)}" alt="${escape(item.name)}">`:''}</div>
      <strong>${escape(item?.name||drawn.itemId)}</strong>
      <small>${escape(WING_QUALITY_NAMES[drawn.quality]||drawn.quality)} · 已加入背包${Number.isFinite(drawn.drawsLeft)?' · 免費次數剩餘 '+drawn.drawsLeft:''}</small>
      <button type="button" class="panel-button" data-gacha-close>確定</button>

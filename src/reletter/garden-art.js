@@ -19,15 +19,29 @@ if(stage===3&&[3,4,11,20,23,24,25,26,27].includes(species)){
  else{for(let k=-2;k<=2;k++){const px=128+k*25,py=95+Math.abs(k)*50;line([128,355],[px,py+40],3,'#608e6e');x.save();x.translate(px,py);x.rotate(k*.3);x.fillStyle=color;x.beginPath();x.moveTo(0,70);x.bezierCurveTo(-100,20,-80,-70,0,-30);x.bezierCurveTo(80,-70,100,20,0,70);x.fill();x.globalCompositeOperation='destination-out';for(let j=0;j<4;j++)for(const sign of [-1,1]){x.beginPath();x.ellipse(sign*(25+j*5),-10+j*15,6,13,sign*.6,0,7);x.fill();}x.globalCompositeOperation='source-over';line([0,65],[0,-25],1,'#c8d8a4');x.restore();}}
 }else if(stage===0){x.fillStyle='#917657';x.beginPath();x.ellipse(128,351,9,6,-.4,0,7);x.fill();}else{const top=stage===1?260:species>20?90:70,lineCount=species%3+1;for(let k=0;k<lineCount;k++){const tip=128+(k-(lineCount-1)/2)*45;line([128,355],[tip,top+k*25],3,'#658d6e');for(let j=0;j<(stage===1?2:6);j++){const y=335-j*35;leaf(128+(tip-128)*(355-y)/(355-top),y,(j%2?1:-1)*.85,stage===1?25:32+(species%5)*5);}if(stage===3){if(species<=20||species===30)flower(tip,top+k*25,26+species%5*4);else if(species>=28){for(let j=0;j<5;j++){x.fillStyle=color;x.beginPath();x.ellipse(tip+(j%2?15:-15),160+j*24,9,12,0,0,7);x.fill();}}}else if(stage===2){leaf(tip,top,0,18);}}}cache.set(key,c);return c;}
 export function botanicalIcon(item){const key='crop-'+item.species;if(!icons.has(key))icons.set(key,botanicalCanvas(item.species,item.color,3).toDataURL('image/webp'));return icons.get(key);}
+// A failed iOS canvas export can return "data:," rather than throwing.
+const wingIconKey=item=>item.design==='painted-wing'?item.id+':'+String(item.updatedAt||item.createdAt||JSON.stringify(item.outline||[])):item.id;
+const validWingIcon=url=>typeof url==='string'&&url.startsWith('data:image/png;base64,')&&url.length>40;
+export function invalidateWingIcon(item,url){
+ if(!item)return;
+ const key=wingIconKey(item);
+ if(url===undefined||icons.get(key)===url)icons.delete(key);
+}
 export function wingIcon(item){
- // Preserve the collectible ID across GM edits but invalidate its image when
- // the authoritative drawing revision changes.
- const key=item.design==='painted-wing'?item.id+':'+String(item.updatedAt||item.createdAt||JSON.stringify(item.outline||[])):item.id;
- if(!icons.has(key)){
-  if(item.design==='painted-wing')for(const old of icons.keys())if(old!==key&&old.startsWith(item.id+':'))icons.delete(old);
-  const canvas=wingCanvas(item,false);try{icons.set(key,canvas.toDataURL('image/png'));}finally{canvas.width=canvas.height=0;}
- }
- return icons.get(key);
+ const key=wingIconKey(item),cached=icons.get(key);
+ if(validWingIcon(cached))return cached;
+ icons.delete(key);
+ if(item.design==='painted-wing')for(const old of icons.keys())if(old!==key&&old.startsWith(item.id+':'))icons.delete(old);
+ let canvas;
+ try{
+  canvas=wingCanvas(item,false);
+  const url=canvas.toDataURL('image/png');
+  if(validWingIcon(url)){icons.set(key,url);return url;}
+ }catch{}
+ finally{if(canvas)canvas.width=canvas.height=0;}
+ // Don't cache a corrupted source or repeatedly retry in the same call.
+ // The next ordinary preview open can recover.
+ return null;
 }
 export function wingCanvas(item,retain=true){if(['swallowtail','painted-wing','crafted-wing'].includes(item?.design))return swallowtailCanvas(item,retain);if(retain&&cache.has(item.id))return cache.get(item.id);const c=document.createElement('canvas');c.width=512;c.height=384;const x=c.getContext('2d'),variant=Number(item.id.split('-')[1]),tier=item.tier;const path=(draw,fill=item.color)=>{x.beginPath();draw();x.fillStyle=fill;x.fill();x.strokeStyle='#f4ecddaa';x.lineWidth=1.3;x.stroke();};
  x.translate(30,325);x.scale(.87,.87);
