@@ -562,7 +562,9 @@ function publicMonster(m){
  const {paperBrain,paper,artistListing,artistKey,bossExitRoute,bossExitRetryAt,bossDamageBudget,wildDamageBudget,...visible}=m;visible.drawn=true;visible.wild=!paperBrain.owner;if(visible.wild)delete visible.xp;if(visible.effects)visible.effects=visibleCombatEffects(visible.effects);return visible;
 }
 const paperProfiles=new WeakMap();
-const MAX_ENABLED_WILD=12,MAX_WILD_DESIGNS=96;
+// Work budget, NOT a population/design limit. A rotating cursor prevents
+// an exhibition's due respawns from all searching the map in the same tick.
+const WILD_SPAWN_SCAN_PER_TICK=128,WILD_SPAWN_SEARCHES_PER_TICK=2;
 const BOSS_COMBAT_SCALE=10,WILD_HP_SCALE=2,WILD_ATTACK_SCALE=1.5;
 const drawingAttackScale=monster=>monster?.wildSpawnId?(monster.boss===true?BOSS_COMBAT_SCALE:WILD_ATTACK_SCALE):1;
 const hostilePaper=m=>!!(m?.paperBrain&&!m.paperBrain.owner&&!m.boss);
@@ -588,11 +590,6 @@ function migrateWildCombatBalance(world){
  if(changed)world.revision=(world.revision||0)+1;
 }
 const wildSpawns=world=>world.wildMonsterSpawns||[];
-function wildMapSlots(world){
- const occupied=new Set(wildSpawns(world).filter(e=>e.enabled).map(e=>e.id));
- for(const m of world.monsters||[])if(m.active&&m.wildSpawnId)occupied.add(m.wildSpawnId);
- return occupied;
-}
 export function wildMonsterAdminView(world){
  const live=new Set((world.monsters||[]).filter(m=>m.active&&m.wildSpawnId).map(m=>m.wildSpawnId));
  return wildSpawns(world).map(({id,name,artistName,respawnSeconds,enabled,nextSpawnAt,boss})=>({id,name,...(artistName?{artistName}:{}),respawnSeconds:wildRespawnSeconds({boss,respawnSeconds}),enabled,nextSpawnAt,active:live.has(id),...(boss?{boss:true}:{})}));
@@ -602,20 +599,73 @@ function isOpenWildGround(world,p,radius){
   !cityBlocked(p[0],p[2],p[1],world.cityDamage||{},radius)&&
   !(world.structures||[]).some(s=>distance2d(p,s.position)<structureRadius(s)+radius+1);
 }
+// Spatial broad phase for placement and the existing swept movement tests.
+// Its queries only eliminate distant peers; exact collision/route tests
+// still decide whether an intended site is safe. No count cap.
+export function createMonsterSpatialIndex(world,include=()=>true){
+ const CELL=16,positions=new Map(),targets=new Map(),membership=new Map(),out=new Set();
+ const cell=point=>point&&Number.isFinite(point[0])&&Number.isFinite(point[2])?
+   Math.floor(point[0]/CELL)+','+Math.floor(point[2]/CELL):null;
+ let maxRadius=ENEMY_RADIUS;
+ const link=(map,key,mob)=>{if(key===null)return;let group=map.get(key);if(!group)map.set(key,group=new Set());group.add(mob);};
+ const unlink=(map,key,mob)=>{if(key===null)return;const group=map.get(key);if(!group)return;group.delete(mob);if(!group.size)map.delete(key);};
+ function update(mob){
+  if(!mob)return;
+  const old=membership.get(mob),active=mob.active&&include(mob);
+  if(!active){if(old){unlink(positions,old[0],mob);unlink(targets,old[1],mob);membership.delete(mob);}return;}
+  const pos=cell(mob.position),target=cell(mob.patrolTarget);
+  maxRadius=Math.max(maxRadius,Number.isFinite(mob.bodyRadius)?mob.bodyRadius:ENEMY_RADIUS);
+  if(old&&old[0]===pos&&old[1]===target)return;
+  if(old){unlink(positions,old[0],mob);unlink(targets,old[1],mob);}
+  link(positions,pos,mob);link(targets,target,mob);membership.set(mob,[pos,target]);
+ }
+ const collect=(map,minX,minZ,maxX,maxZ,result)=>{
+  for(let x=Math.floor(minX/CELL);x<=Math.floor(maxX/CELL);x++)for(let z=Math.floor(minZ/CELL);z<=Math.floor(maxZ/CELL);z++){
+   const group=map.get(x+','+z);if(group)for(const mob of group)if(mob.active)result.add(mob);
+  }
+ };
+ for(const mob of world.monsters||[])update(mob);update(world.monster);
+ return {update,get maxRadius(){return maxRadius;},
+  near(point,range){out.clear();collect(positions,point[0]-range,point[2]-range,point[0]+range,point[2]+range,out);return out;},
+  sweep(from,point,gap){
+   out.clear();
+   collect(positions,Math.min(from[0],point[0])-gap,Math.min(from[2],point[2])-gap,
+    Math.max(from[0],point[0])+gap,Math.max(from[2],point[2])+gap,out);
+   collect(targets,point[0]-gap,point[2]-gap,point[0]+gap,point[2]+gap,out);
+   return out;
+  }
+ };
+}
+const wildSpacingIndexes=new WeakMap();
 function wildSpawnSite(world,paper,rng){
- const peers=(world.monsters||[]).filter(m=>m.active),r=Math.min(3,Math.max(.65,paper.sx*ENEMY_RADIUS*.8));
- if(world.monster?.active)peers.push(world.monster);
- const open=p=>isOpenWildGround(world,p,r)&&peers.every(m=>distance2d(p,m.position)>15);
+ const r=Math.min(3,Math.max(.65,paper.sx*ENEMY_RADIUS*.8)),footprint=Math.max(.65,paper.sx*ENEMY_RADIUS);
+ const peers=createMonsterSpatialIndex(world);
+ let fallback=null;
+ // Retain the original 15m spacing whenever safe ground allows it. Dense
+ // maps can still use nonoverlapping ground (at least 7m plus body radii).
+ const open=p=>{
+  if(!isOpenWildGround(world,p,r))return false;
+  let preferred=true,dense=true;
+  for(const m of peers.near(p,Math.max(15,footprint+peers.maxRadius+1))){
+   const gap=distance2d(p,m.position),clearance=Math.max(7,footprint+(m.bodyRadius||ENEMY_RADIUS)+1);
+   if(gap<=Math.max(15,clearance))preferred=false;
+   if(gap<=clearance){dense=false;break;}
+  }
+  if(dense&&!fallback)fallback=p;
+  return preferred&&dense;
+ };
  for(let i=0;i<24;i++){
   const a=rng()*2*Math.PI,d=62+Math.sqrt(rng())*(ARENA_RADIUS-68);
   const p=[Math.cos(a)*d,0,Math.sin(a)*d];if(open(p))return p;
  }
- // Seeded ring offsets give constrained RNG independent, valid starting points.
+ // Preserve preferred fallback rings, then search the rest of the enlarged
+ // map deterministically instead of confining a busy room to three rings.
  const phase=rng()*2*Math.PI;
- for(const d of [70,77,84])for(let i=0;i<32;i++){
+ for(const d of [70,77,84,110,145,180,215,ARENA_RADIUS-8])for(let i=0;i<32;i++){
+  if(d>=ARENA_RADIUS-4)continue;
   const a=phase+i*Math.PI/16,p=[Math.cos(a)*d,0,Math.sin(a)*d];if(open(p))return p;
  }
- return null;
+ return fallback;
 }
 // A player's first drawn wild (including BOSS) appears near its author.
 // Later generations retain original random perimeter placement and respawn.
@@ -637,8 +687,8 @@ function drawingInitialSite(world,paper,author,boss){
  const origin=author?.position;if(!insideArena(origin))return null;
  const radius=bossFootprint(paper),start=Math.max(6,radius+2);
  const angle=Number.isFinite(author.rotation)?Math.PI/2-author.rotation:Math.atan2(origin[2],origin[0]);
- const peers=(world.monsters||[]).filter(m=>m.active);
- if(world.monster?.active)peers.push(world.monster);
+ const peers=createMonsterSpatialIndex(world);
+ let fallback=null;
  const inside=insideArtSanctuary(origin);
  // Search around the server-observed player position, beginning in front.
  // Never substitute a random distant spawn if every nearby point is blocked.
@@ -647,15 +697,19 @@ function drawingInitialSite(world,paper,author,boss){
    const a=angle+offset*Math.PI/8,x=origin[0]+Math.cos(a)*d,z=origin[2]+Math.sin(a)*d;
    const p=[x,bossSpawnGround(world,x,z,origin[1]+.5),z];
    if(!inside&&insideArtSanctuary(p))continue;
-   if(Math.abs(p[1]-origin[1])>12||!openBossGround(world,p,radius)||
-      peers.some(m=>{
-       const gap=distance2d(p,m.position);
-       // Keep roaming wild/Art Master spacing independent of the author.
-       return gap<radius+(m.bodyRadius||ENEMY_RADIUS)+1||!boss&&(m.paperBrain?.owner?gap<7:gap<=15);
-      }))continue;
-   return p;
+   if(Math.abs(p[1]-origin[1])>12||!openBossGround(world,p,radius))continue;
+   let preferred=true,dense=true;
+   for(const m of peers.near(p,Math.max(15,radius+peers.maxRadius+1))){
+    const gap=distance2d(p,m.position),bodyClearance=radius+(m.bodyRadius||ENEMY_RADIUS)+1;
+    // First try original independent patrol spacing. On a saturated
+    // patch use safe body clearance/minimum retreat gap, never overlap.
+    if(gap<bodyClearance||!boss&&gap<7){dense=false;preferred=false;break;}
+    if(!boss&&(m.paperBrain?.owner?gap<7:gap<=15))preferred=false;
+   }
+   if(preferred)return p;
+   if(dense&&!fallback)fallback=p;
   }
- return null;
+ return fallback;
 }
 function sweptBossExit(world,m,from,x,z,radius,spacing=true){
  const [sx,y,sz]=from,steps=Math.max(1,Math.ceil(Math.hypot(x-sx,z-sz)/.4));
@@ -746,15 +800,25 @@ function spawnWildDrawing(world,entry,now,rng,author=null){
  if(firstAuthor&&insideArtSanctuary(position))monster[entry.boss?'bossSanctuaryRevealUntil':'wildSanctuaryRevealUntil']=now||1;
  entry.generation=monster.generation;entry.nextSpawnAt=0;delete entry.initialBossAuthor;delete entry.initialWildAuthor;return monster;
 }
-function tickWildDrawingSpawns(world,now,rng,actors=[]){
- let changed=false;
- for(const entry of wildSpawns(world)){
+export function tickWildDrawingSpawns(world,now,rng,actors=[]){
+ const entries=wildSpawns(world),count=entries.length;
+ if(!count){if(world.wildSpawnScanCursor===undefined)return false;delete world.wildSpawnScanCursor;return true;}
+ const cursor=Number.isSafeInteger(world.wildSpawnScanCursor)&&world.wildSpawnScanCursor>=0?world.wildSpawnScanCursor%count:0;
+ let changed=false,scanned=0,searches=0;
+ const scanLimit=Math.min(count,WILD_SPAWN_SCAN_PER_TICK);
+ while(scanned<scanLimit&&searches<WILD_SPAWN_SEARCHES_PER_TICK){
+  const entry=entries[(cursor+scanned++)%count];
   if(!entry.enabled||!entry.nextSpawnAt||entry.nextSpawnAt>now)continue;
-  // Bounded retries when building and close combat temporarily block all sites.
   const author=pendingDrawingActor(world,entry,actors);
+  // A first appearance waits for its own author. Waiting for an offline
+  // author cannot consume the two actual placement searches.
+  if(initialDrawingAuthor(entry)&&!author){entry.nextSpawnAt=now+5000;changed=true;continue;}
+  searches++;
   if(!spawnWildDrawing(world,entry,now,rng,author))entry.nextSpawnAt=now+5000;
   changed=true;
  }
+ const next=(cursor+scanned)%count;
+ if(next!==cursor||world.wildSpawnScanCursor!==undefined&&world.wildSpawnScanCursor!==next){world.wildSpawnScanCursor=next;changed=true;}
  return changed;
 }
 function updateWildDrawing(world,body,now,rng,actors=[]){
@@ -788,7 +852,6 @@ function updateWildDrawing(world,body,now,rng,actors=[]){
  }
  const {enabled,respawnSeconds}=body;
  if(typeof enabled!=='boolean'||!Number.isInteger(respawnSeconds)||respawnSeconds<WILD_MIN_SECONDS||respawnSeconds>WILD_MAX_SECONDS)return {error:'重生間隔必須是 10 至 86400 秒的整數'};
- if(enabled&&!entry.enabled&&!active&&wildMapSlots(world).size>=MAX_ENABLED_WILD)return {error:'地圖已達野生怪物上限，請先停用一隻'};
  if(enabled&&!active){
   const death=entry.defeatedAt||now;
   entry.nextSpawnAt=Math.max(now,death+respawnSeconds*1000);
@@ -808,6 +871,8 @@ function keepWildSpacing(world,m,point,minGap){
   // Do not pick the waypoint another roaming creature is already walking to.
   return !peer.patrolTarget||distance2d(peer.patrolTarget,point)>=minGap;
  };
+ const index=wildSpacingIndexes.get(world);
+ if(index){for(const peer of index.sweep(from,point,minGap))if(!clear(peer))return false;return true;}
  return clear(world.monster)&&(world.monsters||[]).every(peer=>!peer.paperBrain?.owner&&(!peer.gmTest||peer.wildSpawnId)?clear(peer):true);
 }
 function wildDrawingDefeated(world,m,now){
@@ -1421,8 +1486,6 @@ export function applyAction(world,actor,body,context={}){
    if(redeem&&!guard){
     const now=context.now??Date.now(),rng=context.rng??Math.random;
     const entries=world.wildMonsterSpawns??=[];
-    if(wildMapSlots(world).size>=MAX_ENABLED_WILD||entries.length>=MAX_WILD_DESIGNS)
-     return {error:'野生怪物已達安全上限，繪卷未扣除'};
     const entry={id:crypto.randomUUID(),...custom,enabled:true,respawnSeconds:wildRespawnSeconds(custom),nextSpawnAt:0,...(boss?{initialBossAuthor:actor.key}:{initialWildAuthor:actor.key})};
     const monster=spawnWildDrawing(world,entry,now,rng,actor);
     if(!monster)entry.nextSpawnAt=now+5000;
@@ -3201,12 +3264,17 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
  patrolMonster(monster,now,rng,(target,distance)=>moveMonster(world,monster,target,distance));
  advancePanBlastMonster(monster,now);advanceWhipPullMonster(world,monster,now);advanceVortexMonster(world,monster,now);changed=true;}
   if(activeFighters>0){
-   for(const mob of world.monsters||[]){
+   // Larger catalogues can no longer force all-monster sweeps for every
+   // stride. Build once for the existing simulation pass, update each
+   // moved peer, and discard it before another action or tick.
+   const spacingIndex=(world.monsters?.length||0)>=32&&wildSpawns(world).length?createMonsterSpatialIndex(world,m=>m===world.monster||!m.paperBrain?.owner&&(!m.gmTest||m.wildSpawnId)):null;
+   if(spacingIndex)wildSpacingIndexes.set(world,spacingIndex);
+   try{for(const mob of world.monsters||[]){
     if(!mob?.active)continue;
     const ownerKey=mob.paperBrain?.owner,peers=ownerKey&&guardGroups?.get(ownerKey);
     const formationSlot=peers?.length>1?peers.indexOf(mob):null;
     const inside=insideArtSanctuary(mob.position);
-    if(drawingSanctuaryStaging(mob)){drawingSanctuaryExit(world,mob,now);changed=true;continue;}
+    if(drawingSanctuaryStaging(mob)){drawingSanctuaryExit(world,mob,now);spacingIndex?.update(mob);changed=true;continue;}
     if(!ownerKey&&inside){if(mob.wildSpawnId){const site=wildSpawnSite(world,mob.paper,rng);if(!site){mob.moving=false;continue;}mob.position=site;mob.patrolTarget=null;}else if(mob.gmTest){mob.moving=false;continue;}else mob.position=[...MONSTER_SPAWNS[(mob.slot||0)%MONSTER_SPAWNS.length]];}
     mob.bodyHeight=ENEMY_HEIGHT*(mob.paper?.sy??1);mob.bodyRadius=ENEMY_RADIUS*(mob.paper?.sx??1);
     // A companion can follow its owner in WRITE, but neither can start combat there.
@@ -3269,8 +3337,8 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
  !ownerKey&&!mob.aggroTarget&&!(mob.paperBrain&&mob.moving)&&!fighters.some(a=>distance2d(a.position,mob.position)<18))
  patrolMonster(mob,now,rng,(target,distance)=>moveMonster(world,mob,target,distance),mob.wildSpawnId?target=>keepWildSpacing(world,mob,target,11):undefined);
     if(mob.paper&&mob.position[1])groundDrawing(world,mob);
-    advancePanBlastMonster(mob,now);advanceWhipPullMonster(world,mob,now);advanceVortexMonster(world,mob,now);changed=true;
-   }
+    advancePanBlastMonster(mob,now);advanceWhipPullMonster(world,mob,now);advanceVortexMonster(world,mob,now);spacingIndex?.update(mob);changed=true;
+   }}finally{if(spacingIndex)wildSpacingIndexes.delete(world);}
   }
   for(const profile of Object.values(world.profiles))if(profile.hp<=0&&profile.deadUntil<=now){
    const seat=actors.find(actor=>actor.key===profile.key)?.seat;
