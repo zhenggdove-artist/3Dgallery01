@@ -111,10 +111,10 @@ export function bindCollect(ui,network,arena){
  }
  const typeName=kind=>kind==='boss'?'BOSS':kind==='guardian'?t('Guardian','守護怪物'):t('Wild','野生怪物');
  function monsterDetail(entry,data){
- const app=makeApp(),back=el('button','collect-back',t('← Back','← 返回'));back.type='button';back.onclick=()=>renderMonsters(data);
+ const app=makeApp(),close=el('button','collect-detail-close','×');close.type='button';close.setAttribute('aria-label',t('Close monster preview','關閉怪物預覽'));close.onclick=()=>{renderMonsters(data);const card=ui.content.querySelectorAll('.collect-monster-card')[data.entries.indexOf(entry)];card?.focus({preventScroll:true});};app.querySelector('.collect-tabs').append(close);
  const view=el('article','collect-monster-detail'),stage=el('div','collect-monster-stage'),art=monsterArt(stage,entry);
  view.append(stage,el('b','collect-name',entry.name||t('Untitled','未命名')),el('small','collect-flags',(entry.artistName?'by '+entry.artistName+' · ':'')+typeName(entry.kind)));
- app.append(back,view);replace(app);beginMonsterArt([art]);
+ app.append(view);replace(app);beginMonsterArt([art]);close.focus({preventScroll:true});
  }
  function renderMonsters(data){
  monsterPage=data.page;
