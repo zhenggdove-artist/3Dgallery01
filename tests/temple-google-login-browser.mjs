@@ -147,8 +147,8 @@ try{
    assert.equal(zalgo.name,'collect-zalgo-x');assert.ok(zalgo.image.includes('collect-zalgo-h.svg'));assert.equal(zalgo.pointer,'none');
    await page.waitForFunction(()=>[...document.querySelectorAll('#starter-weapon-options img')].every(i=>i.complete&&i.naturalWidth>0));
    assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),200);
-   assert.deepEqual(await page.evaluate(()=>templeTest.ui.world.profile.quickSlots.map(id=>templeTest.ui.world.profile.inventory.filter(x=>x===id).length)),[50,50,50,50]);
-   assert.equal(await page.locator('#comfort-hotbar [data-quick-use]').count(),4);
+   assert.deepEqual(await page.evaluate(()=>['comfort-health-50','comfort-dollar-100','comfort-dollar-50','comfort-mana-100'].map(id=>templeTest.ui.world.profile.inventory.filter(x=>x===id).length)),[50,50,50,50]);
+   assert.equal(await page.locator('#comfort-hotbar [data-quick-use]').count(),3);
    assert.equal(await page.evaluate(()=>templeTest.controller().enabled),false);
    await picker.locator('[data-starter-weapon="black-cat"]').click();
    await picker.locator('#starter-weapon-confirm').click();
@@ -156,7 +156,7 @@ try{
    await page.locator('#entry-drawing-guide-dismiss').click({position:{x:8,y:8},timeout:30000});
    assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.equipment.weapon),'black-cat');
    assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),201);
-   assert.deepEqual(await page.evaluate(()=>templeTest.ui.world.profile.quickSlots.map(id=>templeTest.ui.world.profile.inventory.filter(x=>x===id).length)),[50,50,50,50]);
+   assert.deepEqual(await page.evaluate(()=>['comfort-health-50','comfort-dollar-100','comfort-dollar-50','comfort-mana-100'].map(id=>templeTest.ui.world.profile.inventory.filter(x=>x===id).length)),[50,50,50,50]);
   }
   assert.equal(profiles.length,1,'Google token must be verified by profile endpoint exactly once');
   assert.equal(profiles[0],'Bearer ci-firebase-token');

@@ -81,7 +81,7 @@ body.sniper-scoped #hud #monster-hud{visibility:hidden}
 @media(max-width:640px) and (min-height:540px) and (max-height:740px) and (orientation:portrait){
  #hud.functions-open #monster-hud{
   top:calc(100dvh - var(--comfort-bottom) - var(--comfort-slot-size) - var(--chat-gap) + 4px);
-  right:calc(4 * var(--comfort-slot-size) + 12px + max(11px,env(safe-area-inset-right) + 6px) + 6px);
+  right:calc(3 * var(--comfort-slot-size) + 8px + max(11px,env(safe-area-inset-right) + 6px) + 6px);
   width:108px;gap:2px;padding:3px 5px;
  }
  #hud.functions-open #monster-hud .guardian-vital{grid-template-columns:minmax(0,1fr) auto;gap:2px 3px;align-items:center}

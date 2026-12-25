@@ -27,7 +27,7 @@ test('slot picker is explicit and badges render upper-left',()=>{
  assert.match(bag,/if\(comfort\)showConsumableSlotPicker\(ui,i,profile\)/);
  assert.match(bag,/dialog\.showModal\(\)/);
  assert.match(bag,/data-assign-comfort-slot/);
- assert.equal(CONSUMABLE_QUICK_SLOTS,4);
+ assert.equal(CONSUMABLE_QUICK_SLOTS,3);
  assert.match(bag,/Array\.from\(\{length:CONSUMABLE_QUICK_SLOTS\},\(_?,slot\)=>/);
  assert.match(bag,/action:'assign-consumable',slot,itemId:item\.id/);
  assert.doesNotMatch(bag,/const free=assigned\.findIndex/);

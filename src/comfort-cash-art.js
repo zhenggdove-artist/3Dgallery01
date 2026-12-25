@@ -1,5 +1,5 @@
 // Locally authored vector illustration of a thick stack of US dollar bills.
-// Shared image across SHOP, BAG and 1/2/3/4 quick-use slots; zero WebGL setup.
+// Shared image across SHOP, BAG and 1/2/3 quick-use slots; zero WebGL setup.
 const CACHE=new Map();
 export function comfortCashImage(item){
  if(item?.slot!=='consumable')return null;

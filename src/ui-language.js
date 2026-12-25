@@ -782,9 +782,9 @@ Backward|後退
 Paint movement and rotation|繪畫移動與旋轉
 Shortcut|快捷欄
 New item|新物品
-Select a quick slot (1 / 2 / 3 / 4).|選擇快捷欄（1／2／3／4）。
-Double tap a consumable, then choose shortcut 1, 2, 3 or 4 in the popup. Restock at SHOP.|雙擊補品，再於視窗選擇快捷欄 1、2、3 或 4。可到商店補充。
-Double tap to choose shortcut 1, 2, 3 or 4.|雙擊選擇快捷欄 1、2、3 或 4。
+Select a quick slot (1 / 2 / 3).|選擇快捷欄（1／2／3）。
+Double tap a consumable, then choose shortcut 1, 2 or 3 in the popup. Restock at SHOP.|雙擊補品，再於視窗選擇快捷欄 1、2 或 3。可到商店補充。
+Double tap to choose shortcut 1, 2 or 3.|雙擊選擇快捷欄 1、2 或 3。
 Comfort Cash · HP 50%|靈魂慰藉 · 生命 50%
 Comfort Cash · MP 100%|靈魂慰藉 · 魔力 100%
 Double tap a consumable to assign|雙擊補給品以指定

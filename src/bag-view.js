@@ -32,7 +32,7 @@ function showConsumableSlotPicker(ui,item,profile){
  const assigned=Array.isArray(profile.quickSlots)?profile.quickSlots:Array(CONSUMABLE_QUICK_SLOTS).fill(null);
  dialog.innerHTML=`<div class="comfort-slot-dialog-inner">
   <h3>ASSIGN CONSUMABLE</h3>
-  <p>${esc(item.name)} · Select a quick slot (1 / 2 / 3 / 4).</p>
+  <p>${esc(item.name)} · Select a quick slot (1 / 2 / 3).</p>
   <div class="comfort-slot-choices">${Array.from({length:CONSUMABLE_QUICK_SLOTS},(_,slot)=>{
    const previous=itemById(assigned[slot]);
    return `<button type="button" data-assign-comfort-slot="${slot}" aria-label="Assign ${esc(item.name)} to slot ${slot+1}">
@@ -169,7 +169,7 @@ export function renderOriginalBag(ui,profile){
   body+=`<section class="equip-stat-summary"><small data-equip-xp>XP ${Math.floor(profile.xp||0)} / ${levelXpRequired(profile.level)}</small>${statRows.map(({label,total,base,level,gear})=>`<div data-equip-stat="${label}"><b>${label} ${total}${['ATK','DEF','SPD','JUMP'].includes(label)?'%':''}</b> (<span class="stat-o">${base}</span> + <span class="stat-a">${level}</span> + <span class="stat-b">${gear}</span>)</div>`).join('')}<small>O Base · A Level · B Gear / active effects</small>${profile.equipment?.weapon?`<div class="bag-mana-cost">${esc(weaponManaLabel(weaponManaQuote(ui.world,equippedItem(profile,itemById(profile.equipment.weapon)),profile.fusion?.[profile.equipment.weapon])))}</div>`:''}</section>`;
   body+=`<section class="comfort-bag-gear" aria-label="Comfort for the Soul">
    <h3>Comfort for the Soul</h3>
-   <p>Double tap a consumable, then choose shortcut 1, 2, 3 or 4 in the popup. Restock at SHOP.</p>
+   <p>Double tap a consumable, then choose shortcut 1, 2 or 3 in the popup. Restock at SHOP.</p>
    <div class="comfort-equip-slots">${assigned}</div>
    <div class="comfort-bag-supplies">${supply||'<small>EMPTY · BUY AT SHOP</small>'}</div>
   </section>`;
@@ -295,7 +295,7 @@ export function renderOriginalBag(ui,profile){
  const ownedCount=profile.inventory.filter(id=>id===i.id).length;
  const comfort=i.slot==='consumable';
  const description=comfort?`<div class="comfort-bag-description">${esc(i.description)} · ${Math.round((i.manaFraction||i.healFraction)*100)}% ${i.manaFraction?'MP':'HP'} · CD ${i.cooldownMs/1000}s · STOCK ×${ownedCount}</div>
-  <div>Double tap to choose shortcut 1, 2, 3 or 4. ${(profile.quickSlots||[]).map((id,j)=>id===i.id?'SLOT '+(j+1):'').filter(Boolean).join(' · ')}</div>`:'';
+  <div>Double tap to choose shortcut 1, 2 or 3. ${(profile.quickSlots||[]).slice(0,CONSUMABLE_QUICK_SLOTS).map((id,j)=>id===i.id?'SLOT '+(j+1):'').filter(Boolean).join(' · ')}</div>`:'';
  ui.content.querySelector('#bag-detail').innerHTML=`<strong>${esc(f.title)}</strong> <span>${esc(i.category||i.rarity)}</span>
   ${artistCreditMarkup(i)}  <div>${esc(explainEquipment(tunedEquipment(ui.world,i),record))}</div>${i.slot==='weapon'&&i.id!=='black-cat'?`<div class="bag-mana-cost">${esc(weaponManaLabel(weaponManaQuote(ui.world,equippedItem(profile,itemById(i.id),{...record,shopTier:i.shopTier??record?.shopTier??i.tier}),record)))}</div>`:''}${description}${(i.personalMask||i.personalWing)&&Number.isInteger(i.drawingScore)?`<div>${uiLanguage()==='zh-Hant'?'系統評分':'System rating'}: ${i.drawingScore}/100 — ${esc(drawingComment(i.drawingComment,uiLanguage()!=='zh-Hant',i.drawingScore))}</div>`:''}
   ${comfort||i.personalMask?'':`<div>Next Fusion: +${completed+1} · Success Chance: ${(odds*100).toFixed(5).replace(/0+$/,'').replace(/\.$/,'')}% · Failure consumes the ingredient but does not increase fusion level or lower future odds</div>`}

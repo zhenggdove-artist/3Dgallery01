@@ -1,7 +1,7 @@
 import {CONTROL_KEYS,CONTROL_DEVICES,controlsForDevice,controlPixels,controlNormalized,resizeControl} from './shared/control-layout.js';
 import {viewWidth,viewHeight,previewLocalRect,viewScale,gmPreviewDevice,setGmMobilePreview,controlDevice} from './gm-mobile-preview.js';
 const SELECTORS={stick:'#mobile-stick',attack:'#attack-button',jump:'#dock [data-action=jump]',quickbar:'#comfort-hotbar',guide:'#gallery-guide',photo:'#photo-button',graphics:'#graphics-button',wingGift:'#wing-gift-button',artistGift:'#artist-gift-button',maskGift:'#mask-gift-button',mail:'#player-mail-new'};
-const LABELS={stick:'方向鍵',attack:'A',jump:'跳躍',quickbar:'補品四格',guide:'操作說明',photo:'拍照',graphics:'設定',wingGift:'紅色禮物盒',artistGift:'金色禮物盒',maskGift:'藍色禮物盒',mail:'新郵件'};
+const LABELS={stick:'方向鍵',attack:'A',jump:'跳躍',quickbar:'補品三格',guide:'操作說明',photo:'拍照',graphics:'設定',wingGift:'紅色禮物盒',artistGift:'金色禮物盒',maskGift:'藍色禮物盒',mail:'新郵件'};
 const edges=['nw','n','ne','e','se','s','sw','w'];
 const props=['left','top','right','bottom','width','height','min-width','min-height','max-width','max-height','transform','--control-slot-w','--control-slot-h'];
 const el=k=>document.querySelector(SELECTORS[k]);
@@ -34,7 +34,7 @@ export class ControlLayout{
    if(!rect){if(node.dataset.gmControlLayout){delete node.dataset.gmControlLayout;for(const p of props)node.style.removeProperty(p);if(ICON_SLOTS[k])node.style.removeProperty('position');}continue;}
    const r=pixelsFor(k,rect,width,height);node.dataset.gmControlLayout=k;if(ICON_SLOTS[k])node.style.setProperty('position','fixed','important');
    for(const [p,v] of Object.entries({left:r.x+'px',top:r.y+'px',right:'auto',bottom:'auto',width:r.w+'px',height:r.h+'px','min-width':'0','min-height':'0','max-width':'none','max-height':'none',transform:'none'}))if(node.style.getPropertyValue(p)!==v||node.style.getPropertyPriority(p)!=='important')node.style.setProperty(p,v,'important');
-   if(k==='quickbar'){node.style.setProperty('--control-slot-w',Math.max(0,(r.w-12)/4)+'px');node.style.setProperty('--control-slot-h',r.h+'px');}
+   if(k==='quickbar'){node.style.setProperty('--control-slot-w',Math.max(0,(r.w-8)/3)+'px');node.style.setProperty('--control-slot-h',r.h+'px');}
   }
   this.ui.layoutArtworkPrompt();this.ui.chatLayout?.refit();
  }
