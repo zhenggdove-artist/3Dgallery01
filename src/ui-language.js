@@ -30,6 +30,11 @@ Continue with Google|使用 Google 登入
 Choose Google Account|選擇 Google 帳號
 Preparing sign-in…|正在準備登入…
 Play as Guest|以訪客身分遊玩
+You have been removed from the game by a GM.|你已被 GM 踢出遊戲。
+Your previous session has ended. Please sign in again.|先前的登入工作階段已結束，請重新登入。
+Game updated. Reload before signing in.|遊戲已更新，請重新整理頁面後再登入。
+Select an online player first.|請先選擇在線玩家。
+Selected player session is no longer online. Refresh and select again.|玩家已離線，請重新整理並選擇。
 Guest entry is temporarily closed. Please sign in with Google.|訪客登入暫時關閉，請使用 Google 帳號登入。
 Google sign-in is used to save and restore character progress. Only the basic account information needed for sign-in is used; Gmail, Contacts, and Google Drive are not accessed.|Google 登入用於儲存及恢復角色進度；僅使用 Google 登入驗證所需的基本帳號資訊，不會讀取 Gmail、聯絡人或雲端硬碟內容。
 Guests can play without a Google account, but cannot restore character progress.|訪客無須 Google 帳號即可遊玩，但無法恢復角色進度。

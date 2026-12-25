@@ -37,7 +37,7 @@ export class TempleNetwork extends EventTarget{
       if(room.preview!==true||room.commit!==this.config.previewSha||room.previewGmAuthRevision!==2)throw Error('Preview backend is still updating. Refresh when the deployment verification passes.');
     }
     const data=await this.request('/api/join',{
-      method:'POST',body:{name,color,chooseStarterAfterEntry:true,...(mode==='guest'?{mode:'guest'}:{}),...(this.config.preview&&previewGmKey?{previewGmKey}:{})},auth:false,identityToken:firebaseIdToken,timeoutMs:20_000
+      method:'POST',body:{name,color,chooseStarterAfterEntry:true,sessionCredentialsV527:true,...(mode==='guest'?{mode:'guest'}:{}),...(this.config.preview&&previewGmKey?{previewGmKey}:{})},auth:false,identityToken:firebaseIdToken,timeoutMs:20_000
     });
     // The actual authenticated room, not a potentially stale edge health reply,
     // confirms the paint protocol. The same capability is refreshed on welcome.
@@ -63,6 +63,8 @@ export class TempleNetwork extends EventTarget{
     this.compactCombat=false;this.combatSocketActions=false;this.fastActionsV087=false;this.fastCastV089=false;this.contactFastV093=false;this.artworkFastV457=false;this.guardFastV474=false;
     const url=new URL(this.base);url.protocol=url.protocol==='https:'?'wss:':'ws:';url.pathname='/api/socket';url.searchParams.set('token',this.token);url.searchParams.set('patch','2');url.searchParams.set('surfaceDelta','1');url.searchParams.set('paintDelta','1');this.ambientCapable=url.protocol==='wss:'||new URLSearchParams(window.location?.search||'').get('ambientNpcs')==='1';if(this.ambientCapable)url.searchParams.set('ambientNpcs','1');
     await new Promise((resolve,reject)=>{const socket=new WebSocket(url);this.socket=socket;const timer=setTimeout(()=>{socket.close();reject(new Error('Realtime connection timed out'));},10_000);socket.onopen=()=>{clearTimeout(timer);this.reconnectAttempt=0;this.dispatch('connection',{connected:true});resolve();};socket.onerror=()=>{clearTimeout(timer);reject(new Error('Realtime connection failed'));};socket.onmessage=event=>{if(socket!==this.socket||event.data==='pong')return;try{const message=JSON.parse(event.data);
+      if(message.type==='gm-kicked'){this.handleGmKick(socket);return;}
+      if(message.type==='session-renewal'){this.handleSessionRenewal(socket);return;}
       if(message.type==='combat-result'){this.resolveCombatSocket(socket,message.data);return;}
       if(message.type==='state-ack')this.acknowledgeState(message.data);
       if(message.type==='state-rejected')this.rejectedState(message.data);
@@ -76,9 +78,33 @@ export class TempleNetwork extends EventTarget{
        return;
       }
       this.dispatch(message.type,message.data);
-     }catch(error){console.warn('Temple socket message',error);}};socket.onclose=event=>{this.rejectCombatSocket(socket);clearTimeout(timer);this.dispatch('connection',{connected:false,code:event.code});if(!this.closedByUser)this.scheduleReconnect();};});
+     }catch(error){console.warn('Temple socket message',error);}};socket.onclose=event=>{this.rejectCombatSocket(socket);clearTimeout(timer);if(socket!==this.socket)return;if(event.code===4003){this.handleGmKick(socket);return;}if(event.code===4004||event.code===4001){this.handleSessionRenewal(socket);return;}this.dispatch('connection',{connected:false,code:event.code});if(!this.closedByUser)this.scheduleReconnect();};});
   }
-  scheduleReconnect(){clearTimeout(this.reconnectTimer);const delay=Math.min(12_000,600*2**this.reconnectAttempt++);this.reconnectTimer=setTimeout(()=>this.connect().catch(()=>this.scheduleReconnect()),delay);}
+  handleGmKick(socket){
+    if(socket!==this.socket||this.closedByUser)return;
+    this.token='';this.joinData=null;
+    try{sessionStorage.removeItem('temple-session-token');sessionStorage.setItem('temple-removed-by-gm','1');}catch{}
+    this.close(4003,'Removed by GM'); // Explicit client close completes the transport handshake.
+    this.dispatch('gm-kicked',{});
+  }
+  handleSessionRenewal(socket){
+    if(socket!==this.socket||this.closedByUser||!this.token)return;
+    this.token='';this.joinData=null;
+    try{sessionStorage.removeItem('temple-session-token');sessionStorage.setItem('temple-renew-sign-in','1');}catch{}
+    this.close(4004,'Sign-in renewal required');this.dispatch('session-renewal',{});
+  }
+  scheduleReconnect(){
+    clearTimeout(this.reconnectTimer);
+    if(this.closedByUser||!this.token)return;
+    const delay=Math.min(12_000,600*2**this.reconnectAttempt++);
+    this.reconnectTimer=setTimeout(()=>this.connect().catch(async()=>{
+      // Browsers cannot read a rejected WS handshake status. A cheap auth
+      // check only after reconnect failure avoids an endless retry on revoked sessions.
+      if(this.closedByUser||!this.token)return;
+      try{await this.request('/api/session-status',{timeoutMs:3000});}catch{}
+      if(!this.closedByUser)this.scheduleReconnect();
+    }),delay);
+  }
   sendAmbientReady(){if(this.ambientCapable&&this.socket?.readyState===WebSocket.OPEN)this.socket.send(JSON.stringify({type:'ambient-ready'}));}
   sendState(state){
     const now=performance.now();
@@ -208,6 +234,7 @@ export class TempleNetwork extends EventTarget{
   async gmChatHistory(cursor){const params=new URLSearchParams();if(cursor){params.set('beforeTime',String(cursor.time));params.set('beforeId',cursor.id);}return this.request('/api/gm/chat'+(cursor?'?'+params:''));}
   async createSaveCode(){return this.request('/api/save-code',{method:'POST',body:{}});}
   async gmPresence(){return this.request('/api/gm/presence');}
+  async gmKick(targetKey,targetSessionId,gmIdentityToken=''){return this.request('/api/gm/kick',{method:'POST',body:{targetKey,targetSessionId,gmIdentityToken},timeoutMs:15000});}
   async changeRole(role){const body=typeof role==='string'?{role}:role;return this.request('/api/role',{method:'POST',body});}
   world(){
    // Recovery can be requested by several actions while one HTTP snapshot
@@ -235,13 +262,14 @@ export class TempleNetwork extends EventTarget{
       if(error?.name==='AbortError'||controller?.signal.aborted)throw new Error(path==='/api/world'?'World recovery request interrupted or timed out':path==='/api/join'?'Sign-in timed out. Retry your connection.':WING_PUBLICATION_ACTIONS.has(body?.action)?'伺服器上架回覆逾時；請確認上架清單後重試':method==='POST'?'伺服器回覆逾時，請先確認操作結果':'伺服器回覆逾時');
       throw new Error('Cannot reach the Temple server');
     }finally{if(timer!==null)clearTimeout(timer);}
-    if(!response.ok){const legacyPaintLimit=path==='/api/action'&&['gm-paint-3d','gm-edit-3d'].includes(body?.action)&&/^3D paint archive full/i.test(data.error||'');throw new Error(legacyPaintLimit?'3D Paint server is still on the old archive version. No existing strokes need to be erased.':data.error||`Temple server ${response.status}`);}return data;
+    if(!response.ok){if(auth&&response.status===401&&data?.reauthRequired===true)this.handleSessionRenewal(this.socket);const legacyPaintLimit=path==='/api/action'&&['gm-paint-3d','gm-edit-3d'].includes(body?.action)&&/^3D paint archive full/i.test(data.error||'');throw new Error(legacyPaintLimit?'3D Paint server is still on the old archive version. No existing strokes need to be erased.':data.error||`Temple server ${response.status}`);}return data;
   }
   dispatch(type,data){this.dispatchEvent(new CustomEvent(type,{detail:data}));}
-  close(){
-    this.closedByUser=true;this.worldRead?.controller.abort();this.worldRead=null;clearTimeout(this.reconnectTimer);clearTimeout(this.combatSyncTimer);this.combatSyncTimer=0;this.pendingCombatRevision=0;this.combatRecoveryPending=false;this.presentedWorldRevision=-1;if(this.socket)this.rejectCombatSocket(this.socket);if(this.socket?.readyState<2)this.socket.close(1000,'Leaving Temple');this.socket=null;
-    if(!this.token||!this.base)return;const url=`${this.base}/api/disconnect?token=${encodeURIComponent(this.token)}`;
-    if(navigator.sendBeacon){navigator.sendBeacon(url,new Blob(['{}'],{type:'text/plain;charset=UTF-8'}));return;}
-    fetch(url,{method:'POST',body:'{}',keepalive:true}).catch(()=>{});
+  close(code=1000,reason='Leaving Temple'){
+    this.closedByUser=true;this.worldRead?.controller.abort();this.worldRead=null;clearTimeout(this.reconnectTimer);clearTimeout(this.combatSyncTimer);this.combatSyncTimer=0;this.pendingCombatRevision=0;this.combatRecoveryPending=false;this.presentedWorldRevision=-1;if(this.socket)this.rejectCombatSocket(this.socket);if(this.socket?.readyState<2)try{this.socket.close(code,reason);}catch{}this.socket=null;
+    if(!this.token||!this.base)return;
+    // No credentials in HTTP URLs. Closed socket expiration is the fallback
+    // if a cross-origin unload keepalive cannot finish.
+    fetch(this.base+'/api/disconnect',{method:'POST',headers:{Authorization:'Bearer '+this.token,'Content-Type':'application/json'},body:'{}',keepalive:true}).catch(()=>{});
   }
 }

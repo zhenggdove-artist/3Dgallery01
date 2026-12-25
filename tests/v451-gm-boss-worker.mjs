@@ -19,7 +19,7 @@ export class TempleRoom extends Room {
  const url=new URL(request.url);
  // Test-only endpoint deliberately never compiled into the production worker.
  if(url.pathname==='/api/test-fatal-boss-hit'){
-  const body=await request.json(),session=this.session(body.token);
+  const body=await request.json(),session=await this.authSession(body.token);
   if(!session)return Response.json({error:'Session'}, {status:401});
   const world=this.world(),mob=world.monsters.find(m=>m.active&&m.wildSpawnId===body.bossId);
   if(!mob)return Response.json({error:'No live boss'}, {status:400});

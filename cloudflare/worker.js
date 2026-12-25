@@ -39,6 +39,9 @@ import {isAmbientKey,ambientActors,ambientProfile,ambientSnapshot,attachAmbientP
 
 const MUSIC_CHUNK_BYTES=512*1024,MAX_GM_MUSIC_BYTES=7_500_000;
 const ROOM_ID='temple-main-v1',SESSION_MS=24*60*60*1000,SAVE_ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+// Public entity IDs stay distinct from unguessable private session credentials.
+const newSessionBearer=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
+const sessionBearerHash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),byte=>byte.toString(16).padStart(2,'0')).join('');
 
 export default {
   async fetch(request,env){
@@ -74,6 +77,23 @@ export class TempleRoom extends DurableObject{
      // receive a nullable fighter-seat reservation for GM spectator testing.
      if(!this.sql.exec('PRAGMA table_info(sessions)').toArray().some(c=>c.name==='preview_seat'))
        this.sql.exec('ALTER TABLE sessions ADD COLUMN preview_seat INTEGER');
+     if(!this.sql.exec('PRAGMA table_info(sessions)').toArray().some(c=>c.name==='auth_token_hash'))
+       this.sql.exec('ALTER TABLE sessions ADD COLUMN auth_token_hash TEXT');
+     this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS sessions_auth_token_hash_idx ON sessions(auth_token_hash)');
+     // Never grandfather public IDs as credentials. On cold start any old
+     // session row is immediately revoked; profile/artwork data stays intact.
+     this.legacySessionCleanupPending=this.sql.exec('SELECT 1 FROM sessions WHERE auth_token_hash IS NULL LIMIT 1').toArray().length>0;
+     const revokeLegacy=this.legacySessionCleanupPending&&this.sql.exec('SELECT 1 FROM sessions WHERE auth_token_hash IS NULL AND expires<>0 LIMIT 1').toArray().length>0;
+     if(revokeLegacy)this.sql.exec('UPDATE sessions SET expires=0 WHERE auth_token_hash IS NULL AND expires<>0');
+     if(revokeLegacy)for(const ws of ctx.getWebSockets()){
+      const id=ws.deserializeAttachment()?.sessionId;
+      if(id&&!this.session(id)){
+       this.closed.add(ws);
+       try{ws.send(JSON.stringify({type:'session-renewal',data:{}}));}catch{}
+       try{ws.close(4004,'Sign-in renewal required');}catch{}
+      }
+     }
+     if(this.legacySessionCleanupPending)void ctx.storage.setAlarm(Date.now()+1000);
      initializeIphoneCapture(this.sql);initializeIphoneDiagnostic(this.sql);initializeArtMedia(this.sql);initializeWanted(this.sql);initializeEntryMedia(this.sql);initializeArtworkComments(this.sql);initializeMonsterComments(this.sql);initializeCollect(this.sql);initializePlayerSocial(this.sql);
      initializeWingOrders(this.sql);initializeSpacePaintCheckpoints(this.sql);this.paintArchiveStore=new SpacePaintArchiveStore(this.sql);initializeLargeReceipts(this.sql);initializeAiReviews(this.sql);
     if(!this.sql.exec('SELECT id FROM world_state WHERE id=1').toArray().length)this.sql.exec('INSERT INTO world_state VALUES(1,?)',JSON.stringify(createInitialWorld()));
@@ -135,8 +155,14 @@ export class TempleRoom extends DurableObject{
    this.lastCombatWrite=writeCombatDelta(this.sql,this.combatRows,rows);
   }
   installCombat(world,encoded,rows){this.committedPayload=null;this.combatStateCache=encoded;this.combatRows=rows;this.readSnapshot=world;}
-  session(token){if(!token)return null;return this.sql.exec('SELECT * FROM sessions WHERE id=? AND expires>?',token,Date.now()).toArray()[0]||null;}
-  token(request,url){return request.headers.get('Authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]||url.searchParams.get('token')||'';}
+  // Internal routing uses public IDs only after transport authentication.
+  session(id){if(!id)return null;return this.sql.exec('SELECT * FROM sessions WHERE id=? AND auth_token_hash IS NOT NULL AND expires>?',id,Date.now()).toArray()[0]||null;}
+  async authSession(bearer){
+    if(typeof bearer!=='string'||!/^[0-9a-f]{64}$/.test(bearer))return null;
+    const hash=await sessionBearerHash(bearer);
+    return this.sql.exec('SELECT * FROM sessions WHERE auth_token_hash=? AND expires>?',hash,Date.now()).toArray()[0]||null;
+  }
+  token(request,url){return request.headers.get('Authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]||(url.pathname==='/api/socket'?url.searchParams.get('token'):'')||'';}
   sockets(){return this.ctx.getWebSockets().filter(ws=>ws.readyState===1&&!this.closed.has(ws));}
   allowed(request){return originAllowed(request,this.env);}
 
@@ -193,7 +219,8 @@ export class TempleRoom extends DurableObject{
       }
       if(path.startsWith('/api/wanted/media/')&&request.method==='GET')return withCors(request,wantedMedia(this.sql,path.slice(18)),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='GET')return withCors(request,await getCollectThumbnail(this,path.slice(19)),this.env);
-      const token=this.token(request,url),session=this.session(token);if(!session)return withCors(request,json({error:'Session expired'},401),this.env);
+      const token=this.token(request,url),session=await this.authSession(token);if(!session)return withCors(request,json({error:'Session expired',reauthRequired:true},401),this.env);
+      if(path==='/api/session-status'&&request.method==='GET')return withCors(request,json({ok:true}),this.env);
       if(path==='/api/drawing-review'||path==='/api/gm/drawing-review')return withCors(request,await aiReviewApi(this,request,session,path.startsWith('/api/gm/')),this.env);
       if(path==='/api/gm/boss-reward'&&['GET','POST'].includes(request.method))return withCors(request,await bossRewardSettingsApi(this,request,session,url),this.env);
       if(path==='/api/boss-spotlight'&&request.method==='GET'){
@@ -252,6 +279,7 @@ export class TempleRoom extends DurableObject{
        if(path==='/api/gm/music'&&request.method==='POST')return withCors(request,await this.uploadGmMusic(request,session),this.env);
       if(path==='/api/world'&&request.method==='GET')return withCors(request,json({world:worldView(this.world(),session.profile_key),players:this.roster(),self:this.self(session)}),this.env);
       if(path==='/api/gm/presence'&&request.method==='GET')return withCors(request,this.gmPresence(session),this.env);
+      if(path==='/api/gm/kick'&&request.method==='POST')return withCors(request,await this.gmKick(request,session),this.env);
       if(path==='/api/action'&&request.method==='POST')return withCors(request,await this.action(request,session),this.env);
       if(path==='/api/role'&&request.method==='POST')return withCors(request,await this.changeRole(request,session),this.env);
       if(path==='/api/save-code'&&request.method==='POST')return withCors(request,await this.saveCode(session),this.env);
@@ -273,6 +301,7 @@ export class TempleRoom extends DurableObject{
     if(!this.consumeRate('join:'+clientKey,firebaseEnabled?40:240,60_000))
       return json({error:'Too many join attempts'},429);
     const body=await readBody(request,8_000);
+    if(firebaseEnabled&&body.sessionCredentialsV527!==true)return json({error:'Game updated. Reload before signing in.'},409);
     const presentedToken=this.token(request,new URL(request.url));
     const guestRequested=body.mode==='guest';
     let identity=null;
@@ -322,6 +351,11 @@ export class TempleRoom extends DurableObject{
     }
     const profileKey=identity?firebaseProfileKey(identity):
       saved?.profile_key||'guest:'+crypto.randomUUID();
+    // Generate/hash before loading a mutable world snapshot. This preserves
+    // the existing synchronous profile transaction after authentication.
+    const bearer=newSessionBearer(),authTokenHash=await sessionBearerHash(bearer);
+    this.prune();
+    for(const row of this.sql.exec('SELECT id FROM sessions WHERE profile_key=? AND auth_token_hash IS NULL',profileKey).toArray())this.disconnectSession(row.id,false);
     const world=this.world();
     // Public visitors cannot mint a new session while GM has closed guest entry.
     // Isolated preview and localhost legacy fixtures are not public entry routes.
@@ -346,7 +380,6 @@ export class TempleRoom extends DurableObject{
       return json({error:'首次登入請先設定角色名稱和顏色'},400);
     if(!admin&&name.trim().toLowerCase()==='ely')
       return json({error:'This name is reserved for the GM'},403);
-    this.prune();
     const now=Date.now(),occupied=this.sql.exec(
       'SELECT role,seat,preview_seat FROM sessions WHERE expires>? ORDER BY seat',now).toArray();
     const role='fighter',seat=availableRoleSeat(occupied,role,MAX_FIGHTERS,MAX_SPECTATORS);
@@ -364,8 +397,8 @@ export class TempleRoom extends DurableObject{
     this.ctx.storage.transactionSync(()=>{
       this.save(world);
       this.sql.exec(
-       'INSERT INTO sessions(id,profile_key,name,color,role,seat,expires,state,save_code,last_code_at) VALUES(?,?,?,?,?,?,?,?,?,0)',
-       id,profileKey,profile.name,profile.color,role,seat,expires,null,saveCode||null);
+       'INSERT INTO sessions(id,profile_key,name,color,role,seat,expires,state,save_code,last_code_at,auth_token_hash) VALUES(?,?,?,?,?,?,?,?,?,0,?)',
+       id,profileKey,profile.name,profile.color,role,seat,expires,null,saveCode||null,authTokenHash);
       if(saved)this.sql.exec('UPDATE save_codes SET last_used=? WHERE code=?',now,saveCode);
     });
     this.recordPresence({name:profile.name,role},'online',now);
@@ -376,7 +409,7 @@ export class TempleRoom extends DurableObject{
     }
     this.broadcastRoster();await this.armAlarm();
     return json({
-      ok:true,token:id,role,seat,saveCode:saveCode||null,
+      ok:true,token:bearer,role,seat,saveCode:saveCode||null,
       authMode:identity?'firebase':firebaseEnabled?'guest':'legacy',paintOwnershipV115:true,paintArchiveV118:true,
       self:this.self(this.session(id)),world:worldView(world,profileKey),players:this.roster()
     });
@@ -468,7 +501,7 @@ export class TempleRoom extends DurableObject{
       position:result.state.position,authority:result.authority}}));
     this.broadcast('state',{id:session.id,key:session.profile_key,name:session.name,color:session.color,role:session.role,seat:session.seat,state:result.state},ws);await this.tick(true);
   }
-  webSocketClose(ws){this.releaseClosedSocket(ws);this.broadcastRoster();}
+  webSocketClose(ws,code,reason){this.releaseClosedSocket(ws);if(ws.readyState===2)try{ws.close(code,reason);}catch{}this.broadcastRoster();}
   webSocketError(ws){this.releaseClosedSocket(ws);try{ws.close(1011,'Socket error');}catch{}this.broadcastRoster();}
 
   hasLiveOwnerGuard(key){return !!key&&!!this.readWorld().monsters?.some(m=>m?.active&&m.hp>0&&m.paperBrain?.owner===key);}
@@ -784,6 +817,28 @@ export class TempleRoom extends DurableObject{
     const entry=readLegacyGuardRecovery(this.env.TEMPLE_LEGACY_GUARD_RECOVERY_V1).find(r=>r.monster.id===id);
     return entry?{entry,status:legacyGuardRecoveryStatus(world,entry,m=>this.legacyGuardAtlasOwner(m))}:null;
   }
+  async gmKick(request,session){
+    if(this.readWorld().profiles?.[session.profile_key]?.admin!==true)return json({error:'GM only'},403);
+    if(!this.consumeRate('gm-kick:'+session.profile_key,20,60_000))return json({error:'Too many requests'},429);
+    const body=await readBody(request,20_000);
+    // A production GM must prove the currently authenticated Google identity
+    // as well as their room session. Never trust a roster ID or role alone.
+    if(this.env.FIREBASE_PROJECT_ID){
+      let identity;try{identity=await verifyFirebaseIdToken(body.gmIdentityToken,this.env);}catch{return json({error:'GM Google verification required'},403);}
+      if(!isFirebaseGm(identity,this.env)||firebaseProfileKey(identity)!==session.profile_key)return json({error:'GM only'},403);
+    }
+    const activeGm=this.session(session.id),world=this.world();
+    if(!activeGm||world.profiles?.[activeGm.profile_key]?.admin!==true)return json({error:'GM session ended'},403);
+    const {targetKey,targetSessionId}=body;
+    if(typeof targetKey!=='string'||targetKey.length>200||typeof targetSessionId!=='string'||targetSessionId.length>64||!targetKey||!targetSessionId)return json({error:'Invalid player selection'},400);
+    const target=this.session(targetSessionId);
+    if(!target||target.profile_key!==targetKey)return json({error:'Selected player session is no longer online. Refresh and select again.'},409);
+    if(target.id===activeGm.id||target.profile_key===activeGm.profile_key||world.profiles?.[target.profile_key]?.admin===true)return json({error:'Cannot kick a GM'},403);
+    // Remove only the exact selected live session; character data remains.
+    const socketsClosed=this.disconnectSession(target.id,true,4003,'Removed by GM');
+    if(this.hasLiveOwnerGuard(target.profile_key))await this.tick();
+    return json({ok:true,name:target.name,socketsClosed});
+  }
   gmPresence(session){
     // Authentication must be enforced on the server, not only by hiding the S button.
     if(this.world().profiles?.[session.profile_key]?.admin!==true)return json({error:'GM only'},403);
@@ -807,8 +862,18 @@ export class TempleRoom extends DurableObject{
     seat:row.seat,position:JSON.parse(row.state).position})).filter(actor=>Array.isArray(actor.position));
   }
   self(session){const world=this.readWorld(),profile=world.profiles[session.profile_key];return {id:session.id,key:session.profile_key,name:session.name,color:session.color,role:session.role,seat:session.seat,gmSpectatorPreview:session.role==='spectator'&&Number.isInteger(session.preview_seat),saveCode:session.save_code||null,profile:profile?publicProfile(profile,world.environment?.spacePaintSuspended===true):null};}
-  prune(){const now=Date.now();for(const row of this.sql.exec('SELECT id FROM sessions WHERE expires<=?',now).toArray())this.disconnectSession(row.id,false);this.sql.exec('DELETE FROM rate_limits WHERE window_start<?',now-3_600_000);}
-  disconnectSession(id,broadcast=true){const row=this.sql.exec('SELECT profile_key,name,role FROM sessions WHERE id=?',id).toArray()[0];for(const ws of this.ctx.getWebSockets(id)){this.closed.add(ws);try{ws.close(1000,'Disconnected');}catch{}}this.sql.exec('DELETE FROM sessions WHERE id=?',id);if(row){disconnectPlayerSocial(this,row.profile_key);this.recordPresence(row,'offline');const world=this.world();if(releasePlayerWorldState(world,row.profile_key,Date.now())){this.save(world);this.broadcastWorld(world);}}if(broadcast)this.broadcastRoster();}
+  prune(){const now=Date.now();
+    // Legacy credentials are already revoked; bounded cleanup keeps a large
+    // old roster from blocking the first new login.
+    if(this.legacySessionCleanupPending){const rows=this.sql.exec('SELECT id FROM sessions WHERE auth_token_hash IS NULL LIMIT 4').toArray();for(const row of rows)this.disconnectSession(row.id,false);if(rows.length<4)this.legacySessionCleanupPending=false;}
+    for(const row of this.sql.exec('SELECT id FROM sessions WHERE auth_token_hash IS NOT NULL AND expires<=?',now).toArray())this.disconnectSession(row.id,false);
+    this.sql.exec('DELETE FROM rate_limits WHERE window_start<?',now-3_600_000);
+  }
+  disconnectSession(id,broadcast=true,closeCode=1000,closeReason='Disconnected'){const row=this.sql.exec('SELECT profile_key,name,role FROM sessions WHERE id=?',id).toArray()[0];let sockets=this.ctx.getWebSockets(id),socketsClosed=0;
+    // Moderation is rare: additionally match the hibernation attachment
+    // exactly in case a recovered transport's runtime tag index differs.
+    if(closeCode===4003&&!sockets.length)sockets=this.ctx.getWebSockets().filter(ws=>ws.deserializeAttachment()?.sessionId===id);
+    for(const ws of sockets){this.closed.add(ws);try{if(closeCode===4003)ws.send(JSON.stringify({type:'gm-kicked',data:{reason:'Removed by GM'}}));}catch{}try{ws.close(closeCode,closeReason);socketsClosed++;}catch(error){if(closeCode===4003)console.warn('GM kick socket close failed',error?.name||'Error');}}this.sql.exec('DELETE FROM sessions WHERE id=?',id);if(row){disconnectPlayerSocial(this,row.profile_key);this.recordPresence(row,'offline');const world=this.world();if(releasePlayerWorldState(world,row.profile_key,Date.now())){this.save(world);this.broadcastWorld(world);}}if(broadcast)this.broadcastRoster();return socketsClosed;}
   broadcast(type,data,except){const text=JSON.stringify({type,data});for(const ws of this.sockets())if(ws!==except)try{ws.send(text);}catch{this.closed.add(ws);}}
   structurePacket(hits,broken,world){
    const decorate=event=>({...event,revision:world.revision,...(event.cityLotIndex===undefined?{structureRecord:world.structures?.find(s=>s.id===event.structureId)||null}:{})});
@@ -989,7 +1054,7 @@ export class TempleRoom extends DurableObject{
     this.save(world,this.combatStateCache.checkpointPayload);this.readSnapshot=world;
    }
   }
-  async armAlarm(){const now=Date.now();if(now-(this.lastArmAt||0)<500)return;if(this.sql.exec('SELECT 1 FROM sessions WHERE expires>? LIMIT 1',now).toArray().length){this.lastArmAt=now;await this.ctx.storage.setAlarm(now+1_000);}}
+  async armAlarm(){const now=Date.now();if(now-(this.lastArmAt||0)<500)return;if(this.legacySessionCleanupPending||this.sql.exec('SELECT 1 FROM sessions WHERE expires>? LIMIT 1',now).toArray().length){this.lastArmAt=now;await this.ctx.storage.setAlarm(now+1_000);}}
 }
 
 function json(value,status=200,headers={}){return new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers}});}
