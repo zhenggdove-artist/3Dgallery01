@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {stuffPlan} from './shared/arena.js';
-import {stuffMaterial} from './build-style.js';
+import {stuffMaterial,PLAYER_RUIN_BAY} from './build-style.js';
 import {seededParts,homeDeformation,ruinedHouseTint} from './stuff-house.js';
 import {readRuin,RUIN_BYTES} from './shared/ruin-record.js';
 
@@ -33,7 +33,7 @@ export class RuinView{
     if(!mesh||mesh.count===CAPACITY){
      if(!this.geometry){
       this.geometry=new THREE.BoxGeometry();
-      this.geometry.setAttribute('bay',new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY).fill(-1),1));
+      this.geometry.setAttribute('bay',new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY).fill(PLAYER_RUIN_BAY),1));
       this.material=stuffMaterial();
      }
      mesh=new THREE.InstancedMesh(this.geometry,this.material,CAPACITY);mesh.count=0;
