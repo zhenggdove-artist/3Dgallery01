@@ -6,7 +6,20 @@ import {DecalPaintRaster} from './paint-texture-source.js';
 import {roofPaintSurface,CITY_PAINT_WALLS as WALLS,CITY_LOTS,CITY_PAINT_DECAL_OUTSET,cityFacadeFloor,cityCollapsePosition,signPaintWall,signPaintDescriptor,signPaintPoint,signPaintAvailable,structurePaintLot} from './shared/city-layout.js';
 
 
+// Only one active brush history workspace, shared by all wall surfaces.
+let activeWallBase=null;
 const SIZE=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches?256:512;
+function clearActiveWallBase(slot=null){
+ if(!activeWallBase||(slot&&activeWallBase.slot!==slot))return;
+ activeWallBase.ctx.canvas.width=activeWallBase.ctx.canvas.height=0;activeWallBase=null;
+}
+function sameHistoryStroke(a,b){
+ if(a===b)return true;
+ // The HTTP ack and following snapshot contain separate objects. Compare
+ // the actual raster inputs, not only IDs, before reusing a prefix.
+ return !!a&&!!b&&a.tool===b.tool&&a.color===b.color&&a.size===b.size&&a.eraseOwn===b.eraseOwn&&a.owner===b.owner&&
+ a.points?.length===b.points?.length&&a.points?.every((p,i)=>p[0]===b.points[i][0]&&p[1]===b.points[i][1]);
+}
 function panelPoint(lot,wall,floor,u,y){
  const g=cityFacadeFloor(lot,floor),delta=CITY_PAINT_DECAL_OUTSET;
  let x,z;
@@ -83,6 +96,7 @@ export class CityWallPaint{
    if(!slot.lot.playerHome)continue;
    const next=homes?.get(slot.lot.id);
    if(!next){this.disposeSlot(slot);this.surfaces.delete(key);continue;}
+   if(slot.lot.width!==next.width||slot.lot.depth!==next.depth)clearActiveWallBase(slot);
    slot.lot=next;
    slot.mesh.geometry.userData.bindHome(next);
   }
@@ -116,25 +130,54 @@ export class CityWallPaint{
   slot.raster.invalidate();
   slot.mesh.material.visible=slot.raster.render(ctx=>{
    const acknowledged=new Set(slot.strokes.map(stroke=>stroke.clientId).filter(Boolean));
-   paintOwnerStrokes(ctx,[...slot.strokes,...slot.pending.filter(s=>!acknowledged.has(s.clientId)),...(slot.preview?[slot.preview]:[])],(ctx,stroke,mode)=>strokeOnCanvas(ctx,stroke,slot.lot,slot.wall,slot.mesh.geometry.userData.roofWidth,mode));
+   const history=[...slot.strokes,...slot.pending.filter(s=>!acknowledged.has(s.clientId))];
+   const draw=(target,stroke,mode)=>strokeOnCanvas(target,stroke,slot.lot,slot.wall,slot.mesh.geometry.userData.roofWidth,mode);
+   // For ordinary forward-composited brushes cache the completed history while
+   // a pointer is down. A scoped eraser must replay all layers in exact order.
+   if((slot.preview||activeWallBase?.slot===slot)&&slot.preview?.tool!=='eraser'&&!history.some(s=>s.tool==='eraser'&&s.eraseOwn===true)){
+    if(!activeWallBase||activeWallBase.slot!==slot||activeWallBase.ctx.isContextLost?.()){
+     clearActiveWallBase();
+     const canvas=document.createElement('canvas');canvas.width=canvas.height=SIZE;
+     const base=canvas.getContext('2d',{willReadFrequently:true});
+     if(base&&!base.isContextLost?.())activeWallBase={slot,ctx:base,history:null};
+     else canvas.width=canvas.height=0;
+    }
+    const base=activeWallBase;
+    if(base){
+     const previous=base.history;
+     // Reuse the exact bitmap only while the immutable prefix is unchanged.
+     // Network snapshots may replace objects; rebuild in that case.
+     const append=previous&&previous.length<=history.length&&previous.every((s,i)=>sameHistoryStroke(s,history[i]));
+     if(!append)base.ctx.clearRect(0,0,SIZE,SIZE);
+     for(let i=append?previous.length:0;i<history.length;i++)draw(base.ctx,history[i],history[i].tool==='eraser'?'destination-out':'source-over');
+     if(!base.ctx.isContextLost?.()){
+      base.history=history;
+      ctx.drawImage(base.ctx.canvas,0,0);
+      if(slot.preview)draw(ctx,slot.preview,'source-over');return;
+     }
+     clearActiveWallBase();
+    }
+   }
+   clearActiveWallBase(slot);
+   paintOwnerStrokes(ctx,[...history,...(slot.preview?[slot.preview]:[])],draw);
   },now);
  }
  preview(stroke){
   if(!stroke)return;
   const slot=this.slot(stroke.lotId,stroke.wall);if(!slot)return;
-  slot.preview=stroke;this.draw(slot);
+  slot.preview=stroke;slot.raster.invalidate();
  }
  queuePreview(stroke){
   const slot=this.slot(stroke.lotId,stroke.wall);if(!slot)return;
   if(slot.preview===stroke)slot.preview=null;
   if(!slot.pending.some(s=>s.clientId===stroke.clientId))slot.pending.push(stroke);
-  this.draw(slot);
+  slot.raster.invalidate();
  }
  ackPreview(stroke,serverStroke){
   const slot=this.slot(stroke.lotId,stroke.wall);if(!slot)return;
   // HTTP may be earlier or later than the websocket world broadcast.
   if(!slot.strokes.some(s=>s.id===serverStroke.id))slot.strokes=[...slot.strokes,serverStroke];
-  slot.pending=slot.pending.filter(s=>s.clientId!==stroke.clientId);this.draw(slot);
+  slot.pending=slot.pending.filter(s=>s.clientId!==stroke.clientId);slot.raster.invalidate();
  }
  rejectPreview(stroke){
   const slot=this.surfaces.get(this.key(stroke.lotId,stroke.wall));if(!slot)return;
@@ -142,14 +185,14 @@ export class CityWallPaint{
  }
  endPreview(lotId,wall,stroke=null){
   const slot=this.surfaces.get(this.key(lotId,wall));
-  if(slot&&(!stroke||slot.preview===stroke)){slot.preview=null;this.draw(slot);}
+  if(slot&&(!stroke||slot.preview===stroke)){slot.preview=null;slot.raster.invalidate();}
  }
  sync(data={},revision=0,structures=this.structures){
   const old=this.structures;this.structures=structures||old||[];
   if(old!==this.structures){
    for(const [key,slot] of this.surfaces){if(!slot.lot?.structure)continue;const current=this.structures.find(s=>s.id===slot.lot.id);if(!current){this.disposeSlot(slot);this.surfaces.delete(key);continue;}
     const lot=structurePaintLot(current),previous=slot.lot.structure;slot.lot=lot;
-    if(JSON.stringify([previous.position,previous.rotation,previous.house])!==JSON.stringify([current.position,current.rotation,current.house])){const geometry=paintGeometry(lot,slot.wall);if(!geometry){this.disposeSlot(slot);this.surfaces.delete(key);continue;}slot.mesh.geometry.dispose();slot.mesh.geometry=geometry;slot.original=geometry.attributes.position.array.slice();}
+    if(JSON.stringify([previous.position,previous.rotation,previous.house])!==JSON.stringify([current.position,current.rotation,current.house])){const geometry=paintGeometry(lot,slot.wall);if(!geometry){this.disposeSlot(slot);this.surfaces.delete(key);continue;}clearActiveWallBase(slot);slot.mesh.geometry.dispose();slot.mesh.geometry=geometry;slot.original=geometry.attributes.position.array.slice();}
     this.updateSignVisibility(slot);
    }
   }
@@ -182,11 +225,13 @@ export class CityWallPaint{
  updateResidency(view,now,manager=null){
   for(const slot of this.surfaces.values()){
    const far=farMesh(slot.mesh,view)&&!slot.preview&&!slot.pending.length;
-   updateResidency(slot.residency??={},far,now,()=>{slot.raster.release();slot.mesh.material.visible=false;slot.mesh.geometry.dispose();},()=>{},slot.raster.ready,manager,'wallPaint',()=>slot.mesh.parent!==null&&!slot.preview&&!slot.pending.length);
+   updateResidency(slot.residency??={},far,now,()=>{clearActiveWallBase(slot);slot.raster.release();slot.mesh.material.visible=false;slot.mesh.geometry.dispose();},()=>{},slot.raster.ready,manager,'wallPaint',()=>slot.mesh.parent!==null&&!slot.preview&&!slot.pending.length);
    if(!far&&slot.raster.dirty&&now>=slot.raster.retryAt)this.draw(slot,now);
   }
  }
+ clearDrawingHistory(){clearActiveWallBase();}
  disposeSlot(slot){
+  clearActiveWallBase(slot);
   slot.mesh.geometry.userData.bindHome?.(null);
   slot.mesh.removeFromParent();slot.mesh.geometry.dispose();
   slot.mesh.material.dispose();slot.raster.release();
