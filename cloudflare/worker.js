@@ -19,7 +19,7 @@ import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm}
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
 import {resetPlayerArtworks} from '../src/shared/art-bomb.js';
 import {DurableObject} from 'cloudflare:workers';
-import {reconcileGuardPresence,guardDetails,applyAction,createInitialWorld,ensureProfile,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,tickArtworkFlights,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,wildMonsterAdminView,gmDrawnMonsterView,worldReferencesMedia,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
+import {reconcileGuardPresence,guardDetails,applyAction,createInitialWorld,ensureProfile,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,tickArtworkFlights,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,wildMonsterAdminView,gmDrawnMonsterView,monsterCatalogueView,worldReferencesMedia,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
 import {playerStats} from '../src/shared/player-stats.js';
@@ -216,6 +216,10 @@ export class TempleRoom extends DurableObject{
        return withCors(request,json(guardMarketPage(this.readWorld(),session.profile_key,Number(url.searchParams.get('page')))),this.env);
       if(path==='/api/ruins'&&request.method==='GET')return withCors(request,readRuins(this.sql,url,this.readWorld().ruinCount||0),this.env);
       if(path==='/api/player-social'&&['GET','POST'].includes(request.method))return withCors(request,await playerSocialApi(this,request,session,url),this.env);
+      if(path==='/api/monster-catalogue'&&request.method==='GET'){
+       if(!this.consumeRate('monster-catalogue:'+session.profile_key,30,60000))return withCors(request,json({error:'Too many requests'},429),this.env);
+       return withCors(request,Response.json(monsterCatalogueView(this.readWorld(),Number(url.searchParams.get('page'))),{headers:{'Cache-Control':'no-store'}}),this.env);
+      }
       if(path==='/api/collect'&&['GET','POST'].includes(request.method))return withCors(request,collectApi(this,request,session,url),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='POST')return withCors(request,await uploadCollectThumbnail(this,request,session,path.slice(19)),this.env);
       if(path==='/api/artwork-comments'&&['GET','POST'].includes(request.method))return withCors(request,await artworkCommentsApi(this,request,session,url),this.env);
