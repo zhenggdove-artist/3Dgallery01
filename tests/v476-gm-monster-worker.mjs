@@ -39,6 +39,12 @@ try{
  assert.ok(guard.guardSummoned);
  assert.equal(wire.find(m=>m.type==='welcome').data.guardFastV474,true);
 
+ const catalogPath='/api/monster-catalogue',catalog=()=>call(catalogPath,undefined,p.token);
+ await call(catalogPath,undefined,undefined,'application/json',401);
+ const show=await catalog();
+ assert.deepEqual(show.entries.map(e=>e.kind).sort(),['boss','guardian']);
+ for(const e of show.entries)assert.deepEqual(Object.keys(e).sort(),['artistName','kind','media','name']);
+ assert.equal(show.total,2);
  const listPath='/api/gm/drawn-monsters';
  await call(listPath,undefined,p.token,'application/json',403);
  const find=(id,kind,token=gm.token)=>call(listPath+'?'+new URLSearchParams({id,kind}),undefined,token);
@@ -71,6 +77,7 @@ try{
  await action(gm.token,'gm-drawn-monster-delete',{...remove,expectedName:'Other'},400);
  await action(gm.token,'gm-wild-monster-recall',{id});
  assert.equal((await fetchMedia(fresh.id)).status,200,'recall preserves atlas');
+ assert.ok((await catalog()).entries.some(e=>e.kind==='boss'),'recall still catalogued');
  const deleted=await action(gm.token,'gm-drawn-monster-delete',remove);
  assert.equal(deleted.monsterAdminId,id);assert.ok(!deleted.gmWildControls.wildMonsterSpawns.some(r=>r.id===id));
  assert.equal((await fetchMedia(fresh.id)).status,404,'unreferenced atlas is deleted from actual SQL');
@@ -79,6 +86,7 @@ try{
  // Stored guardian management does not need the guardian to be on the map.
  await action(p.token,'guard-stow',{guardId:guard.monsterId});
  const packed=await find(guard.monsterId,'guard');assert.equal(packed.active,false);
+ assert.deepEqual((await catalog()).entries.map(e=>e.kind),['guardian'],'deleted boss removed, stowed guardian visible');
  const replacement=await call('/api/media',png,gm.token,'image/png');
  const saved=await action(gm.token,'gm-drawn-monster-rig',{id:packed.id,kind:'guard',expectedName:packed.name,expectedMedia:media.id,media:replacement,paper:rig});
  assert.equal(saved.monsterAdminId,packed.id);
@@ -89,5 +97,6 @@ try{
  await action(gm.token,'gm-drawn-monster-delete',{id:active.id,kind:'guard',expectedName:active.name,expectedMedia:replacement.id,confirmDelete:true});
  const final=await call('/api/world',undefined,p.token);assert.ok(!final.world.profile.guards?.some(g=>g.id===guard.monsterId));
  assert.equal((await fetchMedia(replacement.id)).status,404);
+ assert.equal((await catalog()).total,0,'deleted last guardian removed');
  console.log('GM_MONSTER_ADMIN_WORKER_OK: auth/list/re-rig, compact receipt, live rebuild key, stale rejection, recall vs delete, SQL reclamation, guard storage and preservation');
 }finally{socket?.close();await mf.dispose();}

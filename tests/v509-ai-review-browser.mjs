@@ -6,7 +6,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 try{
  for(const [width,height,language] of [[320,568,'zh-Hant'],[1280,720,'en']]){
   const page=await browser.newPage({viewport:{width,height}});
-  await page.route(site+'/',route=>route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width,initial-scale=1"><main id="gm"></main>'}));
+  await page.route(site+'/',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><main id="gm"></main>'}));
   await page.goto(site+'/');
   const thumb=await page.evaluate(async language=>{
    localStorage.setItem('temple-ui-language-v1',language);
@@ -16,7 +16,16 @@ try{
    window.net={request:async(path,options={})=>{calls.push({path,...options});if(options.body?.action==='enable')enabled=true;if(options.body?.kind)return {...state(),source:'ai',score:91,zh:'構圖相當漂亮，明確的線條讓空間有了節奏。',en:'A compelling composition with a decisive rhythm of lines.'};return state();}};
    m.mountGmAiReview({},net,document.querySelector('#gm'),()=>true);
    window.review=m.requestDrawingReview;
-   return m.reviewThumbnail(c);
+   const ui={world:{profile:{key:'artist-1'}}},other={world:{profile:{key:'artist-2'}}};
+   const host=document.createElement('div');host.innerHTML=m.reviewPrivacyMarkup(language==='en',ui);
+   const notice=host.querySelector('[data-review-disclosure]');if(!notice||host.querySelector('input')||!notice.textContent.includes(language==='en'?'Cloudflare':'雲端服務'))throw Error('Missing privacy disclosure or unexpected checkbox');
+   if(m.reviewPrivacyMarkup(language==='en',ui)==='')throw Error('Disclosure disappeared before submission');
+   const thumb=m.submittedReviewThumbnail(ui,c);
+   if(m.reviewPrivacyMarkup(language==='en',ui)!=='')throw Error('Disclosure should be one-time');
+   if(m.reviewPrivacyMarkup(language==='en',other)==='')throw Error('Disclosure must be shown to new player');
+   const expected=language==='en'?'System rating: 91 / 100':'系統評分：91 / 100';
+   for(const source of ['ai','local'])if(m.reviewScoreLabel({drawingScore:91,drawingComment:{source}},language==='en')!==expected)throw Error('Ordinary player-facing system rating must not reveal scoring route');
+   return thumb;
   },language);
   assert.ok(validateReviewImage(thumb),'actual browser JPEG matches server validator');
   const enable=page.locator('[data-ai-enable]');await enable.click();assert.equal(await page.evaluate(()=>calls.length),1,'licence must be accepted explicitly');

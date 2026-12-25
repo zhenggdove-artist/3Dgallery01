@@ -255,3 +255,18 @@
 .gm-boss-reward-dialog .entry-settings-form>label select{width:100%;min-height:30px}
 
 .gm-boss-reward-dialog .entry-settings-form>label.gm-boss-feature-toggle{display:flex;align-items:center;gap:7px;font-size:12px;line-height:1.45}.gm-boss-feature-toggle input{flex:0 0 auto;width:16px;height:16px;margin:0;appearance:auto}
+
+/* Public monster art catalogue: bounded 2-D idle portraits, same complete
+   backdrop as The Boss; no cropped edges and no additional WebGL renderer. */
+.collect-tabs{display:flex;gap:2px;margin:0 0 8px;border-bottom:2px solid #858585}
+.collect-tabs button,.collect-back{border:2px outset #eee;border-radius:0;background:#c0c0c0;color:#111;font:bold 13px Tahoma,Arial,sans-serif;padding:5px 12px}
+#panel .collect-tabs button[aria-pressed=true]{border-style:inset;background:#000080;color:#fff}
+.collect-monster-grid{grid-template-columns:repeat(auto-fill,minmax(126px,1fr))}
+.collect-monster-card{cursor:pointer;color:#111;text-align:center;width:100%;font-family:inherit}
+.collect-monster-card:focus-visible,.collect-back:focus-visible{outline:2px solid #000080}
+.collect-monster-stage{width:100%;aspect-ratio:1536/1151;position:relative;display:grid;place-items:center;background:url('./art/boss-spotlight-background.jpg') center/contain no-repeat}
+.collect-monster-stage canvas{position:absolute;top:50%;left:50%;height:84%;width:auto;max-width:84%;aspect-ratio:1;transform:translate(-50%,-50%);object-fit:contain}
+.collect-monster-fallback{font-size:10px;z-index:1;background:#eee9;padding:2px}
+.collect-monster-fallback[hidden]{display:none}
+.collect-monster-detail{display:grid;justify-items:center;gap:6px;margin:8px auto;width:min(100%,500px)}
+.collect-monster-detail .collect-name{font-size:16px}.collect-monster-detail .collect-flags{font-size:12px}
