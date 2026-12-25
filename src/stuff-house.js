@@ -2,7 +2,7 @@ import {cityCollapsePosition,cityDamageTier} from './shared/city-layout.js';
 import {markMergedUpdateRange} from './visible-spans.js';
 import {seededHouse,stuffPlan} from './shared/arena.js';
 import * as THREE from 'three';
-import {stuffMaterial} from './build-style.js';
+import {stuffMaterial,PLAYER_RUIN_BAY} from './build-style.js';
 
 // Coordinates are local to the existing 5 x 3.8 x 4 collision hull. Each box
 // carries the wear fraction at which it gives way. The same kit drives ghost,
@@ -195,6 +195,9 @@ export function stuffBatch(list,hash,ghost=null,signs=null){
  const g=new THREE.BoxGeometry(),mesh=new THREE.InstancedMesh(g,ghost||stuffMaterial(signSource),parts.length);
  if(!ghost)g.setAttribute('bay',new THREE.InstancedBufferAttribute(Float32Array.from(parts,(p,i)=>materialSlot(p,records[i],tiles,hash)),1));
  mesh.name='Stuff';mesh.userData={records,parts,homes};
+ // Recompute authored bay only if a final ruin is reset; don't duplicate the
+ // existing per-instance Float32 attribute or retain a second buffer.
+ if(!ghost)mesh.userData.restoreBay=i=>materialSlot(parts[i],records[i],tiles,hash);
  for(let i=0;i<parts.length;i++){
   const p=parts[i],s=records[i];
   if(i===0||s!==records[i-1])parent.makeRotationY(s.rotation||0).setPosition(...s.position);
@@ -277,10 +280,13 @@ export function poseHome(lot,tier){
  const burnt=tier>=10&&lot.playerHome===true;
  if(mesh.instanceColor&&lot.sootTinted!==burnt){
   if(burnt||lot.sootTinted===true){
+   const bay=mesh.geometry.getAttribute('bay');
    for(let i=lot.first;i<lot.end;i++){
     const p=d.parts[i];mesh.setColorAt(i,burnt?ruinedHouseTint(color,p):color.set(p.c));
+    if(bay)bay.setX(i,burnt?PLAYER_RUIN_BAY:d.restoreBay(i));
    }
    markMergedUpdateRange(mesh.instanceColor,lot.first*3,(lot.end-lot.first)*3);
+   if(bay)markMergedUpdateRange(bay,lot.first,lot.end-lot.first);
   }
   lot.sootTinted=burnt;
  }

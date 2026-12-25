@@ -135,6 +135,8 @@ jobs:
           npm run start > /tmp/temple-browser-static.log 2>&1 &
       - name: Verify wall paint frame coalescing, reach and archive parity
         run: node tests/wall-paint-frame-cache-browser.mjs
+      - name: Verify final player-house soot and weathered scuffs in Chromium
+        run: node tests/v530-ruin-texture-browser.mjs chromium
       - name: Verify Apple JPEG upload/source residency in Chromium
         run: node tests/v306-jpeg-browser.mjs chromium
       - name: Verify iPad-profile boot with native context loss and bounded recovery
@@ -228,6 +230,8 @@ jobs:
           node tests/v341-video-transcode-browser.mjs webkit
       - name: Verify V316 static rubble pixel parity on WebKit
         run: node tests/v316-rubble-browser.mjs webkit
+      - name: Verify final player-house soot and weathered scuffs on WebKit
+        run: node tests/v530-ruin-texture-browser.mjs webkit
       - name: Verify actual WebKit 3D graffiti tile uploads and pixel replay
         run: node tests/v121-paint-webkit.mjs
       - name: Verify WebKit monster painting input and two-finger zoom
@@ -252,7 +256,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: safari-boot-screenshot
-          path: output/temple-safari-startup
+          path: |
+            output/temple-safari-startup
+            output/temple-ui-smoke/v530-rubble-comparison-webkit.png
           if-no-files-found: ignore
       - if: failure()
         run: cat /tmp/temple-safari-static.log || true
