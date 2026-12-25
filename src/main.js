@@ -3,7 +3,7 @@ import {bindBossSpotlight} from './boss-spotlight.js';
 import {insideArtworkNoPlacementZone,ARTWORK_CENTRAL_ZONE_ERROR} from './shared/artwork-library.js';
 import {uiLanguage,drawingUiMessage} from './ui-language.js';
 import {bindPaperEditorEntry} from './paper-editor-entry.js';
-import {houseBuildY,BOOKSTORE_SEED} from './shared/arena.js';
+import {houseBuildY,BOOKSTORE_SEED,stuffPlan} from './shared/arena.js';
 import {acceptAmbientSample,sampleAmbientMotion} from './ambient-motion.js';
 import {actionFeedback,showCentralArtworkNotice as showCentralArtworkNoticeModal} from './action-feedback.js';
 import {RuinView} from './ruin-view.js';
@@ -1321,7 +1321,7 @@ ui.addEventListener('server-action',event=>{const {action,...data}=event.detail;
   void sendAction(action,data).then(result=>{if(action==='buy'&&!result)ui.showPurchaseStatus('error',ui.inventoryActionError||'PURCHASE NOT CONFIRMED');}).finally(()=>{ui.setShopPurchasePending(false);});
  }else void sendAction(action,data);
 });
-ui.addEventListener('build-rotate',()=>rotateBuildPlacement());ui.addEventListener('build-confirm',()=>confirmBuildPlacement());ui.addEventListener('build-cancel',()=>cancelBuildPlacement());
+ui.addEventListener('build-rotate',()=>rotateBuildPlacement());ui.addEventListener('build-randomize',()=>randomizeBuildHouse());ui.addEventListener('build-confirm',()=>confirmBuildPlacement());ui.addEventListener('build-cancel',()=>cancelBuildPlacement());
 ui.addEventListener('chat',async event=>{const text=String(event.detail||'').trim();if(/^\/enemy\+1$/i.test(text)){if(!gmEditingEnabled(self?.profile))return ui.toast('GM only');await sendAction('gm-enemy-spawn');return;}if(text==='/recovery'){await sendAction('recover-artworks');return;}if(/^\/recoverposition$/i.test(text)){if(!gmEditingEnabled(self?.profile))return ui.toast('GM only');await sendAction('recover-misplaced-artwork');return;}if(/^\/reset$/i.test(text)){if(!gmEditingEnabled(self?.profile))return ui.toast('GM only');await sendAction('reset-player-artworks');return;}
  if(/^\/reset\s+building$/i.test(text)){if(!gmEditingEnabled(self?.profile))return ui.toast('GM only');await sendAction('reset-buildings');return;}
  if(/^\/clean\s+(?:graffic|graffiti)$/i.test(text)){if(!gmEditingEnabled(self?.profile))return ui.toast('GM only');await sendAction('clean-graffiti');return;}
@@ -1679,8 +1679,7 @@ ui.addEventListener('gm-monster-admin-updated',()=>{if(gmEditingEnabled(self?.pr
 ui.addEventListener('gm-bookstore',()=>{
  if(!gmEditingEnabled(self?.profile)||!controller||buildPlacement||artworkWork||artBombUploading)return;
  ui.closePanel();
- startBuildPlacement(null,'house',BOOKSTORE_SEED);
- if(buildPlacement){buildPlacement.bookstore=true;document.getElementById('build-kind').textContent='gg bookstore · 書店';}
+ startBuildPlacement(null,'house',BOOKSTORE_SEED,true);
 });
 ui.addEventListener('build-stuff',({detail:{kind,seed}})=>{
  if(!controller||buildPlacement||artworkWork||artBombUploading||!['cube','house'].includes(kind))return;
@@ -1689,7 +1688,7 @@ ui.addEventListener('build-stuff',({detail:{kind,seed}})=>{
  startBuildPlacement(null,kind,seed);
 });
 function showCentralArtworkNotice(){return showCentralArtworkNoticeModal(uiLanguage());}
-function startBuildPlacement(artwork,kind='art-bomb',seed){if(self?.role!=='fighter')return ui.toast('SPECTATORS CANNOT BUILD');arena.clearBuildPreview();buildPlacement={kind,artwork,seed,requestId:crypto.randomUUID(),publishing:false,rotation:(controller?.root.rotation.y||0)+(kind==='house'?Math.PI:0),position:controller?.buildPosition(3.2,true)||[0,0,0],valid:false};ui.setBuildKind(kind);document.getElementById('build-kind').textContent=artwork?'YOUR ARTWORK':kind==='cube'?'BLOCK':'HOUSE #'+seed;document.getElementById('build-mode').hidden=false;ui.layoutArtworkPrompt();document.activeElement?.blur();if(!writer.active&&!artEditor.mode)controller?.setEnabled(true);if(artwork)ui.toast('MOVE WITH YOUR ARTWORK · R ROTATE · E / PLACE');}
+function startBuildPlacement(artwork,kind='art-bomb',seed,bookstore=false){if(self?.role!=='fighter')return ui.toast('SPECTATORS CANNOT BUILD');arena.clearBuildPreview();buildPlacement={kind,artwork,seed,bookstore,requestId:crypto.randomUUID(),publishing:false,rotation:(controller?.root.rotation.y||0)+(kind==='house'?Math.PI:0),position:controller?.buildPosition(3.2,true)||[0,0,0],valid:false};ui.setBuildKind(kind,bookstore);document.getElementById('build-kind').textContent=bookstore?'gg bookstore · 書店':artwork?'YOUR ARTWORK':kind==='cube'?'BLOCK':'HOUSE #'+seed;document.getElementById('build-mode').hidden=false;ui.layoutArtworkPrompt();document.activeElement?.blur();if(!writer.active&&!artEditor.mode)controller?.setEnabled(true);if(artwork)ui.toast('MOVE WITH YOUR ARTWORK · R ROTATE · E / PLACE');}
 function updateBuildPlacement(draft){
  if(draft.publishing)return;
  const art=draft.kind==='art-bomb',origin=controller.root.position.toArray();
@@ -1711,12 +1710,26 @@ function updateBuildPlacement(draft){
  arena.setBuildPreview(draft.kind,p,draft.rotation,draft.valid,draft.artwork?.size||1,draft.artwork?.previewFile||null,draft.seed);
 }
 function rotateBuildPlacement(){if(!buildPlacement||buildPlacement.publishing)return;buildPlacement.rotation+=Math.PI/4;}
+// A reroll is only a local design choice. Reuse the existing preview lifecycle,
+ // the current rotation, and the receipt until the server confirms a build.
+function randomizeBuildHouse(){
+ const draft=buildPlacement;
+ if(!draft||draft.kind!=='house'||draft.bookstore||draft.publishing||draft.exitRequested)return;
+ const previous=stuffPlan(draft.seed);
+ let seed=Math.floor(Math.random()*1000000);
+ // The plan cache has only 432 variants. Avoid a new number with the same look.
+ while(seed===draft.seed||stuffPlan(seed)===previous)seed=(seed+1)%1000000;
+ draft.seed=seed;draft.valid=false;
+ document.getElementById('build-kind').textContent='HOUSE #'+seed;
+ ui.layoutArtworkPrompt();
+}
 async function confirmBuildPlacement(){
  const draft=buildPlacement;if(!draft||!controller||draft.publishing||artBombUploading)return;
  if(draft.kind==='art-bomb'&&insideArtworkNoPlacementZone(draft.position))return showCentralArtworkNotice();
  if(!draft.valid)return ui.toast('CANNOT BUILD HERE');
  // All inputs (E, PLACE and mobile A) converge on this synchronous lock.
  draft.publishing=true;const button=document.getElementById('build-confirm');if(button)button.disabled=true;
+ const randomize=document.getElementById('build-randomize');if(randomize)randomize.disabled=true;
  const feedback=button?.dataset?actionFeedback(button,null,true):null;
  if(draft.kind==='cube'||draft.kind==='house'){
   try{
@@ -1735,7 +1748,7 @@ async function confirmBuildPlacement(){
     }else cancelBuildPlacement();
    }
   }finally{
-   draft.publishing=false;if(button)button.disabled=false;
+   draft.publishing=false;if(button)button.disabled=false;if(randomize)randomize.disabled=false;
    if(buildPlacement===draft&&draft.exitRequested)cancelBuildPlacement();
   }
   return;
@@ -1751,7 +1764,7 @@ async function confirmBuildPlacement(){
   if(result&&buildPlacement===draft){draft.publishing=false;cancelBuildPlacement();}
  }finally{
   if(preview){delete preview.userData.publishOwner;delete preview.userData.publishKnownIds;}
-  draft.publishing=false;if(button)button.disabled=false;
+  draft.publishing=false;if(button)button.disabled=false;if(randomize)randomize.disabled=false;
  }
 }
 function cancelBuildPlacement(){if(buildPlacement?.publishing){if(buildPlacement.kind==='house'&&!buildPlacement.bookstore)buildPlacement.exitRequested=true;return;}buildPlacement=null;arena.clearBuildPreview();ui.clearBuildMode();if(artworkWork?.mode==='upload')endArtworkWork();}

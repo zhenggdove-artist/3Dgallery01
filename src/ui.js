@@ -287,7 +287,7 @@ export class TempleUI extends EventTarget{
     };
     $('mask-gift-button').onclick=()=>{if(this.photoMode||this.operationPrompts?.editor||this.controlLayout?.editor||this.self?.gmSpectatorPreview||!(this.world?.profile?.maskScrolls>0))return;this.openPanel('mask-painter');};
     $('panel-close').onclick=()=>this.closePanel();document.getElementById('dock').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.panel)this.openPanel(button.dataset.panel);else if(button.id==='wing-gift-button')this.openPanel('wing-personal-painter');else if(button.dataset.action)this.emit(button.dataset.action);});
-    $('build-confirm').onclick=()=>this.emit('build-confirm');$('build-rotate').onclick=()=>this.emit('build-rotate');$('build-cancel').onclick=()=>this.emit('build-cancel');
+    $('build-confirm').onclick=()=>this.emit('build-confirm');$('build-rotate').onclick=()=>this.emit('build-rotate');$('build-cancel').onclick=()=>this.emit('build-cancel');$('build-randomize').onclick=()=>{$('build-randomize').blur();this.emit('build-randomize');};
     this.content.addEventListener('click',event=>this.panelClick(event));this.content.addEventListener('submit',event=>this.panelSubmit(event));
     // Native color inputs dispatch 'input' continuously while the picker
     // moves. Preview the selected owner's artwork without a network save.
@@ -1633,7 +1633,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
   }
   addChat(message){this.chatLayout?.incoming();const row=document.createElement('div');row.textContent=`${message.name}: ${message.text}`;const log=$('chat-messages');log.append(row);while(log.children.length>40)log.firstElementChild.remove();log.scrollTop=log.scrollHeight;this.chat.push(message);if(this.chat.length>100)this.chat.shift();if(this.panelName==='social'){const log=this.content.querySelector('.chat-log');if(log){log.querySelector('small')?.remove();const line=document.createElement('div');line.className='chat-line';line.textContent=`${new Date(message.time).toLocaleTimeString()} ${message.name}: ${message.text}`;log.append(line);while(log.children.length>30)log.firstElementChild.remove();log.scrollTop=log.scrollHeight;}}}
   emit(type,detail){this.dispatchEvent(new CustomEvent(type,{detail}));}
-  setBuildKind(kind){this.buildKind=kind;$('build-confirm').textContent=translateUi(kind==='art-bomb'?'A / E · PLACE':'E · PLACE');}
+  setBuildKind(kind,bookstore=false){this.buildKind=kind;$('build-confirm').textContent=translateUi(kind==='art-bomb'?'A / E · PLACE':'E · PLACE');const randomize=$('build-randomize');randomize.hidden=kind!=='house'||bookstore;randomize.disabled=false;}
   clearBuildMode(){this.buildKind='';$('build-mode').hidden=true;}
   showPlant(plant){this.showPlantList(plant.id);}
   showPlantList(id){const entries=[...(this.world?.plants||[])].reverse();this.selectedPlant=entries.find(p=>p.id===id)||null;this.plantPage=Math.max(0,Math.floor(entries.findIndex(p=>p.id===id)/20));this.openPanel('plant-list');}
