@@ -384,7 +384,7 @@ async function exercise(baseline=null,boss=false){
   assert.equal(data.submission.data.paper.quad,true);
   assert.equal(data.submission.data.paper.pivots.slice(4,8),'49a6','baked head pivot reflects on both axes');
   assert.ok(e.trace.steps>3500&&e.trace.strokes>=24);assert.ok(e.pixels.coverage>.5&&e.pixels.grid>=12);
-  assert.match(data.review,/AI artistic rating|AI 藝術性評分/);assert.match(data.review,/\/ 100/);assert.match(data.review,/Lv /);
+  assert.match(data.review,/Artistic rating|Local artistic rating|藝術性評分/);assert.match(data.review,/\/ 100/);assert.match(data.review,/Lv /);
   assert.ok(JSON.stringify(e).length<1000,'only compact counters and pixel stats are sent');
   await page.locator('#paper-drawing-review button').click();
   await page.locator('#paper-drawing-review').waitFor({state:'detached'});

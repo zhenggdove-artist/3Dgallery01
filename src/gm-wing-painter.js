@@ -1,7 +1,8 @@
+import {reviewConsentMarkup,reviewThumbnail} from './ai-art-review-client.js';
 import {uiLanguage,drawingUiMessage} from './ui-language.js';
 import {drawingOutlineJoin,bindDrawingWidthSlider} from './shared/drawing-outline.js';
 import {viewScale,viewClientX,viewClientY,previewLocalRect} from './gm-mobile-preview.js';
-import {createWingEditorSurface} from './reletter/painted-wing-art.js';
+import {createWingEditorSurface,renderPaintedWing} from './reletter/painted-wing-art.js';
 import {normalizePaintedWing,wingContours,MAX_WING_CONTOURS,MAX_WING_STROKE_POINTS} from './shared/custom-wings.js';
 
 // GM-only atelier. Each paint operation is stored in normalized image space.
@@ -141,7 +142,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    <label>${t('Opacity','不透明度')}<input data-wing-opacity type="range" min=".1" max="1" step=".05" value="1"></label>
    <label><span>${t('Fill closed outlines','線條閉合後填上底色')}</span><input type="checkbox" data-wing-fill-closed ${ui[draftKey+'FillClosed']?'checked':''}></label>
    <label>${t('Base color','基底色')}<input data-wing-field="color" type="color" value="${design.color}"></label>
-    <button type="button" class="panel-button" data-wing-publish>${isGm?(design.id?t('Save changes and relist','儲存修改並重新上架'):t('Save, list and equip','儲存、上架並自動裝備')):t('Save to bag','儲存至背包')}</button>
+    ${!isGm&&!preview?reviewConsentMarkup(english):''}<button type="button" class="panel-button" data-wing-publish>${isGm?(design.id?t('Save changes and relist','儲存修改並重新上架'):t('Save, list and equip','儲存、上架並自動裝備')):t('Save to bag','儲存至背包')}</button>
 
   </div>
   <div class="wing-painter-stage"><div class="wing-left-wing-label"><strong data-wing-side-label>${side==='left'?t('LEFT WING','左翅'):t('RIGHT WING','右翅')}</strong><span>${t('Pinch to zoom','雙指縮放')}</span></div><div class="wing-painter-checker">
@@ -285,10 +286,10 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
     if(!publishing)return;
     publishing=false;b.disabled=false;
     report(t('Save response timed out. Check your bag before retrying.','儲存回覆逾時；請先檢查背包，再決定是否重新送出'));
-   },35000);
+   },root.querySelector('[data-ai-review-consent]')?.checked?45000:35000);
    const payload=JSON.stringify(input);if(ui.wingSaveAttempt?.payload!==payload)ui.wingSaveAttempt={payload,requestId:crypto.randomUUID()};
    ui.emit('wing-publish-request',{
-    requestId:ui.wingSaveAttempt.requestId,wing:input,wingId:isGm?design.id||null:null,personal:!isGm,
+    requestId:ui.wingSaveAttempt.requestId,aiImage:!isGm&&root.querySelector('[data-ai-review-consent]')?.checked?reviewThumbnail(null,c=>renderPaintedWing(c,input)):null,wing:input,wingId:isGm?design.id||null:null,personal:!isGm,
     resolve:result=>{
      clearTimeout(timeout);
      if(!publishing)return;

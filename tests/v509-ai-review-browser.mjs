@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {validateReviewImage} from '../cloudflare/ai-art-review.js';
+const site='http://127.0.0.1:8000';
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
+try{
+ for(const [width,height,language] of [[320,568,'zh-Hant'],[1280,720,'en']]){
+  const page=await browser.newPage({viewport:{width,height}});
+  await page.route(site+'/',route=>route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width,initial-scale=1"><main id="gm"></main>'}));
+  await page.goto(site+'/');
+  const thumb=await page.evaluate(async language=>{
+   localStorage.setItem('temple-ui-language-v1',language);
+   const m=await import('/src/ai-art-review-client.js');
+   const c=document.createElement('canvas');c.width=512;c.height=256;const ctx=c.getContext('2d');ctx.fillStyle='#df283a';ctx.fillRect(20,20,420,160);
+   window.calls=[];let enabled=false;const state=()=>({enabled,available:true,used:0,limit:80});
+   window.net={request:async(path,options={})=>{calls.push({path,...options});if(options.body?.action==='enable')enabled=true;if(options.body?.kind)return {...state(),source:'ai',score:91,zh:'構圖相當漂亮，明確的線條讓空間有了節奏。',en:'A compelling composition with a decisive rhythm of lines.'};return state();}};
+   m.mountGmAiReview({},net,document.querySelector('#gm'),()=>true);
+   window.review=m.requestDrawingReview;
+   return m.reviewThumbnail(c);
+  },language);
+  assert.ok(validateReviewImage(thumb),'actual browser JPEG matches server validator');
+  const enable=page.locator('[data-ai-enable]');await enable.click();assert.equal(await page.evaluate(()=>calls.length),1,'licence must be accepted explicitly');
+  await page.locator('[data-license]').check();await enable.click();await page.waitForFunction(()=>calls.length===2);
+  assert.equal(await page.evaluate(()=>calls[1].body.acceptMetaLicense),true);
+  await page.locator('[data-ai-file]').setInputFiles({name:'drawing.jpg',mimeType:'image/jpeg',buffer:Buffer.from(thumb.slice(23),'base64')});
+  await page.locator('[data-ai-test]').click();await page.waitForFunction(()=>document.querySelector('[data-ai-result]').textContent.includes('91/100'));
+  assert.ok((await page.locator('[data-ai-result]').textContent()).includes('A compelling composition'));
+  assert.equal(await page.evaluate(()=>calls[2].path),'/api/gm/drawing-review');
+  assert.equal(await page.evaluate(()=>calls[2].body.consent),true);
+  await page.evaluate(thumb=>review(net,{kind:'mask',value:{name:'demo'},requestId:crypto.randomUUID(),image:thumb,consent:false}),thumb);
+  assert.equal(await page.evaluate(()=>calls.length),3,'no consent => no review request');
+  await page.evaluate(thumb=>review(net,{kind:'mask',value:{name:'demo'},requestId:crypto.randomUUID(),image:thumb,consent:true}),thumb);
+  assert.equal(await page.evaluate(()=>calls[3].path),'/api/drawing-review');
+  await page.close();
+ }
+}finally{await browser.close();}

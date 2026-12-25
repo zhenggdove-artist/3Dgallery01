@@ -46,6 +46,7 @@ jobs:
           for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:8000/ >/dev/null; then break; fi; sleep 1; done
           node tests/v057-wanted-browser.mjs
           CHROMIUM_PATH="$(command -v google-chrome)" node tests/v508-house-toolbar-browser.mjs
+          CHROMIUM_PATH="$(command -v google-chrome)" node tests/v509-ai-review-browser.mjs
           node tests/v176-player-social-browser.mjs
           node tests/v476-gm-monster-browser.mjs
           node tests/v340-artwork-fit-browser.mjs chromium
