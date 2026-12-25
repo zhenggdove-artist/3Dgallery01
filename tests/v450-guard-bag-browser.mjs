@@ -31,16 +31,24 @@ try{
  });
  await configure(page);
  await page.goto('http://bag.test/');await page.waitForFunction(()=>window.ready===true);
- // V504: preserve counts and accessible names, but remove text/$ from all
- // four scroll icons. Verify actual rendered CSS pseudo-elements, not source.
+ // Preserve counts and accessible names; only BOSS has a red background watermark.
  for(const locale of ['zh-Hant','en']){
   await page.evaluate(locale=>{setUiLanguage(locale);ui.bagCategory='all';Object.assign(ui.world.profile,{wingDesignCredits:2,monsterScrolls:1,bossScrolls:3,maskScrolls:4});render();},locale);
   for(const [selector,count,zh,en] of [['[data-wing-canvas]',2,'翅膀繪卷','Wing drawing scroll'],['[data-monster-scroll]',1,'怪物繪卷','Monster drawing scroll'],['[data-boss-scroll]',3,'BOSS繪卷','BOSS drawing scroll'],['[data-mask-painter]',4,'頭飾繪卷','Headwear drawing scroll']]){
    const cell=page.locator(selector);assert.equal(await cell.count(),1);
    assert.equal(await cell.getAttribute('title'),locale==='zh-Hant'?zh:en);
    assert.equal(await cell.getAttribute('aria-label'),locale==='zh-Hant'?zh:en);
-   assert.equal(await cell.textContent(),'×'+count);
-   assert.equal(await cell.locator('small,svg text').count(),0);
+   const isBoss=selector==='[data-boss-scroll]';
+   assert.equal(await cell.textContent(),(isBoss?'BOSS':'')+'×'+count);
+   assert.equal(await cell.locator('small').count(),0);
+   assert.equal(await cell.locator('svg text').count(),isBoss?1:0);
+   if(isBoss){
+    const watermark=cell.locator('svg text');
+    assert.equal(await watermark.textContent(),'BOSS');
+    assert.equal(await watermark.getAttribute('fill'),'#ef242e');
+    assert.equal(await watermark.getAttribute('fill-opacity'),'.36');
+    assert.ok(await watermark.evaluate(el=>el.getBBox().width>60&&el.getBBox().height>15&&el.nextElementSibling?.tagName.toLowerCase()==='svg'));
+   }
    assert.equal(await cell.evaluate(el=>getComputedStyle(el,'::before').content),'none');
    assert.ok(await cell.locator('svg path,img').count()>0);
   }
