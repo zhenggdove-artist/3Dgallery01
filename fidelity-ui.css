@@ -1402,7 +1402,14 @@ body.photo-mode #mobile-stick.stick-held,body.photo-mode #dock [data-action=jump
 
 /* V348: compact placement toolbar; event-scheduled placement avoids the actual HUD rectangles. */
 #hud #build-mode{box-sizing:border-box;left:50%;right:auto;transform:translateX(-50%);bottom:92px;width:max-content;max-width:min(390px,calc(100% - 16px));flex-wrap:wrap;justify-content:center;gap:4px;padding:5px}
-#hud #build-mode button{flex:0 1 auto;padding:3px 7px;min-height:32px;white-space:nowrap}
+#hud #build-mode button{flex:0 1 auto;padding:3px 7px;min-height:36px;white-space:nowrap}
+#hud #build-mode{color:#fff;opacity:1}
+#hud #build-mode small,#hud #build-mode strong,#hud #build-mode button{color:#fff;opacity:1;font:700 12px/1.3 system-ui,sans-serif;text-shadow:none}
+#hud #build-mode small{letter-spacing:.08em}
+#hud #build-mode strong{color:#ffe18a;font-variant-numeric:tabular-nums}
+#hud #build-mode button[hidden]{display:none}
+#hud #build-mode #build-randomize{background:#273f68;border-color:#8da8cf}
+#hud #build-mode #build-randomize:disabled{background:#30343b;border-color:#6b7481;cursor:wait}
 
 /* Only the post-entry weapon picker: existing HUD and login are untouched. */
 #starter-weapon-dialog{--wanted-edge:18px;box-sizing:border-box;width:min(720px,calc(100vw - 20px));max-height:calc(100dvh - 20px);padding:var(--wanted-edge);margin:auto;overflow:hidden;background:#000080;color:#111;border:2px solid;border-color:#fff #404040 #404040 #fff;border-radius:0;box-shadow:2px 2px #000;font:13px/1.45 Tahoma,Arial,sans-serif}

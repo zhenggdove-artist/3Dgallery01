@@ -115,6 +115,7 @@ Expand chat|展開聊天
 Chat message|聊天訊息
 Send chat|送出訊息
 BUILD PREVIEW|佈展預覽
+RANDOM SEED|隨機種子
 STRUCTURE|結構
 R · ROTATE|R · 旋轉
 E · PLACE|E · 放置
@@ -861,6 +862,7 @@ export function translateUi(value,locale=language,detail=false){
  // Only recognized, fixed game-generated templates and equipment fields.
  const grantReceipt=clean.match(/^(WING CANVAS|MONSTER SCROLL|MASK SCROLL|BOSS SCROLL) GRANTED · (.+)$/i);
  if(grantReceipt)return '已贈送'+dict.get(grantReceipt[1].toLowerCase())+' · '+grantReceipt[2];
+ if(/^HOUSE #\d+$/i.test(clean))return value.replace(/HOUSE #/i,'房屋 #');
  if(/^COMMENTS · /i.test(clean))return value.replace(/^\s*COMMENTS · /i,'留言 · ');
  if(/^KILLED BY /i.test(clean))return value.replace(/^\s*KILLED BY /i,'擊倒者：').replace(/：COLLECTOR$/i,'：收藏家').replace(/：Art Master$/i,'：藝術大師');
  if(/^LV\.? \d+/.test(clean))return value.replace(/^\s*LV\.? /,'等級 ');
