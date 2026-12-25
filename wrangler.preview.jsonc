@@ -4,6 +4,7 @@
   "main": "cloudflare/preview-worker.js",
   "compatibility_date": "2026-10-13",
   "workers_dev": true,
+  "ai": {"binding": "AI"},
   "keep_vars": false,
   "assets": {
     "directory": "./dist-preview",

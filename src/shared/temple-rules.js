@@ -1,3 +1,4 @@
+import {blendedDrawingReview,aiComment} from './ai-art-review.js';
 import {migrateExhibitionBossScrolls} from './collect-reward.js';
 import {normalizePaintedHeadgear,maskScoreBonuses,maskScoreTier,MASK_SCROLL_ITEM_ID} from './painted-headgear.js';
 import {evaluateDrawing,traitsForDrawing,selectDrawingReview} from './monster-drawing-score.js';
@@ -524,7 +525,7 @@ function upgradeWildDrop(world,profile,drop){
  profile.fusionByInstance[uid]=record;
  projectFusionForInstance(profile,target.id,uid);
 }
-function readPaper(world,body,rng){
+function readPaper(world,body,rng,verifiedCritique=null){
  const d=body.paper;
  const name=paperName(d?.name);
  if(!name||typeof d.quad!=='boolean'||
@@ -535,7 +536,7 @@ function readPaper(world,body,rng){
  const {sx=1,sy=1,path='direct'}=d;
  if(![sx,sy].every(v=>Number.isFinite(v)&&v>=.4&&v<=2)||
    !['direct','flank','weave'].includes(path))return null;
- const {score,comment}=evaluateDrawing(d.evaluation),{level,pace,drive}=traitsForDrawing(score);
+ const {score,comment}=blendedDrawingReview(evaluateDrawing(d.evaluation),verifiedCritique),{level,pace,drive}=traitsForDrawing(score);
  const boss=body.action==='redeem-boss-scroll';
  const count=boss?3:body.action==='redeem-monster-scroll'&&d.wild!==true?1:5;
  const skills=rollPaperWeapons(world,count,rng,false,boss);
@@ -543,7 +544,7 @@ function readPaper(world,body,rng){
  // Combat traits are server-derived from the versioned evidence. Old or
  // missing evidence receives the minimum, never an alternative random roll.
  // Only a compact rating is persisted; paths and counters are not stored.
- return {paper:{media:body.media.id,quad:d.quad,...(d.worm?{worm:true}:{}),pivots:d.pivots,bounds:d.bounds,...(d.bones?{bones:d.bones}:{}),sx:boss?sx*1.5:sx,sy:boss?sy*1.5:sy,...(boss?{boss:true}:{}),drawingScore:score,drawingComment:selectDrawingReview(world.monsterDrawingReviews,score,comment,body.media.id)},
+ return {paper:{media:body.media.id,quad:d.quad,...(d.worm?{worm:true}:{}),pivots:d.pivots,bounds:d.bounds,...(d.bones?{bones:d.bones}:{}),sx:boss?sx*1.5:sx,sy:boss?sy*1.5:sy,...(boss?{boss:true}:{}),drawingScore:score,drawingComment:verifiedCritique?comment:selectDrawingReview(world.monsterDrawingReviews,score,comment,body.media.id)},
   paperBrain:{skills,cursor:0,pace:+(pace*levelAttributeScale(level)).toFixed(4),drive,path},name,level,...(boss?{boss:true}:{})};
 }
 function publicMonster(m){
@@ -1385,7 +1386,7 @@ export function applyAction(world,actor,body,context={}){
     if(!gm||!body.paper||!Number.isSafeInteger(gm[scroll])||gm[scroll]<1)return {error:'No monster scroll available'};
    }else if(gm?.admin!==true||actor.admin!==true)return {error:'GM only'};
    if(actor.role!=='fighter'||gm.hp<=0||gm.deadUntil>(context.now??Date.now()))return {error:'Enter the Temple as a living fighter first'};
-   const custom=body.paper?readPaper(world,body,context.rng??Math.random):null;
+   const custom=body.paper?readPaper(world,body,context.rng??Math.random,context.drawingReview):null;
    if(body.paper&&!custom)return {error:'Invalid drawing or skills'};
    if(custom)stampDrawingArtist(custom,gm);
    const guard=redeem&&!boss&&body.paper.wild!==true;
@@ -1581,9 +1582,9 @@ export function applyAction(world,actor,body,context={}){
    // canonical submitted vector drawing, never accept a claimed score/stats.
    const stepCap=mask.strokes.reduce((n,s)=>n+Math.max(0,s.points.length-1),0),strokeCap=mask.strokes.length;
    const trace=evaluation?.trace?{...evaluation.trace,steps:Math.min(stepCap,Number(evaluation.trace.steps)||0),strokes:Math.min(strokeCap,Number(evaluation.trace.strokes)||0)}:null;
-   const {score,comment}=evaluateDrawing(trace?{version:evaluation.version,trace,pixels:evaluation.pixels}:null);
+   const {score,comment}=blendedDrawingReview(evaluateDrawing(trace?{version:evaluation.version,trace,pixels:evaluation.pixels}:null),context.drawingReview);
    const tier=maskScoreTier(score);
-   Object.assign(mask,{artistName:publicArtistName(profile),drawingScore:score,drawingComment:selectDrawingReview(world.monsterDrawingReviews,score,comment,mask.id),bonuses:maskScoreBonuses(score),tier,rarity:RARITIES[tier-1].id});
+   Object.assign(mask,{artistName:publicArtistName(profile),drawingScore:score,drawingComment:context.drawingReview?comment:selectDrawingReview(world.monsterDrawingReviews,score,comment,mask.id),bonuses:maskScoreBonuses(score),tier,rarity:RARITIES[tier-1].id});
    world.customWings.push(mask);registerCustomWings(world.customWings);
    appendInventoryInstance(profile,mask.id,'grant');
    if(!selectEquipmentInstance(profile,'head',profile.inventory.length-1))throw Error('Mask inventory transaction failed');
@@ -1607,6 +1608,7 @@ export function applyAction(world,actor,body,context={}){
     personalWing:true,ownerKey:actor.key,artistName:publicArtistName(profile),drawRatePct:0,createdAt:now,
     gmWingExclusive:false,description:'Private commissioned wing · not listed for sale'
    });
+   if(context.drawingReview)Object.assign(wing,{drawingScore:context.drawingReview.score,drawingComment:aiComment(context.drawingReview)});
    world.customWings.push(wing);
    registerCustomWings(world.customWings);
    appendInventoryInstance(profile,wing.id,'grant');
@@ -1616,6 +1618,7 @@ export function applyAction(world,actor,body,context={}){
    profile.itemOrigins??={};profile.itemOrigins[wing.id]='paid-personal-design';
    profile.updatedAt=now;refreshStats(world,profile,now);world.revision=(world.revision||0)+1;
    return {personalWingId:wing.id,equippedWingId:wing.id,savedWing:clone(wing),
+    ...(context.drawingReview?{drawingScore:wing.drawingScore,drawingComment:wing.drawingComment}:{}),
     notice:'自製翅膀已存入背包並自動裝備：'+wing.name,profile:publicProfile(profile)};
   }
   if(body.action==='gm-wing-publish'){
