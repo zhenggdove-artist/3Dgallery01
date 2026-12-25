@@ -41,6 +41,11 @@ try{
    assert.equal(await page.locator('[data-ai-review-consent]').count(),0);
    assert.equal(await page.locator('[data-review-disclosure]').count(),1);
    assert.match(await page.locator('[data-review-disclosure]').textContent(),locale==='en'?/Cloudflare/:/外部雲端服務/);
+   if(kind==='boss'||kind==='guardian'){
+    const close=page.locator('#paper-editor [data-close]');
+    assert.equal(await close.textContent(),'×');assert.equal(await close.getAttribute('aria-label'),locale==='en'?'Close':'關閉');
+    assert.ok(await close.evaluate(b=>{const r=b.getBoundingClientRect(),title=b.closest('[data-titlebar]').getBoundingClientRect(),scroll=document.querySelector('#paper-editor [data-scroll]').getBoundingClientRect();return title.right-r.right<=2&&r.top>=title.top&&r.bottom<=scroll.top&&r.width===28&&r.height===28;}),'X is top-right and outside scrolling content');
+   }
    if(kind==='wing'||kind==='mask')await page.evaluate(()=>fixture.closePanel());
    else if(kind==='boss'){assert.equal(await page.locator('[data-wild]').count(),0);await page.locator('[data-close]').click();await page.locator('#paper-editor').waitFor({state:'detached'});}
   }
