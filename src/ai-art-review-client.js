@@ -1,7 +1,26 @@
 import {reviewSubject} from './shared/ai-art-review.js';
 import {uiLanguage} from './ui-language.js';
-export function reviewConsentMarkup(english){
- return '<label class="ai-review-consent" title="'+(english?'Cloudflare Workers AI':'克勞德弗萊爾雲端人工智慧服務')+'" style="display:block;font:12px/1.4 system-ui;margin:5px 0"><input type="checkbox" data-ai-review-consent> '+(english?'Let Cloudflare AI review my final drawing (a small copy is sent only when saving; no model training). Optional; otherwise use game scoring.':'同意儲存時將作品縮圖交由外部雲端人工智慧評論（不供模型訓練）。可不勾選，改用遊戲原有評分。')+'</label>';
+// The artwork is evaluated automatically at explicit submission. Disclose
+// external processing once per player; this is not a scoring option.
+// Keep the notice separate from ordinary System rating UI and never upload
+// an unfinished draft or use a player's name/account information as input.
+const DISCLOSURE_KEY='temple-review-disclosure-v514';
+let disclosedPlayer=null;
+const reviewPlayer=ui=>ui?.self?.key??ui?.world?.profile?.key??null;
+function reviewDisclosed(ui){
+ const player=reviewPlayer(ui);
+ if(!player)return false;
+ if(disclosedPlayer===player)return true;
+ try{return localStorage.getItem(DISCLOSURE_KEY)===player;}catch{return false;}
+}
+export function reviewPrivacyMarkup(english,ui){
+ if(reviewDisclosed(ui))return '';
+ return '<small data-review-disclosure data-i18n-ignore style="display:block;flex:1 0 100%;font:12px/1.4 system-ui;margin:5px 0">'+(english?'Privacy: when you save, only a 256px thumbnail of this submission may be processed by Cloudflare’s external service for evaluation. Account details and unfinished drafts are not sent; the image is not used for model training.':'隱私說明：僅於儲存時，此作品的 256px 縮圖可能交由 Cloudflare 外部服務處理評分。不會傳送帳戶資料或未完成稿件，圖片不供模型訓練。')+'</small>';
+}
+export function submittedReviewThumbnail(ui,source,draw=null){
+ const player=reviewPlayer(ui);
+ if(player){disclosedPlayer=player;try{localStorage.setItem(DISCLOSURE_KEY,player);}catch{}}
+ return reviewThumbnail(source,draw);
 }
 export function reviewThumbnail(source,draw=null){
  const c=document.createElement('canvas');c.width=c.height=256;
@@ -15,7 +34,7 @@ export function reviewThumbnail(source,draw=null){
   return c.toDataURL('image/jpeg',.85);
  }catch{return null;}finally{c.width=c.height=0;}
 }
-// Only an explicit Save with consent calls the API; nothing on pointer
+// Only an explicit Save following the privacy disclosure calls the API; nothing on pointer
 // movement, frame updates or login. A timeout must never stop a game save.
 export async function requestDrawingReview(network,{kind,value,requestId,image,consent}){
  if(!consent||!image||!requestId)return null;
@@ -25,17 +44,13 @@ export async function requestDrawingReview(network,{kind,value,requestId,image,c
  }catch{return null;}
 }
 export function reviewScoreLabel(result,english){
- const ai=result?.drawingComment?.source==='ai';
- return (ai?(english?'Artistic rating (AI + game): ':'藝術性評分（AI＋遊戲）：'):(english?'Local artistic rating: ':'遊戲藝術性評分：'))+result.drawingScore+' / 100';
-}
-export function reviewSourceLabel(result,english){
- return result?.drawingComment?.source==='ai'?(english?'AI visual score: ':'AI 視覺評分：')+result.drawingComment.aiScore+' / 100':'';
+ return (english?'System rating: ':'系統評分：')+result.drawingScore+' / 100';
 }
 export function showWingAiReview(result){
  if(result?.drawingComment?.source!=='ai')return;
  const zh=uiLanguage()==='zh-Hant',dialog=document.createElement('dialog'),title=document.createElement('strong'),copy=document.createElement('p'),note=document.createElement('small'),button=document.createElement('button');
  dialog.style.cssText='width:min(360px,85vw);padding:16px;background:#d0d0d0;color:#111;border:3px outset #fff;text-align:center;font:14px system-ui';title.style.cssText='display:block;color:#142fb8;font-size:20px';
- title.textContent=(zh?'AI 藝術性評分：':'AI artistic rating: ')+result.drawingScore+'/100';copy.textContent=zh?result.drawingComment.zh:result.drawingComment.en;
+ title.textContent=reviewScoreLabel(result,!zh);copy.textContent=zh?result.drawingComment.zh:result.drawingComment.en;
  note.textContent=zh?'翅膀原有能力與素質不變。':'Original wing abilities and attributes are unchanged.';note.style.display='block';button.textContent=zh?'確認':'OK';dialog.append(title,copy,note,button);document.body.append(dialog);dialog.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
 }
 export async function thumbnailFromFile(file){
