@@ -25,13 +25,14 @@ test('original artwork remains pixel-exact including overlapping alpha, never al
  renderOriginalBossAtlas(canvas,{naturalWidth:1024,naturalHeight:512,pixels});
  assert.deepEqual(canvas.output(),restorePaperAtlas(pixels));assert.equal(canvas.reads(),8);
  assert.throws(()=>renderOriginalBossAtlas(canvas,{naturalWidth:256,naturalHeight:256}),/Invalid BOSS drawing atlas/);
+ assert.throws(()=>renderOriginalBossAtlas(canvas,{naturalWidth:1024,naturalHeight:512,pixels:new Uint8ClampedArray(1024*512*4)}),/Empty BOSS drawing atlas/);
 });
 test('direct Image onload does not depend on decode API; single refetch only if direct image fails',async()=>{
- const previous={Image:globalThis.Image,fetch:globalThis.fetch};let requests=0,sourceRequests=0,fail=false;
+ const previous={Image:globalThis.Image,fetch:globalThis.fetch};let requests=0,sourceRequests=0,fail=false,blank=false;
  class ImageMock {
   set src(value){this.url=value;sourceRequests++;queueMicrotask(()=>{
    if(fail&&value.startsWith('https:'))this.onerror?.();else{
-    this.naturalWidth=1024;this.naturalHeight=512;this.pixels=atlasFixture();this.onload?.();
+    this.naturalWidth=1024;this.naturalHeight=512;this.pixels=blank&&value.startsWith('https:')?new Uint8ClampedArray(1024*512*4):atlasFixture();this.onload?.();
    }
   });}
   removeAttribute(){this.url='';}
@@ -45,8 +46,10 @@ test('direct Image onload does not depend on decode API; single refetch only if 
   assert.equal(requests,0);assert.equal(sourceRequests,1);assert.deepEqual(canvas.output(),restorePaperAtlas(atlasFixture()));
   fail=true;await drawBoss(canvas,'https://example.test',id,controller.signal);
   assert.equal(requests,1);assert.equal(sourceRequests,3);assert.deepEqual(canvas.output(),restorePaperAtlas(atlasFixture()));
+  fail=false;blank=true;await drawBoss(canvas,'https://example.test',id,controller.signal);
+  assert.equal(requests,2);assert.equal(sourceRequests,5);assert.deepEqual(canvas.output(),restorePaperAtlas(atlasFixture()));
   controller.abort();await assert.rejects(drawBoss(canvas,'https://example.test',id,controller.signal),/Original art unavailable/);
-  assert.equal(sourceRequests,3);
+  assert.equal(sourceRequests,5);
  }finally{globalThis.Image=previous.Image;globalThis.fetch=previous.fetch;}
 });
 test('spotlight never replaces the user-provided backdrop when original art load fails',()=>{

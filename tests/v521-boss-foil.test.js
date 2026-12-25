@@ -28,7 +28,7 @@ test('spotlight alone receives foil settings; rendering uses bounded CSS vars wi
  assert.match(source,/applyBossFoil\(imageArea,boss\.foil\)/);
  assert.match(css,/\.boss-foil-stage canvas,\.boss-foil-stage \.boss-original-error\{z-index:2\}/);
  assert.match(css,/prefers-reduced-motion:reduce[^\n]*boss-foil-stage/);
- assert.match(css,/boss-spotlight-dialog\[open\]:not\(\.boss-fading\) \.boss-foil-stage::before/);
+ assert.match(css,/boss-spotlight-dialog\[open\]:not\(\.boss-fading\) \.boss-foil-layer::before/);
  assert.match(css,/boss-original-backdrop\{display:block;width:100%;height:auto;aspect-ratio:1536 \/ 1151;object-fit:contain\}/);
 });
 test('GM-only API round trip saves foil, broadcasts, and rejects non-GM and malformed settings',async()=>{

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {stuffPlan} from './shared/arena.js';
 import {stuffMaterial} from './build-style.js';
-import {seededParts,homeDeformation} from './stuff-house.js';
+import {seededParts,homeDeformation,ruinedHouseTint} from './stuff-house.js';
 import {readRuin,RUIN_BYTES} from './shared/ruin-record.js';
 
 // Append-only scenery. Three frustum-culls the static spatial batches. No
@@ -47,7 +47,7 @@ export class RuinView{
     const matrix=object.matrix.premultiply(base);
     for(let k=0;k<16;k++)matrix.elements[k]=Math.fround(matrix.elements[k]);
     mesh.setMatrixAt(mesh.count,deform(matrix,p));
-    mesh.setColorAt(mesh.count++,color.set(p.c));
+    mesh.setColorAt(mesh.count++,ruinedHouseTint(color,p));
    }
   }
   for(const [mesh,first] of dirty){
