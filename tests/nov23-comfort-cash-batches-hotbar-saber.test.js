@@ -101,8 +101,8 @@ test('desktop and touch quickbar, grouped money stacks and shop quantity emit th
  const html=read('index.html'),ui=read('src/ui.js'),bag=read('src/bag-view.js'),
   main=read('src/main.js'),css=read('fidelity-ui.css');
  assert.match(html,/id="comfort-hotbar"/);
- assert.equal([...html.matchAll(/data-quick-use="[0-3]"/g)].length,4);
- assert.match(ui,/\/\^Digit\[1234\]\$\//); // digit shortcut dispatch
+ assert.equal([...html.matchAll(/data-quick-use="[0-2]"/g)].length,3);
+ assert.match(ui,/\/\^Digit\[123\]\$\//); // digit shortcut dispatch
  assert.match(ui,/data-shop-quantity/);
  assert.match(ui,/action:'buy',itemId:button\.dataset\.buy,quantity/);
  assert.match(ui,/comfort:'Comfort for the Soul'/);

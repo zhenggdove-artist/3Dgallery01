@@ -16,22 +16,22 @@ try{
  const welcomeIds=['comfort-health-50','comfort-dollar-100','comfort-dollar-50','comfort-mana-100'],welcome=welcomeIds.flatMap(id=>Array(50).fill(id));
  for(const itemId of ['tide-2','white-cat','black-cat']){
   const joined=await checked(call('/api/join',{mode:'guest',name:'Starter',color:'#abcdee',chooseStarterAfterEntry:true}));
-  assert.equal(joined.world.profile.starterChoicePending,true);assert.deepEqual(joined.world.profile.inventory,welcome);assert.deepEqual(joined.world.profile.quickSlots,welcomeIds);
+  assert.equal(joined.world.profile.starterChoicePending,true);assert.deepEqual(joined.world.profile.inventory,welcome);assert.deepEqual(joined.world.profile.quickSlots,welcomeIds.slice(0,3));
   const initialUids=joined.world.profile.inventoryInstances.map(x=>x.uid);assert.equal(new Set(initialUids).size,200);
   const act=(itemId)=>call('/api/action',{action:'choose-starter',itemId,requestId:crypto.randomUUID()},joined.token);
   assert.equal((await act('saber-5')).status,400);
   assert.equal((await act('keep-current')).status,400);
   const chosen=await checked(act(itemId)),p=chosen.world.profile;
-  assert.equal(p.starterChoicePending,false);assert.equal(p.starterWeaponId,itemId);assert.equal(p.equipment.weapon,itemId);assert.deepEqual(p.inventory,[...welcome,itemId]);assert.deepEqual(p.quickSlots,welcomeIds);assert.deepEqual(p.inventoryInstances.slice(0,200).map(x=>x.uid),initialUids);
+  assert.equal(p.starterChoicePending,false);assert.equal(p.starterWeaponId,itemId);assert.equal(p.equipment.weapon,itemId);assert.deepEqual(p.inventory,[...welcome,itemId]);assert.deepEqual(p.quickSlots,welcomeIds.slice(0,3));assert.deepEqual(p.inventoryInstances.slice(0,200).map(x=>x.uid),initialUids);
   const retry=await checked(act(itemId));assert.deepEqual(retry.world.profile.inventory,[...welcome,itemId]);assert.deepEqual(retry.world.profile.inventoryInstances.map(x=>x.uid),p.inventoryInstances.map(x=>x.uid));
   assert.equal((await act(itemId==='black-cat'?'tide-2':'black-cat')).status,400);
-  await checked(call('/api/action',{action:'assign-consumable',slot:3,itemId:null,requestId:crypto.randomUUID()},joined.token));
+  await checked(call('/api/action',{action:'assign-consumable',slot:2,itemId:null,requestId:crypto.randomUUID()},joined.token));
   const {code}=await checked(call('/api/save-code',{},joined.token));
   const restored=await checked(call('/api/join',{name:'Starter',color:'#abcdee',memoryCode:code,chooseStarterAfterEntry:true}));
   assert.equal(restored.world.profile.starterChoicePending,false);
   assert.deepEqual(restored.world.profile.inventory,[...welcome,itemId]);
   assert.deepEqual(restored.world.profile.inventoryInstances.map(x=>x.uid),p.inventoryInstances.map(x=>x.uid));
-  assert.deepEqual(restored.world.profile.quickSlots,[...welcomeIds.slice(0,3),null]);
+  assert.deepEqual(restored.world.profile.quickSlots,[...welcomeIds.slice(0,2),null]);
  }
  const gmChoice=await checked(call('/api/join',{name:'Ely',color:'#43b59a',memoryCode:'local-fixture-only',chooseStarterAfterEntry:true}));
  assert.equal(gmChoice.world.profile.starterChoicePending,true);

@@ -163,7 +163,8 @@ const WELCOME_GRANT_ONLY_ITEMS=Object.freeze([
  {id:'comfort-mana-100',name:'Comfort Cash · MP 100%',slot:'consumable',category:'Comfort for the Soul',denomination:100,manaFraction:1,cooldownMs:3000,price:700,tier:5,rarity:'relic',color:'#9e9fee',restorativeVariant:'mana100',notForSale:true,description:'Give me more!'}
 ].map(item=>Object.freeze({...item,sell:Math.floor(item.price*.25)})));
 export const WELCOME_RESTORATIVES=Object.freeze(['comfort-health-50','comfort-dollar-100','comfort-dollar-50','comfort-mana-100']);
-export const CONSUMABLE_QUICK_SLOTS=WELCOME_RESTORATIVES.length;
+// All four welcome items remain in BAG; only three are bound to the HUD.
+export const CONSUMABLE_QUICK_SLOTS=3;
 export const ITEMS = Object.freeze([...RELETTER_ITEMS,...COMFORT_ITEMS,...WELCOME_GRANT_ONLY_ITEMS]);
 // A non-shop drop token. It is never in ITEMS, so boot preview warmup is unchanged.
 export const MASK_SCROLL_ITEM=Object.freeze({id:MASK_SCROLL_ITEM_ID,name:'Headwear drawing scroll',slot:'scroll',tier:3,rarity:'rare',color:'#efb7d0',notForSale:true,price:0,sell:0});
