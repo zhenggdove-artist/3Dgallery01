@@ -1,0 +1,40 @@
+name: V526 V527 controlled paired route
+on:
+  push:
+    branches:
+      - 'diagnostic/v526-v527-paired-**'
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    name: Controlled V526 V527 (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - if: matrix.engine == 'webkit'
+        run: npx playwright install --with-deps webkit
+      - run: npm run build:cloud
+      - name: Isolated static server
+        run: npm run start > /tmp/temple-paired-static.log 2>&1 &
+      - name: Always ABBA, fresh Worker per run, raw and numeric boundary samples
+        run: node tests/v527-paired-performance.mjs ${{ matrix.engine }} | tee /tmp/temple-paired-performance.log
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v526-v527-paired-${{ matrix.engine }}
+          path: /tmp/temple-paired-performance.log
+      - if: failure()
+        run: cat /tmp/temple-paired-static.log || true
