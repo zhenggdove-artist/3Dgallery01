@@ -1724,8 +1724,20 @@ async function confirmBuildPlacement(){
     await sendAction('gm-create-house',{bookstore:true,position:draft.position,rotation:draft.rotation}):
     await sendAction('build',{kind:draft.kind,stuff:true,seed:draft.seed,requestId:draft.requestId,position:draft.position,rotation:draft.rotation});
    feedback?.(!!result?.structure);
-   if(result?.structure&&buildPlacement===draft){draft.publishing=false;cancelBuildPlacement();}
-  }finally{draft.publishing=false;if(button)button.disabled=false;}
+   if(result?.structure&&buildPlacement===draft){
+    draft.publishing=false;
+    if(draft.kind==='house'&&!draft.bookstore&&!draft.exitRequested){
+     // The server deduplicates this ID. Only a confirmed house gets a new
+     // one; a failed or uncertain attempt retains its original receipt.
+     // Keep the selected design, rotation and preview alive for the next site.
+     draft.requestId=crypto.randomUUID();
+     draft.valid=false; // Recompute against the updated world next frame.
+    }else cancelBuildPlacement();
+   }
+  }finally{
+   draft.publishing=false;if(button)button.disabled=false;
+   if(buildPlacement===draft&&draft.exitRequested)cancelBuildPlacement();
+  }
   return;
  }
  const preview=arena.buildPreview;
@@ -1742,7 +1754,7 @@ async function confirmBuildPlacement(){
   draft.publishing=false;if(button)button.disabled=false;
  }
 }
-function cancelBuildPlacement(){if(buildPlacement?.publishing)return;buildPlacement=null;arena.clearBuildPreview();ui.clearBuildMode();if(artworkWork?.mode==='upload')endArtworkWork();}
+function cancelBuildPlacement(){if(buildPlacement?.publishing){if(buildPlacement.kind==='house'&&!buildPlacement.bookstore)buildPlacement.exitRequested=true;return;}buildPlacement=null;arena.clearBuildPreview();ui.clearBuildMode();if(artworkWork?.mode==='upload')endArtworkWork();}
 function followSpectator(key){if(self?.role!=='spectator')return;const target=key?roots.get(key):null;controller.setFollowTarget(target||null);spectatorFollowIndex=players.filter(player=>player.role==='fighter').findIndex(player=>player.key===key);ui.toast(target?`FOLLOWING ${players.find(player=>player.key===key)?.name||'FIGHTER'}`:'FREE SPECTATOR CAMERA');}
 function cycleSpectator(){if(self?.role!=='spectator')return;const fighters=players.filter(player=>player.role==='fighter'&&roots.get(player.key));if(!fighters.length)return followSpectator('');spectatorFollowIndex=(spectatorFollowIndex+1)%fighters.length;followSpectator(fighters[spectatorFollowIndex].key);}
 
