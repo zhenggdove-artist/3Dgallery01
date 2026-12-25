@@ -1,3 +1,4 @@
+import {grantExhibitionBossScroll} from './collect-reward.js';
 import {PLATFORMS,ARENA_RADIUS,insideSafeZone} from './arena.js';
 export const ARTWORK_CENTRAL_ZONE_ERROR='Artworks cannot be placed inside the central WRITE circle.';
 export const insideArtworkNoPlacementZone=position=>Array.isArray(position)&&position.length===3&&position.every(Number.isFinite)&&insideSafeZone(position);
@@ -57,5 +58,6 @@ export function addArtwork(world,profile,actor,body,now){
  const id='art-'+crypto.randomUUID(),entry={id,title:String(record.title||'Untitled').slice(0,120),author:String(record.author||'').trim().slice(0,100),mediaId:media.id,type:media.type.startsWith('image/')?'image':media.type.startsWith('video/')?'video':'model',mime:media.type,position:[...p],createdAt:now,owner:actor.key,uploaderName:String(profile.name||actor.name||'').slice(0,100),version:1};
  if(entry.type==='video')entry.audioEnabled=record.audioEnabled===true;
  world.customArtworks??=[];world.customArtworks.push(entry);world.artworks[id]={availableAt:0,holder:null,throwEvent:null};world.artworkLayout[id]={position:[...p],rotation:[0,0,0],scale:[1,1,1],appearance,revision:1,updatedAt:now};world.revision++;
+ if(world.profiles?.[entry.owner]===profile&&profile.key===entry.owner)grantExhibitionBossScroll(profile,now);
  return {notice:'Artwork published',artwork:entry};
 }
