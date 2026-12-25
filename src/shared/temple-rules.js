@@ -1,3 +1,4 @@
+import {migrateExhibitionBossScrolls} from './collect-reward.js';
 import {normalizePaintedHeadgear,maskScoreBonuses,maskScoreTier,MASK_SCROLL_ITEM_ID} from './painted-headgear.js';
 import {evaluateDrawing,traitsForDrawing,selectDrawingReview} from './monster-drawing-score.js';
 import {recordRuin} from './ruin-record.js';
@@ -141,6 +142,7 @@ export function migrateWorld(raw,now=Date.now()){
       }
     }
   }
+  migrateExhibitionBossScrolls(world,now);
   // Old RELETTER farming data must not survive the removal of the Garden game mode.
   if(world.reletter?.garden)delete world.reletter.garden;
   world.monster??={active:false,nextSpawnAt:now+ECONOMY.monsterIntervalMs,generation:0};world.monsters??=[];world.audioSettings??={};world.musicVersion??=0;

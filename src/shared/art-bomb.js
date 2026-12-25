@@ -1,3 +1,4 @@
+import {grantExhibitionBossScroll} from './collect-reward.js';
 import {ARENA_RADIUS} from './arena.js';
 import {validateAppearance,ARTWORK_MAX_SCALE,insideArtworkNoPlacementZone,ARTWORK_CENTRAL_ZONE_ERROR} from './artwork-library.js';
 import {artworkPosition} from './artwork-flight.js';
@@ -38,6 +39,7 @@ export function publishArtBomb(world,profile,actor,body,now=Date.now()){
  world.artworks??={};world.artworks[id]={availableAt:0,holder:null,throwEvent:null};
  world.artworkLayout??={};world.artworkLayout[id]={position:[...p],rotation:[0,0,0],scale:[size,size,size],appearance,revision:1,updatedAt:now};
  world.revision=(world.revision||0)+1;
+ if(world.profiles?.[entry.owner]===profile&&profile.key===entry.owner)grantExhibitionBossScroll(profile,now);
  return {notice:'Artwork bomb placed',artwork:entry};
 }
 

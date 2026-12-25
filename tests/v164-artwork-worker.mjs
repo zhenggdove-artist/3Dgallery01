@@ -30,10 +30,11 @@ try{
  const action=(token,data)=>call('/api/action',{requestId:crypto.randomUUID(),...data},token);
  const blockBuild=await action(gm.token,{action:'build',kind:'wall',position:[75,0,0],rotation:0});assert.equal(blockBuild.status,403);assert.match((await blockBuild.json()).error,/Block building/);
  const blocked=await action(gm.token,{action:'publish-art-bomb',artwork:{mediaId:uploaded.id,title:'Unregistered',position:[75,2,0]}});assert.equal(blocked.status,403);assert.match((await blocked.json()).error,/Wanted List/);
+ assert.equal((await checked(call('/api/world',undefined,gm.token))).world.profile.bossScrolls,0,'Upload alone must not grant a BOSS scroll');
  const publish={action:'add-artwork',artwork:{mediaId:uploaded.id,title:'Fixture GIF',position:[75,2,0]}};
  const [add,replayed]=await Promise.all([checked(action(gm.token,publish)),checked(action(gm.token,publish))]);assert.equal(add.artwork.mime,'image/gif');assert.equal(replayed.artwork.id,add.artwork.id);
  const manifest=await checked(call('/api/gallery-media-manifest'));assert.deepEqual(manifest,{artworks:[{mediaId:uploaded.id}]});const preparation=await checked(call('/api/gallery-media-manifest?prepare=1'));assert.equal(preparation.preparationV299,true);assert.equal(preparation.artworks[0].id,add.artwork.id);assert.equal(preparation.artworks[0].mediaId,uploaded.id);assert.equal('owner' in preparation.artworks[0],false);assert.ok(preparation.layouts[add.artwork.id]);
- const fresh=await checked(call('/api/world',undefined,gm.token));assert.equal(fresh.world.customArtworks.filter(a=>a.mediaId===uploaded.id).length,1);
+ const fresh=await checked(call('/api/world',undefined,gm.token));assert.equal(fresh.world.customArtworks.filter(a=>a.mediaId===uploaded.id).length,1);assert.equal(fresh.world.profile.bossScrolls,1);assert.equal(fresh.world.profile.lastWingCanvasGrant.source,'exhibition');
  assert.equal((await action(guest.token,{action:'delete-own-artwork',id:add.artwork.id})).status,400);
  const addedDuplicate=await checked(action(gm.token,{action:'add-artwork',artwork:{mediaId:duplicate.id,title:'Duplicate GIF',position:[78,2,0]}}));
  assert.equal((await call('/api/wanted',{action:'gm-artwork-jump',id:add.artwork.id},guest.token)).status,400);
@@ -50,7 +51,7 @@ try{
  const pos=[...destination.destination.position];pos[1]+=1.5;
  const place={action:'publish-art-bomb',size:1,artwork:{mediaId:placementMedia.id,title:'PLACE concurrency',position:pos}};
  const placementId=crypto.randomUUID(),[placed,again]=await Promise.all([checked(action(gm.token,{...place,requestId:placementId})),checked(action(gm.token,place))]);
- assert.equal(placed.artwork.id,again.artwork.id);assert.equal(placed.artwork.bomb,true);
+ assert.equal(placed.artwork.id,again.artwork.id);assert.equal(placed.artwork.bomb,true);assert.equal((await checked(call('/api/world',undefined,gm.token))).world.profile.bossScrolls,1,'Repeated publishing must not mint another scroll');
  const retry=await checked(action(gm.token,{...place,requestId:placementId}));assert.equal(retry.artwork.id,placed.artwork.id);
  assert.equal((await checked(call('/api/world',undefined,gm.token))).world.customArtworks.filter(a=>a.mediaId===placementMedia.id).length,1);
  await checked(call('/api/wanted',{action:'artwork-work',phase:'end',workId},gm.token));
@@ -71,7 +72,7 @@ try{
  assert.equal((await call('/api/wanted',{action:'jump',key:guest.self.key,id:placed.artwork.id},guest.token)).status,400);
  const exact=await checked(call('/api/wanted',{action:'jump',key:gm.self.key,id:placed.artwork.id},guest.token));assert.equal(exact.destination.id,placed.artwork.id);
  assert.equal((await call('/api/wanted',{action:'jump',key:gm.self.key,id:placed.artwork.id},guest.token)).status,400);
- const own=await checked(action(guest.token,{action:'publish-art-bomb',size:1,artwork:{mediaId:registered.id,title:'Guest work',position:[...exact.destination.position]}}));assert.equal(own.artwork.owner,guest.self.key);
+ const own=await checked(action(guest.token,{action:'publish-art-bomb',size:1,artwork:{mediaId:registered.id,title:'Guest work',position:[...exact.destination.position]}}));assert.equal(own.artwork.owner,guest.self.key);assert.equal(own.world.profile.bossScrolls,1);assert.equal(own.world.profile.lastWingCanvasGrant.source,'exhibition');
  const mail='/api/player-social?mail=',batch={action:'send-artists',body:'Gallery update',requestId:crypto.randomUUID()};
  assert.equal((await call(mail+'write',batch,guest.token)).status,403);
  const sent=await checked(call(mail+'write',batch,gm.token));assert.equal(sent.delivered,1);
