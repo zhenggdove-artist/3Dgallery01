@@ -296,7 +296,7 @@ export class IslandEnemies{
    this.updateModel(root,state,dt,now,camera);
    const vital=vitalFor?.(state.id,state)||state;
    setHealthBar(root,vital.hp,vital.maxHp,(state.bodyHeight||ENEMY_HEIGHT)+.65);
-   if(root.paperName)root.paperName(root.userData.healthBar,state.name||('未命名 '+state.id.slice(0,5)));
+   if(root.paperName)root.paperName(root.userData.healthBar,state.name||('未命名 '+state.id.slice(0,5)),state.artistName);
    if(camera)faceHealthBar(root,camera);
    showAnger(root,state,now);
    sources.push(state);

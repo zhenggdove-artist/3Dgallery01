@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import {createHeart} from './heart-model.js';
-import {acquireHudRenderer,renderAuxiliaryHud} from './auxiliary-renderer.js';
+import {acquireHudRenderer,renderAuxiliaryHud,bindAuxiliaryHudDisplay} from './auxiliary-renderer.js';
 export class VitalModels{
  constructor(coinGeometry,coinMaterial){
-  this.canvas=document.createElement('canvas');this.canvas.id='vital-models';this.canvas.setAttribute('aria-hidden','true');document.getElementById('vitals').append(this.canvas);
-  this.ratio=Math.min(devicePixelRatio,1.5);this.renderer=acquireHudRenderer(this.ratio);this.canvas.style.width='48px';this.canvas.style.height='96px';
+  const host=document.createElement('div');host.id='vital-models';host.setAttribute('aria-hidden','true');this.canvas=document.createElement('canvas');host.append(this.canvas);document.getElementById('vitals').append(host);
+  this.ratio=Math.min(devicePixelRatio,1.5);this.renderer=acquireHudRenderer(this.ratio);bindAuxiliaryHudDisplay(this.renderer,this.canvas,host);
   this.renderFaults=0;this.contextLosses=0;this.lastRenderError=null;this.contextLost=false;
   this.renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();this.contextLost=true;this.contextLosses++;});
   this.renderer.domElement.addEventListener('webglcontextrestored',()=>{this.contextLost=false;this.lastRenderError=null;});

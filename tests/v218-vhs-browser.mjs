@@ -7,7 +7,7 @@ const skyBaseline=execFileSync('git',['show','d2ee975171dacf69352d68eae9ec00590e
 for(let i=0;i<80;i++){try{if((await fetch(site)).ok)break;}catch{}await new Promise(r=>setTimeout(r,250));}
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']});
 try{
- const page=await browser.newPage();await page.route('**/v218-vhs.html',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script>'}));
+ const page=await browser.newPage();await page.route('**/v218-vhs.html',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>'}));
  await page.route('**/src/reletter-vhs.js?v217-baseline',r=>r.fulfill({contentType:'text/javascript',body:baseline}));
  await page.route('**/src/night-sky.js?v304-baseline',r=>r.fulfill({contentType:'text/javascript',body:skyBaseline}));
  await page.goto(site+'/v218-vhs.html');
@@ -45,7 +45,7 @@ try{
   const expected=ctx.getImageData(0,0,128,160).data,actual=copy.getContext('2d').getImageData(0,0,128,160).data;let portraitMax=0;
   for(let i=0;i<expected.length;i++)portraitMax=Math.max(portraitMax,Math.abs(expected[i]-actual[i]));
   const restored=shared.domElement.width===192&&shared.domElement.height===192;releaseAuxiliaryRenderer(shared);original.dispose();original.forceContextLoss();
-  const {acquireHudRenderer,renderAuxiliaryHud,auxiliaryRendererDiagnostics}=await import('/src/auxiliary-renderer.js');
+  const {acquireHudRenderer,renderAuxiliaryHud,auxiliaryRendererDiagnostics,bindAuxiliaryHudDisplay}=await import('/src/auxiliary-renderer.js');
   const hud=acquireHudRenderer(1.5),borrow=acquireAuxiliaryRenderer(),hudCanvas=document.createElement('canvas'),hudOriginal=document.createElement('canvas');
   const hudScene=new T.Scene(),hudCamera=new T.Camera();hudScene.add(new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:0x8833aa,transparent:true,opacity:.65})));
   const hudOld=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});hudOld.setSize(48,96);hudOld.setPixelRatio(1.5);hudOld.render(hudScene,hudCamera);
@@ -56,6 +56,38 @@ try{
   for(let i=0;i<hp.length;i++)hudMax=Math.max(hudMax,Math.abs(hp[i]-op[i]));
   const hudShared=hud===borrow&&auxiliaryRendererDiagnostics().contexts===1&&borrow.domElement.width===192;
   releaseAuxiliaryRenderer(borrow);const hudRestored=hud.domElement.width===72&&hud.domElement.height===144;releaseAuxiliaryRenderer(hud);hudOld.dispose();hudOld.forceContextLoss();
+  // Real HUD direct display has exactly the old pixels, and avoids repeated
+  // inter-context copies. Borrowing the same renderer freezes one exact
+  // frame; restoring the HUD must not display preview pixels.
+  const direct=acquireHudRenderer(1.5),host=document.createElement('div'),fallback=document.createElement('canvas');
+  document.body.append(host);host.append(fallback);bindAuxiliaryHudDisplay(direct,fallback,host);
+  let copies=0;const drawImage=CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage=function(...args){copies++;return drawImage.apply(this,args);};
+  for(let frame=0;frame<60;frame++)renderAuxiliaryHud(direct,hudScene,hudCamera,fallback,1.5);
+  const recurringCopies=copies,liveVisible=direct.domElement.style.display!=='none'&&fallback.style.display==='none';
+  const directBorrow=acquireAuxiliaryRenderer(),borrowCopies=copies,freezeVisible=fallback.style.display!=='none'&&direct.domElement.style.display==='none';
+  const fp=fallback.getContext('2d').getImageData(0,0,72,144).data;
+  let directHudMax=0;for(let i=0;i<hp.length;i++)directHudMax=Math.max(directHudMax,Math.abs(fp[i]-hp[i]));
+  directBorrow.setSize(128,160,false);directBorrow.render(portraitScene,portraitCamera);
+  const retained=fallback.getContext('2d').getImageData(0,0,72,144).data.every((v,i)=>v===fp[i]);
+  releaseAuxiliaryRenderer(directBorrow);renderAuxiliaryHud(direct,hudScene,hudCamera,fallback,1.5);
+  const restoredLive=direct.domElement.style.display!=='none'&&fallback.style.display==='none'&&direct.domElement.width===72&&direct.domElement.height===144;
+  CanvasRenderingContext2D.prototype.drawImage=drawImage;releaseAuxiliaryRenderer(direct);host.remove();
+  // Native observer still hydrates the visible cells in large BAGs without
+  // querying every cell's layout synchronously during the mount.
+  const {hydrateItemPreviews,releaseInventoryPreviews}=await import('/src/item-preview.js');
+  const bag=document.createElement('div'),grid=document.createElement('div');
+  bag.style.cssText='position:fixed;left:0;top:0;width:320px;height:160px';grid.id='bag-items';grid.style.cssText='width:320px;height:160px;overflow:auto;display:grid;grid-template-columns:repeat(4,80px);grid-auto-rows:64px';bag.append(grid);document.body.append(bag);
+  const src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="purple"/></svg>');
+  let layoutReads=0;const thumbs=[];
+  for(let i=0;i<300;i++){const cell=document.createElement('button');cell.className='bag-cell';const img=document.createElement('img');img.dataset.preview='fixture-'+i;img.dataset.previewSrc=src;const bounds=cell.getBoundingClientRect.bind(cell);cell.getBoundingClientRect=()=>{layoutReads++;return bounds();};cell.append(img);grid.append(cell);thumbs.push(img);}
+  await hydrateItemPreviews(bag);const mountReads=layoutReads;
+  const waitFor=async predicate=>{for(let i=0;i<120;i++){if(predicate())return true;await new Promise(r=>requestAnimationFrame(r));}return false;};
+  const firstVisible=await waitFor(()=>thumbs[0].getAttribute('src')===src),lastUnloaded=!thumbs.at(-1).hasAttribute('src');grid.scrollTop=grid.scrollHeight;
+  const lastVisible=await waitFor(()=>thumbs.at(-1).getAttribute('src')===src),firstReleased=await waitFor(()=>!thumbs[0].hasAttribute('src'));
+  releaseInventoryPreviews(bag);bag.remove();const bagObserver={mountReads,firstVisible,lastUnloaded,lastVisible,firstReleased};
+
+
   const {prepareOriginalImageSource,registerOriginalImageMember,retireOriginalArtworkImage,wakeOriginalArtworkImage,originalImageResidencyStats,releaseOriginalImageSource}=await import('/src/artwork-image-residency.js');
   // Use actual encoded native image elements for all supported still formats.
   const imageFixtureCanvas=document.createElement('canvas');imageFixtureCanvas.width=128;imageFixtureCanvas.height=64;const ic=imageFixtureCanvas.getContext('2d',{alpha:false});ic.fillStyle='#4876aa';ic.fillRect(0,0,128,64);ic.fillStyle='#dd9933';ic.fillRect(12,19,61,26);
@@ -76,7 +108,7 @@ try{
   const alphaCanvas=document.createElement('canvas');alphaCanvas.width=32;alphaCanvas.height=32;const ac=alphaCanvas.getContext('2d');ac.fillStyle='rgba(40,90,130,.5)';ac.fillRect(0,0,16,32);
   const alphaBlob=await new Promise(resolve=>alphaCanvas.toBlob(resolve,'image/png')),alphaURL=URL.createObjectURL(alphaBlob),alphaTexture=await new T.TextureLoader().loadAsync(alphaURL);URL.revokeObjectURL(alphaURL);
   await prepareOriginalImageSource(alphaTexture.source,alphaBlob,'image/png');const alphaMember={texture:alphaTexture,dormant:false};registerOriginalImageMember(alphaMember);retireOriginalArtworkImage(alphaMember);const alphaPreserved=alphaTexture.source.data!==null;releaseOriginalImageSource(alphaTexture.source);
-  renderer.dispose();renderer.forceContextLoss();return {worst,max,skyMax,skyChanged,portraitMax,same,restored,hudMax,hudShared,hudRestored,imageChecks,alphaPreserved};
+  renderer.dispose();renderer.forceContextLoss();return {worst,max,skyMax,skyChanged,portraitMax,same,restored,hudMax,hudShared,hudRestored,directHudMax,recurringCopies,borrowCopies,liveVisible,freezeVisible,retained,restoredLive,bagObserver,imageChecks,alphaPreserved};
  });
- console.log('V218_VHS_PARITY='+JSON.stringify(result));assert.ok(result.worst<.01&&result.max<=2);assert.equal(result.skyChanged,0,'sky branch optimization must preserve every pixel');assert.equal(result.portraitMax,0,'shared auxiliary context must preserve opaque portrait pixels');assert.equal(result.same,true);assert.equal(result.restored,true);assert.equal(result.hudMax,0,'transparent HUD output must remain identical');assert.equal(result.hudShared,true);assert.equal(result.hudRestored,true);assert.equal(result.alphaPreserved,true);assert.ok(result.imageChecks.some(x=>x.packed),'at least one actual encoded image must qualify for cold storage');for(const x of result.imageChecks.filter(x=>!x.unsupported)){assert.equal(x.activePreserved,true);assert.equal(x.imageMax,0,JSON.stringify(x));}
+ console.log('V218_VHS_PARITY='+JSON.stringify(result));assert.ok(result.worst<.01&&result.max<=2);assert.equal(result.skyChanged,0,'sky branch optimization must preserve every pixel');assert.equal(result.portraitMax,0,'shared auxiliary context must preserve opaque portrait pixels');assert.equal(result.same,true);assert.equal(result.restored,true);assert.equal(result.hudMax,0,'transparent HUD output must remain identical');assert.equal(result.hudShared,true);assert.equal(result.hudRestored,true);assert.equal(result.directHudMax,0,'direct HUD retained frame must be pixel identical');assert.equal(result.recurringCopies,0,'no recurring WebGL-to-2D copies');assert.equal(result.borrowCopies,1,'only one copy when borrowing');assert.ok(result.liveVisible&&result.freezeVisible&&result.retained&&result.restoredLive,'borrow must never show preview pixels');assert.deepEqual(result.bagObserver,{mountReads:0,firstVisible:true,lastUnloaded:true,lastVisible:true,firstReleased:true},'large BAG native observer preserves visible images and releases offscreen images');assert.equal(result.alphaPreserved,true);assert.ok(result.imageChecks.some(x=>x.packed),'at least one actual encoded image must qualify for cold storage');for(const x of result.imageChecks.filter(x=>!x.unsupported)){assert.equal(x.activePreserved,true);assert.equal(x.imageMax,0,JSON.stringify(x));}
 }finally{await browser.close();}
