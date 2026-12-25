@@ -58,3 +58,20 @@ test('repeated seed changes replace and dispose the real house preview, never ac
  assert.equal(retired,22);
  arena.clearBuildPreview();assert.equal(arena.scene.children.length,0);
 });
+
+test('continuous random only rerolls after confirmed build, never during pending or rejected build',async()=>{
+ const {ctx,draft,calls,responses}=setup();draft.randomContinuous=true;
+ let finish;responses.push(new Promise(resolve=>{finish=resolve;}));
+ const pending=ctx.confirmBuildPlacement();assert.equal(draft.seed,123);
+ finish(null);await pending;assert.equal(draft.seed,123);assert.equal(draft.requestId,'first-receipt');
+ await ctx.confirmBuildPlacement();assert.notEqual(draft.seed,123);assert.notEqual(stuffPlan(draft.seed),stuffPlan(123));
+ const second=draft.seed;assert.equal(draft.valid,false);
+ await ctx.confirmBuildPlacement();assert.equal(calls.length,2);
+ draft.valid=true;await ctx.confirmBuildPlacement();
+ assert.equal(calls[2].body.seed,second);assert.notEqual(draft.seed,second);
+ assert.notEqual(stuffPlan(draft.seed),stuffPlan(second));assert.equal(draft.rotation,1.25);
+});
+test('continuous random leaves existing fixed design and special placement unchanged unless enabled',async()=>{
+ const {ctx,draft}=setup();await ctx.confirmBuildPlacement();assert.equal(draft.seed,123);
+ const special=setup('house',true);special.draft.randomContinuous=true;await special.ctx.confirmBuildPlacement();assert.equal(special.ctx.buildPlacement,null);
+});

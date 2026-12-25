@@ -835,3 +835,6 @@ body.panel-wing-painter #panel.drawing-scroll-window .wing-painter-tools>*{flex-
 body.panel-wing-painter #panel.drawing-scroll-window .wing-painter-checker{max-height:calc(100dvh - 150px)!important;width:min(100%,calc((100dvh - 150px)*1.2))!important}
 body.panel-wing-painter #panel.drawing-scroll-window .mask-draw-stage{width:min(100%,512px,calc(100dvh - 145px))!important}
 @media(max-width:700px) and (orientation:portrait){body.panel-wing-painter #panel.drawing-scroll-window .mask-draw-stage{width:min(100%,calc(62dvh - 110px))!important}}
+
+/* V513: no obsolete probability column in the creator manager. */
+@media(min-width:741px){body.panel-wing-shop .wing-manage-row{grid-template-columns:72px minmax(120px,1fr) repeat(2,minmax(86px,116px));}}

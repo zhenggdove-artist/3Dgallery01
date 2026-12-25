@@ -1,4 +1,5 @@
 import {viewWidth,viewHeight,gmMobilePreviewActive,gmPreviewDevice,controlDevice,previewLocalRect,viewScale} from './gm-mobile-preview.js';
+import {translateUi} from './ui-language.js';
 import {operationPromptLayout,promptPlacement,PROMPT_LIMITS} from './shared/operation-prompt.js';
 
 const $=id=>document.getElementById(id);
@@ -35,8 +36,9 @@ export function buildToolbarPosition(view,box,obstacles){
  }
  return {x:best.x,y:best.y};
 }
-function layoutBuildToolbar(){
+function layoutBuildToolbar(manual=null){
  const bar=$('build-mode');if(!bar||bar.hidden||!bar.offsetHeight)return;
+ if(manual){const p=clampBuildToolbar(viewport(),{width:bar.offsetWidth,height:bar.offsetHeight},manual);bar.style.left=p.x+'px';bar.style.top=p.y+'px';bar.style.bottom='auto';bar.style.transform='none';return;}
  const quickbar=$('comfort-hotbar'),nodes=[quickbar,$('chat-hud'),$('attack-button'),$('mobile-stick'),document.querySelector('#dock [data-action=jump]')];
  const obstacles=nodes.map(node=>node&&!node.hidden&&node.offsetWidth&&node.offsetHeight?previewLocalRect(node.getBoundingClientRect()):null);
  // Retain priority slot even if the hotbar is hidden.
@@ -44,15 +46,62 @@ function layoutBuildToolbar(){
  const p=buildToolbarPosition(viewport(),{width:bar.offsetWidth,height:bar.offsetHeight},visible);
  bar.style.left=p.x+'px';bar.style.top=p.y+'px';bar.style.bottom='auto';bar.style.transform='none';
 }
+export function clampBuildToolbar(view,box,p){
+ const gap=8;
+ return {x:clamp(p.x,gap,Math.max(gap,view.width-box.width-gap)),y:clamp(p.y,gap,Math.max(gap,view.height-box.height-gap))};
+}
+// One event-driven drag handle; no extra frame loop or world/network work.
+export function bindBuildToolbar(schedule){
+ const bar=$('build-mode'),toggle=$('build-toggle'),handle=$('build-drag');
+ let manual=null,drag=null,suppressClick=false;
+ const size=()=>({width:bar.offsetWidth,height:bar.offsetHeight});
+ const apply=(collapsed)=>{
+  bar.classList.toggle('build-minimized',collapsed);
+  toggle.textContent=collapsed?'＋':'−';
+  toggle.setAttribute('aria-expanded',String(!collapsed));
+  toggle.setAttribute('aria-label',translateUi(collapsed?'Expand build preview':'Minimize build preview'));
+ };
+ const place=()=>{if(bar.hidden)return;if(manual)manual=clampBuildToolbar(viewport(),size(),manual);layoutBuildToolbar(manual);};
+ for(const node of [toggle,handle]){
+  node.addEventListener('pointerdown',e=>{
+   if(e.button!==0||drag)return;
+   const r=previewLocalRect(bar.getBoundingClientRect());
+   suppressClick=false;drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};
+   node.setPointerCapture(e.pointerId);e.stopPropagation();
+  });
+  node.addEventListener('pointermove',e=>{
+   if(!drag||drag.id!==e.pointerId)return;
+   const scale=viewScale(),dx=(e.clientX-drag.x)/scale,dy=(e.clientY-drag.y)/scale;
+   if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+   drag.moved=true;suppressClick=true;e.preventDefault();e.stopPropagation();
+   manual=clampBuildToolbar(viewport(),size(),{x:drag.left+dx,y:drag.top+dy});
+   // No obstacle scan during drag; the player's manual position wins.
+   bar.style.left=manual.x+'px';bar.style.top=manual.y+'px';bar.style.bottom='auto';bar.style.transform='none';
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])node.addEventListener(type,e=>{
+   if(drag?.id!==e.pointerId)return;drag=null;e.stopPropagation();
+  });
+ }
+ toggle.addEventListener('click',e=>{
+  e.preventDefault();e.stopPropagation();
+  if(suppressClick){suppressClick=false;return;}
+  const r=previewLocalRect(bar.getBoundingClientRect());
+  const collapsed=!bar.classList.contains('build-minimized');
+  apply(collapsed);manual=clampBuildToolbar(viewport(),size(),{x:r.left,y:r.top});
+  place();schedule();toggle.blur();
+ });
+ return {layout:place,reset(){drag=null;manual=null;suppressClick=false;apply(false);}};
+}
 export class OperationPromptLayout{
- constructor(ui){this.ui=ui;this.frame=0;this.editor=null;}
+ constructor(ui){this.ui=ui;this.frame=0;this.editor=null;this.buildToolbar=bindBuildToolbar(()=>this.schedule());}
+ resetBuildToolbar(){this.buildToolbar.reset();}
  schedule(){
   if(this.frame)return;
   this.frame=requestAnimationFrame(()=>{this.frame=0;this.layout();});
  }
  layout(){
   if(!this.ui.self||this.ui.hud.hidden)return;
-  layoutBuildToolbar();
+  this.buildToolbar.layout();
   const p=operationPromptLayout(this.ui.world?.artworkPromptPositions?.[device()]);
   const prompt=$('prompt'),toast=$('toast'),purchase=$('purchase-notice');
   const nodes=[prompt,toast,purchase].filter(n=>n&&!n.hidden&&n.classList.contains('visible')&&n.offsetHeight>0&&!(n===prompt&&this.ui.panelName&&this.ui.panelName!=='operation-prompt-layout'&&!this.ui.panel.classList.contains('build-floating')));

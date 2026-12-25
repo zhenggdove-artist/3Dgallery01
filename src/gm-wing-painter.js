@@ -108,7 +108,7 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
  const draftKey=preview?'wingPreviewDraft':isGm?'wingDraft':'wingPersonalDraft';
   if(!preview&&!isGm&&!(ui.world?.profile?.wingDesignCredits>0)){ui.content.textContent=t('No wing painting credit available','沒有可用的自製翅膀權限');return;}
  const design=ui[draftKey]||{
-  name:'',tier:4,color:'#ffff00',ability:'glide',shape:'freehand',drawRatePct:1,
+  name:'',tier:4,color:'#ffff00',ability:'glide',shape:'freehand',drawRatePct:0,
   outline:[],contours:[],strokes:[],scaleX:1,scaleY:1,
   impulse:11,gravity:.53,flapMs:300
  };
@@ -122,8 +122,6 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    <div class="wing-side-switch"><button type="button" data-wing-side="left" aria-pressed="${side==='left'}">${t('Left wing','左翅')}</button><button type="button" data-wing-side="right" aria-pressed="${side==='right'}">${t('Right wing','右翅')}</button></div>
    <div class="wing-view-tools"><button type="button" data-wing-zoom="out">−</button><button type="button" data-wing-zoom="reset">100%</button><button type="button" data-wing-zoom="in">＋</button></div>
    ${isGm?`<details class="wing-gm-options"><summary>${t('GM attributes','GM 屬性設定')}</summary><div class="wing-gm-options-body"><label>${t('Quality','品質')}<select data-wing-field="tier">${(english?['White','Green','Blue','Purple · Epic','Gold']:['白色','綠色','藍色','紫色 · 史詩','金色']).map((s,i)=>`<option value="${i+1}" ${design.tier===i+1?'selected':''}>${s}</option>`).join('')}</select></label>
-   <label>${t('Chance per draw (%)','單次中獎率（%）')}<input data-wing-field="drawRatePct" type="number" min="0" max="100" step=".001" value="${design.drawRatePct??1}"></label>
-   <small>${t('Total custom wing probability must not exceed 100%.','所有自訂翅膀機率合計不得超過 100%。')}</small>
    <fieldset class="wing-ability-options"><legend>${t('Additional abilities (select multiple)','附加能力（可複選）')}</legend>${[['glide',t('Glide','滑翔')],['swift',t('Movement speed','移速')],['aerial',t('Jump','跳躍')],['guardian',t('Protection','防護')],['sparkle',t('Sparkle','粉塵')]].map(([value,label])=>`<label><input type="checkbox" data-wing-ability value="${value}" ${(design.abilities??[design.ability||'glide']).includes(value)?'checked':''}> ${label}</label>`).join('')}</fieldset>
    <label>${t('Jump impulse','跳躍推力')}<input data-wing-field="impulse" type="number" step=".1" min="5" max="18" value="${design.impulse}"></label>
    <label>${t('Gravity multiplier','重力係數')}<input data-wing-field="gravity" type="number" step=".01" min=".2" max="1" value="${design.gravity}"></label>
@@ -270,12 +268,11 @@ export function mountWingPainter(ui,{personal=false,preview=false}={}){
    input.strokes=input.strokes.map(stroke=>({...stroke,points:stroke.points.map(p=>p.map(n=>Math.round(n*10000)/10000))}));
    input.abilities=isGm?[...root.querySelectorAll('[data-wing-ability]:checked')].map(el=>el.value):['glide','sparkle'];
    input.ability=input.abilities[0]||'glide';
-   input.drawRatePct=isGm?Number(root.querySelector('[data-wing-field=drawRatePct]').value):0;
+   // Keep historical stored probability unchanged when editing legacy wings. New designs no longer participate in the retired draw UI.
+   input.drawRatePct=isGm&&design.id?Math.max(0,Math.min(100,Number(design.drawRatePct)||0)):0;
    if(isGm)for(const field of ['impulse','gravity','flapMs'])input[field]=Number(root.querySelector(`[data-wing-field="${field}"]`).value);
     else Object.assign(input,{impulse:10.15,gravity:.585,flapMs:300});
    if(!wingContours(input).length)return hint();
-   if(!Number.isFinite(input.drawRatePct)||input.drawRatePct<0||input.drawRatePct>100)
-    return report(t('Draw chance must be 0–100%','中獎率必須為 0–100%'));
    if(input.strokes.length>90)return report(t('More than 90 strokes. Undo some strokes.','筆畫超出 90 筆，請使用復原減少筆畫'));
    if(JSON.stringify({action:isGm?(design.id?'gm-wing-update':'gm-wing-publish'):'redeem-wing-design',wing:input}).length>280000)
     return report(t('Drawing exceeds listing capacity. Reduce the number of strokes.','繪圖資料超過上架容量，請減少筆畫'));
