@@ -112,6 +112,8 @@ jobs:
           echo $! > /tmp/temple-worker-ci.pid
       - name: Validate actual room API, WRITE and artwork upload
         run: TEMPLE_TEST_ADMIN_KEY=ci-only-smoke-secret node tests/backend-smoke.mjs
+      - name: Validate Worker entry settings and starter welcome inventory
+        run: node tests/v160-entry-worker.mjs
       - name: Print server diagnostics if unsuccessful
         if: failure()
         run: cat /tmp/temple-worker-ci.log || true
