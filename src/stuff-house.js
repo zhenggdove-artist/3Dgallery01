@@ -150,25 +150,55 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
 
 // Accessories are separate from the fixed 44-box facade kit. Pole and
 // brackets reuse the existing solid box batch; cables share one line buffer.
-const WIRE_SEGMENTS=5,WIRES_PER_POLE=4;
+// Each pole is a tiny kit of the original solid primitives: concrete shaft,
+ // asymmetric double crossarms, ceramic insulators and a transformer.
+ // Only the shared existing box/line batches are submitted to WebGL.
+const WIRE_SEGMENTS=5,LINK_SEGMENTS=3;
+export const STREET_POLE_PARTS=9,STREET_POLE_VERTICES=(6*WIRE_SEGMENTS+2*LINK_SEGMENTS)*2;
+const sagSamples=Array.from({length:WIRE_SEGMENTS+1},(_,i)=>Math.sin(Math.PI*i/WIRE_SEGMENTS));
+const linkSamples=Array.from({length:LINK_SEGMENTS+1},(_,i)=>Math.sin(Math.PI*i/LINK_SEGMENTS));
 const poleAngle=tier=>Math.min(1,Math.max(0,(tier-2)/7.5))*Math.PI*.49;
+const streetRandom=(seed,channel)=>{
+ let n=Math.imul((seed^Math.imul(channel+1,0x9e3779b9))>>>0,0x45d9f3b);
+ n=Math.imul(n^(n>>>16),0x45d9f3b);return ((n^(n>>>16))>>>0)/4294967296;
+};
 export function seededStreetKit(s,plan=stuffPlan(s.seed)){
  if(s.ruin)return {parts:[],poles:[]};
  const {width:w,depth:d,height:h}=plan,seed=s.seed>>>0;
  const side=(seed&4)?1:-1,front=d/2,parts=[],poles=[];
- const add=(x,y,z,w,h,d,c,loss=2,slot=-1,poleZ=null)=>parts.push({x,y,z,w,h,d,c,loss,slot,yaw:0,keep:0,...(poleZ!==null?{utilityPoleZ:poleZ}:{})});
- // A projecting blade hung off the side wall, with two actual brackets.
+ const add=(x,y,z,w,h,d,c,loss=2,slot=-1,poleZ=null,shaft=false)=>parts.push({x,y,z,w,h,d,c,loss,slot,yaw:0,keep:0,...(poleZ!==null?{utilityPoleZ:poleZ}:{}),...(shaft?{utilityShaft:true}:{})});
  const bladeH=Math.min(1.9,h*.53),bladeY=Math.min(h-bladeH*.5-.12,h*.69);
  add(side*(w/2+.43),bladeY,front-.28,.76,bladeH,.16,'#e7e0d2',.37,-5);
  for(const dy of [-.32,.32])add(side*(w/2+.04),bladeY+dy*bladeH,front-.28,.24,.085,.13,'#514b44',.37);
- // Three of every four seed classes have poles; one of four has two.
  const count=(seed&3)===0?0:(seed&3)===3?2:1;
  for(let i=0;i<count;i++){
-  const dir=i?-side:side,x=dir*(w/2+1.7+((seed>>>3)&3)*.08),z=front-.52;
-  const poleH=6.6; // Original ruined-city utility-pole dimensions and colors.
-  add(x,poleH*.5,z,.24,poleH,.24,'#5e5b54',2,-1,z);
-  add(x,6.1,z,2.5,.2,.3,'#514b44',2,-1,z);
-  poles.push({dir,x,z,anchorX:dir*w/2,anchorY:Math.min(h*.83,5.7),anchorZ:front-.52});
+  const r=k=>streetRandom(seed,i*24+k);
+  const dir=i?-side:side;
+  // Broad deterministic variation, including long spans and poles behind
+  // the frontage. The seed and house footprint are the only inputs.
+  const gap=1.25+9.25*r(0)**1.55,x=dir*(w/2+gap),z=(r(1)-.5)*(d+5.5);
+  const top=Math.max(6.1,h+.75)+r(2)*1.65,upper=top-.42,lower=upper-.96-r(3)*.40;
+  const arm=1.72+r(4)*.78,offset=(r(5)-.5)*.28,arm2=arm*.74;
+  const steel='#514b44',ceramic='#b9ab90',concrete=r(6)<.5?'#5e5b54':'#81796a';
+  const part=(xx,yy,zz,ww,hh,dd,cc,shaft=false)=>add(xx,yy,zz,ww,hh,dd,cc,2,-1,z,shaft);
+  part(x,top/2,z,.26,top,.26,concrete,true);
+  part(x+offset,upper,z,arm,.13,.19,steel);
+  part(x-offset,lower,z+.13,arm2,.13,.19,steel);
+  for(const k of [-1,0,1])part(x+offset+k*arm*.40,upper+.16,z,.16,.26,.16,ceramic);
+  for(const k of [-1,1])part(x-offset+k*arm2*.37,lower+.15,z+.13,.16,.25,.16,ceramic);
+  part(x+dir*.25,lower-.66,z+.07,.37,.65,.4,'#494b48');
+  const links=[];
+  // Six independently sagging spans at two levels, not four parallel lines.
+  // Endpoints on the actual crossarm insulators; anchors spread across the facade.
+  for(let j=0;j<6;j++){
+   const hi=j<3,k=j%3,ex=hi?x+offset+(k-1)*arm*.40:x-offset+(k===0?-1:k===1?1:0)*arm2*.37;
+   const ey=hi?upper+.29:lower+.27,ez=hi?z:z+.13;
+   const ax=dir*w/2,ay=Math.max(.6,h*(.48+r(7+j)*.43)),az=(r(13+j)-.5)*d*.84;
+   links.push({ax,ay,az,ex,ey,ez,sag:.33+gap*(.085+r(19+j%4)*.105),local:false});
+  }
+  // Short looped jumpers between the two crossarms, using the same line buffer.
+  for(const k of [-1,1])links.push({ax:x+offset+k*arm*.40,ay:upper+.29,az:z,ex:x-offset+k*arm2*.37,ey:lower+.27,ez:z+.13,sag:.42,local:true});
+  poles.push({dir,x,z,top,gap,links});
  }
  return {parts,poles};
 }
@@ -177,15 +207,15 @@ const cablePoint=(array,at,c,s,x,y,z,lx,ly,lz)=>{
 };
 function fillUtilityWires(array,lot,tier){
  let at=lot.wireStart*3;
- const c=Math.cos(lot.yaw),s=Math.sin(lot.yaw),a=poleAngle(tier),ca=Math.cos(a),sa=Math.sin(a);
- for(const p of lot.poles)for(let j=0;j<WIRES_PER_POLE;j++){
-  const x0=p.anchorX,y0=p.anchorY*Math.max(.08,1-tier*.092),z0=p.anchorZ+(j-1.5)*.115;
-  const x1=p.x+(j-1.5)*.56,y1=6.22*ca,z1=p.z+6.22*sa;
-  const sag=.54+j*.10;
-  for(let k=0;k<WIRE_SEGMENTS;k++)for(let e=0;e<2;e++){
-   const t=(k+e)/WIRE_SEGMENTS;
+ const c=Math.cos(lot.yaw),s=Math.sin(lot.yaw),a=poleAngle(tier),ca=Math.cos(a),sa=Math.sin(a),base=-Math.max(0,lot.y);
+ for(const p of lot.poles)for(const w of p.links){
+  const dy0=w.ay-base,dz0=w.az-p.z,dy1=w.ey-base,dz1=w.ez-p.z;
+  const y0=w.local?base+dy0*ca-dz0*sa:w.ay*Math.max(.08,1-tier*.092),z0=w.local?p.z+dy0*sa+dz0*ca:w.az;
+  const y1=base+dy1*ca-dz1*sa,z1=p.z+dy1*sa+dz1*ca,n=w.local?LINK_SEGMENTS:WIRE_SEGMENTS,sag=w.local?linkSamples:sagSamples;
+  for(let k=0;k<n;k++)for(let e=0;e<2;e++){
+   const t=(k+e)/n;
    if(tier>=10)cablePoint(array,at,c,s,0,0,0,lot.x,lot.y,lot.z);
-   else cablePoint(array,at,c,s,x0+(x1-x0)*t,Math.max(.07,y0+(y1-y0)*t-sag*Math.sin(Math.PI*t)),z0+(z1-z0)*t,lot.x,lot.y,lot.z);
+   else cablePoint(array,at,c,s,w.ax+(w.ex-w.ax)*t,Math.max(base+.07,y0+(y1-y0)*t-w.sag*sag[k+e]),z0+(z1-z0)*t,lot.x,lot.y,lot.z);
    at+=3;
   }
  }
@@ -206,8 +236,9 @@ export function ruinedHouseTint(target,p){
  return target.set(p.c).lerp(ruinSoot[index],p.h<.35?.70:.58).multiplyScalar(.75);
 }
 
-function place(p){
- transform.position.set(p.x,p.y,p.z);transform.rotation.set(0,p.yaw,0);transform.scale.set(p.w,p.h,p.d);
+function place(p,elevation=0){
+ const extend=p.utilityShaft?Math.max(0,elevation):0;
+ transform.position.set(p.x,p.y-extend/2,p.z);transform.rotation.set(0,p.yaw,0);transform.scale.set(p.w,p.h+extend,p.d);
 }
 // Reuse bay's existing Float32 slot. Only the baked wall mapping changes;
 // the authored part slot remains untouched for damage, paint and previews.
@@ -241,7 +272,7 @@ export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null){
   if(s.kind==='house'){
    const lot={...plan,seed:s.seed,index:s.seed??hash(s.id),id:s.id,playerHome:true,
     x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length};
-   if(street?.poles.length){lot.poles=street.poles;lot.wireStart=wireCount;wireCount+=street.poles.length*WIRES_PER_POLE*WIRE_SEGMENTS*2;lot.wireEnd=wireCount;wireLots.push(lot);}
+   if(street?.poles.length){lot.poles=street.poles;lot.wireStart=wireCount;wireCount+=street.poles.length*STREET_POLE_VERTICES;lot.wireEnd=wireCount;wireLots.push(lot);}
    if(!ghost)homes.set(s.id,lot);
   }
   for(const p of kit){parts.push(p);records.push(s);}
@@ -255,19 +286,37 @@ export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null){
  for(let i=0;i<parts.length;i++){
   const p=parts[i],s=records[i];
   if(i===0||s!==records[i-1])parent.makeRotationY(s.rotation||0).setPosition(...s.position);
-  place(p);transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix.premultiply(parent));
+  place(p,s.position[1]);transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix.premultiply(parent));
   if(!ghost)mesh.setColorAt(i,color.set(p.c));
  }
  if(wireCount){
   const positions=new Float32Array(wireCount*3);
   for(const lot of wireLots)fillUtilityWires(positions,lot,0);
   const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
-  geometry.computeBoundingSphere();geometry.boundingSphere.radius+=7;
+  geometry.computeBoundingSphere();
+  // Include the full sweep of extended ground-rooted poles on elevated houses.
+  const sweep=wireLots.reduce((max,l)=>Math.max(max,...l.poles.map(p=>p.top+Math.max(0,l.y))),0);
+  geometry.boundingSphere.radius+=sweep;
+  if(!ghost){mesh.computeBoundingSphere();mesh.boundingSphere.radius+=sweep;}
   // Clone only the original lightweight city line material for independent ownership.
   const material=ghost?new THREE.LineBasicMaterial({color:ghost.color,opacity:ghost.opacity,transparent:true,depthWrite:false}):wireMaterial?.clone()||new THREE.LineBasicMaterial({color:'#29271e',opacity:.85,transparent:true});
   const line=new THREE.LineSegments(geometry,material);line.name='Batched player-house overhead wires';mesh.add(line);mesh.userData.utilityWires=line;
  }
  return mesh;
+}
+
+// The placement ghost lives in house-local coordinates; only its shaft
+// lengths need adjustment when the snapped roof elevation changes.
+export function groundUtilityPreview(mesh,elevation){
+ if(!mesh?.userData?.parts||mesh.userData.utilityPreviewY===elevation)return;
+ const prev=mesh.userData.utilityPreviewY||0,delta=Math.max(0,elevation)-Math.max(0,prev);
+ mesh.userData.utilityPreviewY=elevation;if(!delta)return;
+ mesh.userData.utilityShaftIndices??=mesh.userData.parts.flatMap((p,i)=>p.utilityShaft?[i]:[]);
+ for(const i of mesh.userData.utilityShaftIndices){
+  mesh.getMatrixAt(i,parent);parent.elements[13]-=delta/2;parent.elements[5]+=delta;mesh.setMatrixAt(i,parent);
+  markMergedUpdateRange(mesh.instanceMatrix,i*16,16);
+ }
+ mesh.boundingSphere=null;
 }
 
 // Sample the real city roof at four corners. A single affine transform per
@@ -290,8 +339,9 @@ export function homeDeformation(lot,tier){
    if(tier>=10)return m.makeScale(0,0,0);
    if(tier<=0)return m;
    const angle=poleAngle(tier),ca=Math.cos(angle),sa=Math.sin(angle),z=p.z-p.utilityPoleZ;
-   transform.position.set(p.x,p.y*ca-z*sa,p.utilityPoleZ+p.y*sa+z*ca);
-   transform.rotation.set(angle,p.yaw,0);transform.scale.set(p.w,p.h,p.d);transform.updateMatrix();
+   const extent=Math.max(0,lot.y),base=-extent,extend=p.utilityShaft?extent:0,cy=p.y-extend/2-base;
+   transform.position.set(p.x,base+cy*ca-z*sa,p.utilityPoleZ+cy*sa+z*ca);
+   transform.rotation.set(angle,p.yaw,0);transform.scale.set(p.w,p.h+extend,p.d);transform.updateMatrix();
    return m.copy(transform.matrix).premultiply(parent.makeRotationY(lot.yaw).setPosition(lot.x,lot.y||0,lot.z));
   }
   const v=m.elements,keep=p.keep&(1<<form);
@@ -378,8 +428,16 @@ export function syncHomeTiers(mesh,city){
   const dy=s.position[1]-lot.y;
   if(!dy&&lot.tier===tier&&lot.hp===s.hp)continue;
   if(dy){
+   const extensionDelta=Math.max(0,s.position[1])-Math.max(0,lot.y);
    lot.y=s.position[1];
-   for(let i=lot.first;i<lot.end;i++)mesh.userData.pristineMatrices[i].elements[13]+=dy;
+   for(let i=lot.first;i<lot.end;i++){const m=mesh.userData.pristineMatrices[i];
+    if(mesh.userData.parts[i].utilityShaft){m.elements[13]+=dy-extensionDelta/2;m.elements[5]+=extensionDelta;}else m.elements[13]+=dy;
+   }
+   // A support collapse changes height without replacing the batch.
+   // Preserve conservative collapse sweep bounds; a rare upward move
+   // expands them without an O(all houses) matrix/bounds rebuild.
+   if(dy>0){if(mesh.boundingSphere)mesh.boundingSphere.radius+=dy;
+    if(mesh.userData.utilityWires?.geometry.boundingSphere)mesh.userData.utilityWires.geometry.boundingSphere.radius+=dy;}
   }
   lot.hp=s.hp;
   if(lot.tier!=null&&tier>lot.tier&&city?.beginCollapse)city.beginCollapse(lot,lot.tier,tier);
