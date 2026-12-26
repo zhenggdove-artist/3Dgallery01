@@ -148,6 +148,53 @@ export function seededParts(s,plan=stuffPlan(s.seed)){
  return parts;
 }
 
+// Accessories are separate from the fixed 44-box facade kit. Pole and
+// brackets reuse the existing solid box batch; cables share one line buffer.
+const WIRE_SEGMENTS=5,WIRES_PER_POLE=4;
+const poleAngle=tier=>Math.min(1,Math.max(0,(tier-2)/7.5))*Math.PI*.49;
+export function seededStreetKit(s,plan=stuffPlan(s.seed)){
+ if(s.ruin)return {parts:[],poles:[]};
+ const {width:w,depth:d,height:h}=plan,seed=s.seed>>>0;
+ const side=(seed&4)?1:-1,front=d/2,parts=[],poles=[];
+ const add=(x,y,z,w,h,d,c,loss=2,slot=-1,poleZ=null)=>parts.push({x,y,z,w,h,d,c,loss,slot,yaw:0,keep:0,...(poleZ!==null?{utilityPoleZ:poleZ}:{})});
+ // A projecting blade hung off the side wall, with two actual brackets.
+ const bladeH=Math.min(1.9,h*.53),bladeY=Math.min(h-bladeH*.5-.12,h*.69);
+ add(side*(w/2+.43),bladeY,front-.28,.76,bladeH,.16,'#e7e0d2',.37,-5);
+ for(const dy of [-.32,.32])add(side*(w/2+.04),bladeY+dy*bladeH,front-.28,.24,.085,.13,'#514b44',.37);
+ // Three of every four seed classes have poles; one of four has two.
+ const count=(seed&3)===0?0:(seed&3)===3?2:1;
+ for(let i=0;i<count;i++){
+  const dir=i?-side:side,x=dir*(w/2+1.7+((seed>>>3)&3)*.08),z=front-.52;
+  const poleH=6.6; // Original ruined-city utility-pole dimensions and colors.
+  add(x,poleH*.5,z,.24,poleH,.24,'#5e5b54',2,-1,z);
+  add(x,6.1,z,2.5,.2,.3,'#514b44',2,-1,z);
+  poles.push({dir,x,z,anchorX:dir*w/2,anchorY:Math.min(h*.83,5.7),anchorZ:front-.52});
+ }
+ return {parts,poles};
+}
+const cablePoint=(array,at,c,s,x,y,z,lx,ly,lz)=>{
+ array[at]=lx+c*x+s*z;array[at+1]=ly+y;array[at+2]=lz-s*x+c*z;
+};
+function fillUtilityWires(array,lot,tier){
+ let at=lot.wireStart*3;
+ const c=Math.cos(lot.yaw),s=Math.sin(lot.yaw),a=poleAngle(tier),ca=Math.cos(a),sa=Math.sin(a);
+ for(const p of lot.poles)for(let j=0;j<WIRES_PER_POLE;j++){
+  const x0=p.anchorX,y0=p.anchorY*Math.max(.08,1-tier*.092),z0=p.anchorZ+(j-1.5)*.115;
+  const x1=p.x+(j-1.5)*.56,y1=6.22*ca,z1=p.z+6.22*sa;
+  const sag=.54+j*.10;
+  for(let k=0;k<WIRE_SEGMENTS;k++)for(let e=0;e<2;e++){
+   const t=(k+e)/WIRE_SEGMENTS;
+   if(tier>=10)cablePoint(array,at,c,s,0,0,0,lot.x,lot.y,lot.z);
+   else cablePoint(array,at,c,s,x0+(x1-x0)*t,Math.max(.07,y0+(y1-y0)*t-sag*Math.sin(Math.PI*t)),z0+(z1-z0)*t,lot.x,lot.y,lot.z);
+   at+=3;
+  }
+ }
+}
+export function disposeStuffUtility(mesh){
+ const line=mesh?.userData?.utilityWires;if(!line)return;
+ line.removeFromParent();line.geometry.dispose();line.material.dispose();delete mesh.userData.utilityWires;
+}
+
 const kits=[home(0),home(1),home(2)],block=[{x:0,y:1,z:0,w:2,h:2,d:2,c:'#c6a5dc',slot:-1,yaw:0}];
 const transform=new THREE.Object3D(),parent=new THREE.Matrix4(),color=new THREE.Color();
 // Burnt concrete, oxidised edges and soot-blackened fragments. Reuse the
@@ -165,8 +212,12 @@ function place(p){
 // Reuse bay's existing Float32 slot. Only the baked wall mapping changes;
 // the authored part slot remains untouched for damage, paint and previews.
 const tileCount=n=>Math.min(63,Math.max(1,Math.round(n*4)));
-function materialSlot(p,s,tiles,hash){
+function materialSlot(p,s,tiles,hash,bladeTiles){
  if(s.kind!=='house')return -1;
+ if(p.slot===-5){
+  if(!bladeTiles?.length)return -3;
+  return 1024+bladeTiles[(Math.imul((s.seed??hash(s.id))^0x51ed,0x45d9f3b)>>>0)%bladeTiles.length];
+ }
  if(p.slot===-4){
   if(!tiles?.length)return -3;
   const n=Math.imul((s.seed??hash(s.id))^0x9e3779b9,0x45d9f3b);
@@ -179,30 +230,42 @@ function materialSlot(p,s,tiles,hash){
  if(p.h<.35||!finishes.some(f=>p.c===f[0]))return -2;
  return -(tileCount(p.w)*4096+tileCount(p.h)*64+tileCount(p.d));
 }
-export function stuffBatch(list,hash,ghost=null,signs=null){
- const parts=[],records=[],homes=new Map();
- const tiles=signs?.userData.stuffSignTiles;
+export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null){
+ const parts=[],records=[],homes=new Map(),wireLots=[];let wireCount=0;
+ const tiles=signs?.userData.stuffSignTiles,bladeTiles=signs?.userData.stuffBladeTiles;
  const signSource=tiles?.length?{map:signs.material.map,height:signs.userData.stuffSignHeight}:null;
  for(const s of list){
-  const kit=seededHouse(s)?seededParts(s):s.kind==='house'?kits[hash(s.id)%kits.length]:block;
-  if(!ghost&&s.kind==='house'){
-   const plan=seededHouse(s)?stuffPlan(s.seed):{width:5,depth:4,height:3.8,floors:2};
-   homes.set(s.id,{...plan,seed:s.seed,index:s.seed??hash(s.id),id:s.id,playerHome:true,
-    x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length});
+  const seeded=seededHouse(s),plan=seeded?stuffPlan(s.seed):{width:5,depth:4,height:3.8,floors:2};
+  const core=seeded?seededParts(s,plan):s.kind==='house'?kits[hash(s.id)%kits.length]:block;
+  const street=seeded?seededStreetKit(s,plan):null,kit=street?core.concat(street.parts):core;
+  if(s.kind==='house'){
+   const lot={...plan,seed:s.seed,index:s.seed??hash(s.id),id:s.id,playerHome:true,
+    x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length};
+   if(street?.poles.length){lot.poles=street.poles;lot.wireStart=wireCount;wireCount+=street.poles.length*WIRES_PER_POLE*WIRE_SEGMENTS*2;lot.wireEnd=wireCount;wireLots.push(lot);}
+   if(!ghost)homes.set(s.id,lot);
   }
   for(const p of kit){parts.push(p);records.push(s);}
  }
  const g=new THREE.BoxGeometry(),mesh=new THREE.InstancedMesh(g,ghost||stuffMaterial(signSource),parts.length);
- if(!ghost)g.setAttribute('bay',new THREE.InstancedBufferAttribute(Float32Array.from(parts,(p,i)=>materialSlot(p,records[i],tiles,hash)),1));
+ if(!ghost)g.setAttribute('bay',new THREE.InstancedBufferAttribute(Float32Array.from(parts,(p,i)=>materialSlot(p,records[i],tiles,hash,bladeTiles)),1));
  mesh.name='Stuff';mesh.userData={records,parts,homes};
  // Recompute authored bay only if a final ruin is reset; don't duplicate the
  // existing per-instance Float32 attribute or retain a second buffer.
- if(!ghost)mesh.userData.restoreBay=i=>materialSlot(parts[i],records[i],tiles,hash);
+ if(!ghost)mesh.userData.restoreBay=i=>materialSlot(parts[i],records[i],tiles,hash,bladeTiles);
  for(let i=0;i<parts.length;i++){
   const p=parts[i],s=records[i];
   if(i===0||s!==records[i-1])parent.makeRotationY(s.rotation||0).setPosition(...s.position);
   place(p);transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix.premultiply(parent));
   if(!ghost)mesh.setColorAt(i,color.set(p.c));
+ }
+ if(wireCount){
+  const positions=new Float32Array(wireCount*3);
+  for(const lot of wireLots)fillUtilityWires(positions,lot,0);
+  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
+  geometry.computeBoundingSphere();geometry.boundingSphere.radius+=7;
+  // Clone only the original lightweight city line material for independent ownership.
+  const material=ghost?new THREE.LineBasicMaterial({color:ghost.color,opacity:ghost.opacity,transparent:true,depthWrite:false}):wireMaterial?.clone()||new THREE.LineBasicMaterial({color:'#29271e',opacity:.85,transparent:true});
+  const line=new THREE.LineSegments(geometry,material);line.name='Batched player-house overhead wires';mesh.add(line);mesh.userData.utilityWires=line;
  }
  return mesh;
 }
@@ -223,6 +286,14 @@ export function homeDeformation(lot,tier){
  const centre=roof(0,0),end=Math.max(0,tier-9),level=lot.height/lot.floors;
  const shift=((lot.index>>>2)%7)*.025;
  return (m,p)=>{
+  if(p.utilityPoleZ!==undefined){
+   if(tier>=10)return m.makeScale(0,0,0);
+   if(tier<=0)return m;
+   const angle=poleAngle(tier),ca=Math.cos(angle),sa=Math.sin(angle),z=p.z-p.utilityPoleZ;
+   transform.position.set(p.x,p.y*ca-z*sa,p.utilityPoleZ+p.y*sa+z*ca);
+   transform.rotation.set(angle,p.yaw,0);transform.scale.set(p.w,p.h,p.d);transform.updateMatrix();
+   return m.copy(transform.matrix).premultiply(parent.makeRotationY(lot.yaw).setPosition(lot.x,lot.y||0,lot.z));
+  }
   const v=m.elements,keep=p.keep&(1<<form);
   if((tier>=10&&!keep)||(!p.keep&&tier>=Math.max(1,Math.round(p.loss*10)))){
    m.makeScale(0,0,0);
@@ -290,6 +361,7 @@ export function poseHome(lot,tier){
   }
   lot.sootTinted=burnt;
  }
+ if(lot.poles&&d.utilityWires){const position=d.utilityWires.geometry.getAttribute('position');fillUtilityWires(position.array,lot,tier);markMergedUpdateRange(position,lot.wireStart*3,(lot.wireEnd-lot.wireStart)*3);}
  lot.visible=tier;
  if(lot.paintWalls)for(const pose of lot.paintWalls)pose();
  markMergedUpdateRange(mesh.instanceMatrix,lot.first*16,(lot.end-lot.first)*16);
