@@ -14,7 +14,7 @@ import {GIF_MAX_BYTES,GIF_MAX_EDGE,GIF_MAX_FRAMES,GIF_MAX_PIXELS} from '../src/s
 import {initializeEntryMedia,publicEntrySettings,repairApprovedBossFoil,entryBackgroundResponse,entrySettingsApi,monsterDrawingReviewsApi} from './entry-settings.js';
 import {initializeWanted,wantedApi,wantedMedia} from './wanted-api.js';
 import {initializeSpacePaintCheckpoints,readSpacePaintCheckpoint,readSpacePaintCheckpointOwners,verifySpacePaintCheckpoint,prepareSpacePaintCheckpoints,commitSpacePaintCheckpoints} from './space-paint-checkpoints.js';
-import {initializeArtMedia,uploadArtMedia,getArtMedia,deleteArtMedia,artMediaHealth,artworkRenderInfo,getArtworkRender,uploadArtworkRender} from './art-media.js';
+import {initializeArtMedia,uploadArtMedia,getArtMedia,deleteArtMedia,artMediaHealth,artworkRenderInfo,artworkRenderInfoBatch,getArtworkRender,uploadArtworkRender} from './art-media.js';
 import {initializeWingOrders,wingPaymentStatus,wingCheckoutApi,wingOrderStatus,wingNotifyApi,paymentMode} from './ecpay-wing-payments.js';
 import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm} from './firebase-auth.js';
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
@@ -195,13 +195,14 @@ export class TempleRoom extends DurableObject{
       if(path==='/api/gallery-media-manifest'&&request.method==='GET'){
        // Only already-public, published media identifiers; no account or profile data.
        const world=this.readWorld(),removed=new Set(world.removedArtworkIds||[]);
-       const renderInfo=a=>this.env.TEMPLE_PREVIEW==='true'&&a.previewCollectFixture?(a.lodV1?{lodV1:true}:{}):artworkRenderInfo(this.sql,a.mediaId);
-       const artworks=(world.customArtworks||[]).filter(a=>!removed.has(a.id)&&typeof a.mediaId==='string'&&a.mediaId) .map(a=>({mediaId:a.mediaId,...renderInfo(a)}));
+       const visible=(world.customArtworks||[]).filter(a=>!removed.has(a.id)&&typeof a.mediaId==='string'&&a.mediaId);
+       const info=artworkRenderInfoBatch(this.sql,visible.filter(a=>!(this.env.TEMPLE_PREVIEW==='true'&&a.previewCollectFixture)).map(a=>a.mediaId));
+       const renderInfo=a=>this.env.TEMPLE_PREVIEW==='true'&&a.previewCollectFixture?(a.lodV1?{lodV1:true}:{}):info.get(a.mediaId)||{};
        if(url.searchParams.get('prepare')==='1'){
-        const visible=(world.customArtworks||[]).filter(a=>!removed.has(a.id)&&typeof a.mediaId==='string'&&a.mediaId);
         // Public exhibit properties only. Never expose account IDs or owners.
         return withCors(request,json({preparationV299:true,artworks:visible.map(({id,mediaId,type,mime,title,author,position,audioEnabled,previewCollectFixture,lodV1})=>({id,mediaId,type,mime,title,author,position,audioEnabled:audioEnabled===true,...renderInfo({mediaId,previewCollectFixture,lodV1})})),layouts:Object.fromEntries(visible.map(a=>{const l=world.artworkLayout?.[a.id]||{};return [a.id,{position:l.position||a.position,rotation:l.rotation||[0,0,0],scale:l.scale||[1,1,1],appearance:l.appearance,title:l.title,author:l.author}];}))}),this.env);
        }
+       const artworks=visible.map(a=>({mediaId:a.mediaId,...renderInfo(a)}));
        return withCors(request,Response.json({artworks},{headers:{'Cache-Control':'no-store'}}),this.env);
       }
       if(path.startsWith('/api/iphone-capture/'))return withCors(request,await iphoneCaptureApi(this,request,path.slice('/api/iphone-capture/'.length)),this.env);
@@ -416,7 +417,7 @@ export class TempleRoom extends DurableObject{
   connect(request,session,token){
     if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return json({error:'WebSocket required'},426);
     for(const ws of this.ctx.getWebSockets(session.id)){this.closed.add(ws);try{ws.close(1000,'Reconnected');}catch{}}
-    const [client,server]=Object.values(new WebSocketPair()),protocol=new URL(request.url).searchParams.get('patch'),compact=protocol==='2',patch=compact||protocol==='1';this.ctx.acceptWebSocket(server,[session.id]);server.serializeAttachment({sessionId:session.id,profileKey:session.profile_key,role:session.role,seat:session.seat,lastStateAt:0,patch,compact,surfaceDelta:new URL(request.url).searchParams.get('surfaceDelta')==='1',paintDelta:new URL(request.url).searchParams.get('paintDelta')==='1',ambientSupport:new URL(request.url).searchParams.get('ambientNpcs')==='1'});this.ambientCheckAt=0;
+    const [client,server]=Object.values(new WebSocketPair()),protocol=new URL(request.url).searchParams.get('patch'),compact=protocol==='2',patch=compact||protocol==='1';this.ctx.acceptWebSocket(server,[session.id]);server.serializeAttachment({sessionId:session.id,profileKey:session.profile_key,role:session.role,seat:session.seat,lastStateAt:0,patch,compact,surfaceDelta:new URL(request.url).searchParams.get('surfaceDelta')==='1',paintDelta:new URL(request.url).searchParams.get('paintDelta')==='1',monsterDelta:new URL(request.url).searchParams.get('monsterDelta')==='1',stateReceipt:new URL(request.url).searchParams.get('stateReceipt')==='1',ambientSupport:new URL(request.url).searchParams.get('ambientNpcs')==='1'});this.ambientCheckAt=0;
     const view=worldView(this.readWorld(),session.profile_key);if(patch)this.worldBaselines.set(server,view);
     server.send(JSON.stringify({type:'welcome',data:{paintOwnershipV115:true,paintArchiveV118:true,self:this.self(session),players:this.roster(),world:view,compactCombat:compact,combatSocketActions:compact,fastActionsV087:compact,fastCastV089:compact,contactFastV093:compact,artworkFastV457:compact,guardFastV474:compact}}));this.broadcastRoster();this.armAlarm();
     return new Response(null,{status:101,webSocket:client});
@@ -480,10 +481,15 @@ export class TempleRoom extends DurableObject{
     // Spectators move their free camera locally; only four fighters send
     // authoritative pose streams. Do not fan out up to 100 viewer cameras.
     if(session.role!=='fighter')return;
-    const now=Date.now();if(now-meta.lastStateAt<70)return;
-    if(meta.wantedJumpUntil>now&&Array.isArray(meta.wantedJumpPosition)){const pos=event.data?.position;if(!Array.isArray(pos)||Math.hypot(pos[0]-meta.wantedJumpPosition[0],pos[2]-meta.wantedJumpPosition[2])>8)return;delete meta.wantedJumpUntil;delete meta.wantedJumpPosition;ws.serializeAttachment(meta);}
-    const previous=session.state?JSON.parse(session.state):null,world=this.readWorld(),profile=world.profiles[session.profile_key],mobility=profile?{stats:playerStats(world,profile,now),channeling:isLiveStaffChannel(profile,now),effects:profile.effects,hitReaction:profile.hitReaction,impulse:profile.impulse,lastRespawnAt:profile.lastRespawnAt,lastWriteLanding:profile.lastWriteLanding,lastWriteLandingAt:profile.lastWriteLandingAt,cityDamage:world.cityDamage,structures:world.structures,spacePaint:world.spacePaint,admin:profile.admin===true,spacePaintEnabled:profile.spacePaintEnabled===true,spacePaintSuspended:world.environment?.spacePaintSuspended===true}:null,result=validateState(previous,event.data,now-meta.lastStateAt,session.role,PLAYER_SPAWNS[session.seat%PLAYER_SPAWNS.length],profile?.writeJourney,now,mobility);
+    const now=Date.now();
+    // When delayed frames arrive together the 70ms admission rule deliberately
+    // ignores intermediate replaceable poses. Tell negotiated clients which
+    // sequence was discarded; it is NOT an authoritative accepted position.
     const seq=Number.isSafeInteger(event.data?.seq)&&event.data.seq>0?event.data.seq:0;
+    const skipPose=()=>{if(meta.stateReceipt&&seq)ws.send(JSON.stringify({type:'state-skipped',data:{seq}}));};
+    if(now-meta.lastStateAt<70){skipPose();return;}
+    if(meta.wantedJumpUntil>now&&Array.isArray(meta.wantedJumpPosition)){const pos=event.data?.position;if(!Array.isArray(pos)||Math.hypot(pos[0]-meta.wantedJumpPosition[0],pos[2]-meta.wantedJumpPosition[2])>8){skipPose();return;}delete meta.wantedJumpUntil;delete meta.wantedJumpPosition;ws.serializeAttachment(meta);}
+    const previous=session.state?JSON.parse(session.state):null,world=this.readWorld(),profile=world.profiles[session.profile_key],mobility=profile?{stats:playerStats(world,profile,now),channeling:isLiveStaffChannel(profile,now),effects:profile.effects,hitReaction:profile.hitReaction,impulse:profile.impulse,lastRespawnAt:profile.lastRespawnAt,lastWriteLanding:profile.lastWriteLanding,lastWriteLandingAt:profile.lastWriteLandingAt,cityDamage:world.cityDamage,structures:world.structures,spacePaint:world.spacePaint,admin:profile.admin===true,spacePaintEnabled:profile.spacePaintEnabled===true,spacePaintSuspended:world.environment?.spacePaintSuspended===true}:null,result=validateState(previous,event.data,now-meta.lastStateAt,session.role,PLAYER_SPAWNS[session.seat%PLAYER_SPAWNS.length],profile?.writeJourney,now,mobility);
     if(result.error){
       // Reject the specific input sample, not an unspecified older pose:
       // delayed responses otherwise snap a player back every few strides.
@@ -908,9 +914,9 @@ export class TempleRoom extends DurableObject{
        if(!profileViews.has(meta.profileKey))profileViews.set(meta.profileKey,worldProfileView(world,meta.profileKey,now));
        const profile=profileViews.get(meta.profileKey),next={...common,profile};
        if(previous){
-        const baselineKey=previous.revision+':'+previous.serverTime+':'+Number(!!meta.surfaceDelta)+':'+Number(!!meta.paintDelta);
+        const baselineKey=previous.revision+':'+previous.serverTime+':'+Number(!!meta.surfaceDelta)+':'+Number(!!meta.paintDelta)+':'+Number(!!meta.monsterDelta);
         let patch=commonPatches.get(baselineKey);
-        if(!patch){patch=createWorldPatch(previous,common,true,serializeCityRecord,meta.surfaceDelta===true,meta.paintDelta===true);commonPatches.set(baselineKey,patch);}
+        if(!patch){patch=createWorldPatch(previous,common,true,serializeCityRecord,meta.surfaceDelta===true,meta.paintDelta===true,meta.monsterDelta===true);commonPatches.set(baselineKey,patch);}
         const profileDelta=meta.compact&&previous.profile&&profile?
           changedWorldFields(previous.profile,profile):null;
         const fields=profileDelta||JSON.stringify(previous.profile)===JSON.stringify(profile)?patch.fields:{...patch.fields,profile};
@@ -1051,7 +1057,7 @@ export class TempleRoom extends DurableObject{
    // Periodic quiet checkpoint preserves the legacy full-row recovery format.
    // The journal itself is durable even if the room hibernates mid-fight.
    const world=this.readWorld();
-   if(this.combatStateCache&&this.combatRows&&quietCombatCheckpointDue(world,Date.now(),this.lastFullCheckpointAt,this.lastCombatActivityAt)){
+   if(this.combatStateCache&&this.combatRows&&quietCombatCheckpointDue(world,Date.now(),this.lastFullCheckpointAt,this.lastCombatActivityAt,this.sockets().length)){
     // Checkpoint writes the exact already-committed state. Retain the live
     // cache and logical row baseline so the next tick does not reparse the
     // full offline inventory ledger and immediately recreate the cache.

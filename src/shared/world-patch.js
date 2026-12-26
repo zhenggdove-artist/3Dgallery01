@@ -17,9 +17,10 @@ const headerKeys=new Set(['cityDamage','revision','serverTime']);
 const commonHeaderKeys=new Set([...headerKeys,'profile']);
 const serializeCityRecord=(_id,record)=>JSON.stringify(record);
 const surfaceHeaderKeys=new Set([...headerKeys,'spacePaintSurface']),surfaceCommonHeaderKeys=new Set([...commonHeaderKeys,'spacePaintSurface']);
-export function createWorldPatch(previous,next,ignoreProfile=false,serializeNextCityRecord=serializeCityRecord,surfaceDelta=false,paintDelta=false){
+export function createWorldPatch(previous,next,ignoreProfile=false,serializeNextCityRecord=serializeCityRecord,surfaceDelta=false,paintDelta=false,monsterDelta=false){
  const skip=surfaceDelta?(ignoreProfile?surfaceCommonHeaderKeys:surfaceHeaderKeys):(ignoreProfile?commonHeaderKeys:headerKeys);
- const fields=changedWorldFields(previous,next,paintDelta?new Set([...skip,'spacePaint']):skip),city={};
+ const omit=paintDelta||monsterDelta?new Set([...skip,...(paintDelta?['spacePaint']:[]),...(monsterDelta?['monsters']:[])]):skip;
+ const fields=changedWorldFields(previous,next,omit),city={};
  const oldCity=previous.cityDamage||{},newCity=next.cityDamage||{};
  for(const [id,record] of Object.entries(newCity))if(record!==oldCity[id]&&serializeNextCityRecord(id,record)!==JSON.stringify(oldCity[id]))city[id]=record;
  for(const id of Object.keys(oldCity))if(!Object.hasOwn(newCity,id))city[id]=null;
@@ -37,7 +38,53 @@ export function createWorldPatch(previous,next,ignoreProfile=false,serializeNext
   const order=expected.length!==fresh.length||fresh.some((s,i)=>s.id!==expected[i])?fresh.map(s=>s.id):undefined;
   if(remove.length||add.length||order)spaceGeometry={remove,add,...(order?{order}:{})};
  }
- return {base:previous.revision,revision:next.revision,serverTime:next.serverTime,fields,...(Object.keys(city).length?{city}:{}),...(spaceSurface&&Object.keys(spaceSurface).length?{spaceSurface}:{}),...(spaceGeometry?{spaceGeometry}:{})};
+ // Opaque stable IDs: preserve order, deleted keys and exact values. A
+ // negotiated client receives only changed fields, not every monster model
+ // and combat attribute on every movement snapshot. Invalid/legacy arrays
+ // retain the full-array projection, never silently lose an actor.
+ let monsterChanges;
+ if(monsterDelta){
+  monsterChanges=diffMonsterArray(previous.monsters,next.monsters);
+  if(monsterChanges===null)fields.monsters=next.monsters;
+ }
+ return {base:previous.revision,revision:next.revision,serverTime:next.serverTime,fields,...(monsterChanges?{monsterChanges}:{}),...(Object.keys(city).length?{city}:{}),...(spaceSurface&&Object.keys(spaceSurface).length?{spaceSurface}:{}),...(spaceGeometry?{spaceGeometry}:{})};
+}
+
+function indexedMonsters(list){
+ if(!Array.isArray(list))return null;
+ const map=new Map();for(const m of list){if(!m||typeof m.id!=='string'||!m.id||map.has(m.id))return null;map.set(m.id,m);}return map;
+}
+export function diffMonsterArray(previous,next){
+ if(previous===next)return undefined;
+ const before=indexedMonsters(previous),after=indexedMonsters(next);
+ if(!before||!after)return null;
+ const remove=[],add=[],update=[];
+ for(const id of before.keys())if(!after.has(id))remove.push(id);
+ for(const [id,mob] of after){
+  const old=before.get(id);if(!old){add.push(mob);continue;}
+  const fields={};let unset;
+  for(const key of Object.keys(mob)){
+   const value=mob[key],prior=old[key];if(value===undefined||value===prior)continue;
+   if(value===null||prior===null||typeof value!=='object'||typeof prior!=='object'||JSON.stringify(value)!==JSON.stringify(prior))fields[key]=value;
+  }
+  for(const key of Object.keys(old))if(!Object.hasOwn(mob,key))(unset??=[]).push(key);
+  if(Object.keys(fields).length||unset?.length)update.push({id,fields,...(unset?{unset}:{})});
+ }
+ const expected=[...before.keys()].filter(id=>after.has(id)).concat(add.map(m=>m.id));
+ const order=expected.length!==next.length||next.some((m,i)=>m.id!==expected[i])?next.map(m=>m.id):undefined;
+ if(!remove.length&&!add.length&&!update.length&&!order)return undefined;
+ return {remove,add,update,...(order?{order}:{})};
+}
+function applyMonsterArray(previous,changes){
+ const map=indexedMonsters(previous);if(!map)return null;
+ for(const id of changes.remove||[])map.delete(id);
+ for(const m of changes.add||[])map.set(m.id,m);
+ for(const patch of changes.update||[]){
+  const old=map.get(patch.id);if(!old)return null;
+  const next={...old,...patch.fields};for(const key of patch.unset||[])delete next[key];map.set(patch.id,next);
+ }
+ const result=changes.order?changes.order.map(id=>map.get(id)):[...map.values()];
+ return result.length===map.size&&result.every(Boolean)&&new Set(result.map(m=>m.id)).size===map.size?result:null;
 }
 
 export function applyWorldPatch(previous,patch){
@@ -57,7 +104,9 @@ export function applyWorldPatch(previous,patch){
   spacePaint=patch.spaceGeometry.order?patch.spaceGeometry.order.map(id=>map.get(id)):[...map.values()];
   if(spacePaint.some(s=>!s))return null;
  }
- return {...previous,...patch.fields,...(patch.spaceGeometry?{spacePaint}:{}),...(patch.spaceSurface?{spacePaintSurface}:{}),profile,cityDamage,revision:patch.revision,serverTime:patch.serverTime};
+ let monsters=previous.monsters;
+ if(patch.monsterChanges){monsters=applyMonsterArray(monsters,patch.monsterChanges);if(!monsters)return null;}
+ return {...previous,...patch.fields,...(patch.monsterChanges?{monsters}:{}),...(patch.spaceGeometry?{spacePaint}:{}),...(patch.spaceSurface?{spacePaintSurface}:{}),profile,cityDamage,revision:patch.revision,serverTime:patch.serverTime};
 }
 
 // Catalog updates are independent of combat revisions. A previously queued

@@ -62,7 +62,7 @@ function forkProfile(record){
  return profile;
 }
 export function encodeCombatWorld(world,prior=null){
- const records=new Map(),profiles=new Map(),profileRows=new Map(),dynamic={},staticJSON=[];
+ const records=new Map(),profiles=new Map(),profileRows=new Map(),dynamicRows=new Map(),staticJSON=[];
  const hasProfiles=Object.hasOwn(world,'profiles')&&world.profiles&&typeof world.profiles==='object'&&!Array.isArray(world.profiles);
  for(const [key,value] of Object.entries(world)){
   if(key==='profiles'&&hasProfiles){
@@ -72,14 +72,14 @@ export function encodeCombatWorld(world,prior=null){
    }
    continue;
   }
-  if(!STATIC.has(key)){dynamic[key]=value;continue;}
+  if(!STATIC.has(key)){const json=JSON.stringify(value);if(json!==undefined)dynamicRows.set(key,json);continue;}
   const old=prior?.records.get(key),record=old?.value===value?old:{value:freezeTree(value),json:JSON.stringify(value)};
   records.set(key,record);
   if(record.json!==undefined)staticJSON.push(JSON.stringify(key)+':'+record.json);
  }
- const dynamicBase=JSON.stringify(dynamic);
+ const dynamicBase='{'+[...dynamicRows].map(([key,json])=>JSON.stringify(key)+':'+json).join(',')+'}';
  let dynamicPayload,payload,checkpointPayload;
- return {records,profiles,profileRows,hasProfiles,dynamicBase,get dynamicPayload(){
+ return {records,profiles,profileRows,dynamicRows,hasProfiles,dynamicBase,get dynamicPayload(){
   if(dynamicPayload===undefined){
    const tail=hasProfiles?'"profiles":{'+[...profiles].map(([id,record])=>JSON.stringify(id)+':'+record.json).join(',')+'}':'';
    dynamicPayload=tail?dynamicBase.slice(0,-1)+(dynamicBase.length>2?',':'')+tail+'}':dynamicBase;

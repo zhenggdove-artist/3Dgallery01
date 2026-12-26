@@ -20,12 +20,16 @@ async function scenario(building,offlineCount=0){
   for(let i=0;i<positions.length;i++){
    const res=await fetch(new URL('/api/join',base),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'V94 Fixture '+i,color:'#43b59a',mode:'guest'})});
    const guest=await res.json();assert.equal(res.ok,true,guest.error);assert.equal(guest.role,'fighter');
-   const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('patch','2');url.searchParams.set('token',guest.token);
+   const url=new URL('/api/socket',base);url.protocol='ws:';url.searchParams.set('patch','2');url.searchParams.set('monsterDelta','1');url.searchParams.set('stateReceipt','1');url.searchParams.set('token',guest.token);
    const socket=new WebSocket(url),wire=[];socket.on('message',raw=>{const msg=JSON.parse(String(raw));wire.push({...msg,at:performance.now()});});
    sockets.push({socket,wire,guest});await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
    const welcome=await until(()=>wire.find(m=>m.type==='welcome'));assert.equal(welcome.data.contactFastV093,true);
    socket.send(JSON.stringify({type:'state',data:{position:positions[i],rotation:0,animation:'idle',visible:true,seq:1}}));
    const ack=await until(()=>wire.find(m=>m.type==='state-ack'&&m.data.seq===1));assert.deepEqual(ack.data.position,positions[i]);
+   // A second pose within the 70ms server gate must either receive a real
+   // ack or an explicit skipped receipt, never leave the client stalled.
+   socket.send(JSON.stringify({type:'state',data:{position:positions[i],rotation:0,animation:'idle',visible:true,seq:2}}));
+   const settled=await until(()=>wire.find(m=>(m.type==='state-ack'||m.type==='state-skipped')&&m.data.seq===2));assert.ok(settled);
   }
   const {socket,wire,guest}=sockets[0],start=performance.now(),offset=wire.length,requestId=crypto.randomUUID();
   const response=await fetch(new URL('/api/action',base),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+guest.token},body:JSON.stringify({action:'attack',requestId,compactCombat:true,charge:0,direction:building?towardsBuilding:[0,0,1]})});const result=await response.json();const ack={at:performance.now()};assert.ok(response.ok,result.error);if(building&&result.contactStructures?.hits?.length)assert.ok(result.contactStructures.hits.every(e=>Number.isFinite(e.revision)));
