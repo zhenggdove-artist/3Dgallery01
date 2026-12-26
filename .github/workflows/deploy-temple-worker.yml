@@ -57,7 +57,9 @@ jobs:
       - name: Verify production-style 3D paint suspension and durable purge in isolated Worker
         run: node tests/v141-paint-suspension-worker.mjs
       - name: Verify GM entry settings, images, permissions and Wanted synchronization in isolated Worker
-        run: node tests/v160-entry-worker.mjs
+        run: |
+          node tests/v160-entry-worker.mjs
+          node tests/v532-large-world-login.mjs
       - name: Verify GIF upload validation and creator-only deletion in isolated Worker
         run: node tests/v164-artwork-worker.mjs
       - name: Verify player social isolation, invitation expiry and permissions

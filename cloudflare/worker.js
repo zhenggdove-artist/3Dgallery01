@@ -29,7 +29,7 @@ import {CITY_LAYOUT_SIGNATURE,CITY_BUILDING_COUNT} from '../src/shared/city-layo
 import {changedWorldFields,createWorldPatch} from '../src/shared/world-patch.js';
 import {isRealtimeAction} from '../src/shared/realtime-actions.js';
 import {encodeCombatWorld,forkCombatWorld} from './combat-world-cache.js';
-import {combatRows,writeCombatDelta,restoreCombatOverlay} from './combat-persistence.js';
+import {combatRows,writeCombatDelta,restoreCombatOverlay,writeWorldCheckpoint} from './combat-persistence.js';
 import {SpacePaintArchiveStore,externalPaintCheckpoint} from './space-paint-archive.js';
 import {SPACE_PAINT_ACTIONS,suspendSpacePaint,canSpacePaint} from '../src/shared/space-paint.js';
 import {initializeLargeReceipts,readActionReceipt,writeActionReceipt} from './large-action-receipts.js';
@@ -47,7 +47,7 @@ const sessionBearerHash=async value=>Array.from(new Uint8Array(await crypto.subt
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
-    if(url.pathname==='/health')return withCors(request,json({ok:true,service:'Temple',room:ROOM_ID,database:'durable-object-sqlite',realtime:'websocket',apiVersion:7,inventoryCapacity:3000,shopCatalogIds:SHOP_CATALOG_IDS,cityLayoutSignature:CITY_LAYOUT_SIGNATURE,cityBuildingCount:CITY_BUILDING_COUNT,features:{aiArtReviewV509:typeof env.AI?.run==='function',exhibitionBossScrollV506:true,maskGiftV484:true,maskDrawingV483:true,monsterCommentsV445:true,guardianCapV445:true,ambientNpcsV405:true,ambientNpcsV404:true,ambientNpcsV403:true,starterWeaponChoiceV361:true,starterWeaponChoiceV360:true,artworkCreditV348:true,houseContactV347:true,artworkRenderV309:true,wantedCreditLinkV205:true,playerSocialV174:true,socialWindowsV172:true,artworkOnlyBuildV171:true,wantedUploadGateV170:true,gmArtworkManagerV168:true,artworkPipelineV166:true,artworkGifDeleteV164:true,bilingualGuideV163:true,entryPresentationV160:true,combatBuildingV082:true,castAlignmentV081:true,contextualSignArtV080:true,portraitSignsV079:true,signArtPaintV077:true,rooftopPaintV100:true,spacePaintV102:true,spacePaintV103:true,spacePaintHistoryV104:true,spacePaintAccessV105:true,spacePaintUnlimitedV106:true,paintOwnershipV115:true,paintOwnershipSyncV117:true,paintArchiveV118:true,paintArchiveDeployV119:true,paintFlight2DV120:true,pickupHotPathV124:true,instantPickupV125:true,levelGrowthV126:true,authoritativeEquipV127:true,combatAttributesV128:true,shopAssetRemovalV131:true,shopGroupRemovalV132:true,performancePassV135:true,interactiveMeadowV136:true,meadowSoilChatV137:true,renderMemoryV138:true,fogResidencyV139:true,losslessResidencyV140:true,spacePaintSuspensionV141:true,fogColorMemoryV142:true,fluidMemoryV144:true,colaTranslucencyV145:true,wearableLifecycleV146:true,webkitResidencyV147:true,textureLifecycleV148:true,unifiedRenderOwnersV149:true,staffBalanceV150:true,streetPropsV151:true,fullNoodleBowlV152:true,gmGiftV153:true,foodPropsV154:true,operationPromptV101:true,houseSignAllClearanceV075:true,houseSignClearanceV074:true,houseSignsV073:true,gmHouseV070:true,shopRelistV069:true,sessionChatV067:true,gmChatArchiveV067:true,artworkPromptPositionV067:true,shopRecallV066:true,discGraffitiV066:true,pickupAscensionV066:true,streetOutfitsV065:true,wantedPerimeterV062:true,terrainStyleV061:true,wantedStyleV060:true,wantedListV059:true,wantedBackgroundCropV058:true,wantedListV057:true,wantedListV056:true,bagStableDomV055:true,chatThreeStageV054:true,sustainedSpellBalanceV053:true,fireChannelContactV052:true,normalOnlySniperV051:true,scopeOnlySniperV050:true,restorativeGroundDropV049:true,qualitySkillScaling:true,muttonSignOutfit:true,linkedQualityTuning:true,independentRestorativeCooldowns:true,ultimateManaTuning:true,equipmentTuning:true,exponentialShotgun:true,multiWingContours:true,offlineWingGift:true,wingSaveReceipt:true,mana:true,shotgunDistanceFalloff:true,gmPlayerLevel:true,gmWingCanvas:true,restorativeCooldown:true,artMediaUpload:true,artBombPlace:true,gmReset:true,worldPatch:true,compactCombat:true,combatSocketActions:true,fastActionsV087:true,fastCastV089:true,instantAttackV090:true,v35CombatV091:true,combatLatencyV092:true,contactFastV093:true,v35ContactV094:true,impactFeedbackV095:true,contactLedgerV097:true,motionAuthority:true,guestLogin:true,artworkCoordinateRecovery:true,fighterOverflow:false,freeFighterJoinV394:true,bossNearbySpawnV449:true,gmWildControlsV451:true,gmMonsterAdminV476:true,drawnKillerNameV452:true,bossLootV453:true,artworkFirstImpactV456:true,artworkFastV457:true,spectatorWrite:true,gmSpectatorPreview:true,bulkSell:true,gmCollectorRepeatSales:true,wingScaleHandles:true,wingMultiAbility:true,personalWingDust:true,wearableCatalog:SHOP_CATALOG_REVISION,supportCheckout:paymentMode(env)==='production'}}),env);
+    if(url.pathname==='/health')return withCors(request,json({ok:true,service:'Temple',room:ROOM_ID,database:'durable-object-sqlite',realtime:'websocket',apiVersion:7,inventoryCapacity:3000,shopCatalogIds:SHOP_CATALOG_IDS,cityLayoutSignature:CITY_LAYOUT_SIGNATURE,cityBuildingCount:CITY_BUILDING_COUNT,features:{loginCheckpointV532:true,aiArtReviewV509:typeof env.AI?.run==='function',exhibitionBossScrollV506:true,maskGiftV484:true,maskDrawingV483:true,monsterCommentsV445:true,guardianCapV445:true,ambientNpcsV405:true,ambientNpcsV404:true,ambientNpcsV403:true,starterWeaponChoiceV361:true,starterWeaponChoiceV360:true,artworkCreditV348:true,houseContactV347:true,artworkRenderV309:true,wantedCreditLinkV205:true,playerSocialV174:true,socialWindowsV172:true,artworkOnlyBuildV171:true,wantedUploadGateV170:true,gmArtworkManagerV168:true,artworkPipelineV166:true,artworkGifDeleteV164:true,bilingualGuideV163:true,entryPresentationV160:true,combatBuildingV082:true,castAlignmentV081:true,contextualSignArtV080:true,portraitSignsV079:true,signArtPaintV077:true,rooftopPaintV100:true,spacePaintV102:true,spacePaintV103:true,spacePaintHistoryV104:true,spacePaintAccessV105:true,spacePaintUnlimitedV106:true,paintOwnershipV115:true,paintOwnershipSyncV117:true,paintArchiveV118:true,paintArchiveDeployV119:true,paintFlight2DV120:true,pickupHotPathV124:true,instantPickupV125:true,levelGrowthV126:true,authoritativeEquipV127:true,combatAttributesV128:true,shopAssetRemovalV131:true,shopGroupRemovalV132:true,performancePassV135:true,interactiveMeadowV136:true,meadowSoilChatV137:true,renderMemoryV138:true,fogResidencyV139:true,losslessResidencyV140:true,spacePaintSuspensionV141:true,fogColorMemoryV142:true,fluidMemoryV144:true,colaTranslucencyV145:true,wearableLifecycleV146:true,webkitResidencyV147:true,textureLifecycleV148:true,unifiedRenderOwnersV149:true,staffBalanceV150:true,streetPropsV151:true,fullNoodleBowlV152:true,gmGiftV153:true,foodPropsV154:true,operationPromptV101:true,houseSignAllClearanceV075:true,houseSignClearanceV074:true,houseSignsV073:true,gmHouseV070:true,shopRelistV069:true,sessionChatV067:true,gmChatArchiveV067:true,artworkPromptPositionV067:true,shopRecallV066:true,discGraffitiV066:true,pickupAscensionV066:true,streetOutfitsV065:true,wantedPerimeterV062:true,terrainStyleV061:true,wantedStyleV060:true,wantedListV059:true,wantedBackgroundCropV058:true,wantedListV057:true,wantedListV056:true,bagStableDomV055:true,chatThreeStageV054:true,sustainedSpellBalanceV053:true,fireChannelContactV052:true,normalOnlySniperV051:true,scopeOnlySniperV050:true,restorativeGroundDropV049:true,qualitySkillScaling:true,muttonSignOutfit:true,linkedQualityTuning:true,independentRestorativeCooldowns:true,ultimateManaTuning:true,equipmentTuning:true,exponentialShotgun:true,multiWingContours:true,offlineWingGift:true,wingSaveReceipt:true,mana:true,shotgunDistanceFalloff:true,gmPlayerLevel:true,gmWingCanvas:true,restorativeCooldown:true,artMediaUpload:true,artBombPlace:true,gmReset:true,worldPatch:true,compactCombat:true,combatSocketActions:true,fastActionsV087:true,fastCastV089:true,instantAttackV090:true,v35CombatV091:true,combatLatencyV092:true,contactFastV093:true,v35ContactV094:true,impactFeedbackV095:true,contactLedgerV097:true,motionAuthority:true,guestLogin:true,artworkCoordinateRecovery:true,fighterOverflow:false,freeFighterJoinV394:true,bossNearbySpawnV449:true,gmWildControlsV451:true,gmMonsterAdminV476:true,drawnKillerNameV452:true,bossLootV453:true,artworkFirstImpactV456:true,artworkFastV457:true,spectatorWrite:true,gmSpectatorPreview:true,bulkSell:true,gmCollectorRepeatSales:true,wingScaleHandles:true,wingMultiAbility:true,personalWingDust:true,wearableCatalog:SHOP_CATALOG_REVISION,supportCheckout:paymentMode(env)==='production'}}),env);
     if(url.pathname.startsWith('/api/wing-pay/'))return env.TEMPLE_ROOM.getByName(ROOM_ID).fetch(request);
     if(url.pathname.startsWith('/api/'))return env.TEMPLE_ROOM.getByName(ROOM_ID).fetch(request);
     return env.ASSETS.fetch(request);
@@ -113,8 +113,7 @@ export class TempleRoom extends DurableObject{
     this.sql.exec('DELETE FROM space_paint_checkpoints');
     this.sql.exec('DELETE FROM space_paint_archive_rows');this.paintArchiveStore.cache=null;
     this.paintArchiveStore.write(world);
-    this.sql.exec('INSERT OR REPLACE INTO world_state VALUES(1,?)',externalPaintCheckpoint(world));
-    this.sql.exec('DELETE FROM combat_world_overlay');
+    writeWorldCheckpoint(this.sql,externalPaintCheckpoint(world));
    });
    this.paintExternal=true;this.readSnapshot=null;
    this.broadcastWorld(this.readWorld(),true);
@@ -144,8 +143,9 @@ export class TempleRoom extends DurableObject{
   }
   save(world,encodedPayload=null){
    const payload=encodedPayload??externalPaintCheckpoint(world);
-   this.ctx.storage.transactionSync(()=>{persistRuins(this.sql,world);this.paintArchiveStore.write(world);this.sql.exec('INSERT OR REPLACE INTO world_state VALUES(1,?)',payload);this.sql.exec('DELETE FROM combat_world_overlay');});this.paintExternal=true;
-   this.readSnapshot=null;this.committedPayload=null;this.combatStateCache=null;this.combatRows=null;this.lastFullCheckpointAt=Date.now();return payload;
+   let checkpoint;
+   this.ctx.storage.transactionSync(()=>{persistRuins(this.sql,world);this.paintArchiveStore.write(world);checkpoint=writeWorldCheckpoint(this.sql,payload);});this.paintExternal=true;
+   this.readSnapshot=null;this.committedPayload=null;this.combatStateCache=null;this.combatRows=null;this.lastFullCheckpointAt=Date.now();return checkpoint;
   }
   // Damage and request receipts remain durably committed together. A large
   // gallery or thousands of offline inventory records no longer force every
@@ -394,6 +394,9 @@ export class TempleRoom extends DurableObject{
     if(admin&&!profile.wanted?.useName)profile.name='Ely';
     for(const row of this.sql.exec('SELECT id FROM sessions WHERE profile_key=?',profileKey).toArray())
       this.disconnectSession(row.id,false);
+    // First spawn and welcome grants belong to the same durable join, so a
+    // failed second checkpoint cannot leave a half-created login session.
+    if(role==='fighter')tickWorld(world,{now,activeFighters:1,actors:[],maskScrollDrops:true});
     this.ctx.storage.transactionSync(()=>{
       this.save(world);
       this.sql.exec(
@@ -402,11 +405,6 @@ export class TempleRoom extends DurableObject{
       if(saved)this.sql.exec('UPDATE save_codes SET last_used=? WHERE code=?',now,saveCode);
     });
     this.recordPresence({name:profile.name,role},'online',now);
-    // Spawn the real uncle / flower rigs before the first world response.
-    // Waiting for a later socket tick can leave a freshly joined arena empty.
-    if(role==='fighter'){
-      tickWorld(world,{now,activeFighters:1,actors:[],maskScrollDrops:true});this.save(world);
-    }
     this.broadcastRoster();await this.armAlarm();
     return json({
       ok:true,token:bearer,role,seat,saveCode:saveCode||null,
