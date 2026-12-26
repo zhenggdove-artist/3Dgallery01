@@ -173,7 +173,12 @@ export function stuffMaterial(signSource=null){
    shader.uniforms.uStuffSigns={value:signSource.map};
    shader.uniforms.uStuffSignHeight={value:signSource.height};
   }
-  const signVertex=signSource?`if(bay>=4. && normal.z>.9){
+  const signVertex=signSource?`if(bay>=1024. && abs(normal.z)>.9){
+    float blade=bay-1024.;
+    vMapUv=vec2((mod(blade,32.)*96.+1.+94.*uv.x)/3072.,
+      1.-(floor(blade/32.)+207.-206.*uv.y)/uStuffSignHeight);
+    vStuffTone=3.+shade;
+   }else if(bay>=4. && bay<1024. && normal.z>.9){
     float panel=bay-4.;
     vMapUv=vec2((mod(panel,8.)*384.+1.+382.*uv.x)/3072.,
       1.-(floor(panel/8.)*72.+71.-70.*uv.y)/uStuffSignHeight);
@@ -221,7 +226,7 @@ export function stuffMaterial(signSource=null){
     #include <lights_fragment_begin>`)
    .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n}');
  };
- m.customProgramCacheKey=()=>signSource?'stuff-baked-facade-v8-ruin-signs':'stuff-baked-facade-v8-ruin';
+ m.customProgramCacheKey=()=>signSource?'stuff-baked-facade-v9-ruin-signs':'stuff-baked-facade-v8-ruin';
  return m;
 }
 export function facadeBox(g,slot){

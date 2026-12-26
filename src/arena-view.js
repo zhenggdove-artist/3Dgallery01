@@ -44,7 +44,7 @@ import {ARTWORK_DISCS,discGroundHeight} from './shared/artwork-discs.js';
 import {samplePanBlastPosition} from './shared/pan-blast-flight.js';
 import {houseFloor,gmHouseBlocked,seededHouse,stuffPlan} from './shared/arena.js';
 import {spacePaintMoveFraction,spacePaintFloor} from './shared/space-paint-collision.js';
-import {stuffBatch,syncHomeTiers} from './stuff-house.js';
+import {stuffBatch,syncHomeTiers,disposeStuffUtility} from './stuff-house.js';
 import {animateBookBurst,originalBuildSizes,buildGeometry,buildMaterial,facadeMaterial,facadeBox,createGmHouseMesh,disposeGmHouseMesh,retireUnusedBuildTextures,buildTextureCount} from './build-style.js';
 import {inPlaceLocomotion} from './locomotion-clips.js';
 import {updateStructureInstanceBases,animateStructureInstanceHits} from './structure-instance-visuals.js';
@@ -272,7 +272,7 @@ export class TempleArena{
      group.userData.previewTexture=texture;
     },undefined,()=>URL.revokeObjectURL(url));
    }
-   group.name='Build placement preview';this.scene.add(group);this.buildPreview=group;}this.buildPreview.position.fromArray(position);this.buildPreview.rotation.y=rotation;this.buildPreview.scale.setScalar(kind==='art-bomb'?Math.max(1,Math.min(ARTWORK_MAX_SCALE,size)):1);for(const child of this.buildPreview.children){if(this.buildPreview.userData.actualArtwork)break;child.material?.color?.set(valid?(kind==='house'?'#2455b5':'#85d9bd'):'#e7776d');child.material?.emissive?.set(valid?(kind==='house'?'#142e76':'#2c705c'):'#702b28');}this.buildPreview.userData.valid=valid;}
+   group.name='Build placement preview';this.scene.add(group);this.buildPreview=group;}this.buildPreview.position.fromArray(position);this.buildPreview.rotation.y=rotation;this.buildPreview.scale.setScalar(kind==='art-bomb'?Math.max(1,Math.min(ARTWORK_MAX_SCALE,size)):1);for(const child of this.buildPreview.children){if(this.buildPreview.userData.actualArtwork)break;child.material?.color?.set(valid?(kind==='house'?'#2455b5':'#85d9bd'):'#e7776d');child.material?.emissive?.set(valid?(kind==='house'?'#142e76':'#2c705c'):'#702b28');if(child.material?.color&&child.userData.utilityWires)child.userData.utilityWires.material.color.copy(child.material.color);}this.buildPreview.userData.valid=valid;}
   clearBuildPreview(){if(!this.buildPreview)return;this.buildPreview.userData.gifAbort?.abort();this.buildPreview.userData.previewTexture?.dispose();disposeChildren(this.buildPreview);this.buildPreview.removeFromParent();this.buildPreview=null;}
   async previewUploadedArtwork(upload,base){
    // Read the player's actual PNG/video/GLB from the Temple Worker before PLACE.
@@ -759,7 +759,7 @@ export class TempleArena{
    if(onlyStuffChanged){
     // Keep every unrelated buffer, material and sign when a player builds.
     const prior=this.structureGroup.children.find(mesh=>mesh.userData.parts);
-    if(prior){prior.removeFromParent();prior.dispose();prior.geometry.dispose();prior.material.dispose();}
+    if(prior){disposeStuffUtility(prior);prior.removeFromParent();prior.dispose();prior.geometry.dispose();prior.material.dispose();}
     const stuff=structures.filter(s=>s.stuff);if(stuff.length)this.addStuffInstances(stuff);
     this.structureSignature=signature;
    }
@@ -785,7 +785,7 @@ export class TempleArena{
      if(wantedHouses.has(id)&&wantedHouses.get(id)===child.userData.houseGeometryKey){retained.set(id,child);continue;}
      disposeGmHouseMesh(child);continue;
     }
-    child.removeFromParent();if(child.isInstancedMesh)child.dispose();child.geometry?.dispose();child.material?.dispose();
+    disposeStuffUtility(child);child.removeFromParent();if(child.isInstancedMesh)child.dispose();child.geometry?.dispose();child.material?.dispose();
    }
    const kinds=new Map();for(const structure of structures){if(structure.gmHouse){
     const mesh=retained.get(structure.id)||createGmHouseMesh(structure.house,{seed:signPortraitSeed(structure.id)});
@@ -798,7 +798,7 @@ export class TempleArena{
    for(const [key,list] of kinds){
     if(key==='stuff'){this.addStuffInstances(list);continue;}
     const kind=list[0].kind;if(kind==='tree'){this.addTreeInstances(list);continue;}if(kind==='house'){this.addHouseInstances(list);this.addLegacyHouseSigns(list);continue;}const mesh=new THREE.InstancedMesh(buildGeometry(kind),buildMaterial(list[0].surface),list.length);list.forEach((structure,index)=>{const dimensions=originalBuildSizes[structure.kind]||[2,2,2],variant=structure.variant||0,temp=1+(variant%3)*.08;tempPosition.set(structure.position[0],structure.position[1]+dimensions[1]*temp/2,structure.position[2]);tempQuaternion.setFromEuler(new THREE.Euler(0,structure.rotation||0,0));tempScale.set(dimensions[0]*temp,dimensions[1]*temp,dimensions[2]);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);mesh.setMatrixAt(index,tempMatrix);});mesh.instanceMatrix.needsUpdate=true;mesh.userData.records=list;mesh.userData.baseMatrices=list.map((_,i)=>{const m=new THREE.Matrix4();mesh.getMatrixAt(i,m);return m;});list.forEach((_,i)=>mesh.setColorAt(i,new THREE.Color('#ffffff')));mesh.instanceColor.needsUpdate=true;mesh.name=`${kind} structures`;this.structureGroup.add(mesh);}this.registerStructureMeshes();}
-  addStuffInstances(list){this.stuffMesh=stuffBatch(list,hashText,null,this.outerCity?.signs);this.structureGroup.add(this.stuffMesh);}
+  addStuffInstances(list){this.stuffMesh=stuffBatch(list,hashText,null,this.outerCity?.signs,this.outerCity?.wires?.material);this.structureGroup.add(this.stuffMesh);}
   updateGmHouseHealth(mesh,structure){for(const child of mesh.children)if(child.userData.houseSignId)child.visible=(structure.signDamage?.[child.userData.houseSignId]??42)>0;const wear=THREE.MathUtils.clamp(1-structure.hp/structure.maxHp,0,1);for(const m of mesh.userData.gmHouseMaterials||[]){m.userData.baseColor??=m.color.clone();m.color.copy(m.userData.baseColor).lerp(new THREE.Color('#3a302c'),wear*.55);m.userData.damageColor??=m.color.clone();m.userData.damageColor.copy(m.color);}}
   addLegacyHouseSigns(list){
    for(const index of [0,1]){
