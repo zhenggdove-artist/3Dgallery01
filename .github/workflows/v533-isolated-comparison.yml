@@ -1,0 +1,42 @@
+name: V533 isolated regression diagnosis
+on:
+  push:
+    branches: [diagnostic/v533-entry-p95]
+jobs:
+  adjacent-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:cloud
+      - run: |
+          npx wrangler dev --local --port 8787 >/tmp/diag-worker.log 2>&1 &
+          npm run start >/tmp/diag-static.log 2>&1 &
+      - name: Matched V532 vs V533 ABBA (diagnostic, not a release gate)
+        run: node tests/v533-v532-comparison.mjs chromium
+  prior-release-historical-control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f641dff6f91c3f35545a0f4d6687291743339406
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:cloud
+      - run: |
+          npx wrangler dev --local --port 8787 >/tmp/diag-worker.log 2>&1 &
+          npm run start >/tmp/diag-static.log 2>&1 &
+      - name: Original historical route on current production V532
+        run: node tests/v306-gameplay-comparison.mjs chromium
