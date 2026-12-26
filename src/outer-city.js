@@ -1390,7 +1390,7 @@ export class OuterCity{
   }
   upload(this.rats,count);upload(this.tails,count);
  }
- prepareVisibility(camera,sharedView=null,pressure=false){
+ prepareVisibility(camera,sharedView=null,pressure=false,severePressure=false){
   if(!this.visibilityBatches)return;
   let matrix=sharedView?.matrix,frustum=sharedView?.frustum;
   if(!matrix){
@@ -1403,14 +1403,14 @@ export class OuterCity{
   // camera. Previously the gameplay update queued it in the OLD epoch,
   // so endVisibilityPass cancelled those retirement jobs before maintenance.
   const deepGuard=pressure&&this.chunks.size?visibilityGuard(matrix,this.rubbleDeepGuardMatrix??=new THREE.Matrix4(),this.rubbleDeepGuardFrustum??=new THREE.Frustum(),1.35):null;
-  this.updateRubbleResidency(camera,frustum,sharedView?.guardFrustum,pressure,deepGuard);
+  this.updateRubbleResidency(camera,frustum,sharedView?.guardFrustum,pressure,deepGuard,severePressure);
   // Preserve V214's retained index stream during pauses. Keep the bounded
   // guard for the next turn instead of discarding and re-uploading it.
   if(this.cityLastView?.equals(matrix))return;
   (this.cityLastView??=new THREE.Matrix4()).copy(matrix);
   for(const batch of this.visibilityBatches)batch.prepare(frustum,sharedView?.guardFrustum);
  }
- updateRubbleResidency(camera,frustum=null,guardFrustum=null,pressure=false,deepGuardFrustum=null){
+ updateRubbleResidency(camera,frustum=null,guardFrustum=null,pressure=false,deepGuardFrustum=null,severePressure=false){
   if(!camera||!this.chunks.size)return;
   if(!frustum){
    camera.updateMatrixWorld(true);
@@ -1439,7 +1439,12 @@ export class OuterCity{
    // private CPU root is expensive to reverse; require sustained absence
    // from the wider turn guard and substantial distance. This avoids the
    // V489 short-turn build/retire/rebuild loop without pinning distant ruins.
-   const seedCold=pressureCold&&!inDeepGuard&&now-(effect.lastGuardAt??effect.lastVisibleAt)>20000&&distance>60;
+   const absentFor=now-(effect.lastGuardAt??effect.lastVisibleAt);
+   // Under severe measured pressure, reclaim the CPU archive of already
+   // GPU-retired, far-away ruins sooner. No visible/near/guard root, no
+   // active collapse, no quality change, and no extra maintenance slice.
+   const severeCold=severePressure&&effect.gpuReleased&&absentFor>10000&&distance>75;
+   const seedCold=pressureCold&&!inDeepGuard&&(absentFor>20000&&distance>60||severeCold);
    if(seedCold&&effect.lot){
     const lot=effect.lot,index=lot.index;
     const retire=()=>{this.disposePreparedChunks(effect);this.chunks.delete(index);this.prepareChunks(lot);const job=this.preparingChunks.get(index);if(job){job.activate=true;job.cold=true;job.coldBounds=effect.worldBounds;}globalThis.templeIphoneDiag?.rare('city-rubble-seed-parked',this.chunks.size,this.preparingChunks.size);};

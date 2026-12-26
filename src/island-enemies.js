@@ -6,7 +6,7 @@ import {ISLAND_ENEMIES,ENEMY_HEIGHT,monsterBeamEndpoint} from './shared/island-c
 import {MONSTER_PACK_SIZE} from './shared/monster-pack.js';
 import {setHealthBar,faceHealthBar} from './health-bars.js';
 import {samplePanBlastPosition} from './shared/pan-blast-flight.js';
-import {cityBlocked} from './shared/city-layout.js';
+import {cityBlocked,cityGuardianTraversalHeight} from './shared/city-layout.js';
 import {trackImmutableAttributeUploads,staticAttributeArchiveInfo,recoverStaticAttribute} from './static-texture-archive.js';
 import {useStablePaintPixels} from './paint-texture-source.js';
 
@@ -268,8 +268,16 @@ export class IslandEnemies{
   // Server uses swept city collision. Client interpolation must respect the
   // same walls; otherwise two valid packet endpoints can visually cut through
   // a house during a dash.
-  const blocked=(x,z)=>cityBlocked(x,z,next.y,damage,.58);
-  if(!blocked(next.x,next.z)||blocked(root.position.x,root.position.z)){
+  const guardian=!!state.paperBrain?.owner&&!flight;
+  const radius=guardian?Math.max(.35,Math.min(1.2,(state.bodyRadius||.65)*.8)):.58;
+  // The server now steps guardians onto fully ruined roofs. The interpolated
+  // pose must not be held against that same roof until an exact-height packet.
+  // Retain the original intact-wall/flight behavior for every other actor.
+  const walkHeight=guardian?cityGuardianTraversalHeight(next.x,next.z,next.y,damage,radius):null;
+  const blocked=(x,z)=>guardian?cityBlocked(x,z,next.y,damage,radius):cityBlocked(x,z,next.y,damage,.58);
+  if(guardian&&walkHeight!==null){
+   next.y=walkHeight;root.position.copy(next);
+  }else if(!blocked(next.x,next.z)||blocked(root.position.x,root.position.z)){
    root.position.copy(next);
   }else{
    if(!blocked(next.x,root.position.z))root.position.x=next.x;
