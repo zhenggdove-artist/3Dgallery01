@@ -302,11 +302,11 @@ function cityFootprint(lot,x,z,margin=0){
  const [lx,lz]=cityLocal(lot,x,z);
  return Math.abs(lx)<=lot.width/2+margin&&Math.abs(lz)<=lot.depth/2+margin;
 }
-export function cityGroundHeight(x,z,y=0,damage={}){
+export function cityGroundHeight(x,z,y=0,damage={},margin=.16){
  let height=0;
- for(const lot of cityCollisionCandidates(x,z,.16)){
+ for(const lot of cityCollisionCandidates(x,z,margin)){
   // Keep support across the 0.20m corrugated roof overhang at its edges.
-  if(!cityFootprint(lot,x,z,.16))continue;
+  if(!cityFootprint(lot,x,z,margin))continue;
   const top=cityRoofHeightAtPoint(lot,x,z,damage[lot.id]?.hp??CITY_MAX_HP,damage[lot.id]?.maxHp??CITY_MAX_HP);
   // A character below an eave is blocked by its wall, never sucked upward.
   // The .16m tolerance is only for numerical landing precision, not climbing.
@@ -323,6 +323,22 @@ export function cityBlocked(x,z,y=0,damage={},radius=.22){
   if(y>=-1&&y<top-.12)return true;
  }
  return false;
+}
+// Owned guardians may climb permanently collapsed city lots. Use the same
+// indexed footprint/roof as player collision, never the rendered mesh or a
+// second pathfinder. Intact and partially damaged houses stay solid.
+export function cityGuardianTraversalHeight(x,z,y,damage={},radius=.65){
+ let height=y;
+ for(const lot of cityCollisionCandidates(x,z,radius)){
+  if(!cityFootprint(lot,x,z,radius))continue;
+  const record=damage[lot.id],hp=record?.hp??CITY_MAX_HP;
+  const top=cityRoofHeightAtPoint(lot,x,z,hp,record?.maxHp??CITY_MAX_HP);
+  if(y>=-1&&y<top-.12){
+   if(hp>0)return null;
+   height=Math.max(height,top);
+  }
+ }
+ return height;
 }
 // Slab intersection with a *solid* rotated rectangular building, including
 // the top/bottom faces. The impact point chooses a damageable component.

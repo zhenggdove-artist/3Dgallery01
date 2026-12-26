@@ -24,7 +24,7 @@ import {publishArtBomb,resizeArtBomb,updateArtBombAppearance,resetPlayerArtworks
 import {addArtwork,artworkDefinitions,artworkPickupReach,validateAppearance,isArtwork22,labelStyleOnly,LABEL_STYLE_BATCH_FIELDS,ARTWORK_MAX_SCALE,ARTWORK_LAYOUT_BOUNDS,insideArtworkNoPlacementZone,ARTWORK_CENTRAL_ZONE_ERROR} from './artwork-library.js';
 import {CONSUMABLE_QUICK_SLOTS,WELCOME_RESTORATIVES,ECONOMY,ITEMS,SHOP_ITEMS,STARTER_LOADOUT,isStarterWeaponChoice,EQUIPPABLE_SLOTS,attackStats,itemById,shopWeaponVariant,inventoryCapacity,RARITIES,isRetiredHeadgear,shopPrice,shopPriceKey,shopPurchaseVariant,shopResalePrice,registerCustomWings,groundDropRoll,monsterDropRoll,isRestorativeDrop} from './catalog.js';
 import {ARENA_RADIUS,GROUND_DROP_POINTS,MONSTER_SPAWNS,PLATFORMS,PLAYER_SPAWNS,SAFE_ZONE,distance2d,insideArena,insideSafeZone} from './arena.js';
-import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityGroundHeight,cityBlocked,cityWallPoint,roofPaintSurface,roofPaintPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
+import {CITY_LOTS,CITY_MAX_HP,SIGN_HP,citySignSpecs,structureSignSpecs,signPaintWall,signPaintAvailable,signPaintPoint,paintPointInReach,structurePaintLot,signWorldPosition,signRayDistance,cityStage,cityDamageTier,cityGroundHeight,cityBlocked,cityGuardianTraversalHeight,cityWallPoint,roofPaintSurface,roofPaintPoint,CITY_PAINT_WALLS,cityCollisionCandidates,cityLocal,cityRoofHeightAtHp,cityFacadeFloor} from './city-layout.js';
 import layoutDefaults from '../../temple-artwork-layout.json' with {type:'json'};
 import {applyStatus,tickStatus,effectActive,applyElementalHit} from './combat-status.js';
 import {levelAttributeScale,playerAttackLevelScale,playerStats,refreshStats,refreshMana,manaCapacity,ultimateManaCost,levelXpRequired} from './player-stats.js';
@@ -1099,7 +1099,7 @@ function packGuard(world,profile,m,now,defeated){
 function groundDrawing(world,m){
  const [x,y,z]=m.position;
  if(y&&!m.panBlastFlight&&!m.whipPull&&!m.vortexSpin)
-  m.position[1]=Math.max(spellGroundHeight(world,x,z,y),cityGroundHeight(x,z,y,world.cityDamage),houseFloor(world.structures,x,z,y));
+  m.position[1]=Math.max(spellGroundHeight(world,x,z,y),cityGroundHeight(x,z,y,world.cityDamage,m.paperBrain?.owner?Math.max(.35,Math.min(1.2,(m.bodyRadius||.65)*.8)):.16),houseFloor(world.structures,x,z,y));
 }
 export const MAX_ACTIVE_GUARDS=3;
 const liveGuardOf=(m,key)=>m?.active&&m.hp>0&&m.paperBrain?.owner===key;
@@ -4773,25 +4773,27 @@ export function moveMonster(world,monster,target,distance,guardPeers=null){
   const r=structureRadius(s)+1.1,x=s.position?.[0]||0,z=s.position?.[2]||0;
   if(Math.abs(x-startX)<=reach+r&&Math.abs(z-startZ)<=reach+r)nearby.push({position:s.position,r});
  }
+ const guardian=!!monster.paperBrain?.owner;
  const valid=(x,z)=>{
   const p=[x,position[1]||0,z];
-  if(!insideArena(p,-2)||(!monster.paperBrain?.owner&&insideArtSanctuary(p))||
-   cityBlocked(x,z,p[1],world.cityDamage||{},radius)||
-    monster.wildSpawnId&&!keepWildSpacing(world,monster,p,7))return false;
-  return !nearby.some(s=>distance2d(p,s.position)<s.r);
+  if(!insideArena(p,-2)||(!guardian&&insideArtSanctuary(p))||
+    monster.wildSpawnId&&!keepWildSpacing(world,monster,p,7))return null;
+  if(nearby.some(s=>distance2d(p,s.position)<s.r))return null;
+  return guardian?cityGuardianTraversalHeight(x,z,p[1],world.cityDamage||{},radius):
+   cityBlocked(x,z,p[1],world.cityDamage||{},radius)?null:p[1];
  };
  // Historical saves/spawn locations may already sit inside a house. Move
  // an embedded monster to the nearest reachable exterior before pathing.
- if(!valid(startX,startZ)){
+ if(valid(startX,startZ)===null){
   for(let r=1;r<=18;r+=.75){
    let recovered=false;
    for(let a=0;a<16;a++){
     const theta=a*Math.PI/8,ex=startX+Math.cos(theta)*r,ez=startZ+Math.sin(theta)*r;
-    if(valid(ex,ez)){position[0]=ex;position[2]=ez;recovered=true;break;}
+    const height=valid(ex,ez);if(height!==null){position[0]=ex;position[2]=ez;if(guardian)position[1]=height;recovered=true;break;}
    }
    if(recovered)break;
   }
-  if(!valid(position[0],position[2]))return false;
+  if(valid(position[0],position[2])===null)return false;
  }
  // A companion may slide past (or actively move out of) an already
  // overlapping sibling. Never let its next stride move closer if they
@@ -4810,13 +4812,17 @@ export function moveMonster(world,monster,target,distance,guardPeers=null){
  for(const offset of [0,.68,-.68,1.2,-1.2,Math.PI]){
   const dirX=Math.cos(angle+offset),dirZ=Math.sin(angle+offset);
   const steps=Math.max(1,Math.ceil(distance/.5));
-  let safe=true;
+  let safe=true,height=position[1]||0;
   for(let j=1;j<=steps;j++){
    const x=position[0]+dirX*distance*j/steps,z=position[2]+dirZ*distance*j/steps;
-   if(!valid(x,z)||guardPeers?.length&&!separated(x,z)){safe=false;break;}
+   const sampleHeight=valid(x,z);
+   if(sampleHeight===null||guardPeers?.length&&!separated(x,z)){safe=false;break;}
+   height=sampleHeight;
   }
   if(!safe)continue;
-  position[0]+=dirX*distance;position[2]+=dirZ*distance;return true;
+  position[0]+=dirX*distance;position[2]+=dirZ*distance;
+  if(guardian)position[1]=height;
+  return true;
  }
  return false;
 }
