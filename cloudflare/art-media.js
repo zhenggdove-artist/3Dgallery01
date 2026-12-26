@@ -69,6 +69,26 @@ export function artworkRenderInfo(sql,id){
  const parent=renderParent(sql,id),meta=parent&&sql.exec('SELECT size,sha256 FROM art_render_v1 WHERE key=?',parent.key).toArray()[0];
  const lod=parent&&sql.exec('SELECT size FROM art_render_v1 WHERE key=?','lod-v1:'+parent.key).toArray()[0];return {...(meta?{renderV1:true,...(meta.sha256?{renderHash:meta.sha256}:{})}:{}),...(lod?{lodV1:true}:{})};
 }
+// The public manifest is requested on every login. The old per-artwork
+// projection issued up to six synchronous SQLite reads for each exhibit
+// when prepare=1. Fetch metadata in bounded IN batches, with the exact
+// same owner/hash key construction and no media bytes or owner disclosure.
+export function artworkRenderInfoBatch(sql,ids){
+ const unique=[...new Set(ids)],keys=new Map(),meta=new Map(),out=new Map();
+ for(let start=0;start<unique.length;start+=50){
+  const batch=unique.slice(start,start+50),q=batch.map(()=>'?').join(',');
+  for(const row of sql.exec(`SELECT m.id,m.owner,m.type,l.hash FROM art_media m LEFT JOIN art_media_links l ON m.id=l.id WHERE m.id IN (${q})`,...batch)){
+   if(RENDER_TYPES.has(row.type))keys.set(row.id,JSON.stringify([row.owner,row.hash||row.id]));
+  }
+ }
+ const renderKeys=[...new Set([...keys.values()].flatMap(key=>[key,'lod-v1:'+key]))];
+ for(let start=0;start<renderKeys.length;start+=50){
+  const batch=renderKeys.slice(start,start+50),q=batch.map(()=>'?').join(',');
+  for(const row of sql.exec(`SELECT key,size,sha256 FROM art_render_v1 WHERE key IN (${q})`,...batch))meta.set(row.key,row);
+ }
+ for(const id of unique){const key=keys.get(id),render=meta.get(key),lod=meta.get('lod-v1:'+key);out.set(id,{...(render?{renderV1:true,...(render.sha256?{renderHash:render.sha256}:{})}:{}),...(lod?{lodV1:true}:{})});}
+ return out;
+}
 export function artworkRenderExists(sql,id){return artworkRenderInfo(sql,id).renderV1===true;}
 function deleteArtworkRenderIfLast(sql,id){
  const parent=renderParent(sql,id);if(!parent)return;

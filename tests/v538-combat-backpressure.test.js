@@ -32,6 +32,7 @@ test('checkpoint compaction waits for real quiet and preserves durable overlay a
  ensureProfile(w,'one','One','#fff',now,false);
  assert.equal(quietCombatCheckpointDue(w,now+14999,now,now),false);
  assert.equal(quietCombatCheckpointDue(w,now+15000,now,now),true);
+ assert.equal(quietCombatCheckpointDue(w,now+15000,now,now,1),false);
  assert.equal(quietCombatCheckpointDue(w,now+20000,now,now+10000),false);
  assert.equal(quietCombatCheckpointDue({...w,pendingArtworkFlights:[{}]},now+20000,now,now),false);
  assert.equal(quietCombatCheckpointDue({...w,prismLocks:{x:{}}},now+20000,now,now),false);

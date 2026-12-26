@@ -11,7 +11,7 @@ export function combatRows(world,encoded,externalPaint=false){
    else for(const [id,profile] of Object.entries(value||{}))
     rows.set('p:'+id,JSON.stringify(profile));
   }else{
-   const json=encoded?.records.get(key)?.json??JSON.stringify(value);
+   const json=encoded?.records.get(key)?.json??encoded?.dynamicRows?.get(key)??JSON.stringify(value);
    if(json!==undefined)rows.set('w:'+key,json);
   }
  }
@@ -76,8 +76,11 @@ export function writeWorldCheckpoint(sql,payload){
 // Every committed overlay row is already durable. A full checkpoint is a
 // compaction, not a second combat commit: never perform it during sustained
 // contact, or between individual casts before a fight is actually quiet.
-export function quietCombatCheckpointDue(world,now,lastCheckpoint,lastActivity){
- return now-Math.max(lastCheckpoint||0,lastActivity||0)>=15000&&
+export function quietCombatCheckpointDue(world,now,lastCheckpoint,lastActivity,connectedClients=0){
+ // The overlay stores the latest row per key, never an accumulating event
+ // history. Even a quiet 15-second interval can be interrupted by input.
+ // Keep full-world SQLite compaction out of every live socket's path.
+ return connectedClients===0&&now-Math.max(lastCheckpoint||0,lastActivity||0)>=15000&&
   !(world.persistentAttacks||[]).length&&!(world.pendingArtworkFlights||[]).length&&
   !Object.keys(world.prismLocks||{}).length&&!Object.keys(world.tidalLocks||{}).length&&
   !Object.values(world.profiles||{}).some(p=>p.channelWeapon||p.tidalChannelStats);
