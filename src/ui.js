@@ -772,7 +772,8 @@ export class TempleUI extends EventTarget{
      if(name==='gm-artworks'&&!this.isGM())return;
      if(name==='entry-settings'&&!this.isGM())return;
      if(name==='monster-guild-book-gm'&&(!this.isGM()||this.self?.gmSpectatorPreview))return;
-     if(['monster-drawing-reviews-gm','gm-monster-catalogue'].includes(name)&&(!this.isGM()||this.self?.gmSpectatorPreview))return;
+     if(name==='monster-drawing-reviews-gm'&&(!this.isGM()||this.self?.gmSpectatorPreview))return;
+     if(name==='gm-monster-catalogue'&&(!this.isGM()||this.self?.gmSpectatorPreview))return;
      if(name==='wanted-gm'&&(!this.isGM()||this.self.gmSpectatorPreview))return;
      // Sky editing is a separate GM capability; retain the existing SUPPORT access contract.
      if(name==='sky-color'&&!this.isGM())return;
