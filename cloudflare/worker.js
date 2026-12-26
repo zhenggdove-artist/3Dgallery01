@@ -29,7 +29,7 @@ import {CITY_LAYOUT_SIGNATURE,CITY_BUILDING_COUNT} from '../src/shared/city-layo
 import {changedWorldFields,createWorldPatch} from '../src/shared/world-patch.js';
 import {isRealtimeAction} from '../src/shared/realtime-actions.js';
 import {encodeCombatWorld,forkCombatWorld} from './combat-world-cache.js';
-import {combatRows,writeCombatDelta,restoreCombatOverlay,writeWorldCheckpoint} from './combat-persistence.js';
+import {combatRows,writeCombatDelta,restoreCombatOverlay,writeWorldCheckpoint,quietCombatCheckpointDue} from './combat-persistence.js';
 import {SpacePaintArchiveStore,externalPaintCheckpoint} from './space-paint-archive.js';
 import {SPACE_PAINT_ACTIONS,suspendSpacePaint,canSpacePaint} from '../src/shared/space-paint.js';
 import {initializeLargeReceipts,readActionReceipt,writeActionReceipt} from './large-action-receipts.js';
@@ -515,6 +515,7 @@ export class TempleRoom extends DurableObject{
   async action(request,session,parsedBody=null){
     const body=parsedBody??await readBody(request,320_000),requestId=String(body.requestId||'');if(!/^[A-Za-z0-9:_-]{8,100}$/.test(requestId))return json({error:'Valid requestId required'},400);
     const receivedAt=Date.now();
+    if(body.action==='attack'||body.action==='throw-artwork')this.lastCombatActivityAt=receivedAt;
     if(body.action==='build'&&(!['cube','house'].includes(body.kind)||body.surface!=null))return json({error:'Block building only supports plain blocks and houses'},403);
     if(body.action==='build')body.stuff=true;
     if(SPACE_PAINT_ACTIONS.includes(body.action)&&this.readWorld().environment?.spacePaintSuspended===true)return json({error:'3D PAINT temporarily disabled'},403);
@@ -975,6 +976,7 @@ export class TempleRoom extends DurableObject{
   async tick(fromState=false){
    const now=Date.now(),current=this.readWorld(),movingEffects=(current.persistentAttacks||[]).length>0||(current.pendingArtworkFlights||[]).length>0||Object.keys(current.prismLocks||{}).length>0||Object.keys(current.tidalLocks||{}).length>0||Object.values(current.profiles||{}).some(p=>p.tidalChannelStats||p.channelWeapon)||(current.monster?.tidePush!=null)||(current.monsters||[]).some(m=>m.tidePush);
    if(fromState&&now-this.lastTick<(movingEffects?50:500))return;
+   if(movingEffects)this.lastCombatActivityAt=now;
    const world=this.combatWorld();
    const previousDamageSequence=world.damageSequence||0;
    this.lastTick=now;
@@ -992,6 +994,7 @@ export class TempleRoom extends DurableObject{
    let paperEvents;
    const worldChanged=tickWorld(world,{now:Date.now(),activeFighters:realActors.length,actors,alreadyMigrated:true,maskScrollDrops:true,emitPaperAttack:event=>(paperEvents??=[]).push(event),collectorCommentCount:id=>artworkCreditCount(this.sql,id)});
    detachAmbientProfiles(world);
+   if(paperEvents?.length||ambientStep.attacks.length||(world.damageSequence||0)>previousDamageSequence)this.lastCombatActivityAt=now;
    if(worldChanged||ambientChanged||ambientStep.changed||guardPresenceChanged){
     // Artwork impacts are created by the authoritative time-stepped flight,
     // never by the initial throw action. Deliver shakes/collapse only now.
@@ -1048,8 +1051,12 @@ export class TempleRoom extends DurableObject{
    // Periodic quiet checkpoint preserves the legacy full-row recovery format.
    // The journal itself is durable even if the room hibernates mid-fight.
    const world=this.readWorld();
-   if(this.combatStateCache&&this.combatRows&&!(world.persistentAttacks||[]).length&&!Object.values(world.profiles||{}).some(p=>p.channelWeapon)&&Date.now()-(this.lastFullCheckpointAt||0)>=15000){
-    this.save(world,this.combatStateCache.checkpointPayload);this.readSnapshot=world;
+   if(this.combatStateCache&&this.combatRows&&quietCombatCheckpointDue(world,Date.now(),this.lastFullCheckpointAt,this.lastCombatActivityAt)){
+    // Checkpoint writes the exact already-committed state. Retain the live
+    // cache and logical row baseline so the next tick does not reparse the
+    // full offline inventory ledger and immediately recreate the cache.
+    const encoded=this.combatStateCache,rows=this.combatRows;
+    this.save(world,encoded.checkpointPayload);this.installCombat(world,encoded,rows);
    }
   }
   async armAlarm(){const now=Date.now();if(now-(this.lastArmAt||0)<500)return;if(this.legacySessionCleanupPending||this.sql.exec('SELECT 1 FROM sessions WHERE expires>? LIMIT 1',now).toArray().length){this.lastArmAt=now;await this.ctx.storage.setAlarm(now+1_000);}}

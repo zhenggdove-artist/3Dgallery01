@@ -17,7 +17,7 @@ const WING_PUBLICATION_ACTIONS=new Set(['gm-wing-publish','gm-wing-update','rede
 export class TempleNetwork extends EventTarget{
   constructor(config=window.TEMPLE_CONFIG){
     super();this.config=config;this.base=String(config.backendUrl||'').replace(/\/$/,'');this.token='';this.socket=null;this.joinData=null;this.reconnectTimer=0;this.reconnectAttempt=0;this.closedByUser=false;this.lastStateAt=0;
-    this.stateSequence=0;this.lastAcceptedSequence=0;this.lastCorrectedSequence=0;this.lastAuthorityAt=0;
+    this.stateSequence=0;this.settledStateSequence=0;this.lastWireAt=0;this.lastAcceptedSequence=0;this.lastCorrectedSequence=0;this.lastAuthorityAt=0;
     this.spawnConfirmed=false;this.motionRefreshPending=false;this.presentedWorldRevision=-1;
     this.sentStates=new Map();this.rejectionCounts={};this.motionDiagnostics=[];this.actionTimings=[];this.combatPending=new Map();this.combatSocketActions=false;this.fastActionsV087=false;this.fastCastV089=false;this.contactFastV093=false;this.artworkFastV457=false;this.guardFastV474=false;
   }
@@ -60,14 +60,16 @@ export class TempleNetwork extends EventTarget{
   }
   async connect(){
     if(!this.token)throw new Error('Join Temple first');if(this.socket){this.rejectCombatSocket(this.socket);this.socket.onclose=null;this.socket.close();}
+    this.settledStateSequence=this.stateSequence;this.sentStates.clear();this.lastStateAt=0;this.lastWireAt=performance.now();
     this.compactCombat=false;this.combatSocketActions=false;this.fastActionsV087=false;this.fastCastV089=false;this.contactFastV093=false;this.artworkFastV457=false;this.guardFastV474=false;
     const url=new URL(this.base);url.protocol=url.protocol==='https:'?'wss:':'ws:';url.pathname='/api/socket';url.searchParams.set('token',this.token);url.searchParams.set('patch','2');url.searchParams.set('surfaceDelta','1');url.searchParams.set('paintDelta','1');this.ambientCapable=url.protocol==='wss:'||new URLSearchParams(window.location?.search||'').get('ambientNpcs')==='1';if(this.ambientCapable)url.searchParams.set('ambientNpcs','1');
-    await new Promise((resolve,reject)=>{const socket=new WebSocket(url);this.socket=socket;const timer=setTimeout(()=>{socket.close();reject(new Error('Realtime connection timed out'));},10_000);socket.onopen=()=>{clearTimeout(timer);this.reconnectAttempt=0;this.dispatch('connection',{connected:true});resolve();};socket.onerror=()=>{clearTimeout(timer);reject(new Error('Realtime connection failed'));};socket.onmessage=event=>{if(socket!==this.socket||event.data==='pong')return;try{const message=JSON.parse(event.data);
+    await new Promise((resolve,reject)=>{const socket=new WebSocket(url);this.socket=socket;const timer=setTimeout(()=>{socket.close();reject(new Error('Realtime connection timed out'));},10_000);socket.onopen=()=>{clearTimeout(timer);this.reconnectAttempt=0;this.dispatch('connection',{connected:true});resolve();};socket.onerror=()=>{clearTimeout(timer);reject(new Error('Realtime connection failed'));};socket.onmessage=event=>{if(socket!==this.socket)return;this.lastWireAt=performance.now();if(event.data==='pong')return;try{const message=JSON.parse(event.data);
       if(message.type==='gm-kicked'){this.handleGmKick(socket);return;}
       if(message.type==='session-renewal'){this.handleSessionRenewal(socket);return;}
       if(message.type==='combat-result'){this.resolveCombatSocket(socket,message.data);return;}
       if(message.type==='state-ack')this.acknowledgeState(message.data);
       if(message.type==='state-rejected')this.rejectedState(message.data);
+      if(message.type==='world'||message.type==='world-patch')this.noteWorldWire();
       if(message.type==='welcome'){this.paintOwnershipV115=message.data.paintOwnershipV115===true;this.paintArchiveV118=message.data.paintArchiveV118===true;this.wireWorld=message.data.world;this.compactCombat=message.data.compactCombat===true;this.combatSocketActions=message.data.combatSocketActions===true;this.fastActionsV087=message.data.fastActionsV087===true;this.fastCastV089=message.data.fastCastV089===true;this.contactFastV093=message.data.contactFastV093===true;this.artworkFastV457=message.data.artworkFastV457===true;this.guardFastV474=message.data.guardFastV474===true;}
       if(message.type==='world'){const wings=mergeWingCatalog(this.wireWorld?.customWings||[],message.data.customWings||[]);this.wireWorld={...message.data,customWings:wings};message.data=this.wireWorld;}
       if(message.type==='wing-catalog'&&this.wireWorld){this.wireWorld={...this.wireWorld,customWings:mergeWingCatalog(this.wireWorld.customWings||[],message.data?.wings||[])};}
@@ -78,6 +80,7 @@ export class TempleNetwork extends EventTarget{
        return;
       }
       this.dispatch(message.type,message.data);
+      if(message.type==='state-rejected')this.settleState(message.data?.seq);
      }catch(error){console.warn('Temple socket message',error);}};socket.onclose=event=>{this.rejectCombatSocket(socket);clearTimeout(timer);if(socket!==this.socket)return;if(event.code===4003){this.handleGmKick(socket);return;}if(event.code===4004||event.code===4001){this.handleSessionRenewal(socket);return;}this.dispatch('connection',{connected:false,code:event.code});if(!this.closedByUser)this.scheduleReconnect();};});
   }
   handleGmKick(socket){
@@ -111,6 +114,18 @@ export class TempleNetwork extends EventTarget{
     if(now-this.lastStateAt<90||this.socket?.readyState!==WebSocket.OPEN)return;
     // Position is replaceable: never queue more stale poses behind a congested socket.
     if(this.socket.bufferedAmount>1024)return;
+    // bufferedAmount observes the local socket, not the server's event queue.
+    // Maintain the exact 90ms healthy cadence, but do not keep queuing obsolete
+    // pose updates when authoritative replies stop. One sparse fresh probe
+    // allows recovery if the Worker dropped intermediate state packets.
+    const outstanding=this.stateSequence-this.settledStateSequence;
+    if(outstanding>=8){
+     this.markNetwork('net-state-backpressure',outstanding,Math.round(now-this.lastWireAt));
+     if(now-this.lastWireAt>=10000&&!this.combatPending.size){
+      this.socket.close(4002,'Authoritative stream stalled');return;
+     }
+     if(now-this.lastStateAt<1500)return;
+    }
     const seq=++this.stateSequence;
     this.lastStateAt=now;
     this.sentStates.set(seq,{position:[...state.position],sentAt:now});
@@ -125,9 +140,27 @@ export class TempleNetwork extends EventTarget{
     this.lastCorrectedSequence=Math.max(this.lastCorrectedSequence,this.stateSequence);
     this.sentStates.clear();this.lastStateAt=0;
   }
+  settleState(seq){
+    if(!Number.isSafeInteger(seq)||seq<=0||seq>this.stateSequence)return;
+    this.settledStateSequence=Math.max(this.settledStateSequence,seq);
+    for(const key of this.sentStates.keys())if(key<=seq)this.sentStates.delete(key);
+  }
+  markNetwork(stage,...values){
+    const diag=globalThis.window?.templeIphoneDiag;if(!diag)return;
+    const now=performance.now();this.networkMarks??={};
+    if(now-(this.networkMarks[stage]??-Infinity)<2000)return;
+    this.networkMarks[stage]=now;diag.mark(stage,...values);
+  }
+  noteWorldWire(){
+    if(!globalThis.window?.templeIphoneDiag)return;
+    const now=performance.now(),gap=now-(this.lastWorldWireAt||now);this.lastWorldWireAt=now;
+    if(gap>=1500)this.markNetwork('net-world-gap',Math.round(gap),this.stateSequence-this.settledStateSequence);
+  }
   acknowledgeState(data){
     const seq=Number(data?.seq)||0;
     if(!seq)return;
+    const sent=this.sentStates.get(seq),elapsed=sent?performance.now()-sent.sentAt:0;
+    if(elapsed>=300)this.markNetwork('net-state-ack',Math.round(elapsed),this.stateSequence-this.settledStateSequence);
     // Match an authoritative correction to the submitted sample, not the current frame.
     if(data&&this.sentStates.has(seq))data.submitted=[...this.sentStates.get(seq).position];
     if(data?.corrected)this.noteMotionError({kind:'corrected-ack',seq,serverTime:data.serverTime,
@@ -135,7 +168,7 @@ export class TempleNetwork extends EventTarget{
        Math.hypot(...data.position.map((v,i)=>v-data.submitted[i])):null});
     this.lastAcceptedSequence=Math.max(this.lastAcceptedSequence,seq);
     this.lastAuthorityAt=performance.now();
-    for(const key of this.sentStates.keys())if(key<=seq)this.sentStates.delete(key);
+    this.settleState(seq);
   }
   noteMotionError(entry){
     this.motionDiagnostics.push({...entry,receivedAt:Date.now()});
@@ -220,10 +253,15 @@ export class TempleNetwork extends EventTarget{
    // Do not replay a transmitted attack after a timeout or disconnect. The
    // server may already have committed it. A new input can use HTTP until
    // the negotiated realtime transport is ready again.
-   const result=await (socket?this.combatSocketRequest(socket,body):this.request('/api/action',{
+   let result;
+   try{result=await (socket?this.combatSocketRequest(socket,body):this.request('/api/action',{
     method:'POST',body,
     timeoutMs:action==='attack'?8000:WING_PUBLICATION_ACTIONS.has(action)?30000:60000
-   }));
+   }));}catch(error){
+    if(action==='attack')this.markNetwork('net-combat-failed',Math.round(performance.now()-started),Number(!!socket),this.stateSequence-this.settledStateSequence);
+    throw error;
+   }
+   if(action==='attack')this.markNetwork('net-combat-ack',Math.round(performance.now()-started),Number(!!socket),this.stateSequence-this.settledStateSequence);
    if(result.world&&paintBaseline){if(result.world.spacePaint===undefined&&result.world.spacePaintRevision===paintBaseline.spacePaintRevision)result.world.spacePaint=paintBaseline.spacePaint;if(result.world.spacePaintSurface===undefined&&result.world.spacePaintSurfaceRevision===paintBaseline.spacePaintSurfaceRevision)result.world.spacePaintSurface=paintBaseline.spacePaintSurface;}
    this.actionTimings.push({action,phase:data.phase||null,transport:socket?'ws':'http',elapsedMs:Math.round(performance.now()-started),at:Date.now()});
    if(this.actionTimings.length>64)this.actionTimings.shift();

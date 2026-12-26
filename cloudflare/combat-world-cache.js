@@ -12,26 +12,51 @@ function freezeTree(value){
  return value;
 }
 function encodeProfile(profile,prior){
- const fields=new Map(),deferred=lazyFields.get(profile);
- for(const key of Object.keys(profile)){
-  const original=deferred?.get(key),descriptor=Object.getOwnPropertyDescriptor(profile,key);
-  // The getter is replaced on the first read OR write. Untouched fields
-  // retain their exact prior bytes and need neither parse nor stringify.
-  const json=original&&descriptor.get===original.get?original.json:JSON.stringify(profile[key]);
-  if(json!==undefined)fields.set(key,json);
+ const deferred=lazyFields.get(profile),keys=Object.keys(profile);
+ // Most players are offline. Do not allocate an entire field map for each
+ // unchanged profile on every 50ms contact tick.
+ if(prior&&keys.length===prior.keys.length&&keys.every((key,index)=>{
+  if(prior.keys[index]!==key)return false;
+  const original=deferred?.get(key);
+  if(original&&Object.getOwnPropertyDescriptor(profile,key)?.get===original.get)return original.json===prior.fields.get(key);
+  const value=profile[key];
+  return prior.primitives.has(key)&&Object.is(value,prior.primitives.get(key))||JSON.stringify(value)===prior.fields.get(key);
+ }))return prior;
+ const fields=new Map(),primitives=new Map();
+ let same=!!prior,index=0;
+ for(const key of keys){
+  const original=deferred?.get(key);
+  // Only inspect descriptors for a field actually installed as a lazy getter.
+  // Scalars can reuse the already parsed primitive and its canonical JSON.
+  let json,value;
+  if(original&&Object.getOwnPropertyDescriptor(profile,key)?.get===original.get)json=original.json;
+  else{
+   value=profile[key];
+   json=prior?.primitives.has(key)&&Object.is(value,prior.primitives.get(key))?prior.fields.get(key):JSON.stringify(value);
+  }
+  if(json===undefined)continue;
+  fields.set(key,json);
+  if(json[0]!=='['&&json[0]!=='{')primitives.set(key,prior?.fields.get(key)===json&&prior.primitives.has(key)?prior.primitives.get(key):JSON.parse(json));
+  if(same&&(prior.keys[index]!==key||prior.fields.get(key)!==json))same=false;
+  index++;
  }
- if(prior&&fields.size===prior.fields.size&&[...fields].every(([key,json],i)=>prior.keys[i]===key&&prior.fields.get(key)===json))return prior;
- return {fields,keys:[...fields.keys()],json:'{'+[...fields].map(([key,json])=>JSON.stringify(key)+':'+json).join(',')+'}'};
+ if(same&&fields.size===prior.fields.size)return prior;
+ return {fields,primitives,keys:[...fields.keys()],json:'{'+[...fields].map(([key,json])=>JSON.stringify(key)+':'+json).join(',')+'}'};
 }
 function forkProfile(record){
  const profile={},deferred=new Map();
  for(const [key,json] of record.fields){
-  const install=value=>Object.defineProperty(profile,key,{value,writable:true,configurable:true,enumerable:true});
   if(LAZY.has(key)&&(json[0]==='['||json[0]==='{')){
+   const install=value=>Object.defineProperty(profile,key,{value,writable:true,configurable:true,enumerable:true});
    const get=()=>{const value=JSON.parse(json);install(value);return value;};
    Object.defineProperty(profile,key,{get,set:install,configurable:true,enumerable:true});
    deferred.set(key,{get,json});
-  }else install(JSON.parse(json));
+  }else{
+   const value=record.primitives.has(key)?record.primitives.get(key):JSON.parse(json);
+   // Preserve an own data property even for the unusual legacy key __proto__.
+   if(key==='__proto__')Object.defineProperty(profile,key,{value,writable:true,configurable:true,enumerable:true});
+   else profile[key]=value;
+  }
  }
  lazyFields.set(profile,deferred);
  return profile;

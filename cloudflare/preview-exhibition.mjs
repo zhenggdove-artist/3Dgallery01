@@ -19,7 +19,7 @@ async function get(path){
    }
    if(!size)throw Error('Empty exhibit');
    return Buffer.concat(chunks);
-  }catch(e){if(attempt>=2)throw e;await new Promise(r=>setTimeout(r,1000*(attempt+1)));}
+  }catch(e){if(attempt>=2)throw e;await new Promise(r=>setTimeout(r,3000*2**attempt));}
  }
 }
 export async function buildExhibition(root){
@@ -42,7 +42,10 @@ export async function buildExhibition(root){
    rows[i]={id:'art-exhibit-'+hash(a.id).slice(0,24),key,digest,size:raw.length,mime:a.mime,type:a.type,title:a.title,author:a.author,position:a.position,audioEnabled:!!a.audioEnabled,lodV1:!!a.lodV1,layout:{position,rotation,scale,appearance,title,author},thumb:thumb.toString('base64')};
   }
  }
- await Promise.all([copy(),copy(),copy()]);
+ // The immutable public assets are served by the same live Durable Object
+ // as combat. Serial downloads avoid loading three large exhibits at once
+ // just to build a preview; never publish a partial snapshot.
+ await copy();
  console.log('Exhibition snapshot:',rows.length,'works,',rows.reduce((n,a)=>n+a.size,0),'bytes,',rows.filter(a=>a.lodV1).length,'LOD files');
  return {rows,revision:hash(JSON.stringify(rows))};
 }
