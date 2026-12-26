@@ -546,7 +546,7 @@ function readPaper(world,body,rng,verifiedCritique=null){
  const {sx=1,sy=1,path='direct'}=d;
  if(![sx,sy].every(v=>Number.isFinite(v)&&v>=.4&&v<=2)||
    !['direct','flank','weave'].includes(path))return null;
- const {score,comment}=blendedDrawingReview(evaluateDrawing(d.evaluation),verifiedCritique),{level,pace,drive}=traitsForDrawing(score);
+ const {score,comment}=blendedDrawingReview(evaluateDrawing(d.evaluation),verifiedCritique),{level,pace,drive}=traitsForDrawing(score,world.monsterDrawingLevelCap);
  const boss=body.action==='redeem-boss-scroll';
  const count=boss?3:body.action==='redeem-monster-scroll'&&d.wild!==true?1:5;
  const skills=rollPaperWeapons(world,count,rng,false,boss);

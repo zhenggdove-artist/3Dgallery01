@@ -30,6 +30,12 @@ try{
  await page.goto(origin+'/');await page.waitForFunction(()=>window.ready===true);
  const form=page.locator('[data-monster-review-form]'),tier=form.locator('select[name=tier]'),zh=form.locator('[name=zh]'),en=form.locator('[name=en]'),add=form.locator('[type=submit]'),status=form.locator('[data-review-status]');
  await page.waitForFunction(()=>document.querySelector('[data-monster-review-form] [type=submit]')?.disabled===false);
+ const level=page.locator('[data-drawing-max-level]'),saveLevel=page.locator('[data-level-save]');
+ assert.equal(await level.inputValue(),'100');await level.fill('250');await saveLevel.tap();
+ await page.waitForFunction(()=>document.querySelector('[data-level-status]')?.textContent==='已儲存等級上限：250');
+ assert.equal(world.monsterDrawingLevelCap,250);assert.deepEqual(posted.shift(),{action:'set-level-cap',maxLevel:250});
+ await page.evaluate(()=>{leaveReviews();openReviews();});await page.waitForFunction(()=>document.querySelector('[data-level-save]')?.disabled===false);
+ assert.equal(await level.inputValue(),'250');
  assert.equal(await tier.locator('option').count(),5);await tier.selectOption('20-39');
  await zh.fill('<b>真的很弱。</b>');await en.fill('<img src=x onerror=alert(1)> An unfinished sketch.');
  await add.tap();await page.waitForFunction(()=>document.querySelector('[data-review-status]')?.textContent==='已新增全服評語');
