@@ -5,6 +5,10 @@ import vm from 'node:vm';
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const script=html.match(/<script id="iphone-crash-diagnostics">([\s\S]*?)<\/script>/)[1];
 const key='temple-iphone-diag-v1';
+// Independently derive the expected diagnostic revision from the module cache token.
+const release=html.match(/const release = '\d{8}-v(\d+)-[^']+-r(\d+)';/);
+assert.ok(release,'release token must identify the game and diagnostic revisions');
+const expectedDiagnosticVersion='V'+release[1]+'-diag-r'+release[2];
 function start({preview=false,hostname='example.test',pathname='/',search='?iphoneDiag=1',storage=new Map(),fail=false}={}){
  const handlers={};
  const doc={hidden:false,addEventListener:(name,fn)=>{handlers[name]=fn;}};
@@ -19,7 +23,7 @@ test('unrelated origin, production without opt-in and preview without opt-in are
 });
 test('explicit production, preview and loopback record before module load',()=>{
  for(const opts of [{preview:true},{hostname:'127.0.0.1'},{hostname:'zhenggdove-artist.github.io',pathname:'/3Dgallery01/'}]){
-  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,'V533-diag-r817');
+  const x=start(opts);assert.ok(x.diag);assert.equal(JSON.parse(x.storage.get(key)).current.events[0][1],'html-config-ready');assert.equal(JSON.parse(x.storage.get(key)).current.version,expectedDiagnosticVersion);
  }
 });
 test('bounded current and prior record and privacy-safe numeric payload',()=>{

@@ -2852,6 +2852,9 @@ function settleHomes(world){
 // preserving churn without eating the original city or a real player's house.
 export const NPC_MAX_STANDING_HOUSES=60;
 const ambientHouseOwner=key=>typeof key==='string'&&key.startsWith('ambient-npc:');
+// Drawn creatures (wild, BOSS and guardians) use reserved paper: combat owners.
+// They may still damage living targets and non-house props, never houses or signs.
+const playerHouseAttack=key=>!key?.startsWith?.('paper:');
 export const npcMayRaid=world=>(world.ambientNpcs?.houseBuildCredit||0)>=2;
 export function recordNpcHouseBuilt(world){
  const room=world.ambientNpcs;if(room)room.houseBuildCredit=Math.min(2,(room.houseBuildCredit||0)+1);
@@ -3579,6 +3582,7 @@ function queueBuildingHit(world,event,destroyed=null){
 }
 function persistentBuildingContacts(world,fx,now,contact,damage,interval=Infinity){
  if(!(damage>0)||now>=fx.expiresAt&&interval!==Infinity)return false;
+ const houses=playerHouseAttack(fx.owner);
  const {origin,direction,range,radius,area}=contact;
  const at=area?(area.mode==='sector'?area.apex:area.center):origin.map((v,i)=>v+direction[i]*range*.5);
  const reach=area?(area.mode==='sector'||area.shape==='ice-line'?area.range:area.radius):range*.5+radius;
@@ -3589,13 +3593,13 @@ function persistentBuildingContacts(world,fx,now,contact,damage,interval=Infinit
  const mark=key=>{fx.buildingHitTimes[key]=Number.isFinite(interval)?now+interval:1e15;};
  const amount=Math.max(1,Math.round(damage));let changed=false;
  for(const s of [...(world.structures||[])]){
-  if(!destructibleStructure(s)||!due(s.id)||!(s.kind==='house'?housePoint(structureBoxes(s)):intersects(structureBoxes(s))))continue;
+  if(!destructibleStructure(s)||(!houses&&s.kind==='house')||!due(s.id)||!(s.kind==='house'?housePoint(structureBoxes(s)):intersects(structureBoxes(s))))continue;
   mark(s.id);if(s.house?.bookstore){queueBuildingHit(world,shopContact(s,now));changed=true;continue;}s.maxHp??=s.kind==='house'?220:s.kind==='tree'?90:140;const limited=setStructureHealth(world,s,Math.max(0,s.hp-amount),fx.owner,now);
   const hit={id:id(),structureId:s.id,kind:s.kind,position:[...s.position],hp:s.hp,maxHp:s.maxHp,damage:limited??amount,time:now};
   queueBuildingHit(world,hit,s.hp===0?structureEvent(s,now,world):null);
   if(s.hp===0)retireStructure(world,s);changed=true;
  }
- for(const lot of cityCollisionCandidates(at[0],at[2],reach+8)){
+ if(houses)for(const lot of cityCollisionCandidates(at[0],at[2],reach+8)){
   if((world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0||!due(lot.id))continue;
   const point=housePoint(cityBoxes(lot,world));if(!point)continue;
   mark(lot.id);const result=damageCityLot(world,lot,'masonry',amount,now,point,fx.owner);
@@ -3603,7 +3607,7 @@ function persistentBuildingContacts(world,fx,now,contact,damage,interval=Infinit
  }
  // Sign damage uses its own part HP and cooldown, so a sign cannot shield
  // the masonry forever. Existing paint/removal events stay authoritative.
- if(area){
+ if(area&&houses){
   for(const hit of structureSignHits(world,origin||at,direction||[0,0,1],range||0,area,amount,now, due,mark)){
    queueBuildingHit(world,hit);changed=true;
   }
@@ -3782,7 +3786,7 @@ function cityWeaponHits(world,origin,direction,range,area,damage,now,scatter=fal
 }
 // Reuse the original damage coefficients only after the rendered trajectory arrives.
 function advancePrimaryHouseContacts(world,fx,weapon,now,prev,next,flight,panBlast,palmStorm){
- const primary=fx.primaryHouse;if(!primary||fx.houseContactResolved||primary.tuningRatio===0||!(primary.damage+primary.bonus*.1*primary.tuningRatio>0))return false;
+ const primary=fx.primaryHouse;if(!playerHouseAttack(fx.owner)||!primary||fx.houseContactResolved||primary.tuningRatio===0||!(primary.damage+primary.bonus*.1*primary.tuningRatio>0))return false;
  const area=fx.area,seen=fx.houseContactIds??=[],due=key=>!seen.includes(key),fire=fx.channel&&weapon.family==='fire'&&!weapon.exotic;
  let changed=false;
  const resolve=(origin,direction,range,radius,footprint=null,offset=0)=>{
@@ -3864,7 +3868,7 @@ export function prismDamageMultiplier(durationMs){
  return Math.min(5,1.2**Math.max(0,Math.floor((Number(durationMs)||0)/1000)));
 }
 function guidedHousePulse(world,weapon,params,endpoints,now,sourceKey){
- const pulse=params.housePulse;if(!pulse||pulse.done||pulse.tuningRatio===0)return false;
+ const pulse=params.housePulse;if(!playerHouseAttack(sourceKey)||!pulse||pulse.done||pulse.tuningRatio===0)return false;
  pulse.done=true;
  const start=pulse.origin,seen=new Set();let changed=false;
  const ends=endpoints.length?endpoints:[start.map((v,i)=>v+params.direction[i]*params.range)];
@@ -4482,6 +4486,7 @@ function tickPersistentAttacks(world,actors,now,rng){
     }
    }
   }else if(fx.kind==='giraffe'){
+   const houses=playerHouseAttack(fx.owner);
    for(const [leg,lo,hi] of [['out',0,.5],['back',.5,1]]){
     const from=Math.max(prev,lo),to=Math.min(next,hi);
     if(to<=from)continue;
@@ -4519,7 +4524,7 @@ function tickPersistentAttacks(world,actors,now,rng){
     for(let j=0;j<=stepCount;j++){
      const t=j/stepCount,point=a.map((v,i)=>v+(b[i]-v)*t);
      for(const structure of [...(world.structures||[])]){
-      if(!destructibleStructure(structure)||structureSeen.includes(structure.id))continue;
+      if(!destructibleStructure(structure)||(!houses&&structure.kind==='house')||structureSeen.includes(structure.id))continue;
       if(Math.abs(point[1]-(structure.position[1]+structureHeight(structure)*.5))>
         structureHeight(structure)*.5+fx.radius)continue;
       if(Math.hypot(point[0]-structure.position[0],point[2]-structure.position[2])>
@@ -4541,7 +4546,7 @@ function tickPersistentAttacks(world,actors,now,rng){
       changed=true;
      }
      // Broadphase prevents a 432-house scan during each boomerang step.
-     for(const lot of cityCollisionCandidates(point[0],point[2],fx.radius)){
+     if(houses)for(const lot of cityCollisionCandidates(point[0],point[2],fx.radius)){
       if(citySeen.includes(lot.id)||(world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP)<=0)continue;
       const [u,v]=cityLocal(lot,point[0],point[2]);
       const hp=world.cityDamage?.[lot.id]?.hp??CITY_MAX_HP;
