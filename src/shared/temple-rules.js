@@ -907,17 +907,21 @@ const drawnAdminSummary=({kind,record,owner,active})=>({kind,id:record.id,name:r
 // position, skills, or private profile fields. Copy/respawn records share a
 // media identity. Prefer the original wild/BOSS category when a reward copy
 // exists; an independent named design can still share the same atlas.
-export function monsterCatalogueView(world,page=0){
+export const monsterCatalogueKey=({media,name,artistName})=>JSON.stringify([media,name,artistName]);
+export function monsterCatalogueEntries(world){
  const items=new Map(),priority={guardian:0,wild:1,boss:2};
  for(const {record,kind} of drawnAdminRows(world)){
   const media=record.paper?.media;if(typeof media!=='string'||!/^[a-f0-9-]{36}$/i.test(media))continue;
   const name=typeof record.name==='string'?record.name.slice(0,32):'';
   const artistName=typeof record.artistName==='string'?record.artistName.slice(0,64):'';
   const category=kind==='guard'?'guardian':record.boss===true||record.paper?.boss===true?'boss':'wild';
-  const key=JSON.stringify([media,name,artistName]),prior=items.get(key);
+  const key=monsterCatalogueKey({media,name,artistName}),prior=items.get(key);
   if(!prior||priority[category]>priority[prior.kind])items.set(key,{media,name,artistName,kind:category});
  }
- const all=[...items.values()].sort((a,b)=>a.media.localeCompare(b.media)||a.name.localeCompare(b.name)||a.artistName.localeCompare(b.artistName));
+ return [...items.values()].sort((a,b)=>a.media.localeCompare(b.media)||a.name.localeCompare(b.name)||a.artistName.localeCompare(b.artistName));
+}
+export function monsterCatalogueView(world,page=0,{hiddenKeys=new Set(),admin=false}={}){
+ const all=monsterCatalogueEntries(world).flatMap(entry=>{const hidden=hiddenKeys.has(monsterCatalogueKey(entry));return admin?[{...entry,hidden}]:hidden?[]:[entry];});
  const size=12,offset=Math.max(0,Math.min(Math.max(0,Math.ceil(all.length/size)-1),Number.isSafeInteger(page)?page:0))*size;
  return {entries:all.slice(offset,offset+size),page:offset/size,more:offset+size<all.length,total:all.length};
 }

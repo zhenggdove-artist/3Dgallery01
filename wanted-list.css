@@ -293,3 +293,8 @@ dialog.drawing-review-window[open]{display:flex;flex-direction:column}
 .drawing-review-content{position:relative;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;background:#d0d0d0;padding:16px;overflow-wrap:anywhere}
 .drawing-review-window>.wanted-perimeter{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
 @media(max-width:640px){dialog.drawing-review-window{--wanted-edge:13px}}
+
+.collect-gm-card{display:flex;flex-direction:column;min-width:0;gap:4px}
+.collect-gm-card .collect-monster-card{flex:1;width:100%}
+#panel .collect-gm-remove{width:100%;font-weight:bold;color:#8b0000;overflow-wrap:anywhere;min-height:32px}
+#panel .collect-gm-remove[data-catalogue-hidden="true"]{color:#164c19}

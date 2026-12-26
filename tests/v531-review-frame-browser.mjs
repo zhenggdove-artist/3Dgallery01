@@ -4,7 +4,7 @@ import {existsSync} from 'node:fs';
 import {chromium,webkit} from 'playwright';
 const engine=process.argv[2]||'chromium',origin='http://rating.test',root=new URL('../',import.meta.url);
 const browser=engine==='webkit'?await webkit.launch({headless:true}):await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:existsSync(chromium.executablePath())?{}:{channel:'chrome'}),args:['--no-sandbox','--disable-dev-shm-usage']});
-const html=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/wanted-list.css"><script type="module">
+const html=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/fidelity-ui.css"><link rel="stylesheet" href="/wing-atelier.css"><link rel="stylesheet" href="/wanted-list.css"><script type="module">
 import {showDrawingReview} from '/src/paper-editor.js';
 import {showMaskDrawingReview} from '/src/mask-painter.js';
 import {showWingAiReview} from '/src/ai-art-review-client.js';
