@@ -51,7 +51,8 @@ export function bindCollect(ui,network,arena){
   void job.then(value=>{if(!value&&snapshotCache.get(key)===job)snapshotCache.delete(key);});return job;
  }
 
- let epoch=0,page=0,monsterPage=0,opened=false,tab='artworks',currentRequest=null;
+ let epoch=0,page=0,monsterPage=0,opened=false,admin=false,tab='artworks',currentRequest=null;
+ const panelActive=()=>opened&&ui.panelName===(admin?'gm-monster-catalogue':'collect');
  let artAbort=null,observer=null,canvases=[];
  function clearMonsterArt(){artAbort?.abort();artAbort=null;observer?.disconnect();observer=null;for(const canvas of canvases)canvas.width=canvas.height=0;canvases=[];}
  function replace(app){clearMonsterArt();ui.content.replaceChildren(app);}
@@ -60,7 +61,8 @@ export function bindCollect(ui,network,arena){
  function makeApp(){
  const app=el('section','wanted-app collect-app');app.dataset.i18nIgnore='';
  const tabs=el('nav','collect-tabs');tabs.setAttribute('aria-label',t('Collection','圖鑑'));
- for(const [key,label] of [['artworks','Artworks'],['monsters','Monsters']]){
+ if(admin){const back=el('button','',t('Return to GM','返回 GM'));back.type='button';back.onclick=()=>ui.openPanel('gm');tabs.append(back);}
+ else for(const [key,label] of [['artworks','Artworks'],['monsters','Monsters']]){
   const b=el('button','',label);b.type='button';b.dataset.collectTab=key;b.setAttribute('aria-pressed',String(tab===key));b.onclick=()=>{if(tab===key)return;tab=key;void load(false);};tabs.append(b);
  }
  app.append(tabs);return app;
@@ -119,12 +121,24 @@ export function bindCollect(ui,network,arena){
  function renderMonsters(data){
  monsterPage=data.page;
  const app=makeApp(),art=[];
- app.append(el('p','collect-help',t('All monsters drawn by players appear here automatically.','玩家繪製的怪物都會自動收錄於此。')));
+ app.append(el('p','collect-help',admin?t('Remove or restore an entry in the public catalogue. No monster or original artwork is deleted.','移除或恢復公開圖鑑項目，不會刪除怪物本體或原畫。'):t('All monsters drawn by players appear here automatically.','玩家繪製的怪物都會自動收錄於此。')));
  const grid=el('div','collect-grid collect-monster-grid');for(const entry of data.entries||[]){
   const card=el('button','collect-card collect-monster-card'),stage=el('div','collect-monster-stage');
   card.type='button';art.push(monsterArt(stage,entry));
   card.append(stage,el('b','collect-name',entry.name||t('Untitled','未命名')),el('small','collect-flags',(entry.artistName?'by '+entry.artistName+' · ':'')+typeName(entry.kind)));
-  card.onclick=()=>monsterDetail(entry,data);grid.append(card);
+  card.onclick=()=>monsterDetail(entry,data);
+  if(admin){
+   const row=el('article','collect-gm-card');const remove=el('button','collect-gm-remove',entry.hidden?t('Restore','恢復收錄'):t('Remove','刪除圖鑑項目'));
+   remove.type='button';remove.dataset.catalogueHidden=String(!!entry.hidden);
+   remove.onclick=async()=>{
+    if(!panelActive()||remove.disabled)return;
+    if(!entry.hidden&&!window.confirm(t('Remove this monster from the public catalogue? ','從公開怪物圖鑑移除此項目？')+(entry.name||'')))return;
+    remove.disabled=true;const serial=epoch;
+    try{const result=await network.request('/api/gm/monster-catalogue',{method:'POST',body:{action:entry.hidden?'restore':'remove',media:entry.media,name:entry.name,artistName:entry.artistName},timeoutMs:10000});if(serial===epoch&&panelActive()){if(!result.ok||result.hidden===!!entry.hidden)throw Error(t('Change not confirmed','伺服器未確認變更'));void load(false);}}
+    catch(error){if(serial===epoch&&panelActive()){remove.disabled=false;ui.toast?.(String(error.message));}}
+   };
+   row.append(card,remove);grid.append(row);
+  }else grid.append(card);
  }
  if(!grid.children.length)grid.append(el('p','',t('No drawn monsters yet.','尚無玩家繪製的怪物。')));
  app.append(grid);const controls=el('div','collect-pages');
@@ -134,15 +148,15 @@ export function bindCollect(ui,network,arena){
  async function load(sync){
  const serial=++epoch,selected=tab;currentRequest?.abort();const controller=new AbortController();currentRequest=controller;
  const app=makeApp();app.append(el('p','',t('Loading collection…','讀取圖鑑…')));replace(app);
- const active=()=>serial===epoch&&opened&&ui.panelName==='collect'&&tab===selected;
+ const active=()=>serial===epoch&&panelActive()&&tab===selected;
  try{
-  const data=selected==='monsters'?await network.request('/api/monster-catalogue?page='+monsterPage,{timeoutMs:10000,abortController:controller}):await network.request('/api/collect?page='+page,{method:sync?'POST':'GET',...(sync?{body:{}}:{}),timeoutMs:10000,abortController:controller});
+  const data=selected==='monsters'?await network.request((admin?'/api/gm/monster-catalogue':'/api/monster-catalogue')+'?page='+monsterPage,{timeoutMs:10000,abortController:controller}):await network.request('/api/collect?page='+page,{method:sync?'POST':'GET',...(sync?{body:{}}:{}),timeoutMs:10000,abortController:controller});
   if(active())selected==='monsters'?renderMonsters(data):render(data);
  }catch(error){if(active()){const app=makeApp(),b=el('button','',t('Retry','重試'));b.type='button';b.onclick=()=>void load(sync);app.append(el('p','',String(error.message)),b);replace(app);}}
  finally{if(currentRequest===controller)currentRequest=null;}
  }
- ui.addEventListener('collect-open',()=>{if(opened)return;opened=true;page=monsterPage=0;tab='artworks';const panel=ui.content.closest('#panel');if(panel&&!panel.querySelector('.collect-zalgo')){const border=el('div','collect-zalgo');border.setAttribute('aria-hidden','true');for(const side of ['top','right','bottom','left'])border.append(el('i','collect-zalgo-'+side));panel.append(border);}void load(true);});
- ui.addEventListener('panel',e=>{if((!e.detail.open||ui.panelName!=='collect')&&opened){opened=false;epoch++;currentRequest?.abort();clearMonsterArt();ui.content.closest('#panel')?.querySelector('.collect-zalgo')?.remove();if(!e.detail.open)ui.content.replaceChildren();}});
+ ui.addEventListener('collect-open',e=>{const gm=e.detail?.admin===true;if(gm&&(!ui.isGM?.()||ui.self?.gmSpectatorPreview))return;if(opened&&admin===gm)return;opened=true;admin=gm;page=monsterPage=0;tab=admin?'monsters':'artworks';const panel=ui.content.closest('#panel');if(panel&&!panel.querySelector('.collect-zalgo')){const border=el('div','collect-zalgo');border.setAttribute('aria-hidden','true');for(const side of ['top','right','bottom','left'])border.append(el('i','collect-zalgo-'+side));panel.append(border);}void load(true);});
+ ui.addEventListener('panel',e=>{if((!e.detail.open||!panelActive())&&opened){opened=false;epoch++;currentRequest?.abort();clearMonsterArt();ui.content.closest('#panel')?.querySelector('.collect-zalgo')?.remove();if(!e.detail.open)ui.content.replaceChildren();}});
  ui.addEventListener('collect-sale',()=>{if(opened){page=0;if(tab==='artworks')void load(false);}});
  document.addEventListener('temple-language-change',()=>{if(opened)void load(false);});
 }

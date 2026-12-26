@@ -1,3 +1,4 @@
+import {monsterCatalogueApi} from './monster-catalogue.js';
 import {initializeAiReviews,aiReviewApi,verifiedActionCritique} from './ai-art-review.js';
 import {reviewKind} from '../src/shared/ai-art-review.js';
 import {bossRewardSettingsApi} from './boss-reward-settings.js';
@@ -19,7 +20,7 @@ import {verifyFirebaseIdToken,firebaseWebConfig,firebaseProfileKey,isFirebaseGm}
 import {recoverArtworks} from '../src/shared/artwork-recovery.js';
 import {resetPlayerArtworks} from '../src/shared/art-bomb.js';
 import {DurableObject} from 'cloudflare:workers';
-import {reconcileGuardPresence,guardDetails,applyAction,createInitialWorld,ensureProfile,grantWelcomeRestoratives,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,tickArtworkFlights,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,wildMonsterAdminView,gmDrawnMonsterView,monsterCatalogueView,worldReferencesMedia,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
+import {reconcileGuardPresence,guardDetails,applyAction,createInitialWorld,ensureProfile,grantWelcomeRestoratives,prepareStarterChoice,migrateWorld,publicProfile,releasePlayerWorldState,tickWorld,tickArtworkFlights,advanceCombatContacts,setCombatTeams,validateState,isLiveStaffChannel,validColor,validName,worldView,worldProfileView,wildMonsterAdminView,gmDrawnMonsterView,worldReferencesMedia,MAX_FIGHTERS,MAX_SPECTATORS} from '../src/shared/temple-rules.js';
 import {PLAYER_SPAWNS} from '../src/shared/arena.js';
 import {availableRoleSeat} from '../src/shared/spectator-seats.js';
 import {playerStats} from '../src/shared/player-stats.js';
@@ -59,6 +60,7 @@ export class TempleRoom extends DurableObject{
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS ruin_pages(page INTEGER PRIMARY KEY,data BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS world_state (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS monster_catalogue_hidden (entry_key TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS combat_world_overlay (key TEXT PRIMARY KEY, payload TEXT);
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, profile_key TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL, role TEXT NOT NULL, seat INTEGER NOT NULL, expires INTEGER NOT NULL, state TEXT, save_code TEXT, last_code_at INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS save_codes (code TEXT PRIMARY KEY, profile_key TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, last_used INTEGER NOT NULL);
@@ -248,10 +250,8 @@ export class TempleRoom extends DurableObject{
        return withCors(request,json(guardMarketPage(this.readWorld(),session.profile_key,Number(url.searchParams.get('page')))),this.env);
       if(path==='/api/ruins'&&request.method==='GET')return withCors(request,readRuins(this.sql,url,this.readWorld().ruinCount||0),this.env);
       if(path==='/api/player-social'&&['GET','POST'].includes(request.method))return withCors(request,await playerSocialApi(this,request,session,url),this.env);
-      if(path==='/api/monster-catalogue'&&request.method==='GET'){
-       if(!this.consumeRate('monster-catalogue:'+session.profile_key,30,60000))return withCors(request,json({error:'Too many requests'},429),this.env);
-       return withCors(request,Response.json(monsterCatalogueView(this.readWorld(),Number(url.searchParams.get('page'))),{headers:{'Cache-Control':'no-store'}}),this.env);
-      }
+      if(path==='/api/monster-catalogue'&&request.method==='GET')return withCors(request,await monsterCatalogueApi(this,request,session,url),this.env);
+      if(path==='/api/gm/monster-catalogue'&&['GET','POST'].includes(request.method))return withCors(request,await monsterCatalogueApi(this,request,session,url,true),this.env);
       if(path==='/api/collect'&&['GET','POST'].includes(request.method))return withCors(request,collectApi(this,request,session,url),this.env);
       if(path.startsWith('/api/collect-thumb/')&&request.method==='POST')return withCors(request,await uploadCollectThumbnail(this,request,session,path.slice(19)),this.env);
       if(path==='/api/artwork-comments'&&['GET','POST'].includes(request.method))return withCors(request,await artworkCommentsApi(this,request,session,url),this.env);
