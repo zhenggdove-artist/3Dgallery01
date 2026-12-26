@@ -1,5 +1,6 @@
 import {reviewSubject} from './shared/ai-art-review.js';
 import {uiLanguage} from './ui-language.js';
+import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 // The artwork is evaluated automatically at explicit submission. Disclose
 // external processing once per player; this is not a scoring option.
 // Keep the notice separate from ordinary System rating UI and never upload
@@ -46,12 +47,21 @@ export async function requestDrawingReview(network,{kind,value,requestId,image,c
 export function reviewScoreLabel(result,english){
  return (english?'System rating: ':'系統評分：')+result.drawingScore+' / 100';
 }
-export function showWingAiReview(result){
+// Same continuous Wanted List perimeter, using its shared glyph atlas.
+export function openDrawingReviewDialog(dialog,settings){
+ dialog.classList.add('drawing-review-window');
+ const content=document.createElement('div');content.className='drawing-review-content';
+ content.append(...dialog.childNodes);dialog.append(content);
+ dialog.addEventListener('click',()=>dialog.close());
+ dialog.addEventListener('close',()=>{stopWantedFrame(dialog);dialog.remove();},{once:true});
+ document.body.append(dialog);dialog.showModal();mountWantedFrame(dialog,settings);
+}
+export function showWingAiReview(result,settings){
  if(result?.drawingComment?.source!=='ai')return;
  const zh=uiLanguage()==='zh-Hant',dialog=document.createElement('dialog'),title=document.createElement('strong'),copy=document.createElement('p'),note=document.createElement('small'),button=document.createElement('button');
- dialog.style.cssText='width:min(360px,85vw);padding:16px;background:#d0d0d0;color:#111;border:3px outset #fff;text-align:center;font:14px system-ui';title.style.cssText='display:block;color:#142fb8;font-size:20px';
+ dialog.id='wing-drawing-review';title.style.cssText='display:block;color:#142fb8;font-size:20px';
  title.textContent=reviewScoreLabel(result,!zh);copy.textContent=zh?result.drawingComment.zh:result.drawingComment.en;
- note.textContent=zh?'翅膀原有能力與素質不變。':'Original wing abilities and attributes are unchanged.';note.style.display='block';button.textContent=zh?'確認':'OK';dialog.append(title,copy,note,button);document.body.append(dialog);dialog.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+ note.textContent=zh?'翅膀原有能力與素質不變。':'Original wing abilities and attributes are unchanged.';note.style.display='block';button.textContent=zh?'確認':'OK';dialog.append(title,copy,note,button);openDrawingReviewDialog(dialog,settings);
 }
 export async function thumbnailFromFile(file){
  if(!file||!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>8*1024*1024)throw Error('PNG / JPEG / WebP ≤ 8 MB');

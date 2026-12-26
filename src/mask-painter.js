@@ -1,5 +1,5 @@
 import {bindDrawingNameValidation} from './action-feedback.js';
-import {reviewPrivacyMarkup,submittedReviewThumbnail,reviewScoreLabel} from './ai-art-review-client.js';
+import {reviewPrivacyMarkup,submittedReviewThumbnail,reviewScoreLabel,openDrawingReviewDialog} from './ai-art-review-client.js';
 import {createDrawingTrace,analyzeDrawingPixels,DRAWING_SCORE_VERSION,drawingComment} from './shared/monster-drawing-score.js';
 import {uiLanguage,translateUi} from './ui-language.js';
 import {MASK_SIZE,MASK_MAX_STROKES,MASK_MAX_POINTS,MASK_MAX_WIDTH} from './shared/painted-headgear.js';
@@ -51,15 +51,15 @@ export function mountMaskPainter(ui){
   }catch(e){return report(e.message);}finally{sample.width=sample.height=0;}
   const payload=JSON.stringify(mask);if(saveRequest?.payload!==payload)saveRequest={payload,id:crypto.randomUUID()};
   saving=true;save.disabled=true;report(t('System rating…','系統評分中…'));
-  ui.emit('mask-save-request',{mask:JSON.parse(payload),requestId:saveRequest.id,aiImage:submittedReviewThumbnail(ui,canvas),resolve:result=>{showMaskDrawingReview(result);if(!disposed){saving=false;save.disabled=false;report(t('Saved and equipped!','已儲存並裝備！'));}},reject:e=>{if(!disposed){saving=false;save.disabled=false;report(translateUi(String(e?.message||e)));}}});
+  ui.emit('mask-save-request',{mask:JSON.parse(payload),requestId:saveRequest.id,aiImage:submittedReviewThumbnail(ui,canvas),resolve:result=>{showMaskDrawingReview(result,ui.world?.wantedSettings?.zalgo);if(!disposed){saving=false;save.disabled=false;report(t('Saved and equipped!','已儲存並裝備！'));}},reject:e=>{if(!disposed){saving=false;save.disabled=false;report(translateUi(String(e?.message||e)));}}});
  };
  ui.disposeWingPainter=()=>{disposed=true;nameValidation.dispose();finish();canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=null;canvas.width=canvas.height=0;};
 }
 
-export function showMaskDrawingReview(result){
+export function showMaskDrawingReview(result,settings){
  if(!Number.isInteger(result?.drawingScore))return;
  const en=uiLanguage()!=='zh-Hant',dialog=document.createElement('dialog');
- dialog.id='mask-drawing-review';dialog.style.cssText='width:min(360px,85vw);padding:16px;background:#d0d0d0;color:#111;border:3px outset #fff;box-shadow:3px 3px #242247;font:14px Tahoma,system-ui;text-align:center';
+ dialog.id='mask-drawing-review';
  const head=document.createElement('strong'),comment=document.createElement('p'),stats=document.createElement('small'),button=document.createElement('button');
  head.style.cssText='display:block;font-size:23px;color:#142fb8';
  head.textContent=reviewScoreLabel(result,en);
@@ -68,5 +68,5 @@ export function showMaskDrawingReview(result){
  stats.style.cssText='display:block;margin:10px 0';
  stats.textContent='HP +'+Math.round((b.hp||0)*100)/10+' · ATK +'+pct(b.attack)+' · DEF +'+pct(b.defense)+' · SPD +'+pct(b.speed)+' · JUMP +'+pct(b.jump);
  button.type='button';button.textContent=en?'OK':'確認';button.style.cssText='background:#eee;border:2px outset #fff;padding:5px 24px;color:#111';
- dialog.append(head,comment,stats,button);document.body.append(dialog);dialog.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.addEventListener('keydown',e=>e.stopPropagation());dialog.showModal();
+ dialog.append(head,comment,stats,button);dialog.addEventListener('keydown',e=>e.stopPropagation());openDrawingReviewDialog(dialog,settings);
 }

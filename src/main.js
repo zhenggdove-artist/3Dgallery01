@@ -1235,7 +1235,7 @@ ui.addEventListener('wing-publish-request',async event=>{
    if(!result?.personalWingId||result.equippedWingId!==result.personalWingId)
     throw new Error('伺服器尚未確認個人翅膀已儲存');
    await confirmSavedWing(result,result.personalWingId);
-   resolve({...result,wingName:wing.name});showWingAiReview(result);
+   resolve({...result,wingName:wing.name});showWingAiReview(result,ui.world?.wantedSettings?.zalgo);
    ui.wingPersonalDraft=null;ui.bagCategory='wings';ui.openPanel('bag');
    ui.toast((uiLanguage()==='zh-Hant'?'翅膀已存入背包並自動裝備：':'Wings saved to bag and equipped: ')+wing.name);return;
   }

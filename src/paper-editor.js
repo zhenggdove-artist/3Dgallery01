@@ -1,5 +1,5 @@
 import {bindDrawingNameValidation,confirmWildMonsterRelease} from './action-feedback.js';
-import {reviewPrivacyMarkup,submittedReviewThumbnail,requestDrawingReview,reviewScoreLabel} from './ai-art-review-client.js';
+import {reviewPrivacyMarkup,submittedReviewThumbnail,requestDrawingReview,reviewScoreLabel,openDrawingReviewDialog} from './ai-art-review-client.js';
 import {outlineExterior,newlyClosedOutline,outlineFillMask,bindDrawingWidthSlider,SUBPIXEL_OUTLINE_ALPHA} from './shared/drawing-outline.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
@@ -108,12 +108,11 @@ async function verifyDrawing(blob,canvas,sample){
 }
 // One temporary drawing per mode, scoped to the current player and page.
 const drafts=new Map();
-function showDrawingReview(result){
+export function showDrawingReview(result,settings){
  if(!Number.isInteger(result.drawingScore))return;
  const english=uiLanguage()!=='zh-Hant';
  const dialog=document.createElement('dialog');
  dialog.id='paper-drawing-review';
- dialog.style.cssText='width:min(360px,85vw);padding:16px;background:#d0d0d0;color:#111;border:3px outset #fff;box-shadow:3px 3px #242247;font:14px system-ui;text-align:center';
  const score=document.createElement('strong'),comment=document.createElement('p'),level=document.createElement('p'),button=document.createElement('button');
  score.style.cssText='display:block;font-size:23px;color:#142fb8';
  score.textContent=reviewScoreLabel(result,english);
@@ -123,9 +122,7 @@ function showDrawingReview(result){
  button.style.cssText='background:#eee;border:2px outset #fff;padding:5px 24px;color:#111';
  dialog.append(score,comment,level);
  if(result.guardStored){const note=document.createElement('p');note.textContent=english?'Three guardians are already summoned. Your new monster is saved in your bag.':'已召喚三隻守護怪物。新怪物已儲存至背包。';dialog.append(note);}
- dialog.append(button);document.body.append(dialog);
- dialog.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});
- dialog.addEventListener('keydown',e=>e.stopPropagation());dialog.showModal();
+ dialog.append(button);dialog.addEventListener('keydown',e=>e.stopPropagation());openDrawingReviewDialog(dialog,settings);
 }
 export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,rig=null}){
  if(document.getElementById('paper-editor'))return;
@@ -742,7 +739,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
     document.getElementById('toast')?.classList.add('guard-created');
    }
    if(boss&&result.notice)ui.toast(drawingUiMessage(result.notice));
-   showDrawingReview(result);
+   showDrawingReview(result,ui.world?.wantedSettings?.zalgo);
   }catch(error){status.textContent=drawingUiMessage(error.message);}
   finally{busy=false;dlg.inert=false;}
  };
