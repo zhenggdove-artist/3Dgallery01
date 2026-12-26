@@ -245,7 +245,7 @@ export class NumberedWeaponEffects {
   this.scene.add(fx.group);
   return fx;
  }
-  async warm(renderer,camera) {
+  async warm(renderer,camera,waitForGpu=null) {
     // Compile every original #00GameDevs shader while the loading window is
     // open, and retain one expensive module for immediate first-use playback.
     const unique=new Map(Object.values(REQUESTED_VFX).map(spec=>[spec.asset,spec]));
@@ -254,14 +254,16 @@ export class NumberedWeaponEffects {
     // Reserve simultaneous native pan/whip bursts and their GPU buffers up
     // front; no geometric or particle simplification occurs at cast time.
     // Reserve the actual maximum two same-layout fusion echoes, not one.
-    let warmed=0;
+    let warmed=0,copy=0;
+    const diag=globalThis.templeIphoneDiag;
     const target=new THREE.WebGLRenderTarget(32,32,{depthBuffer:true,type:THREE.HalfFloatType});
     const view=camera.clone();view.position.set(10,8,16);view.lookAt(0,1,0);
     const previousTarget=renderer.getRenderTarget();
     try{for(const spec of unique.values()){
       for(const fusionCopy of nativeWarmCopyPlan(spec)){
-        let fx=null;
+        let fx=null,submitted=false;
         try{
+          diag?.mark('vfx-numbered-copy-start',spec.number,copy,Number(fusionCopy));
           const options=budgetedNativeOptions(spec,{size:spec.number===73||spec.asset==='energy-sword-wave'?1:spec.number===48?2:1.2,quality:1,detail:fusionCopy?.55:1,density:fusionCopy?.3:.5,speed:spec.number===70?2:spec.number===33?.78:1,...(channelColors[spec.asset]?{color:channelColors[spec.asset]}:{}),...(spec.asset==='energy-sword-wave'?{theme:'solar',quantity:SABER_WAVE_COUNT,spread:SABER_WAVE_FAN_ANGLE_DEG/60,speed:1}:{})});
           fx=this.create(spec,options);
           fx.group.userData.templeNativeDetail=options.detail;fx.group.userData.templeNativeDensity=options.density;
@@ -283,7 +285,12 @@ export class NumberedWeaponEffects {
            // play()'s activation of the authored native effect.
            const start=Math.max(0,Number(fx.lifecycle?.start)||0);
            if(fx.phase==='starting'&&start>0){fx.update(start+1/60);drawNativeWarmStage(renderer,stage,view);}
+           submitted=true;
           }finally{renderer.setRenderTarget(previousTarget);}
+          // Unlike compileAsync, a native fence actually bounds submitted GL
+          // work. Keep every authored reserve, but never queue 42 uploads.
+          if(waitForGpu)await waitForGpu(renderer);
+          diag?.mark('vfx-numbered-copy-ready',spec.number,copy++);
           const key=this.layoutKey(spec.asset,fx);
           this.recycle(spec,fx);fx=null;warmed++;
           let reserve=this.warmReserve.get(spec.asset);
@@ -291,6 +298,8 @@ export class NumberedWeaponEffects {
           reserve.set(key,(reserve.get(key)||0)+1);
         }catch(error){
           if(fx){fx.group.removeFromParent();fx.dispose();}
+          diag?.mark('vfx-numbered-copy-failed',spec.number,copy);
+          if(submitted||renderer.getContext?.()?.isContextLost?.())throw error;
           console.warn('Cannot prewarm 00GameDevs #'+spec.number,error);
           break;
         }

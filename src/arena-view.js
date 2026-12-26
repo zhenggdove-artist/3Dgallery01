@@ -220,6 +220,7 @@ export class TempleArena{
     while(pending.length){
       const pause=waitForEntryForeground();if(pause)await pause;
       const {index,record}=pending[0];
+      globalThis.templeIphoneDiag?.mark('boot-artwork-item-start',index,pending.length);
       const root=this.artworks.get(PLATFORMS[index].id)||await this.loadBuiltinArtwork(record,index);
       const pauseAfterDecode=waitForEntryForeground();if(pauseAfterDecode)await pauseAfterDecode;
       const image=artworkImageResidency.get(root),uploads=this.largeArtworkUploads;
@@ -230,6 +231,7 @@ export class TempleArena{
         else if(!speculative||!uploads.parkUnseen(image))throw Error('Graphics context interrupted while loading gallery. Please retry.');
       }else if(await this.warmArtworkTextures([root])!==1)throw Error('Graphics context interrupted while loading gallery. Please retry.');
       pending.shift();
+      globalThis.templeIphoneDiag?.mark('boot-artwork-item-ready',index,pending.length);
       onProgress(total-pending.length,total);
     }
   }
@@ -495,7 +497,8 @@ export class TempleArena{
       // allocations. The queue includes installation and shader warmup.
       const queue=this.nativeArtworkQueue??=new NativeArtworkLoadQueue();
       const staticInstall=!video;
-      const defer=background?()=>{if(this.galleryRecoveryHold)return true;const pressure=this.appleGalleryGuard&&this.largeArtworkUploads?.scenePressure()===true;if(!this.deferColdGallery&&!pressure||!this.artworkCamera)return false;const position=this.world?.artworkLayout?.[record.id]?.position??layouts?.[record.id]?.position??record.position;return deferColdArtworkInstall(position,this.artworkCamera.position,this.artworkRenderDistance,{busy:this.deferColdGallery,pressure});}:null;
+      const defer=background?()=>{if(this.galleryRecoveryHold)return true;const pressure=this.appleGalleryGuard&&this.largeArtworkUploads?.scenePressure()===true;if(!this.deferColdGallery&&!pressure||!this.artworkCamera)return false;const position=this.world?.artworkLayout?.[record.id]?.position??layouts?.[record.id]?.position??record.position;// Under severe pressure park only jobs outside the unchanged actual render range.
+       return deferColdArtworkInstall(position,this.artworkCamera.position,this.artworkRenderDistance,{busy:this.deferColdGallery,pressure,guardRange:pressure&&this.largeArtworkUploads?.sceneSeverePressure()?this.artworkRenderDistance:75});}:null;
       pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),staticInstall?STATIC_INSTALL_PRIORITY:!background,null,staticInstall?()=>current()?STATIC_INSTALL_PRIORITY:0:null,{staticInstall,defer});
      }else{
       const lanes=video?(this.customVideoLanes??=Array.from({length:1},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:2},()=>Promise.resolve()));

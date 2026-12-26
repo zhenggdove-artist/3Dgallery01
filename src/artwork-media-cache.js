@@ -20,42 +20,58 @@ export async function cachedArtworkVideoURL(url,signal){
 // Bound simultaneous encoded streams independently of texture decoding; count artworks, deduplicate media bytes.
 // Report failures separately: boot must not report 100% for missing originals.
 export function artworkRenderAliases(records){const byHash=new Map(),aliases=new Map();for(const a of records||[])if(a.renderV1===true&&/^[a-f0-9]{64}$/.test(a.renderHash||'')){if(!byHash.has(a.renderHash))byHash.set(a.renderHash,a.mediaId);aliases.set(a.mediaId,byHash.get(a.renderHash));}return aliases;}
-export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage=globalThis.caches,fetcher=globalThis.fetch,{attempts=2,timeoutMs=120000,compressed=false,concurrency=1}={}){
+// An encoded archive is a speed optimization, never an authentication
+// prerequisite. Bound only the extra wait after the core scene is ready.
+// Abort unfinished streams, preserve complete cache entries, and let the
+// existing authoritative room gallery load missing originals on demand.
+export async function settleEntryGalleryCache(pending,controller,{graceMs=5000}={}){
+ let timer;
+ try{
+  await Promise.race([pending,new Promise(resolve=>{
+   timer=setTimeout(()=>{controller.abort();globalThis.templeIphoneDiag?.mark('entry-gallery-cache-deferred');resolve();},graceMs);
+  })]);
+ }finally{clearTimeout(timer);}
+}
+export async function prepareGalleryMedia(records,base,onProgress=()=>{},storage=globalThis.caches,fetcher=globalThis.fetch,{attempts=2,timeoutMs=120000,compressed=false,concurrency=1,signal=null}={}){
  const aliases=compressed?artworkRenderAliases(records):new Map(),retained=new Set();
  const counts=new Map();for(const a of records||[])if(typeof a.mediaId==='string'&&a.mediaId){const original=mediaURL(base,a.mediaId),derivative=renderAssetURL(base,a.mediaId);retained.add(original);if(a.renderV1===true)retained.add(derivative);const url=compressed&&a.renderV1===true?renderAssetURL(base,aliases.get(a.mediaId)||a.mediaId):original;counts.set(url,(counts.get(url)||0)+1);}
  const urls=[...counts],total=urls.reduce((n,[,count])=>n+count,0);
  let cached=0,failed=0;onProgress(0,total,0,0);
  if(!total)return {total,cached,failed};
  const cache=await openCache(storage);
+ if(signal?.aborted)return {total,cached,failed:total-cached};
  if(!cache){onProgress(0,total,0,total,'Browser artwork storage unavailable');return {total,cached,failed:total};}
  // A previous exhibition must not permanently consume storage. Remove only
  // obsolete media for this backend, never other rooms or unrelated caches.
- if(typeof cache.keys==='function'&&typeof cache.delete==='function')try{const prefix=base.replace(/\/$/,'')+'/api/art-media/',renderPrefix=base.replace(/\/$/,'')+'/api/art-render/';for(const key of await cache.keys())if((key.url.startsWith(prefix)||key.url.startsWith(renderPrefix))&&!retained.has(key.url))await cache.delete(key);}catch{}
+ if(typeof cache.keys==='function'&&typeof cache.delete==='function')try{const prefix=base.replace(/\/$/,'')+'/api/art-media/',renderPrefix=base.replace(/\/$/,'')+'/api/art-render/';for(const key of await cache.keys())if(!signal?.aborted&&(key.url.startsWith(prefix)||key.url.startsWith(renderPrefix))&&!retained.has(key.url))await cache.delete(key);}catch{}
  let lastError=null,next=0,active=0;
  async function consume(){
- while(next<urls.length){
+ while(next<urls.length&&!signal?.aborted){
   const [url,count]=urls[next++];let complete=false,quota=false;
-  for(let attempt=0;attempt<attempts&&!complete;attempt++){
+  for(let attempt=0;attempt<attempts&&!complete&&!signal?.aborted;attempt++){
    let streaming=false;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(Error('Gallery download timed out')),timeoutMs);
+   const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
    try{
     const hit=await cache.match(url);
+    if(signal?.aborted)break;
     if(hit?.status!==200){
      streaming=true;active+=count;onProgress(cached,total,active,failed);
      const response=await fetcher(url,{signal:controller.signal});
      if(response.status!==200){await response.body?.cancel();throw Error('Gallery media HTTP '+response.status);}
+     if(signal?.aborted){await response.body?.cancel();break;}
      await cache.put(url,response);
     }
     complete=true;cached+=count;
    }catch(error){lastError=String(error?.message||error);controller.abort();quota=error?.name==='QuotaExceededError';if(quota)break;}
-   finally{clearTimeout(timer);if(streaming)active-=count;}
+   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);if(streaming)active-=count;}
   }
   if(!complete)failed+=count;
   if(quota){failed+=urls.slice(next).reduce((n,[,nItems])=>n+nItems,0);next=urls.length;}
-  onProgress(cached,total,active,failed,failed?lastError:null);
+  if(!signal?.aborted)onProgress(cached,total,active,failed,failed?lastError:null);
  }
  }
  await Promise.all(Array.from({length:Math.min(urls.length,3,Math.max(1,concurrency|0))},consume));
- return {total,cached,failed};
+ return {total,cached,failed:signal?.aborted?total-cached:failed};
 }
 
 // Share only immutable decoded source data, never a mutable media clock,

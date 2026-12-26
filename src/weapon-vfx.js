@@ -131,7 +131,7 @@ export class WeaponVFX{
   }finally{renderer.setRenderTarget(prior);target.dispose();}
   let numbered=0;
   diag?.mark('vfx-numbered-start');
-  try{numbered=await this.numberedEffects.warm(renderer,camera);diag?.mark('vfx-numbered-done',numbered);}catch(error){diag?.mark('vfx-numbered-failed');console.warn('Ultimate shader prewarm incomplete',error);}
+  try{numbered=await this.numberedEffects.warm(renderer,camera,awaitNativeWarmGpu);diag?.mark('vfx-numbered-done',numbered);}catch(error){diag?.mark('vfx-numbered-failed');console.warn('Ultimate shader prewarm incomplete',error);await awaitWarmContext(renderer);await awaitNativeWarmGpu(renderer);}
   diag?.mark('vfx-particles-start');
   try{await this.particleSkills.warm(renderer,camera);diag?.mark('vfx-particles-done');}catch(error){diag?.mark('vfx-particles-failed');console.warn('Particle shader prewarm incomplete',error);}
   diag?.mark('vfx-signature-start');

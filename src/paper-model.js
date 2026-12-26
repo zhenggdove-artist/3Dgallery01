@@ -3,12 +3,15 @@ import {readGuardImage,useStablePaintPixels,snapshotLabelTexture,packColdLabelPi
 import {registerRenderOwner,releaseWearable,acquireRootTexture,releaseRootTextures} from './shared-render-resources.js';
 
 // The CPU copy only needs to be expanded during a WebGL upload or restoration.
-function retainAtlas(map,pixels,width,height){
+export function retainAtlas(map,pixels,width,height){
  let data=new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);
  let packed=packColdLabelPixels(data);
  map.isDataTexture=true;map.flipY=false;
  globalThis.templeIphoneDiag?.mark('guard-atlas-bytes',data.byteLength,packed?.byteLength??data.byteLength);
  if(!packed)return {width,height,data};
+ // Offscreen rigs may not upload for minutes. Once the lossless RLE is
+ // certified by its encoder, retain only that backing until first upload.
+ data=null;
  map.onUpdate=()=>{data=null;};
  return {width,height,
   get data(){if(!data&&packed)data=unpackColdLabelPixels(packed,width*height*4);return data;},

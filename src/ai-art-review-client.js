@@ -74,13 +74,32 @@ export function mountGmAiReview(ui,network,host,active){
  root.className='entry-settings-form';root.innerHTML=`<h3>${t('Live AI art critic','真實 AI 藝術評論')}</h3>
  <p>${t('One final image per review, daily capped; game scoring is retained if AI is unavailable. GM tests do not create items or spend scrolls.','僅完稿時評價一次，設有每日額度硬上限；AI 不可用時保留遊戲評分。GM 試評不會建立物品或扣繪卷。')}</p>
  <small data-ai-state role="status"></small>
- <label><input type="checkbox" data-license> ${t('I accept the Meta Llama licence and acceptable use policy.','我同意 Meta Llama 授權及可接受使用政策。')} <a href="https://github.com/meta-llama/llama-models/blob/main/models/llama3_2/LICENSE" target="_blank" rel="noopener noreferrer">${t('Licence','授權')}</a> · <a href="https://github.com/meta-llama/llama-models/blob/main/models/llama3_2/USE_POLICY.md" target="_blank" rel="noopener noreferrer">${t('Use policy','使用政策')}</a></label>
+ <label><input type="checkbox" data-license> ${t('I accept the Meta Llama licence and acceptable use policy.','我同意 Meta Llama 授權及可接受使用政策。')}</label>
+ <details data-license-documents><summary>${t('Read the licence and use policy (copy a link)','閱讀授權及使用政策（複製網址）')}</summary>
+ <p>${t('Choose and copy a document URL to read it separately. These controls never leave the game or open a browser tab.','選取並複製文件網址後另行閱讀。這些按鈕不會跳離遊戲或開啟新分頁。')}</p>
+ <label>${t('Licence','授權')}<input data-license-url readonly value="https://github.com/meta-llama/llama-models/blob/main/models/llama3_2/LICENSE"></label>
+ <button data-license-copy="license" type="button">${t('Copy licence URL','複製授權網址')}</button>
+ <label>${t('Use policy','使用政策')}<input data-use-policy-url readonly value="https://github.com/meta-llama/llama-models/blob/main/models/llama3_2/USE_POLICY.md"></label>
+ <button data-license-copy="policy" type="button">${t('Copy use policy URL','複製使用政策網址')}</button>
+ <small data-license-status role="status"></small></details>
  <div><button data-ai-enable type="button">${t('Enable live AI','啟用真實 AI')}</button> <button data-ai-disable type="button">${t('Disable live AI','停用真實 AI')}</button></div>
  <label>${t('Artwork type','作品類型')}<select data-ai-kind><option value="monster">${t('Monster','怪物')}</option><option value="boss">BOSS</option><option value="mask">${t('Headwear','頭飾')}</option><option value="wing">${t('Wings','翅膀')}</option></select></label>
  <label>${t('Your test image','你的測試作品')}<input data-ai-file type="file" accept="image/png,image/jpeg,image/webp"></label>
  <button data-ai-test type="button">${t('Test real AI critique','測試真實 AI 評語')}</button><p data-ai-result style="white-space:pre-wrap;overflow-wrap:anywhere" data-i18n-ignore role="status"></p>`;
  host.prepend(root);
  const $=q=>root.querySelector(q),state=$('[data-ai-state]'),result=$('[data-ai-result]'),path='/api/gm/drawing-review';
+ // Keep third-party legal documents available without an anchor or popup sharing
+ // the consent tap target. Clipboard access is optional; selecting the URL is
+ // a fallback and neither path can navigate the game.
+ for(const button of root.querySelectorAll('[data-license-copy]')){
+  button.onclick=async()=>{
+   if(!active())return;
+   const input=$(button.dataset.licenseCopy==='license'?'[data-license-url]':'[data-use-policy-url]'),status=$('[data-license-status]');
+   input.focus();input.select();
+   try{await navigator.clipboard.writeText(input.value);if(active())status.textContent=t('URL copied.','已複製網址。');}
+   catch{if(active())status.textContent=t('Select and copy the URL above.','請選取並複製上方網址。');}
+  };
+ }
  let busy=false;
  const show=d=>{state.textContent=(d.enabled?t('Enabled','已啟用'):t('Disabled','尚未啟用'))+' · '+t('Today: ','今日：')+d.used+'/'+d.limit+' · '+(d.available?'Cloudflare AI':t('No AI binding','尚無 AI 連線'));};
  const run=async fn=>{if(busy||!active())return;busy=true;root.querySelectorAll('button').forEach(b=>b.disabled=true);

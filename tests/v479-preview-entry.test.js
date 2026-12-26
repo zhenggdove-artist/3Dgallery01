@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {OuterCity} from '../src/outer-city.js';
 const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
-test('only isolated Preview avoids the full gallery download gate on touch devices',()=>{
+test('Preview skips prefetch; production touch prefetch is bounded before authentication',()=>{
  const line=main.match(/const prefetchGallery=([^;]+);/)[1];
  const policy=Function('lowPeak','window','return '+line);
  assert.equal(policy(true,{TEMPLE_CONFIG:{preview:true}}),false);
@@ -11,7 +11,7 @@ test('only isolated Preview avoids the full gallery download gate on touch devic
  assert.equal(policy(true,{}),true);
  assert.equal(policy(false,{TEMPLE_CONFIG:{preview:true}}),false);
  assert.match(main,/const galleryReady=prefetchGallery\?prepareInitialGallery/);
- assert.match(main,/if\(galleryReady\)await galleryReady;[\s\S]*?assetsReady=true;ui\.ready\(\)/);
+ assert.match(main,/if\(galleryReady\)await settleEntryGalleryCache\(galleryReady,galleryAbort\);[\s\S]*?assetsReady=true;ui\.ready\(\)/);
 });
 test('Preview starts the original authoritative artwork records after entry in nearest-first order',()=>{
  const start=main.slice(main.indexOf('function startEntryGallery()'),main.indexOf('function lowPeakGalleryEntry()'));
