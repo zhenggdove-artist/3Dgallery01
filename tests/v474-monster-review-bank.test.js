@@ -66,3 +66,42 @@ test('selected review survives world reload and stowing/equipping; bank never ch
  };
  assert.deepEqual(run(true),run(false));
 });
+
+test('GM level cap defaults to 100, validates and persists independently of the review bank',async()=>{
+ let world={profiles:{gm:{admin:true},regular:{admin:false}},monsterDrawingReviews:[{id:uid(1),tier:'80-100',zh:review.zh,en:review.en}]},saves=0;
+ const room={readWorld:()=>world,world:()=>world,consumeRate:()=>true,save:w=>{world=JSON.parse(JSON.stringify(w));saves++;}};
+ const req=(method,body,key='gm')=>monsterDrawingReviewsApi(room,new Request('https://local.test/api/gm/monster-drawing-reviews',{method,...(method==='POST'?{body:JSON.stringify(body)}:{})}),{profile_key:key});
+ assert.equal((await (await req('GET')).json()).maxLevel,100);
+ assert.equal((await req('POST',{action:'set-level-cap',maxLevel:250},'regular')).status,403);
+ for(const maxLevel of [0,-1,1000,1.5,'100',null])assert.equal((await req('POST',{action:'set-level-cap',maxLevel})).status,400);
+ assert.equal(saves,0);
+ assert.equal((await (await req('POST',{action:'set-level-cap',maxLevel:250})).json()).maxLevel,250);
+ assert.equal((await (await req('GET')).json()).maxLevel,250);
+ assert.equal(world.monsterDrawingReviews.length,1);assert.equal(saves,1);
+ assert.equal(publicEntrySettings(world).monsterDrawingLevelCap,undefined);
+});
+test('the configured cap is server-authoritative for all new monster categories, not existing drawings',()=>{
+ const now=1700000000000,actor={key:'player',name:'Painter',role:'fighter',position:[60,0,0]};
+ let w=createInitialWorld(now),p=ensureProfile(w,actor.key,actor.name,null,now,false);p.monsterScrolls=4;p.bossScrolls=2;
+ const draw=(action='redeem-monster-scroll',wild=false)=>applyAction(w,actor,{action,media:{type:'image/webp',id:crypto.randomUUID()},paper:{name:'Ink',quad:false,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),evaluation:detailed,wild,level:999,maxLevel:999}},{now,rng:()=>.01});
+ const orig=draw();assert.ok(orig.monsterId,JSON.stringify(orig));assert.equal(orig.level,100);
+ w.monsterDrawingLevelCap=50;w=migrateWorld(JSON.parse(JSON.stringify(w)),now);
+ assert.equal(w.monsterDrawingLevelCap,50);
+ assert.equal(guardDetails(w,actor.key,orig.monsterId).level,100);
+ for(const [action,wild] of [['redeem-monster-scroll',false],['redeem-monster-scroll',true],['redeem-boss-scroll',true]]){
+  const result=draw(action,wild);assert.equal(result.drawingScore,100);assert.equal(result.level,50);
+ }
+ assert.equal(worldView(w,actor.key,now).monsterDrawingLevelCap,undefined);
+});
+test('level cap scales monotonically, with unchanged score, pace and drive',()=>{
+ for(const cap of [1,20,100,999]){
+  assert.equal(traitsForDrawing(0,cap).level,1);
+  assert.equal(traitsForDrawing(100,cap).level,cap);
+  for(let score=0;score<100;score++){
+   const a=traitsForDrawing(score,cap),b=traitsForDrawing(score+1,cap);
+   assert.ok(a.level<=b.level);
+   assert.equal(a.drive,score);assert.equal(a.pace,traitsForDrawing(score).pace);
+  }
+ }
+ assert.equal(traitsForDrawing(100,'999').level,100);
+});

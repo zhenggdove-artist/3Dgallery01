@@ -296,7 +296,10 @@ export function evaluateDrawing(evidence){
  const variant=seed%REVIEW_VARIANTS[kind].length;
  return {score,comment:kind+':'+variant+'|'+secondary};
 }
-export function traitsForDrawing(score){
+export const DRAWING_LEVEL_DEFAULT=100,DRAWING_LEVEL_MAX=999;
+export const validDrawingLevelCap=value=>Number.isSafeInteger(value)&&value>=1&&value<=DRAWING_LEVEL_MAX;
+export const normalizeDrawingLevelCap=value=>validDrawingLevelCap(value)?value:DRAWING_LEVEL_DEFAULT;
+export function traitsForDrawing(score,maxLevel=DRAWING_LEVEL_DEFAULT){
  score=clamp(Number.isFinite(score)?score:0,0,100);
- return {level:1+Math.floor(score*19/100),pace:(50+score)/100,drive:Math.round(score)};
+ return {level:1+Math.floor(score*(normalizeDrawingLevelCap(maxLevel)-1)/100),pace:(50+score)/100,drive:Math.round(score)};
 }

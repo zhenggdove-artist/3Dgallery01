@@ -1,7 +1,7 @@
 import {mountGmAiReview} from './ai-art-review-client.js';
 import {ENTRY_DEVICES,ENTRY_GUIDE_DEFAULT,ENTRY_IMAGE_MAX,DRAWING_GUIDE_MAX,DRAWING_GUIDE_SIZE_MIN,DRAWING_GUIDE_SIZE_MAX,normalizeDrawingGuide,normalizeEntrySettings,adjustGuideFormats,replaceGuideFormat,MONSTER_GUILD_BOOK_MAX,normalizeMonsterGuildBook,BOSS_ARTIST_TITLE_MAX,normalizeBossFoil,applyBossFoil,mountBossFoil,unmountBossFoil} from './shared/entry-settings.js';
 import {uiLanguage} from './ui-language.js';
-import {DRAWING_REVIEW_TIERS,DRAWING_REVIEW_MAX,DRAWING_REVIEW_TIER_LIMIT,normalizeDrawingReviews} from './shared/monster-drawing-score.js';
+import {DRAWING_REVIEW_TIERS,DRAWING_REVIEW_MAX,DRAWING_REVIEW_TIER_LIMIT,normalizeDrawingReviews,DRAWING_LEVEL_DEFAULT,DRAWING_LEVEL_MAX,validDrawingLevelCap,normalizeDrawingLevelCap} from './shared/monster-drawing-score.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {normalizeZalgo} from './shared/wanted-style.js';
 let current=normalizeEntrySettings(),zalgo=normalizeZalgo(),base='',signature='',observer=null;
@@ -90,11 +90,12 @@ export function bindEntrySettings(ui,network){
   if(!ui.isGM()||ui.self?.gmSpectatorPreview)return;
   const english=uiLanguage()!=='zh-Hant',t=(en,zh)=>english?en:zh;
   const path='/api/gm/monster-drawing-reviews';
-  ui.content.innerHTML=`<form data-monster-review-form class="entry-settings-form"><h3>${t('Monster art critiques','怪物藝術評語')}</h3><p>${t('Add bilingual reviews to any score tier. New drawings can receive a custom review in that range. The score and combat stats are unchanged.','選擇分數區間，新增中英文評語。區間內的新怪物有機會抽到自訂評語；分數與戰鬥素質完全不變。')}</p><label>${t('Score tier','評語分數區間')}<select name="tier" required></select></label><label>中文<textarea name="zh" lang="zh-Hant" rows="4" maxlength="${DRAWING_REVIEW_MAX}" required data-i18n-ignore></textarea></label><label>English<textarea name="en" lang="en" rows="4" maxlength="${DRAWING_REVIEW_MAX}" required data-i18n-ignore></textarea></label><button type="submit" disabled>${t('Add review','新增評語')}</button><small role="status" data-review-status></small><button type="button" data-review-refresh>${t('Refresh list','重新整理清單')}</button><h3>${t('Custom reviews','已新增的評語')}</h3><section data-review-list></section><button type="button" data-review-back>${t('Return to GM','返回 GM')}</button></form>`;
+  ui.content.innerHTML=`<section class="entry-settings-form" data-monster-level-settings><h3>${t('Monster starting level','怪物評測等級上限')}</h3><p>${t('Applies to new guardian, wild and BOSS drawings. 100/100 earns the selected starting level; existing monsters are unchanged.','適用於新繪製的守護怪物、野生怪物及 BOSS。評分 100 分時達到所設定的初始等級；不影響既有怪物。')}</p><label>${t('Maximum starting level','最高初始等級')}<input data-drawing-max-level type="number" min="1" max="${DRAWING_LEVEL_MAX}" step="1" value="${DRAWING_LEVEL_DEFAULT}" disabled></label><button type="button" data-level-save disabled>${t('Save level cap','儲存等級上限')}</button><small role="status" data-level-status></small></section><form data-monster-review-form class="entry-settings-form"><h3>${t('Monster art critiques','怪物藝術評語')}</h3><p>${t('Add bilingual reviews to any score tier. New drawings can receive a custom review in that range. The score and combat stats are unchanged.','選擇分數區間，新增中英文評語。區間內的新怪物有機會抽到自訂評語；分數與戰鬥素質完全不變。')}</p><label>${t('Score tier','評語分數區間')}<select name="tier" required></select></label><label>中文<textarea name="zh" lang="zh-Hant" rows="4" maxlength="${DRAWING_REVIEW_MAX}" required data-i18n-ignore></textarea></label><label>English<textarea name="en" lang="en" rows="4" maxlength="${DRAWING_REVIEW_MAX}" required data-i18n-ignore></textarea></label><button type="submit" disabled>${t('Add review','新增評語')}</button><small role="status" data-review-status></small><button type="button" data-review-refresh>${t('Refresh list','重新整理清單')}</button><h3>${t('Custom reviews','已新增的評語')}</h3><section data-review-list></section><button type="button" data-review-back>${t('Return to GM','返回 GM')}</button></form>`;
   const form=ui.content.querySelector('[data-monster-review-form]'),f=form.elements,list=form.querySelector('[data-review-list]'),status=form.querySelector('[data-review-status]'),refresh=form.querySelector('[data-review-refresh]'),submit=form.querySelector('[type=submit]');
+  const maxInput=ui.content.querySelector('[data-drawing-max-level]'),levelSave=ui.content.querySelector('[data-level-save]'),levelStatus=ui.content.querySelector('[data-level-status]');
   let busy=false,loaded=false,rows=[];
   const active=()=>ui.panelName==='monster-drawing-reviews-gm'&&form.isConnected&&ui.isGM()&&!ui.self?.gmSpectatorPreview;
-  const setBusy=value=>{busy=value;submit.disabled=value||!loaded;refresh.disabled=value;for(const button of list.querySelectorAll('button'))button.disabled=value;};
+  const setBusy=value=>{busy=value;submit.disabled=value||!loaded;refresh.disabled=value;maxInput.disabled=levelSave.disabled=value||!loaded;for(const button of list.querySelectorAll('button'))button.disabled=value;};
   for(const tier of DRAWING_REVIEW_TIERS){const option=document.createElement('option');option.value=tier.id;option.textContent=english?tier.en:tier.zh;f.tier.append(option);}
   const render=()=>{
    list.replaceChildren();
@@ -115,7 +116,7 @@ export function bindEntrySettings(ui,network){
   };
   const load=async()=>{
    if(busy||!active())return;setBusy(true);status.textContent=t('Loading reviews…','讀取評語中…');
-   try{const data=await network.request(path,{timeoutMs:15000});if(!active())return;rows=normalizeDrawingReviews(data.reviews);loaded=true;render();status.textContent=t('Ready','已載入');}
+   try{const data=await network.request(path,{timeoutMs:15000});if(!active())return;rows=normalizeDrawingReviews(data.reviews);maxInput.value=normalizeDrawingLevelCap(data.maxLevel);loaded=true;render();status.textContent=t('Ready','已載入');}
    catch(error){if(active())status.textContent=error.message;}
    finally{if(active())setBusy(false);}
   };
@@ -123,12 +124,14 @@ export function bindEntrySettings(ui,network){
    if(busy||!loaded||!active())return;setBusy(true);status.textContent=t('Saving…','儲存中…');
    try{
     const data=await network.request(path,{method:'POST',body,timeoutMs:15000});if(!active())return;
-    rows=normalizeDrawingReviews(data.reviews);render();if(body.action==='add'){f.zh.value='';f.en.value='';}
-    status.textContent=body.action==='add'?t('Review added','已新增全服評語'):t('Review removed','已移除評語');
-   }catch(error){if(active())status.textContent=error.message;}
+    rows=normalizeDrawingReviews(data.reviews);if(body.action==='set-level-cap'){maxInput.value=normalizeDrawingLevelCap(data.maxLevel);levelStatus.textContent=t('Level cap saved: ','已儲存等級上限：')+maxInput.value;}render();if(body.action==='add'){f.zh.value='';f.en.value='';}
+    status.textContent=body.action==='add'?t('Review added','已新增全服評語'):body.action==='remove'?t('Review removed','已移除評語'):t('Ready','已載入');
+   }catch(error){if(active()){status.textContent=error.message;if(body.action==='set-level-cap')levelStatus.textContent=error.message;}}
    finally{if(active())setBusy(false);}
   };
+  levelSave.onclick=()=>{if(busy||!loaded||!active())return;const maxLevel=maxInput.valueAsNumber;if(!validDrawingLevelCap(maxLevel)){levelStatus.textContent=t('Enter a whole number from 1 to 999.','請輸入 1～999 的整數。');return;}levelStatus.textContent=t('Saving…','儲存中…');void mutate({action:'set-level-cap',maxLevel});};
   mountGmAiReview(ui,network,ui.content,active);
+  ui.content.prepend(maxInput.closest('[data-monster-level-settings]'));
   form.onsubmit=e=>{e.preventDefault();const zh=f.zh.value.trim(),en=f.en.value.trim();if(!zh||!en){status.textContent=t('Both languages are required','中英文評語均須填寫');return;}void mutate({action:'add',tier:f.tier.value,zh,en});};
   refresh.onclick=()=>void load();form.querySelector('[data-review-back]').onclick=()=>ui.openPanel('gm');
   void load();

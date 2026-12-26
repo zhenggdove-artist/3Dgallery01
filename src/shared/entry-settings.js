@@ -129,29 +129,51 @@ export function mountBossFoil(element){
  poster.src=new URL('../../art/boss-foil-diamond-poster.jpg',import.meta.url).href;
  layer.append(poster);
  const preference=matchMedia('(prefers-reduced-motion: reduce)');
- let video=null,closed=false,failed=false;
+ let video=null,alternate=null,closed=false,watchdog=null;
+ const clearWatchdog=()=>{if(watchdog!==null){clearTimeout(watchdog);watchdog=null;}};
  const release=()=>{
+  clearWatchdog();
   if(!video)return;const current=video;video=null;
-  layer.classList.remove('boss-foil-playing');current.onplaying=current.onerror=null;current.pause();current.removeAttribute('src');current.removeAttribute('poster');current.load();current.remove();
+  layer.classList.remove('boss-foil-playing');current.onplaying=current.onerror=current.onwaiting=current.onstalled=current.onpause=null;
+  // Clear handlers before pause/load, which can emit another media event.
+  current.pause();current.removeAttribute('src');current.removeAttribute('poster');current.load();current.remove();
+ };
+ const releaseAlternate=()=>{
+  layer.classList.remove('boss-foil-fallback');if(!alternate)return;
+  const current=alternate;alternate=null;current.onload=current.onerror=null;current.removeAttribute('src');current.remove();
+ };
+ const canAnimate=()=>!closed&&!preference.matches&&!document.hidden;
+ const showFallback=()=>{
+  if(!canAnimate()||alternate)return;
+  // Both stills come from the approved Diamond Dust video. If the browser
+  // cannot play media, animate only their compositor opacity while this
+  // modal is visible. No video decoder, canvas, RAF or persistent timer.
+  const frame=document.createElement('img');alternate=frame;frame.className='boss-foil-alt';frame.alt='';frame.decoding='async';
+  frame.onload=()=>{if(alternate===frame&&canAnimate())layer.classList.add('boss-foil-fallback');};
+  frame.onerror=()=>{if(alternate===frame){frame.onload=frame.onerror=null;frame.remove();}};
+  layer.append(frame);frame.src=new URL('../../art/boss-foil-diamond-alt.jpg',import.meta.url).href;
  };
  const synchronize=()=>{
   if(closed)return;
-  if(preference.matches||document.hidden){release();return;}
-  if(video||failed)return;
+  if(!canAnimate()){release();releaseAlternate();return;}
+  if(video||alternate)return;
   const current=document.createElement('video');video=current;current.className='boss-foil-video';current.setAttribute('aria-hidden','true');
   current.muted=true;current.defaultMuted=true;current.playsInline=true;current.autoplay=true;current.loop=true;current.preload='metadata';
   current.setAttribute('muted','');current.setAttribute('playsinline','');
   setBossFoilRate(current,parseFloat(element.style.getPropertyValue('--boss-foil-duration'))||BOSS_FOIL_DEFAULT.speed);
-  const unavailable=()=>{if(video!==current)return;failed=true;release();};
-  current.onplaying=()=>{if(video===current){current.dataset.playing='true';layer.classList.add('boss-foil-playing');}};
-  current.onerror=unavailable;
+  const unavailable=()=>{if(video!==current)return;release();showFallback();};
+  // Autoplay may remain pending indefinitely, or a decoder may stop after it
+  // has begun. Use one cancellable deadline during startup/buffering only.
+  const armWatchdog=()=>{if(video===current&&watchdog===null)watchdog=setTimeout(unavailable,3500);};
+  current.onplaying=()=>{if(video===current){clearWatchdog();current.dataset.playing='true';layer.classList.add('boss-foil-playing');}};
+  current.onerror=unavailable;current.onpause=unavailable;current.onwaiting=current.onstalled=armWatchdog;
   current.src=new URL('../../art/boss-foil-diamond.mp4',import.meta.url).href;
   layer.append(current);
-  // A denied autoplay/unsupported decoder never obscures the static poster.
+  armWatchdog();
   try{current.play()?.catch(unavailable);}catch{unavailable();}
  };
  const cleanup=()=>{
-  if(closed)return;closed=true;release();poster.onerror=null;poster.removeAttribute('src');poster.remove();
+  if(closed)return;closed=true;release();releaseAlternate();poster.onerror=null;poster.removeAttribute('src');poster.remove();
   if(preference.removeEventListener)preference.removeEventListener('change',synchronize);else preference.removeListener?.(synchronize);document.removeEventListener('visibilitychange',synchronize);activeBossFoils.delete(element);
  };
  activeBossFoils.set(element,cleanup);

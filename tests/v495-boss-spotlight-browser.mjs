@@ -41,6 +41,7 @@ try{
   const page=await browser.newPage({viewport,hasTouch:true,isMobile:viewport.width<900});const errors=[];let backgroundLoads=0,atlasBytes=null,atlasRequests=0,posterLoads=0,videoLoads=0,blockVideo=false;page.on('pageerror',e=>errors.push(e.message));
   await page.route(origin+'/**',async r=>{const p=new URL(r.request().url()).pathname;if(p==='/')return r.fulfill({contentType:'text/html',body:html});
    if(p.startsWith('/api/media/')){atlasRequests++;return atlasBytes?r.fulfill({contentType:'image/png',body:atlasBytes}):r.abort();}
+   if(p==='/art/boss-foil-diamond-alt.jpg')return r.fulfill({contentType:'image/jpeg',body:await readFile(new URL(p.slice(1),root))});
    if(p==='/art/boss-foil-diamond-poster.jpg'){posterLoads++;return r.fulfill({contentType:'image/jpeg',body:await readFile(new URL(p.slice(1),root))});}
    if(p==='/art/boss-foil-diamond.mp4'){
     videoLoads++;if(blockVideo)return r.abort();
@@ -73,13 +74,13 @@ try{
   assert.ok(Math.abs(art.ratio-art.expected)<.005,JSON.stringify(art));assert.equal(art.fit,'contain');assert.ok(Math.abs(art.frameW-art.w)<=1&&Math.abs(art.frameH-art.h)<=1,JSON.stringify(art));assert.ok(art.canvasW<=art.w*.85&&art.canvasH<=art.h*.85&&art.dx<1&&art.dy<1,JSON.stringify(art));
   await page.waitForFunction(()=>{const p=document.querySelector('.boss-foil-poster');return p?.complete&&p.naturalWidth>0;});
   assert.ok(posterLoads>0);
-  const foil=await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>{const layer=e.querySelector('.boss-foil-layer'),p=e.querySelector('.boss-foil-poster'),v=e.querySelector('video');return {opacity:getComputedStyle(p).opacity,fit:getComputedStyle(p).objectFit,canvasZ:getComputedStyle(e.querySelector('.boss-original-drawing')).zIndex,layerZ:getComputedStyle(layer).zIndex,video:v?{muted:v.muted,inline:v.playsInline,loop:v.loop,rate:v.playbackRate}:null};});
-  assert.equal(foil.opacity,'1');assert.equal(foil.fit,'contain');assert.equal(foil.canvasZ,'2');assert.equal(foil.layerZ,'0');
+  const foil=await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>{const layer=e.querySelector('.boss-foil-layer'),p=e.querySelector('.boss-foil-poster'),v=e.querySelector('video');return {opacity:getComputedStyle(p).opacity,setting:e.style.getPropertyValue('--boss-foil-video-opacity'),fallback:layer.classList.contains('boss-foil-fallback'),fit:getComputedStyle(p).objectFit,canvasZ:getComputedStyle(e.querySelector('.boss-original-drawing')).zIndex,layerZ:getComputedStyle(layer).zIndex,video:v?{muted:v.muted,inline:v.playsInline,loop:v.loop,rate:v.playbackRate}:null};});
+  assert.equal(foil.setting,'1');if(!foil.fallback)assert.equal(foil.opacity,'1');assert.equal(foil.fit,'contain');assert.equal(foil.canvasZ,'2');assert.equal(foil.layerZ,'0');
   if(foil.video)assert.deepEqual(foil.video,{muted:true,inline:true,loop:true,rate:1});
   await page.waitForFunction(()=>{const v=document.querySelector('.boss-foil-video');return !v||v.dataset.playing==='true';},null,{timeout:15000});
   const playing=await dlg.locator('.boss-foil-video').count()>0;
   if(engine==='chromium')assert.ok(playing,'Chromium must play the real approved MP4');
-  if(!playing)assert.ok(await dlg.locator('.boss-foil-poster').isVisible(),'unsupported decoder must retain the approved poster');
+  if(!playing){await page.waitForFunction(()=>document.querySelector('.boss-foil-layer')?.classList.contains('boss-foil-fallback'));assert.ok(await dlg.locator('.boss-foil-poster').isVisible(),'unsupported decoder keeps the approved image planes');}
   else{assert.ok(videoLoads>0);await page.waitForFunction(()=>document.querySelector('.boss-foil-video')?.currentTime>.15);}
   assert.equal(await page.locator('.boss-headline').textContent(),'The Boss');
   assert.equal(await page.locator('.boss-kicker').textContent(),viewport.width===390?'怪物製造者':'MONSTER MAKER');
@@ -104,7 +105,7 @@ try{
   if(viewport.width===1024)await saveFoilPhase(page,'phase-b');
   await page.evaluate(()=>window.previousFoilVideo=document.querySelector('.boss-foil-video'));
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.waitForFunction(()=>!document.querySelector('.boss-foil-video'));
+  await page.waitForFunction(()=>!document.querySelector('.boss-foil-video,.boss-foil-alt'));
   assert.ok(await dlg.locator('.boss-foil-poster').isVisible(),'reduced motion retains the approved poster');
   assert.ok(await page.evaluate(()=>!window.previousFoilVideo||window.previousFoilVideo.paused&&!window.previousFoilVideo.isConnected&&!window.previousFoilVideo.hasAttribute('src')),'reduced motion releases video media');
   await page.emulateMedia({reducedMotion:'no-preference'});
@@ -116,7 +117,7 @@ try{
   const pos=await page.locator('.boss-spotlight-window').boundingBox();assert.ok(pos.x>=0&&pos.y>=0&&pos.y+pos.height<=viewport.height+1);const reward=await page.locator('.boss-reward-row').boundingBox(),content=await page.locator('.boss-spotlight-content').boundingBox();assert.ok(reward.y+reward.height<=content.y+content.height+1,JSON.stringify({reward,content}));
   await page.screenshot({path:'/tmp/boss502-'+viewport.width+'x'+viewport.height+'.png'});
   await page.touchscreen.tap(viewport.width-12,viewport.height-12);await dlg.waitFor({state:'hidden'});
-  assert.equal(await page.locator('.boss-foil-video,.boss-foil-poster').count(),0);assert.ok(await page.evaluate(()=>!window.previousFoilVideo||window.previousFoilVideo.paused&&!window.previousFoilVideo.isConnected&&!window.previousFoilVideo.hasAttribute('src')));
+  assert.equal(await page.locator('.boss-foil-video,.boss-foil-poster,.boss-foil-alt').count(),0);assert.ok(await page.evaluate(()=>!window.previousFoilVideo||window.previousFoilVideo.paused&&!window.previousFoilVideo.isConnected&&!window.previousFoilVideo.hasAttribute('src')));
   assert.deepEqual(await page.evaluate(()=>actions),[]);
   assert.deepEqual(await page.evaluate(()=>locks),[true,false]);
   assert.equal(await page.locator('.boss-spotlight-window .wanted-perimeter').evaluate(c=>c.width),1);
@@ -140,11 +141,17 @@ try{
   const gp=page.locator('[data-boss-foil-preview]');assert.equal(await gp.evaluate(e=>e.style.getPropertyValue('--boss-foil-hue')),'123deg');assert.equal(await gp.evaluate(e=>Number(e.style.getPropertyValue('--boss-foil-video-opacity'))),64/78);assert.ok(await gp.evaluate(e=>!e.querySelector('video')||e.querySelector('video').playbackRate===.7));
   await page.locator('[data-save-boss-foil]').click();await page.waitForFunction(()=>document.querySelector('[data-boss-foil-status]').textContent.includes('已儲存'));
   await page.evaluate(()=>{fixture.closeGM();fixture.openGM()});assert.equal(await zh.inputValue(),'創造怪物的人');assert.equal(await en.inputValue(),'CREATURE CREATOR');
-  assert.equal(await page.locator('[name=bossFoilHue]').inputValue(),'123');assert.equal(await page.locator('[name=bossFoilIntensity]').inputValue(),'64');assert.equal(await page.locator('[name=bossFoilSpeed]').inputValue(),'10');await page.evaluate(()=>{window.previousFoilVideo=document.querySelector('.boss-foil-video');fixture.closeGM()});assert.equal(await page.locator('.boss-foil-video,.boss-foil-poster').count(),0);assert.ok(await page.evaluate(()=>!window.previousFoilVideo||window.previousFoilVideo.paused&&!window.previousFoilVideo.isConnected&&!window.previousFoilVideo.hasAttribute('src')));blockVideo=true;
+  assert.equal(await page.locator('[name=bossFoilHue]').inputValue(),'123');assert.equal(await page.locator('[name=bossFoilIntensity]').inputValue(),'64');assert.equal(await page.locator('[name=bossFoilSpeed]').inputValue(),'10');await page.evaluate(()=>{window.previousFoilVideo=document.querySelector('.boss-foil-video');fixture.closeGM()});assert.equal(await page.locator('.boss-foil-video,.boss-foil-poster,.boss-foil-alt').count(),0);assert.ok(await page.evaluate(()=>!window.previousFoilVideo||window.previousFoilVideo.paused&&!window.previousFoilVideo.isConnected&&!window.previousFoilVideo.hasAttribute('src')));blockVideo=true;
   await page.locator('#boss-spotlight-button').tap();await dlg.waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('.boss-kicker')?.textContent==='創造怪物的人'||document.querySelector('.boss-kicker')?.textContent==='CREATURE CREATOR');assert.equal(await page.locator('.boss-kicker').textContent(),viewport.width===390?'創造怪物的人':'CREATURE CREATOR');assert.equal(await page.evaluate(()=>requests),2);
   assert.equal(await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>e.style.getPropertyValue('--boss-foil-hue')),'123deg');
   assert.equal(await dlg.locator('.boss-original-art.boss-foil-stage').evaluate(e=>Number(e.style.getPropertyValue('--boss-foil-video-opacity'))),64/78);
-  await page.waitForFunction(()=>{const p=document.querySelector('.boss-foil-poster');return p?.complete&&p.naturalWidth>0&&!document.querySelector('.boss-foil-video');});assert.ok(await dlg.locator('.boss-foil-poster').isVisible(),'failed MP4 must retain exact approved poster');
+  await page.waitForFunction(()=>{const p=document.querySelector('.boss-foil-poster'),alt=document.querySelector('.boss-foil-alt');return p?.complete&&p.naturalWidth>0&&alt?.complete&&alt.naturalWidth>0&&!document.querySelector('.boss-foil-video')&&document.querySelector('.boss-foil-layer')?.classList.contains('boss-foil-fallback');});assert.ok(await dlg.locator('.boss-foil-poster').isVisible(),'failed MP4 must retain exact approved image planes');
+  if(viewport.width===1024){
+   const fallbackLayer=dlg.locator('.boss-foil-layer'),first=await fallbackLayer.screenshot();await page.waitForTimeout(1100);const second=await fallbackLayer.screenshot();
+   assert.notDeepEqual(first,second,'blocked MP4 fallback must visibly animate exact approved frames');
+   await page.emulateMedia({reducedMotion:'reduce'});await page.waitForFunction(()=>!document.querySelector('.boss-foil-alt,.boss-foil-video'));assert.ok(await dlg.locator('.boss-foil-poster').isVisible());
+   await page.emulateMedia({reducedMotion:'no-preference'});await page.waitForFunction(()=>document.querySelector('.boss-foil-layer')?.classList.contains('boss-foil-fallback'));
+  }
   await page.waitForFunction(()=>document.querySelector('.boss-original-drawing')?.naturalWidth===256);assert.ok(atlasRequests>=2,'direct original image path exercised on reopen');
   await dlg.press('Escape');await dlg.waitFor({state:'hidden'});
   if(viewport.width===1024){

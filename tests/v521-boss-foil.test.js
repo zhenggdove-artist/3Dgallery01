@@ -18,7 +18,7 @@ test('dedicated GM save persists only foil and revision, preserving original sce
  assert.throws(()=>updateEntrySettings(old,{bossFoil:{...bossFoil,speed:0}}),/Invalid BOSS foil settings/);
  assert.throws(()=>updateEntrySettings(old,{bossFoil:{...bossFoil,hue:9.5}}),/Invalid BOSS foil settings/);
 });
-test('spotlight alone receives foil settings; rendering uses bounded CSS vars without timers',()=>{
+test('spotlight alone receives foil settings; rendered motion uses bounded CSS vars',()=>{
  const f={hue:172,saturation:48,intensity:65,speed:12};
  const world={entrySettings:{bossFoil:f},wildMonsterSpawns:[{id:'00000000-0000-4000-8000-000000000001',name:'BOSS',boss:true,enabled:true,paper:{media:'art'}}]};
  assert.deepEqual(bossSpotlightView(world).boss.foil,f);
@@ -31,6 +31,7 @@ test('spotlight alone receives foil settings; rendering uses bounded CSS vars wi
  assert.match(shared,/prefers-reduced-motion: reduce/);
  assert.match(shared,/boss-foil-diamond\.mp4/);
  assert.match(shared,/boss-foil-diamond-poster\.jpg/);
+ assert.match(shared,/boss-foil-diamond-alt\.jpg/);assert.match(css,/boss-foil-primary-fade/);assert.match(css,/boss-foil-alt-fade/);
  assert.match(css,/boss-foil-video/);
  assert.doesNotMatch(css,/boss-foil-light|boss-foil-grain\.svg/);
  assert.match(source,/unmountBossFoil\(content\.querySelector\('\.boss-foil-stage'\)\)/);
@@ -66,6 +67,33 @@ test('approved foil mounts one native video, supports reduced motion and release
   preference.matches=true;for(const fn of listeners)fn();assert.equal(stage.nodes.length,1);assert.equal(released,1);assert.ok(video.paused&&!video.src);
   preference.matches=false;for(const fn of listeners)fn();const resumed=stage.querySelector('.boss-foil-video');assert.ok(resumed&&resumed!==video);assert.equal(resumed.playbackRate,.7);
   unmountBossFoil(stage);assert.equal(stage.nodes.length,0);assert.equal(listeners.size,0);assert.equal(released,2);assert.ok(resumed.paused&&!resumed.src);
+ }finally{Object.assign(globalThis,previous);}
+});
+
+test('rejected, stalled and paused native playback use the exact-frame fallback, recover on visibility and cancel all pending work',async()=>{
+ const previous={document:globalThis.document,matchMedia:globalThis.matchMedia,setTimeout:globalThis.setTimeout,clearTimeout:globalThis.clearTimeout};
+ const preferenceListeners=new Set(),visibilityListeners=new Set(),timers=new Map(),classes=new Set();
+ const preference={matches:false,addEventListener:(type,fn)=>preferenceListeners.add(fn),removeEventListener:(type,fn)=>preferenceListeners.delete(fn)};
+ const stage={style:{getPropertyValue(){return '7s';}},nodes:[],classList:{add(c){classes.add(c);},remove(c){classes.delete(c);}},querySelector(selector){return this.nodes.find(n=>'.'+n.className===selector)||null;},append(n){n.owner=this;this.nodes.push(n);}};
+ let attempts=0,releases=0,sequence=0,mode='reject';
+ const make=tag=>({tag,dataset:{},setAttribute(){},removeAttribute(k){delete this[k];},pause(){this.paused=true;this.onpause?.();},load(){releases++;},play(){attempts++;this.paused=false;if(mode==='reject')return Promise.reject(Error('Autoplay denied'));if(mode==='stuck')return new Promise(()=>{});this.onplaying?.();return Promise.resolve();},remove(){this.owner.nodes=this.owner.nodes.filter(n=>n!==this);}});
+ const visibility=hidden=>{globalThis.document.hidden=hidden;for(const fn of visibilityListeners)fn();};
+ const fallback=()=>{const alt=stage.querySelector('.boss-foil-alt');assert.match(alt.src,/boss-foil-diamond-alt.jpg$/);alt.onload();assert.ok(classes.has('boss-foil-fallback'));assert.equal(stage.querySelector('.boss-foil-video'),null);assert.equal(timers.size,0);};
+ try{
+  globalThis.matchMedia=()=>preference;globalThis.setTimeout=fn=>{const id=++sequence;timers.set(id,fn);return id;};globalThis.clearTimeout=id=>timers.delete(id);
+  globalThis.document={hidden:false,createElement:make,addEventListener:(type,fn)=>visibilityListeners.add(fn),removeEventListener:(type,fn)=>visibilityListeners.delete(fn)};
+  mountBossFoil(stage);await Promise.resolve();fallback();assert.equal(attempts,1);
+  visibility(true);assert.equal(stage.nodes.length,1);assert.equal(classes.size,0);
+  mode='stuck';visibility(false);assert.equal(attempts,2);assert.equal(timers.size,1);
+  // Multiple stalls cannot extend the existing watchdog indefinitely.
+  const pending=stage.querySelector('.boss-foil-video');pending.onwaiting();pending.onstalled();assert.equal(timers.size,1);
+  const [id,expire]=[...timers][0];timers.delete(id);expire();fallback();assert.equal(releases,2);
+  visibility(true);mode='play';visibility(false);const healthy=stage.querySelector('.boss-foil-video');assert.equal(attempts,3);assert.ok(classes.has('boss-foil-playing'));assert.equal(timers.size,0);
+  healthy.onwaiting();assert.equal(timers.size,1);healthy.onplaying();assert.equal(timers.size,0);assert.equal(stage.querySelector('.boss-foil-video'),healthy);
+  healthy.onpause();fallback();assert.equal(releases,3);
+  preference.matches=true;for(const fn of preferenceListeners)fn();assert.equal(stage.nodes.length,1);assert.equal(classes.size,0);
+  preference.matches=false;mode='stuck';for(const fn of preferenceListeners)fn();assert.equal(timers.size,1);
+  unmountBossFoil(stage);assert.equal(stage.nodes.length,0);assert.equal(classes.size,0);assert.equal(timers.size,0);assert.equal(visibilityListeners.size,0);assert.equal(preferenceListeners.size,0);assert.equal(releases,4);
  }finally{Object.assign(globalThis,previous);}
 });
 

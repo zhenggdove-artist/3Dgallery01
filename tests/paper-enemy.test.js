@@ -12,6 +12,7 @@ const MID_DRAWING={version:1,trace:{activeMs:73000,slowMs:29200,fastMs:7300,step
 const HIGH_DRAWING={version:1,trace:{activeMs:180000,slowMs:72000,fastMs:18000,pauses:12,strokes:32,short:13,long:9,length:4500,lengthSq:1100000,steps:3600,turns:40,fastTurns:3,peak:2,changes:14,colorChanges:6,sizeChanges:6,erasures:3,undos:3},pixels:{coverage:.42,grid:13,balance:.9,hues:6,dominant:.31,edges:.15}};
 function setup(skills){
  const now=19000000,w=createInitialWorld(now);
+ w.monsterDrawingLevelCap=20; // Pin legacy combat fixtures to their original starting levels.
  const gm={key:'gm',name:'GM',role:'fighter',admin:true,position:[75,0,0],color:'#ffffff'};
  const player={...gm,admin:false,key:'visitor',position:[77,0,0]};
  for(const a of [gm,player])ensureProfile(w,a.key,a.name,a.color,now,a.admin);
@@ -264,11 +265,12 @@ test('other player weapon contact returns a defeated guard to inventory',()=>{
 });
 
 test('blank names keep the scroll and verified drawing evidence reaches both level endpoints',()=>{
- for(const [rng,level] of [[0,1],[.99999,20]]){
+ for(const [rng,level] of [[0,1],[.99999,100]]){
   const {w,player,body,now}=setup(['swipe']);
   player.position=[0,0,0];
+  delete w.monsterDrawingLevelCap; // Verify the new default, not the legacy fixture.
   w.profiles.visitor.monsterScrolls=1;
-  body.action='redeem-monster-scroll';body.paper.level=999;body.paper.evaluation=level===20?HIGH_DRAWING:undefined;
+  body.action='redeem-monster-scroll';body.paper.level=999;body.paper.evaluation=level===100?HIGH_DRAWING:undefined;
   const submit=name=>{body.paper.name=name;return applyAction(w,player,body,{now,rng:()=>rng});};
   assert.ok(submit('  ').error);assert.ok(submit('a'.repeat(33)).error);
   assert.equal(w.profiles.visitor.monsterScrolls,1);

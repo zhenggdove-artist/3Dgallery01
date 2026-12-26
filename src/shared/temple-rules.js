@@ -546,7 +546,7 @@ function readPaper(world,body,rng,verifiedCritique=null){
  const {sx=1,sy=1,path='direct'}=d;
  if(![sx,sy].every(v=>Number.isFinite(v)&&v>=.4&&v<=2)||
    !['direct','flank','weave'].includes(path))return null;
- const {score,comment}=blendedDrawingReview(evaluateDrawing(d.evaluation),verifiedCritique),{level,pace,drive}=traitsForDrawing(score);
+ const {score,comment}=blendedDrawingReview(evaluateDrawing(d.evaluation),verifiedCritique),{level,pace,drive}=traitsForDrawing(score,world.monsterDrawingLevelCap);
  const boss=body.action==='redeem-boss-scroll';
  const count=boss?3:body.action==='redeem-monster-scroll'&&d.wild!==true?1:5;
  const skills=rollPaperWeapons(world,count,rng,false,boss);
@@ -4762,14 +4762,24 @@ export function moveMonster(world,monster,target,distance,guardPeers=null){
  const position=monster.position,dx=target[0]-position[0],dz=target[2]-position[2];
  if(Math.hypot(dx,dz)<1e-6||distance<=0)return false;
  const angle=Math.atan2(dz,dx),radius=Math.max(.35,Math.min(1.2,(monster.bodyRadius||.65)*.8));
+ const startX=position[0],startZ=position[2];
+ // All tested points are within the stride plus the existing 18m escape
+ // search of the original position. Filter once, then retain precisely the
+ // same circle test for every sweep/recovery sample. Never skip a collider.
+ // In a crowded exhibition this avoids hundreds of repeated complete house
+ // scans per embedded creature, without changing the search or its result.
+ const reach=18+distance,nearby=[];
+ for(const s of world.structures||[]){
+  const r=structureRadius(s)+1.1,x=s.position?.[0]||0,z=s.position?.[2]||0;
+  if(Math.abs(x-startX)<=reach+r&&Math.abs(z-startZ)<=reach+r)nearby.push({position:s.position,r});
+ }
  const valid=(x,z)=>{
   const p=[x,position[1]||0,z];
   if(!insideArena(p,-2)||(!monster.paperBrain?.owner&&insideArtSanctuary(p))||
    cityBlocked(x,z,p[1],world.cityDamage||{},radius)||
     monster.wildSpawnId&&!keepWildSpacing(world,monster,p,7))return false;
-  return !(world.structures||[]).some(s=>distance2d(p,s.position)<structureRadius(s)+1.1);
+  return !nearby.some(s=>distance2d(p,s.position)<s.r);
  };
- const startX=position[0],startZ=position[2];
  // Historical saves/spawn locations may already sit inside a house. Move
  // an embedded monster to the nearest reachable exterior before pathing.
  if(!valid(startX,startZ)){

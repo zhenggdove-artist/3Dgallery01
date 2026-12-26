@@ -1,5 +1,5 @@
 import {ENTRY_DEVICES,ENTRY_IMAGE_MAX,normalizeEntrySettings,normalizeBossFoil,updateEntrySettings,entryImageType} from '../src/shared/entry-settings.js';
-import {normalizeDrawingReviews,addDrawingReview} from '../src/shared/monster-drawing-score.js';
+import {normalizeDrawingReviews,addDrawingReview,normalizeDrawingLevelCap,validDrawingLevelCap} from '../src/shared/monster-drawing-score.js';
 import {wantedSettings} from '../src/shared/wanted-list.js';
 const CHUNK=512*1024;
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -65,11 +65,12 @@ export async function entrySettingsApi(room,request,session,url){
 
 // A private, bounded GM-only bank: not projected into public world/entry
 // snapshots. A draw stores just the chosen bilingual review or stock code.
+const reviewSettingsResponse=world=>({reviews:normalizeDrawingReviews(world.monsterDrawingReviews),maxLevel:normalizeDrawingLevelCap(world.monsterDrawingLevelCap)});
 export async function monsterDrawingReviewsApi(room,request,session){
  const key=session?.profile_key;
  if(room.readWorld().profiles?.[key]?.admin!==true)return json({error:'GM only'},403);
  if(!room.consumeRate('monster-drawing-reviews:'+key,20,60000))return json({error:'Too many requests'},429);
- if(request.method==='GET')return json({reviews:normalizeDrawingReviews(room.readWorld().monsterDrawingReviews)});
+ if(request.method==='GET')return json(reviewSettingsResponse(room.readWorld()));
  if(request.method!=='POST')return json({error:'Method not allowed'},405);
  try{
   const reader=request.body?.getReader();if(!reader)throw Error('Empty review');
@@ -84,10 +85,13 @@ export async function monsterDrawingReviewsApi(room,request,session){
    const rows=normalizeDrawingReviews(world.monsterDrawingReviews);
    if(typeof patch.id!=='string'||!rows.some(r=>r.id===patch.id))return json({error:'Review not found'},404);
    world.monsterDrawingReviews=rows.filter(r=>r.id!==patch.id);
+  }else if(patch?.action==='set-level-cap'){
+   if(!validDrawingLevelCap(patch.maxLevel))return json({error:'Starting level cap must be an integer from 1 to 999'},400);
+   world.monsterDrawingLevelCap=patch.maxLevel;
   }else if(patch?.action==='add'){
    world.monsterDrawingReviews=addDrawingReview(world.monsterDrawingReviews,patch,crypto.randomUUID());
   }else return json({error:'Invalid review action'},400);
   room.save(world); // no public broadcast, and no additional game-loop work
-  return json({reviews:normalizeDrawingReviews(world.monsterDrawingReviews)});
+  return json(reviewSettingsResponse(world));
  }catch(error){return json({error:error.message||'Unable to save review'},400);}
 }

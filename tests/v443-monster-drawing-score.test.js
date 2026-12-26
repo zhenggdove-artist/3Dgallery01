@@ -15,7 +15,7 @@ test('time, stroke variability and actual editing reward a considered drawing, n
  assert.match(drawingComment('color'),/色彩層次/);
  assert.equal(evaluateDrawing({score:100,level:999}).score,0);
  for(let s=0;s<100;s++){const a=traitsForDrawing(s),b=traitsForDrawing(s+1);assert.ok(a.level<=b.level&&a.pace<b.pace&&a.drive<b.drive);}
- assert.deepEqual(traitsForDrawing(100),{level:20,pace:1.5,drive:100});
+ assert.deepEqual(traitsForDrawing(100),{level:100,pace:1.5,drive:100});
 });
 test('trace excludes idle, stationary taps and long gaps, tracks real colour/width, bounded fast reversals',()=>{
  const trace=createDrawingTrace();

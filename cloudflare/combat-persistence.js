@@ -71,3 +71,14 @@ export function writeWorldCheckpoint(sql,payload){
  for(const key of prior.keys())sql.exec('DELETE FROM combat_world_overlay WHERE key=?',key);
  return checkpoint;
 }
+
+
+// Every committed overlay row is already durable. A full checkpoint is a
+// compaction, not a second combat commit: never perform it during sustained
+// contact, or between individual casts before a fight is actually quiet.
+export function quietCombatCheckpointDue(world,now,lastCheckpoint,lastActivity){
+ return now-Math.max(lastCheckpoint||0,lastActivity||0)>=15000&&
+  !(world.persistentAttacks||[]).length&&!(world.pendingArtworkFlights||[]).length&&
+  !Object.keys(world.prismLocks||{}).length&&!Object.keys(world.tidalLocks||{}).length&&
+  !Object.values(world.profiles||{}).some(p=>p.channelWeapon||p.tidalChannelStats);
+}
