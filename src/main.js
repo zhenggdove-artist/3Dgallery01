@@ -10,7 +10,7 @@ import {actionFeedback,showCentralArtworkNotice as showCentralArtworkNoticeModal
 import {RuinView} from './ruin-view.js';
 import {awaitNativeWarmGpu} from './weapon-vfx.js';
 import {installGeometryCapture} from './geometry-capture.js';
-import {prepareGalleryMedia} from './artwork-media-cache.js';
+import {settleEntryGalleryCache,prepareGalleryMedia} from './artwork-media-cache.js';
 import {migrateArtworkLODs} from './artwork-lod.js';
 import {installManagedShaderCompilation,recoverBootShaderStage} from './managed-shader-compilation.js';
 import {installContextDisposalIsolation} from './context-disposal-isolation.js';
@@ -527,22 +527,25 @@ async function warmPlayableScene(){
 function startEntryGallery(){
  entryWarmFence=null;
  iphoneDiag?.mark('room-gallery-start');
- const records=lowPeakGalleryEntry()&&!window.TEMPLE_CONFIG?.preview?world.customArtworks:orderArtworkEntry(world.customArtworks,world.artworkLayout,localRoot?.position||camera.position);
+ const records=orderArtworkEntry(world.customArtworks,world.artworkLayout,localRoot?.position||camera.position);
  if(window.TEMPLE_CONFIG?.preview){arena.artworkRenderEnabled=false;arena.lodAvailability=new Map(records.filter(a=>typeof a.lodV1==='boolean').map(a=>[a.mediaId,a.lodV1]));}
  void arena.loadCustomArtworks(records,network.base,{background:true,layouts:world.artworkLayout}).catch(error=>ui.toast(error.message));
 }
 function lowPeakGalleryEntry(){return useStablePaintPixels()||matchMedia('(pointer:coarse)').matches;}
-async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.90,report=ui.setLoading.bind(ui)}={}){
+async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.90,report=ui.setLoading.bind(ui),signal=null}={}){
  const retry=document.getElementById('loading-gallery-retry');let progress=start;
  // Retry only this startup stage, never rebuild the already warmed game.
  for(;;){
+  if(signal?.aborted)return;
   try{
    let manifest,lastFailure;const prepareMetadata=!encodedOnly||!!arena.largeArtworkUploads;
    for(let attempt=0;attempt<3;attempt++){
+    if(signal?.aborted)return;
     report(progress,attempt?`Connecting to gallery · Retry ${attempt}/2…`:'Fetching gallery artwork list…');
     try{manifest=await network.request(prepareMetadata?'/api/gallery-media-manifest?prepare=1':'/api/gallery-media-manifest',{auth:false,timeoutMs:15000});if(!Array.isArray(manifest.artworks)||(prepareMetadata&&(manifest.preparationV299!==true||!manifest.layouts)))throw Error('Gallery manifest unavailable');lastFailure=null;break;}
     catch(error){lastFailure=error;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));}
    }
+   if(signal?.aborted)return;
    if(lastFailure)throw lastFailure;
    let detail='';
    // One live native renderer. Legacy KTX2 is retained only as research;
@@ -552,7 +555,8 @@ async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.9
    const result=await prepareGalleryMedia(manifest.artworks,network.base,(done,total,active,failed,error)=>{
     progress=Math.max(progress,start+(end-start)*done/Math.max(1,total));detail=error||detail;
     report(progress,`Artworks downloaded ${done}/${total} · Downloading ${active}${failed?' · Failed '+failed:''}`);
-   },undefined,undefined,{concurrency:lowPeakGalleryEntry()?2:3});
+   },undefined,undefined,{concurrency:lowPeakGalleryEntry()?2:3,signal});
+   if(signal?.aborted)return;
    timings.galleryMedia=result;
    if(result.failed)throw Error(`Artworks downloaded ${result.cached}/${result.total} · Downloading 0 · Failed ${result.failed}${detail?' · '+detail:''}`);
    // Apple/mobile must not keep the entire decoded gallery resident while
@@ -568,13 +572,14 @@ async function prepareInitialGallery(timings,{encodedOnly=false,start=.80,end=.9
    }finally{arena.world=previous;}
    retry.hidden=true;return;
   }catch(error){
+   if(signal){iphoneDiag?.mark('entry-gallery-cache-deferred');retry.hidden=true;return;}
    console.warn('Gallery preparation paused',error);retry.hidden=false;report(progress,String(error?.message||error)+' · Retry downloads');
    await new Promise(resolve=>retry.addEventListener('click',resolve,{once:true}));retry.hidden=true;
   }
  }
 }
 async function boot(){
-  const started=performance.now(),timings=window.templeLoadTimings={};iphoneDiag?.mark('boot-start');
+  const started=performance.now(),timings=window.templeLoadTimings={};let galleryAbort=null;iphoneDiag?.mark('boot-start');
   try{const lowPeak=lowPeakGalleryEntry();
   // Preserve the low-peak Apple/touch path. Desktop already streams full-quality
   // artworks after entry; prefetching the entire archive first only blocks login
@@ -588,10 +593,22 @@ async function boot(){
   const showProgress=()=>ui.setLoading(prefetchGallery ? .40*media+.59*assets : .99*assets,
     prefetchGallery&&(!retry.hidden||assets===1||!assetLabel)?mediaLabel:assetLabel);
   const setBootProgress=(value,label)=>{assets=Math.max(assets,value);assetLabel=label;showProgress();};
-  const galleryReady=prefetchGallery?prepareInitialGallery(timings,{encodedOnly:true,start:0,end:1,
-   report:(value,label)=>{media=value;mediaLabel=label;showProgress();}
+  galleryAbort=prefetchGallery?new AbortController():null;
+  const galleryReady=prefetchGallery?prepareInitialGallery(timings,{encodedOnly:true,start:0,end:1,signal:galleryAbort.signal,
+   report:(value,label)=>{if(galleryAbort.signal.aborted)return;media=value;mediaLabel=label;showProgress();}
   }).then(()=>{timings.galleryMs=performance.now()-started;}):null;
-  const removedAssetsRequest=network.request('/api/shop-assets',{auth:false,timeoutMs:5000}).catch(error=>{console.warn('Shop asset manifest unavailable',error);return null;});const [published,layout]=await Promise.all([fetch('./temple-layout.json').then(r=>r.ok?r.json():{}),fetch('./temple-artwork-layout.json').then(r=>r.json())]);Object.assign(settings,published.settings||{},loadEditorSettings());arena.defaultLayout=layout.artworkLayout||{};timings.configMs=performance.now()-started;const assetStart=performance.now();if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}iphoneDiag?.mark('assets-hud-start');await Promise.all([arena.load((value,label)=>setBootProgress(value,label)),document.fonts.load('bold 48px GoldenGirdle')]);if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}iphoneDiag?.mark('hud-context-start');vitalModels=new VitalModels(arena.coinMesh.geometry,arena.coinMesh.material);iphoneDiag?.mark('hud-context-created');try{await vitalModels.warm();}catch(error){console.warn('HUD shader preparation incomplete',error);}timings.assetsMs=performance.now()-assetStart;iphoneDiag?.mark('assets-hud-done',timings.assetsMs);setBootProgress(.9,'Preparing 00GameDevs weapon effects');const warmStart=performance.now();if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}iphoneDiag?.mark('vfx-warm-start');timings.effects=await arena.presentation.vfx.warm(renderer,camera);timings.effectsMs=performance.now()-warmStart;iphoneDiag?.mark('vfx-warm-done',timings.effectsMs);setBootProgress(.905,'Pre-rendering complete equipment for SHOP and BAG');setOutfitPreviewCharacter(arena.characterAsset?.scene);const assetManifest=await removedAssetsRequest;if(assetManifest?.removedShopAssets&&typeof assetManifest.removedShopAssets==='object')setRemovedPreviewAssets(assetManifest.removedShopAssets);if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}iphoneDiag?.mark('item-preview-start');timings.previews=await warmItemPreviews(ITEMS,(done,total)=>setBootProgress(.905+.032*done/Math.max(1,total),'Pre-rendering full equipment '+done+'/'+total));iphoneDiag?.mark('item-preview-done');setBootProgress(.94,'Prewarming all monster jump and dash animations');if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}try{timings.monsterRigs=await arena.islandEnemies.warmModels(renderer,camera,awaitNativeWarmGpu);}catch(error){console.warn('Monster rig prewarm incomplete',error);}iphoneDiag?.mark('monster-rigs-done');setBootProgress(.95,'Prewarming monster landing shockwaves');if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}try{await arena.islandEnemies.attackEffects.warm(renderer,camera);}catch(error){console.warn('Monster VFX shader prewarm incomplete',error);}applyEditorSettings({pixelRatio:settings.pixelRatio||(coarse?1:1.35),fog:settings.fog??.0008,artFloat:settings.artFloat??.17});camera.position.set(0,13,30);camera.lookAt(0,2,0);arena.prepareRoomArtworks();if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}iphoneDiag?.mark('artwork-warm-start');setBootProgress(.98,'Preparing artwork textures');timings.artworkTextures=await arena.warmArtworkTextures();if(arena.pendingEntryImages?.length){const total=arena.pendingEntryImages.length;iphoneDiag?.mark('room-images-start',total);await arena.prepareEntryImages((done,count)=>setBootProgress(.98+.009*done/Math.max(1,count),`Preparing built-in gallery ${done}/${count}`));timings.artworkTextures+=total;arena.prepareRoomArtworks();iphoneDiag?.mark('room-images-ready',renderer.info.memory.textures);}iphoneDiag?.mark('artwork-warm-done');if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}setBootProgress(.99,'Preparing scene shaders');const compileStart=performance.now();iphoneDiag?.mark('scene-compile-start');const prepareBootShaders=async({attempt=0,check=()=>{}}={})=>{
+  const removedAssetsRequest=network.request('/api/shop-assets',{auth:false,timeoutMs:5000}).catch(error=>{console.warn('Shop asset manifest unavailable',error);return null;});const [published,layout]=await Promise.all([fetch('./temple-layout.json').then(r=>r.ok?r.json():{}),fetch('./temple-artwork-layout.json').then(r=>r.json())]);Object.assign(settings,published.settings||{},loadEditorSettings());arena.defaultLayout=layout.artworkLayout||{};timings.configMs=performance.now()-started;const assetStart=performance.now();if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}iphoneDiag?.mark('assets-hud-start');await Promise.all([arena.load((value,label)=>setBootProgress(value,label)),document.fonts.load('bold 48px GoldenGirdle')]);if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}iphoneDiag?.mark('hud-context-start');vitalModels=new VitalModels(arena.coinMesh.geometry,arena.coinMesh.material);iphoneDiag?.mark('hud-context-created');try{await vitalModels.warm();}catch(error){console.warn('HUD shader preparation incomplete',error);}timings.assetsMs=performance.now()-assetStart;iphoneDiag?.mark('assets-hud-done',timings.assetsMs);setBootProgress(.9,'Preparing 00GameDevs weapon effects');const warmStart=performance.now();if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}iphoneDiag?.mark('vfx-warm-start');timings.effects=await arena.presentation.vfx.warm(renderer,camera);timings.effectsMs=performance.now()-warmStart;iphoneDiag?.mark('vfx-warm-done',timings.effectsMs);setBootProgress(.905,'Pre-rendering complete equipment for SHOP and BAG');setOutfitPreviewCharacter(arena.characterAsset?.scene);const assetManifest=await removedAssetsRequest;if(assetManifest?.removedShopAssets&&typeof assetManifest.removedShopAssets==='object')setRemovedPreviewAssets(assetManifest.removedShopAssets);if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}iphoneDiag?.mark('item-preview-start');timings.previews=await warmItemPreviews(ITEMS,(done,total)=>setBootProgress(.905+.032*done/Math.max(1,total),'Pre-rendering full equipment '+done+'/'+total));iphoneDiag?.mark('item-preview-done');setBootProgress(.94,'Prewarming all monster jump and dash animations');if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}try{timings.monsterRigs=await arena.islandEnemies.warmModels(renderer,camera,awaitNativeWarmGpu);}catch(error){console.warn('Monster rig prewarm incomplete',error);}iphoneDiag?.mark('monster-rigs-done');setBootProgress(.95,'Prewarming monster landing shockwaves');if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}try{await arena.islandEnemies.attackEffects.warm(renderer,camera,awaitNativeWarmGpu);}catch(error){console.warn('Monster VFX shader prewarm incomplete',error);}applyEditorSettings({pixelRatio:settings.pixelRatio||(coarse?1:1.35),fog:settings.fog??.0008,artFloat:settings.artFloat??.17});camera.position.set(0,13,30);camera.lookAt(0,2,0);arena.prepareRoomArtworks();if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}iphoneDiag?.mark('artwork-warm-start');setBootProgress(.98,'Preparing artwork textures');const warmEntryArtwork=async({check=()=>{}}={})=>{
+    check();timings.artworkTextures=await arena.warmArtworkTextures();check();
+    if(arena.pendingEntryImages?.length){
+     const total=arena.pendingEntryImages.length;iphoneDiag?.mark('room-images-start',total);
+     await arena.prepareEntryImages((done,count)=>{check();setBootProgress(.98+.009*done/Math.max(1,count),`Preparing built-in gallery ${done}/${count}`);});
+     check();timings.artworkTextures+=total;arena.prepareRoomArtworks();iphoneDiag?.mark('room-images-ready',renderer.info.memory.textures);
+    }
+    check();
+   };
+   if(lowPeak)await recoverBootShaderStage(renderer,warmEntryArtwork,{onWait:()=>{iphoneDiag?.mark('boot-artwork-context-wait');setBootProgress(.98,'Restoring graphics context…');},onRetry:()=>{iphoneDiag?.mark('boot-artwork-context-retry');setBootProgress(.98,'Preparing artwork textures');}});
+   else await warmEntryArtwork();
+   iphoneDiag?.mark('artwork-warm-done');if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}setBootProgress(.99,'Preparing scene shaders');const compileStart=performance.now();iphoneDiag?.mark('scene-compile-start');const prepareBootShaders=async({attempt=0,check=()=>{}}={})=>{
  const foreground=async()=>{check();if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}check();};
  const optional=async(code,task,label)=>{await foreground();iphoneDiag?.mark('boot-shader-stage',code,0,attempt);try{await task();}catch(error){check();console.warn(label,error);}check();iphoneDiag?.mark('boot-shader-stage',code,1,attempt);};
  // A lost native generation invalidates already-warmed built-in textures.
@@ -610,8 +627,8 @@ async function boot(){
  check();await foreground();
  if(lowPeak)await optional(7,()=>arena.outerCity?.archiveSignPixels(renderer,awaitNativeWarmGpu),'City atlas archive unavailable; original pixels retained');
  check();
- };if(lowPeak)await recoverBootShaderStage(renderer,prepareBootShaders,{onWait:()=>{iphoneDiag?.mark('boot-shader-context-wait');setBootProgress(.99,'Restoring graphics context…');},onRetry:()=>{iphoneDiag?.mark('boot-shader-context-retry');setBootProgress(.99,'Preparing scene shaders');}});else await prepareBootShaders();setBootProgress(.995,'Preparing live scene render buffers');const liveStart=performance.now();iphoneDiag?.mark('scene-compile-done');if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}if(!lowPeak){iphoneDiag?.mark('vhs-warm-start');await warmPlayableScene();timings.liveRenderWarmMs=performance.now()-liveStart;iphoneDiag?.mark('vhs-warm-done',timings.liveRenderWarmMs);}timings.sceneCompileMs=performance.now()-compileStart;setBootProgress(1,assetLabel);if(galleryReady)await galleryReady;timings.totalMs=performance.now()-started;ui.setLoading(1,timings.galleryRender?.failed?`100% · Ready · Render unavailable ${timings.galleryRender.failed}`:'100% · Ready');assetsReady=true;ui.ready();iphoneDiag?.mark('entry-ready',timings.totalMs);void initializeGoogleAuth();}
-  catch(error){iphoneDiag?.mark('boot-failed',error?.name==='RangeError'?1:error?.name==='TypeError'?2:error?.name==='AbortError'?3:error?.name==='OutOfMemoryError'?4:0);console.error(error);ui.setLoading(0,'Loading failed · reload to retry: '+error.message);ui.joinError(error.message);}
+ };if(lowPeak)await recoverBootShaderStage(renderer,prepareBootShaders,{onWait:()=>{iphoneDiag?.mark('boot-shader-context-wait');setBootProgress(.99,'Restoring graphics context…');},onRetry:()=>{iphoneDiag?.mark('boot-shader-context-retry');setBootProgress(.99,'Preparing scene shaders');}});else await prepareBootShaders();setBootProgress(.995,'Preparing live scene render buffers');const liveStart=performance.now();iphoneDiag?.mark('scene-compile-done');if(document.hidden){iphoneDiag?.mark('entry-foreground-wait');await waitForEntryForeground();iphoneDiag?.mark('entry-foreground-resumed');}if(!lowPeak){iphoneDiag?.mark('vhs-warm-start');await warmPlayableScene();timings.liveRenderWarmMs=performance.now()-liveStart;iphoneDiag?.mark('vhs-warm-done',timings.liveRenderWarmMs);}timings.sceneCompileMs=performance.now()-compileStart;setBootProgress(1,assetLabel);if(galleryReady)await settleEntryGalleryCache(galleryReady,galleryAbort);retry.hidden=true;timings.totalMs=performance.now()-started;ui.setLoading(1,timings.galleryRender?.failed?`100% · Ready · Render unavailable ${timings.galleryRender.failed}`:'100% · Ready');assetsReady=true;ui.ready();iphoneDiag?.mark('entry-ready',timings.totalMs);void initializeGoogleAuth();}
+  catch(error){galleryAbort?.abort();iphoneDiag?.mark('boot-failed',error?.name==='RangeError'?1:error?.name==='TypeError'?2:error?.name==='AbortError'?3:error?.name==='OutOfMemoryError'?4:0);console.error(error);ui.setLoading(0,'Loading failed · reload to retry: '+error.message);ui.joinError(error.message);}
 }
 
 async function completeFirebaseLogin(firebaseIdToken){

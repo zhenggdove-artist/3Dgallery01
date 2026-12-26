@@ -90,7 +90,7 @@ export class MonsterAttackEffects {
   if(list.length<6){list.push(e);return;}
   e.native?.dispose?.();e.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.isMesh&&o!==e.marker&&o!==e.fringe&&o!==e.wave&&o.geometry!==warningCircle&&o.geometry!==warningRect)o.geometry?.dispose();o.material?.dispose?.();});
  }
- async warm(renderer,camera){
+ async warm(renderer,camera,waitForGpu=null){
   // First use is GPU-warmed behind the loading screen, not in the combat frame.
   // The boot camera was historically left at (0,0,0), causing all the
   // hidden floor impacts to be culled by the first actual GPU draw.
@@ -101,6 +101,7 @@ export class MonsterAttackEffects {
     const count=motion==='stomp'?6:motion==='beam'?4:motion==='venom'?3:motion==='freeze'?2:2;
     for(let i=0;i<count;i++){
      const e=this.make(motion),stage=new THREE.Scene();
+     try{
      stage.add(e.root);e.native?.group&&(e.native.group.visible=true);
       // Prewarm both the real 32-piece instanced rubble and the crack mesh.
       // Hidden materials previously compiled when stomp first hit the floor.
@@ -118,8 +119,8 @@ export class MonsterAttackEffects {
       renderer.setRenderTarget(target);await renderer.compileAsync(stage,view,this.scene);
      }else await renderer.compileAsync(stage,view);
      renderer.setRenderTarget(target);renderer.render(stage,view);
-     renderer.setRenderTarget(before);
-     this.scene.add(e.root);this.put(e);
+     if(waitForGpu)await waitForGpu(renderer);
+     }finally{renderer.setRenderTarget(before);this.put(e);}
     }
    }
   }finally{renderer.setRenderTarget(before);target.dispose();}

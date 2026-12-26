@@ -305,6 +305,8 @@ export class LargeArtworkUploads{
  // Normal admission still permits visible original art; optional prediction
  // cannot spend headroom when the baseline itself is out of control.
  scenePressure(){return this.strictScenePressure&&this.lastExternal+this.lastNative>=this.peakBudgetBytes;}
+ // Admission already measured these bytes. No extra traversal or polling.
+ sceneSeverePressure(){return this.scenePressure()&&this.lastExternal+this.lastNative>=this.peakBudgetBytes+this.overflowWorkingSetBytes;}
  // Desktop can use unused capacity inside its existing resident envelope
  // for the immediate camera guard, never evict or exceed staged storage.
  // Apple/mobile keep the previous strict no-speculation pressure policy.

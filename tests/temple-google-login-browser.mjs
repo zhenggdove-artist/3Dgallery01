@@ -44,7 +44,7 @@ try{
  for(const existing of [true,false]){
   const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
   page.setDefaultTimeout(40000);
-  const errors=[],joins=[],profiles=[];
+  const errors=[],joins=[],profiles=[];let missingCacheRequests=0;
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(url=>localStorage.setItem('temple-backend-url',url),BASE);
   await page.route('https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js',async route=>
@@ -53,6 +53,18 @@ try{
   await page.route('https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js',async route=>
    route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*'},
     contentType:'text/javascript',body:authModule}));
+  // A failed optional public artwork download must not prevent the signed
+  // account screen or the authoritative new-player join.
+  if(!existing){
+   await page.route(url=>url.pathname==='/api/gallery-media-manifest',route=>route.fulfill({
+    status:200,headers:cors,contentType:'application/json',
+    body:JSON.stringify({preparationV299:true,artworks:[{mediaId:'ci-missing-prefetch'}],layouts:{}})
+   }));
+   await page.route('**/api/art-media/ci-missing-prefetch',route=>{
+    missingCacheRequests++;
+    return route.fulfill({status:503,headers:cors,body:'Temporary artwork failure'});
+   });
+  }
   await page.route('**/api/firebase/config',async route=>{
    const preflight=route.request().method()==='OPTIONS';
    await route.fulfill({status:preflight?204:200,headers:cors,
@@ -81,6 +93,10 @@ try{
   await page.waitForFunction(()=>!document.querySelector('#entry [data-google-login]')?.disabled,null,{timeout:20000});
   assert.equal(await page.locator('#entry').isVisible(),true,'no automatic entry before choosing Google account');
   assert.equal(await page.locator('#loading').isVisible(),false,'Loading is finished before account selection');
+  if(!existing){
+   assert.ok(missingCacheRequests>0,'the mobile fixture exercised an unavailable optional artwork');
+   assert.equal(await page.locator('#loading-gallery-retry').isVisible(),false,'optional missing artwork never blocks login');
+  }
   assert.equal(await page.evaluate(()=>window.__ciPopupCalls||0),0,'SDK warmup must never open a popup');
   assert.equal(profiles.length,0,'No profile verification before explicit entry click');
   assert.equal(joins.length,0,'cached Firebase state must not silently send /api/join');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {validateReviewImage} from '../cloudflare/ai-art-review.js';
-const site='http://127.0.0.1:8000';
+const site=process.env.TEMPLE_TEST_SITE||'http://127.0.0.1:8000';
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
 try{
  for(const [width,height,language] of [[320,568,'zh-Hant'],[1280,720,'en']]){
@@ -28,6 +28,24 @@ try{
    return thumb;
   },language);
   assert.ok(validateReviewImage(thumb),'actual browser JPEG matches server validator');
+  // Legal documents remain readable/copyable, but no consent tap or
+  // document control can navigate to GitHub or open another browser tab.
+  const beforeUrl=page.url(),popups=[];
+  page.on('popup',popup=>popups.push(popup));
+  assert.equal(await page.locator('#gm a[target],#gm a[href]').count(),0);
+  assert.equal(await page.locator('[data-license]').isChecked(),false);
+  await page.locator('[data-license-documents] summary').click();
+  assert.equal(await page.locator('[data-license]').isChecked(),false);
+  assert.match(await page.locator('[data-license-url]').inputValue(),/github\.com\/meta-llama\/llama-models\/blob\/main\/models\/llama3_2\/LICENSE$/);
+  assert.match(await page.locator('[data-use-policy-url]').inputValue(),/USE_POLICY\.md$/);
+  for(const kind of ['license','policy']){
+   await page.locator('[data-license-copy="'+kind+'"]').click();
+   await page.waitForFunction(()=>!!document.querySelector('[data-license-status]').textContent);
+  }
+  assert.equal(page.url(),beforeUrl);
+  assert.equal(popups.length,0);
+  assert.equal(await page.locator('[data-license]').isChecked(),false);
+  assert.equal(await page.evaluate(()=>calls.length),1,'legal document controls make no network API requests');
   const enable=page.locator('[data-ai-enable]');await enable.click();assert.equal(await page.evaluate(()=>calls.length),1,'licence must be accepted explicitly');
   await page.locator('[data-license]').check();await enable.click();await page.waitForFunction(()=>calls.length===2);
   assert.equal(await page.evaluate(()=>calls[1].body.acceptMetaLicense),true);
