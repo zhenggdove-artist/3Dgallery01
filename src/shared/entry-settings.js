@@ -186,7 +186,7 @@ export function normalizeEntrySettings(value){
  return {revision:bounded(s.revision,0,0,Number.MAX_SAFE_INTEGER),guestLoginEnabled:s.guestLoginEnabled===true,guide:typeof s.guide==='string'&&s.guide.length<=4000?s.guide:ENTRY_GUIDE_DEFAULT,
   guideEn:typeof s.guideEn==='string'&&s.guideEn.length<=4000&&s.guideEn.trim()?s.guideEn:ENTRY_GUIDE_EN_DEFAULT,
   guideFormats:{guide:normalizeGuideFormats(s.guideFormats?.guide,typeof s.guide==='string'&&s.guide.length<=4000?s.guide.length:ENTRY_GUIDE_DEFAULT.length),guideEn:normalizeGuideFormats(s.guideFormats?.guideEn,typeof s.guideEn==='string'&&s.guideEn.length<=4000&&s.guideEn.trim()?s.guideEn.length:ENTRY_GUIDE_EN_DEFAULT.length)},
-  drawingGuide:normalizeDrawingGuide(s.drawingGuide),monsterGuildBook:normalizeMonsterGuildBook(s.monsterGuildBook),seasonBossId:imageId(s.seasonBossId),bossArtistTitle:normalizeBossArtistTitle(s.bossArtistTitle),bossFoil:normalizeBossFoil(s.bossFoil),
+  drawingGuide:normalizeDrawingGuide(s.drawingGuide),monsterGuildBook:normalizeMonsterGuildBook(s.monsterGuildBook),seasonBossId:imageId(s.seasonBossId),seasonBossDisabled:s.seasonBossDisabled===true,bossArtistTitle:normalizeBossArtistTitle(s.bossArtistTitle),bossFoil:normalizeBossFoil(s.bossFoil),
   loadingBackground:{desktop:imageId(s.loadingBackground?.desktop),mobile:imageId(s.loadingBackground?.mobile)},
   loadingSize:{desktop:size('desktop'),mobile:size('mobile')},
   loadingOpacity:bounded(s.loadingOpacity,100,10,100),loginOpacity:bounded(s.loginOpacity,100,10,100)};
@@ -197,9 +197,10 @@ export function updateEntrySettings(current,patch){
   if(typeof patch.guestLoginEnabled!=='boolean')throw Error('Invalid guest entry setting');
   return normalizeEntrySettings({...old,guestLoginEnabled:patch.guestLoginEnabled,revision:old.revision+1});
  }
- if(patch&&Object.keys(patch).length===1&&Object.hasOwn(patch,'seasonBossId')){
+ if(patch&&Object.hasOwn(patch,'seasonBossId')&&Object.keys(patch).every(k=>k==='seasonBossId'||k==='seasonBossDisabled')){
   if(patch.seasonBossId!==null&&!imageId(patch.seasonBossId))throw Error('Invalid season BOSS');
-  return normalizeEntrySettings({...old,seasonBossId:patch.seasonBossId,revision:old.revision+1});
+  if(Object.hasOwn(patch,'seasonBossDisabled')&&(typeof patch.seasonBossDisabled!=='boolean'||patch.seasonBossDisabled&&patch.seasonBossId!==null))throw Error('Invalid season BOSS mode');
+  return normalizeEntrySettings({...old,seasonBossId:patch.seasonBossId,seasonBossDisabled:patch.seasonBossDisabled===true,revision:old.revision+1});
  }
 
  if(patch&&Object.keys(patch).length===1&&Object.hasOwn(patch,'bossFoil')){

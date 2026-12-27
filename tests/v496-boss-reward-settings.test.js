@@ -95,23 +95,62 @@ test('stale GM dialog cannot overwrite the newer exact reward',async()=>{
 });
 
 
-test('two bosses by the same artist: saving Tod and featuring it replaces dream announcement, not dream loot',async()=>{
+test('V541: separate featured and reward writes; the nonfeatured reward never changes the announcement',async()=>{
  const {w,b,wing,mask,defeat}=fixture();b.name='Tod';wing.name='ROCKETTTTTT';
  const dream={...b,id:id(),name:'dream',paper:{...b.paper,media:id()}};
  w.wildMonsterSpawns.push(dream);w.entrySettings={...w.entrySettings,seasonBossId:dream.id};
  const url=new URL('https://fixture/api/gm/boss-reward?id='+b.id);
  let durable=structuredClone(w);
  const room={readWorld:()=>durable,world:()=>w,consumeRate:()=>true,save(){durable=structuredClone(w)},broadcastWorld(){}};
- const post=(selection,feature)=>bossRewardSettingsApi(room,new Request(url,{method:'POST',body:JSON.stringify({bossId:b.id,selection,feature})}),{profile_key:'gm'},url);
- assert.equal(bossSpotlightView(durable).boss.name,'dream');assert.equal(bossSpotlightView(durable).boss.reward.count,2);
- assert.equal(bossRewardAdminView(durable,b.id).featuredBossName,'dream');
- const first=await post({kind:'wing',id:wing.id},false);assert.equal(first.status,200);assert.equal(bossSpotlightView(durable).boss.name,'dream');
- // Already saved the reward; resaving the same choice must update the announcement.
- const saved=await post({kind:'wing',id:wing.id},true);assert.equal(saved.status,200);const data=await saved.json();
- assert.equal(data.featured,true);assert.equal(data.featuredBossName,'Tod');assert.deepEqual(data.effectiveIds,[wing.id]);
- const announced=bossSpotlightView(durable).boss;assert.equal(announced.name,'Tod');assert.equal(announced.reward.id,wing.id);assert.equal(announced.reward.count,1);
- assert.equal(bossRewardAdminView(durable,dream.id).selection,null);
- const drops=defeat();assert.equal(drops[0].itemId,wing.id);
- b.enabled=false;room.save();assert.equal((await post({kind:'headwear',id:mask.id},true)).status,409);
- assert.deepEqual(bossRewardAdminView(durable,b.id).selection,{kind:'wing',id:wing.id});
+ const post=body=>bossRewardSettingsApi(room,new Request(url,{method:'POST',body:JSON.stringify(body)}),{profile_key:'gm'},url);
+ const reward=(bossId,selection,extra={})=>post({bossId,selection,...extra});
+ const feature=(bossId,featured,expectedFeaturedId)=>post({bossId,action:'feature',featured,expectedFeaturedId});
+ assert.equal(bossSpotlightView(durable).boss.name,'dream');
+ assert.equal((await reward(dream.id,{kind:'headwear',id:mask.id})).status,200);
+ const prior=structuredClone(durable.entrySettings);
+ const first=await reward(b.id,{kind:'wing',id:wing.id},{feature:true});
+ assert.equal(first.status,200);assert.equal((await first.json()).featured,false);
+ assert.deepEqual(durable.entrySettings,prior);
+ assert.equal(bossSpotlightView(durable).boss.reward.id,mask.id);assert.equal(bossSpotlightView(durable).boss.id,dream.id);
+ const saved=await feature(b.id,true,dream.id);assert.equal(saved.status,200);const data=await saved.json();
+ assert.equal(data.featured,true);assert.equal(data.featurePinned,true);assert.equal(data.featuredBossName,'Tod');assert.deepEqual(data.effectiveIds,[wing.id]);
+ assert.equal(data.rewardRevision,1);assert.equal(bossSpotlightView(durable).boss.reward.id,wing.id);
+ assert.deepEqual(bossRewardAdminView(durable,dream.id).selection,{kind:'headwear',id:mask.id});
+ assert.equal((await feature(dream.id,true,dream.id)).status,409);
+ assert.equal((await reward(b.id,{kind:'headwear',id:mask.id})).status,200);
+ assert.equal(bossSpotlightView(durable).boss.reward.id,mask.id);
+ assert.equal((await reward(b.id,{kind:'wing',id:wing.id})).status,200);
+ assert.equal(defeat()[0].itemId,wing.id);
+ assert.equal((await feature(b.id,false,b.id)).status,200);
+ assert.equal(bossSpotlightView(durable).boss,null);
+ assert.equal(bossRewardAdminView(durable,b.id).featured,false);
+ assert.equal(bossRewardAdminView(durable,b.id).selection.id,wing.id);
+ assert.equal(bossSpotlightView(migrateWorld(structuredClone(durable),now)).boss,null);
+ b.enabled=false;room.save();assert.equal((await feature(b.id,true,null)).status,409);
+ assert.equal((await feature(dream.id,true,null)).status,200);
+ assert.equal(bossSpotlightView(durable).boss.reward.id,mask.id);
+});
+
+test('V541: pin legacy automatic announcement without editing rewards, clear it and keep no announcement after a new BOSS',async()=>{
+ const {w,b,wing}=fixture(),url=new URL('https://fixture/api/gm/boss-reward?id='+b.id);
+ const room={readWorld:()=>w,world:()=>w,consumeRate:()=>true,save(){},broadcastWorld(){}};
+ const post=(body,key='gm')=>bossRewardSettingsApi(room,new Request(url,{method:'POST',body:JSON.stringify(body)}),{profile_key:key},url);
+ const change=(featured,expectedFeaturedId,key)=>post({bossId:b.id,action:'feature',featured,expectedFeaturedId,selection:{kind:'wing',id:wing.id}},key);
+ assert.equal(bossRewardAdminView(w,b.id).featured,true);
+ assert.equal(bossRewardAdminView(w,b.id).featurePinned,false);
+ assert.equal((await change(true,b.id,'buyer')).status,403);
+ assert.equal((await change(true,b.id)).status,200);
+ assert.equal(w.entrySettings.seasonBossId,b.id);
+ assert.equal(bossRewardAdminView(w,b.id).selection,null);
+ const next={...b,id:id(),name:'Later BOSS',paper:{...b.paper,media:id()}};
+ w.wildMonsterSpawns.push(next);
+ assert.equal(bossSpotlightView(w).boss.id,b.id);
+ assert.equal((await change(false,b.id)).status,200);
+ assert.equal(bossSpotlightView(w).boss,null);
+ assert.equal((await post({bossId:next.id,selection:{kind:'wing',id:wing.id}})).status,200);
+ assert.equal(bossSpotlightView(w).boss,null);
+ assert.equal(bossRewardAdminView(w,next.id).selection.id,wing.id);
+ assert.equal((await change(true,null)).status,200);
+ assert.equal(bossSpotlightView(w).boss.id,b.id);
+ assert.equal(bossRewardAdminView(w,b.id).selection,null);
 });

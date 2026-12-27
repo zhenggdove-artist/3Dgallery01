@@ -97,7 +97,9 @@ try{
  const otherGuard=await action(gm.token,'gm-monster-scroll',{targetKey:p.self.key});
  const second=await action(p.token,'redeem-monster-scroll',{media,paper:{name:'Other guardian',wild:false,quad:true,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),sx:1,sy:1}});
  await call('/api/gm/boss-reward',{bossId:id,selection:{kind:'monster',id:guard.monsterId}},gm.token);
- const changed=await call('/api/gm/boss-reward',{bossId:id,selection:{kind:'monster',id:second.monsterId},feature:true},gm.token);
+ const independentlySaved=await call('/api/gm/boss-reward',{bossId:id,selection:{kind:'monster',id:second.monsterId}},gm.token);
+ assert.equal(independentlySaved.featured,false);assert.equal((await call('/api/boss-spotlight',undefined,p.token)).boss.id,dream.wildSpawnId);
+ const changed=await call('/api/gm/boss-reward',{bossId:id,action:'feature',featured:true,expectedFeaturedId:dream.wildSpawnId},gm.token);
  assert.equal(changed.featured,true);assert.equal(changed.featuredBossName,'A');
  assert.deepEqual(changed.selection,{kind:'monster',id:second.monsterId});
  assert.deepEqual((await call(rewardPath,undefined,gm.token)).selection,changed.selection);

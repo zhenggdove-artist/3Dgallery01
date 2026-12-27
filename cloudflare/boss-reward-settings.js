@@ -29,22 +29,33 @@ export async function bossRewardSettingsApi(room,request,session,url){
   if(world.profiles?.[key]?.admin!==true)return json({error:'GM only'},403);
   const before=bossRewardAdminView(world,body.bossId);
   if(!before)return json({error:'BOSS not found'},404);
+  // Featuring is a separate transaction. It never writes a reward selection,
+  // and saving a reward never changes the featured BOSS (even for old clients).
+  if(body.action==='feature'){
+   if(typeof body.featured!=='boolean')return json({error:'Invalid BOSS selection'},400);
+   if(body.expectedFeaturedId!==before.featuredBossId)return json({error:'Featured BOSS changed elsewhere; reopen settings'},409);
+   if(body.featured&&!before.featureEligible)return json({error:'Enable this BOSS before featuring it'},409);
+   if(!body.featured&&!before.featured)return json(before);
+   world.entrySettings=updateEntrySettings(world.entrySettings,body.featured?{seasonBossId:body.bossId}:{seasonBossId:null,seasonBossDisabled:true});
+   world.revision=(world.revision||0)+1;room.save(world);room.broadcastWorld(world);
+   const committed=room.readWorld(),saved=bossRewardAdminView(committed,body.bossId),announced=bossSpotlightView(committed).boss;
+   if(!saved||saved.featured!==body.featured||(body.featured?announced?.id!==body.bossId:announced!==null))return json({error:'Featured BOSS could not be verified; reopen settings'},409);
+   return json(saved);
+  }
+  if(body.action!==undefined&&body.action!=='reward')return json({error:'Invalid BOSS settings action'},400);
   if(body.expectedRevision!==undefined&&before.rewardRevision!==body.expectedRevision)
    return json({error:'Reward settings changed elsewhere; reopen settings'},409);
-  if(body.feature===true&&!before.featureEligible)return json({error:'Enable this BOSS before featuring it'},409);
   configureBossReward(world,body.bossId,body.selection);
-  // Keep the featured BOSS and reward in one durable save. Editing a
-  // different BOSS can still be intentional (feature:false).
-  if(body.feature===true)world.entrySettings=updateEntrySettings(world.entrySettings,{seasonBossId:body.bossId});
   world.revision=(world.revision||0)+1;room.save(world);room.broadcastWorld(world);
-  // Report success only after the exact selection survives a fresh durable
-  // read, and is in the same effective set used by the defeat resolver.
   const committed=room.readWorld(),saved=bossRewardAdminView(committed,body.bossId);
   const expected=body.selection;
   if(!saved||(saved.selection?.kind!==expected?.kind||saved.selection?.id!==expected?.id)||
     expected&&(saved.effectiveIds.length!==1||saved.effectiveIds[0]!==expected.id))
    return json({error:'Reward selection could not be verified; reopen settings'},409);
-  if(body.feature===true){const announced=bossSpotlightView(committed).boss;if(!saved.featured||announced?.id!==body.bossId||expected&&announced.reward?.id!==expected.id)return json({error:'Featured BOSS could not be verified; reopen settings'},409);}
+  if(saved.featured){
+   const announced=bossSpotlightView(committed).boss;
+   if(announced?.id!==body.bossId||expected&&announced.reward?.id!==expected.id)return json({error:'Featured reward could not be verified; reopen settings'},409);
+  }
   return json(saved);
  }catch(error){return json({error:error.message||'Invalid reward'},400);}
 }
