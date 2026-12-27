@@ -1921,7 +1921,7 @@ function updateContactPreviews(now=performance.now()){
  const targets=[];
  for(const player of (ambientPlayers.length?players.concat(ambientPlayers):players)){if(player.key===self?.key||player.role!=='fighter')continue;const root=roots.get(player.key),p=combatVital(player.key,player.profile);if(root?.visible&&p&&p.hp>0)targets.push({key:player.key,kind:'player',position:root.position.toArray(),hp:p.hp,immune:player.profile?.focusMode===true||player.profile?.gmInvincible===true||player.profile?.spawnProtectedUntil>Date.now(),root});}
  if(arena.monster?.visible&&world?.monster?.active)targets.push({...world.monster,key:world.monster.id,kind:'monster',position:arena.monster.position.toArray(),root:arena.monster});
- for(const {root,state} of arena.islandEnemies.extraLive)if(root.visible&&state?.active)targets.push({...state,key:state.id,kind:'monster',position:root.position.toArray(),root});
+ for(const {root,state} of arena.islandEnemies.extraLive)if(root.visible&&state?.active&&!state.focusProtected)targets.push({...state,key:state.id,kind:'monster',position:root.position.toArray(),root});
  const byKey=new Map(targets.map(t=>[t.key,t]));
  for(const [inputId,cast] of localContactPreviews){
   const elapsed=Math.max(0,now-cast.at);
