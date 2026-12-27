@@ -18,9 +18,10 @@ export function bindGmBossRewards(ui,network){
   const label=el('label',t('1. Category','1. 選擇分類'));label.append(category);
   const featureLabel=el('label',undefined,'gm-boss-feature-toggle'),feature=el('input');feature.type='checkbox';feature.checked=false;
   featureLabel.append(feature,document.createTextNode(t('Set this monster as the featured BOSS','將此怪物設定為當期 BOSS')));
+  const featureHelp=el('small',t('You may feature an enabled BOSS while it is waiting to spawn or respawn. This setting never revives it.','已啟用的 BOSS 即使正在等待生成或重生，也可以指定為當期 BOSS；此設定不會觸發復活。'));
   const featuredStatus=el('small'),featureSave=el('button',t('Save featured BOSS','儲存當期 BOSS 設定')),featureResult=el('small');featureSave.type='button';featureResult.setAttribute('role','status');
   const hint=el('small',t('Applies to the next defeat immediately, including the currently alive BOSS. Existing dropped loot is unchanged.','儲存後立即適用於這隻 BOSS 的下一次擊敗，不必重新生成；已經掉在地上的獎勵不會改動。'));
-  body.append(context,el('strong',t('Featured BOSS (separate setting)','當期 BOSS（獨立設定）')),featuredStatus,featureLabel,featureSave,featureResult,el('hr'),el('strong',t('Individual BOSS rewards','此 BOSS 的掉落物')),current,label,el('strong',t('2. Specific artwork','2. 選擇特定物件')),grid,pager,hint,save,status);save.type='submit';dialog.append(header,body);
+  body.append(context,el('strong',t('Featured BOSS (separate setting)','當期 BOSS（獨立設定）')),featuredStatus,featureHelp,featureLabel,featureSave,featureResult,el('hr'),el('strong',t('Individual BOSS rewards','此 BOSS 的掉落物')),current,label,el('strong',t('2. Specific artwork','2. 選擇特定物件')),grid,pager,hint,save,status);save.type='submit';dialog.append(header,body);
   let data=null,busy=true,selection=null,page=0,artAbort=null;
   const valid=()=>active===dialog&&dialog.open&&ticket===generation&&ui.isGM();
   const list=()=>data?.options?.filter(v=>v.kind===category.value)||[];

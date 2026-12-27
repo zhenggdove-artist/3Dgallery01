@@ -1556,7 +1556,14 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     }
     if(button.hasAttribute('data-gm-boss-loot')){
      if(!this.isGM()||this.self.gmSpectatorPreview||this.gmMonsterAdminPending||this.gmWildActionPending)return;
-     const id=button.closest('[data-gm-wild-id]')?.dataset.gmWildId;if(id)this.emit('gm-boss-reward-open',{id});return;
+     const id=button.closest('[data-gm-wild-id]')?.dataset.gmWildId;
+     if(id){
+      // A completed revive failure belongs to that earlier action, not
+      // this independent featured/reward dialog. Clear only this row's
+      // stale receipt, without attempting to spawn or mutating its schedule.
+      if(this.gmWildActionId===id&&this.gmWildActionMessage)this.setGmWildActionState(false,'',false,null);
+      this.emit('gm-boss-reward-open',{id});
+     }return;
     }
     if(button.matches('[data-gm-monster-rig],[data-gm-monster-delete],[data-gm-wild-rig],[data-gm-wild-delete]')){
      if(!this.isGM()||this.self.gmSpectatorPreview||this.gmMonsterAdminPending||this.gmWildActionPending)return;
