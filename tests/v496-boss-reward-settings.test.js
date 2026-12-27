@@ -154,3 +154,23 @@ test('V541: pin legacy automatic announcement without editing rewards, clear it 
  assert.equal(bossSpotlightView(w).boss.id,b.id);
  assert.equal(bossRewardAdminView(w,b.id).selection,null);
 });
+
+test('V544: enabled BOSS awaiting respawn can be featured even when placement is blocked, without mutating gameplay or rewards',async()=>{
+ const {w,b,wing,gm,act}=fixture();
+ const live=w.monsters.find(m=>m.wildSpawnId===b.id);live.active=false;
+ b.generation=0;b.initialBossAuthor=b.artistKey;b.nextSpawnAt=now+300000;
+ // Author's nearby area is blocked. Forcing a spawn really fails under the
+ // current safety policy; selecting the feature must be independent of it.
+ w.structures=[{id:'blocker',kind:'house',gmHouse:true,hp:300,position:[75,0,0],house:{width:100,depth:100,height:6}}];
+ const failed=act(gm,'gm-wild-monster-respawn',{id:b.id});assert.match(failed.error,/暫無可用出生點/);
+ const snapshot=structuredClone({monsters:w.monsters,spawns:w.wildMonsterSpawns,structures:w.structures});
+ const url=new URL('https://fixture/api/gm/boss-reward?id='+b.id);
+ const room={readWorld:()=>w,world:()=>w,consumeRate:()=>true,save(){},broadcastWorld(){}};
+ const before=await bossRewardSettingsApi(room,new Request(url),{profile_key:'gm'},url),data=await before.json();
+ assert.equal(data.active,false);assert.equal(data.featureEligible,true);assert.equal(data.selection,null);
+ const featured=await bossRewardSettingsApi(room,new Request(url,{method:'POST',body:JSON.stringify({bossId:b.id,action:'feature',featured:true,expectedFeaturedId:data.featuredBossId})}),{profile_key:'gm'},url);
+ assert.equal(featured.status,200);const saved=await featured.json();
+ assert.equal(saved.featured,true);assert.equal(saved.featurePinned,true);assert.equal(saved.active,false);assert.equal(saved.selection,null);
+ assert.equal(bossSpotlightView(w).boss.id,b.id);assert.deepEqual({monsters:w.monsters,spawns:w.wildMonsterSpawns,structures:w.structures},snapshot);
+ assert.equal(bossSpotlightView(w).boss.reward.count,2);
+});

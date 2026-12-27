@@ -7,10 +7,12 @@ try{
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));let upload;
  const html=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/fidelity-ui.css"><body class="panel-open"><div id="hud"><button id="function-toggle"></button></div><aside id="panel"><header><h2 id="panel-title">GM</h2></header><main id="panel-content"></main></aside><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><script type="module">
- import {TempleUI} from '/src/ui.js';import {openPaperEditor,restorePaperAtlas} from '/src/paper-editor.js';import {setUiLanguage} from '/src/ui-language.js';
+ import {TempleUI} from '/src/ui.js';import {openPaperEditor,restorePaperAtlas} from '/src/paper-editor.js';import {setUiLanguage} from '/src/ui-language.js';import {bindGmBossRewards} from '/src/gm-boss-rewards.js';
  const profile={key:'gm',name:'GM',admin:true,level:1,bossHpMultiplier:3,wildMonsterSpawns:[{id:'boss-a',name:'A',boss:true,enabled:true,active:true,respawnSeconds:300,nextSpawnAt:0}]};
- window.actions=[];window.ui=Object.create(TempleUI.prototype);
- Object.assign(ui,{panel:document.querySelector('#panel'),hud:document.querySelector('#hud'),buildFloat:{},layoutArtworkPrompt(){},requestGmPresence(){},content:document.querySelector('#panel-content'),panelName:'gm',self:{key:'gm',profile},world:{revision:1,profile,monsters:[]},gmPlayerTargets:()=>[profile],refreshGmControls(){},emit(event,data){actions.push({event,data});},toast(message){throw Error(message);}});
+ window.actions=[];window.bossRequests=[];window.ui=Object.create(TempleUI.prototype);const events=new EventTarget();
+ Object.assign(ui,{panel:document.querySelector('#panel'),hud:document.querySelector('#hud'),buildFloat:{},layoutArtworkPrompt(){},requestGmPresence(){},content:document.querySelector('#panel-content'),panelName:'gm',self:{key:'gm',profile},world:{revision:1,profile,monsters:[]},gmPlayerTargets:()=>[profile],refreshGmControls(){},addEventListener(...args){events.addEventListener(...args);},emit(event,data){actions.push({event,data});events.dispatchEvent(new CustomEvent(event,{detail:data}));},toast(message){throw Error(message);}});
+ const bossView={bossId:'boss-a',bossName:'A',artistName:'Artist',active:false,featureEligible:true,featured:false,featurePinned:false,featuredBossId:null,featuredBossName:null,selection:null,effectiveIds:[],options:[],rewardRevision:0};
+ bindGmBossRewards(ui,{base:location.origin,async request(path,opts){bossRequests.push({path,body:opts.body});if(opts.method==='POST'){bossView.featured=bossView.featurePinned=true;bossView.featuredBossId='boss-a';bossView.featuredBossName='A';}return structuredClone(bossView);}});
  ui.content.addEventListener('click',e=>ui.panelClick(e));ui.renderGm();
  window.openRig=async lang=>{
   setUiLanguage(lang);
@@ -40,8 +42,23 @@ try{
  assert.deepEqual(await page.evaluate(()=>actions.at(-1)),{event:'gm-monster-rig',data:{id:'boss-a',kind:'wild'}});
  await page.locator('[data-gm-wild-delete]').tap();
  assert.deepEqual(await page.evaluate(()=>actions.at(-1)),{event:'gm-monster-delete',data:{id:'boss-a',kind:'wild'}});
+ // The exact reported case: enabled, awaiting respawn after a previous
+ // failed GM revive. The feature dialog must not inherit that error or spawn.
+ await page.evaluate(()=>{const row=ui.world.profile.wildMonsterSpawns[0];row.active=false;row.nextSpawnAt=Date.now()+300000;ui.setGmWildActionState(false,'暫無可用出生點，請稍後再試',true,'boss-a');});
+ assert.match(await page.locator('[data-gm-wild-hint]').innerText(),/暫無可用出生點/);
+ const beforeBoss=await page.evaluate(()=>actions.length);
  await page.locator('[data-gm-boss-loot]').tap();
- assert.deepEqual(await page.evaluate(()=>actions.at(-1)),{event:'gm-boss-reward-open',data:{id:'boss-a'}});
+ assert.deepEqual(await page.evaluate(n=>actions.slice(n),beforeBoss),[{event:'gm-boss-reward-open',data:{id:'boss-a'}}]);
+ const bossDialog=page.locator('.gm-boss-reward-dialog');await bossDialog.waitFor({state:'visible'});
+ assert.doesNotMatch(await page.locator('[data-gm-wild-hint]').innerText(),/暫無可用出生點/);
+ assert.doesNotMatch(await bossDialog.innerText(),/暫無可用出生點/);
+ const toggle=bossDialog.locator('input[type=checkbox]');await toggle.check();
+ await bossDialog.locator('button').filter({hasText:/Save featured BOSS|儲存當期 BOSS 設定/}).tap();
+ await page.waitForFunction(()=>bossRequests.length===2);
+ assert.deepEqual(await page.evaluate(()=>bossRequests),[{path:'/api/gm/boss-reward?id=boss-a',body:undefined},{path:'/api/gm/boss-reward',body:{bossId:'boss-a',action:'feature',featured:true,expectedFeaturedId:null}}]);
+ await page.waitForFunction(()=>document.querySelector('.gm-boss-reward-dialog')?.textContent.match(/Featured BOSS saved|已指定為當期 BOSS/));
+ await bossDialog.locator('header button').tap();await bossDialog.waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>ui.world.profile.wildMonsterSpawns[0].active),false);
  await page.locator('[data-gm-monster-panel="gm-monster-list"]').tap();
  assert.equal(await page.evaluate(()=>ui.panelName),'gm-monster-list');
  assert.deepEqual(await page.evaluate(()=>actions.at(-1)),{event:'gm-monster-admin-list',data:{q:'',page:0}});
