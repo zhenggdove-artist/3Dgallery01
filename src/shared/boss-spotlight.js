@@ -1,14 +1,8 @@
-import {bossArtistRewardCandidates} from './artist-market.js';
+import {bossArtistRewardCandidates,featuredBoss} from './artist-market.js';
 import {normalizeEntrySettings} from './entry-settings.js';
 
 // Only public credits and IDs are returned. The original artist's private
 // account key, unrelated inventory and paper rig are not exposed.
-function featuredBoss(world){
- const {seasonBossId:selected}=normalizeEntrySettings(world.entrySettings);
- const entries=world.wildMonsterSpawns||[];
- const eligible=b=>b?.boss===true&&b.enabled===true&&typeof b.paper?.media==='string';
- return selected?entries.find(b=>b.id===selected&&eligible(b)):entries.findLast(eligible);
-}
 const artRevision=item=>item.updatedAt||item.createdAt||0;
 export function bossRewardArtView(world,id,revision){
  if(typeof id!=='string'||!Number.isSafeInteger(revision)||revision<0)return null;
