@@ -1592,9 +1592,27 @@ body.panel-open #panel:has(.original-bag #bag-detail[data-guard-inspection]){
 #panel .gm-admin-group{min-width:0;margin:0 0 12px;padding:10px;border:1px solid #b9a4ca;background:#f6f0fa;border-radius:8px}
 #panel .gm-admin-group>h3{margin:0 0 6px;color:#402a53;font-size:16px}
 #panel .gm-admin-group>.gm-tools{margin:4px 0 8px}
-#panel .gm-admin>.gm-review-primary{display:block;width:100%;box-sizing:border-box;margin:0 0 8px;min-height:48px;background:#244bae;border:2px solid #142b7a;color:#fff;font-size:15px;letter-spacing:.02em}
+#panel .gm-monster-shortcuts>.gm-review-primary{display:block;width:100%;box-sizing:border-box;margin:0 0 8px;min-height:48px;background:#244bae;border:2px solid #142b7a;color:#fff;font-size:15px;letter-spacing:.02em}
 #panel .gm-admin-group[data-gm-group="maintenance"]{border-color:#b66a7d;background:#fff1f3}
 #panel .gm-admin-group[data-gm-group="maintenance"]>.gm-tools button{border-color:#b66a7d;color:#8a2441;background:#fff7f8}
 
 /* Keep the review shortcut and the existing player test controls within the phone viewport. */
 @media(max-width:600px){#panel .gm-admin>.gm-player-controls[data-gm-group="players"] [data-gm-player]{height:142px}}
+
+/* V542: dedicated GM monster windows. No rendering or network polling. */
+#panel .gm-monster-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#panel .gm-monster-shortcuts>.gm-review-primary{margin:0;min-width:0;padding:6px 5px;overflow-wrap:anywhere;white-space:normal}
+#panel .gm-monster-shortcuts>.gm-respawn-primary{background:#a62b31;border-color:#68161e;color:#fff}
+#panel .gm-monster-secondary{margin-top:8px;font-size:12px}
+#panel .gm-monster-secondary summary{cursor:pointer;font-weight:700}
+#panel .gm-monster-manager{min-width:0}
+#panel .gm-monster-manager .gm-presence-list{max-height:none;overflow:visible}
+#panel .gm-monster-nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+#panel .gm-monster-nav button{flex:1 1 100px;min-height:44px;padding:6px;white-space:normal}
+#panel .gm-monster-nav [aria-current="page"]{background:#244bae;color:white;opacity:1}
+#panel .gm-monster-manager .gm-presence-row{grid-template-columns:minmax(0,1fr);margin:6px 0;padding:10px}
+#panel .gm-monster-manager .gm-presence-row>.gm-tools{margin:2px 0}
+#panel .gm-monster-manager [data-gm-wild-respawn]:not(:disabled){background:#a62b31;color:#fff;border-color:#68161e}
+#panel .gm-monster-manager [data-gm-wild-save]:not(:disabled){background:#244bae;color:#fff;border-color:#142b7a}
+#panel .gm-monster-manager [data-gm-monster-search]{min-width:0;flex:1 1 150px}
+#panel .gm-monster-manager [data-gm-wild-enabled]{width:20px;height:20px;vertical-align:middle}

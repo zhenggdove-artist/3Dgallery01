@@ -513,9 +513,9 @@ export class TempleUI extends EventTarget{
      $('gm-spectator-test-exit').hidden=!(this.isGM()&&this.self?.gmSpectatorPreview);
    }
    enter(data){this.setPhotoMode(false);document.activeElement?.blur();this.clearChat();this.gmChatMessages=[];this.gmWildControlReceipt=null;this.gmWildActionMessage='';this.gmWildActionPending=false;this.gmWildActionError=false;this.gmWildActionId=null;this.gmMonsterAdminData=null;this.gmMonsterAdminQuery='';this.gmMonsterAdminPending=false;this.gmMonsterAdminError='';this.gmChatCursor=null;this.gmChatLoaded=false;this.gmChatError='';this.gmKnownPlayers=new Map();this.gmPresenceData=null;this.gmTargetKey='';this.gmTargetPage=0;this.self=data.self;this.refreshGalleryGuideAttention();this.authMode=data.authMode||'firebase';this.world=data.world;this.chatLayout?.applyDefault(data.world?.chatDefault);this.controlLayout.setWorld(data.world?.controlLayout);this.players=data.players||[];this.joinedAt=Date.now();this.entry.hidden=true;this.firebaseIdToken='';this.hud.hidden=false;document.body.append($('toast'));this.layoutArtworkPrompt();document.body.classList.toggle('spectator',data.role==='spectator');$('hud-name').textContent=data.self.name;$('hud-role').textContent=data.role.toUpperCase()+(data.self.profile?.admin?' · GM':'');$('gm-help').hidden=!data.self.profile?.admin||!!data.self.gmSpectatorPreview;this.syncGmTitle();$('wing-shop-button').hidden=false;this.refreshSpectatorControls();this.refreshHUD();this.joinBusy(false);}
-  setSelf(self){this.self={...this.self,...self};if(!this.self?.profile?.admin&&gmMobilePreviewActive()&&!portraitViewActive())setGmMobilePreview(false);$('hud-name').textContent=this.self.name;$('hud-role').textContent=String(this.self.role||'fighter').toUpperCase()+(this.isGM()?' · GM':'');document.body.classList.toggle('spectator',this.self.role==='spectator');$('gm-help').hidden=!this.isGM()||!!this.self.gmSpectatorPreview;this.syncGmTitle();$('wing-shop-button').hidden=false;this.refreshSpectatorControls();this.refreshHUD();this.layoutArtworkPrompt();if(!this.paperEditorActive&&this.panelName&&!['bag','wing-shop','wanted','wanted-gm','terrain-style','operation-prompt-layout','entry-settings','monster-guild-book-gm','monster-drawing-reviews-gm','gm-monster-catalogue','control-layout','wing-painter','wing-personal-painter','wing-player-preview'].includes(this.panelName)){if(!['shop','shop-prices'].includes(this.panelName)||this.panelSignature!==inventoryPanelSignature(this.world?.profile,this.panelName)||this.shopPriceSignature!==JSON.stringify([this.world?.shopPrices||{},this.world?.equipmentTuning||{},this.world?.delistedShopItems||{},this.world?.removedShopAssets||{}]))this.renderPanel();}}
+  setSelf(self){this.self={...this.self,...self};if(!this.self?.profile?.admin&&gmMobilePreviewActive()&&!portraitViewActive())setGmMobilePreview(false);$('hud-name').textContent=this.self.name;$('hud-role').textContent=String(this.self.role||'fighter').toUpperCase()+(this.isGM()?' · GM':'');document.body.classList.toggle('spectator',this.self.role==='spectator');$('gm-help').hidden=!this.isGM()||!!this.self.gmSpectatorPreview;this.syncGmTitle();$('wing-shop-button').hidden=false;this.refreshSpectatorControls();this.refreshHUD();this.layoutArtworkPrompt();if(!this.paperEditorActive&&this.panelName&&!['bag','wing-shop','wanted','wanted-gm','terrain-style','operation-prompt-layout','entry-settings','monster-guild-book-gm','monster-drawing-reviews-gm','gm-monster-catalogue','gm-monster-list','gm-monster-respawn','control-layout','wing-painter','wing-personal-painter','wing-player-preview'].includes(this.panelName)){if(!['shop','shop-prices'].includes(this.panelName)||this.panelSignature!==inventoryPanelSignature(this.world?.profile,this.panelName)||this.shopPriceSignature!==JSON.stringify([this.world?.shopPrices||{},this.world?.equipmentTuning||{},this.world?.delistedShopItems||{},this.world?.removedShopAssets||{}]))this.renderPanel();}}
   setPlayers(players){this.players=players||[];this.refreshHUD();if(this.panelName==='gm-artworks'&&!this.paperEditorActive)this.renderGmArtworks();if(!this.paperEditorActive&&(this.panelName==='gm'||this.shopGift&&this.panelName==='shop'))this.refreshGmPlayerTargets();}
-  setWorld(world){const promptChanged=this.world?.artworkPromptPositions!==world.artworkPromptPositions&&JSON.stringify(this.world?.artworkPromptPositions||{})!==JSON.stringify(world.artworkPromptPositions||{});const guideChanged=this.world?.entrySettings?.revision!==world.entrySettings?.revision||this.world?.entrySettings?.guide!==world.entrySettings?.guide||this.world?.entrySettings?.guideEn!==world.entrySettings?.guideEn;const beforePlants=this.world?.plants||[],afterPlants=world.plants||[];const plantsChanged=beforePlants.length!==afterPlants.length||beforePlants.at(-1)?.id!==afterPlants.at(-1)?.id;const healColorChanged=this.world?.guardHealFlashColor!==world.guardHealFlashColor;this.world=world;if(this.panelName==='gm'&&!this.paperEditorActive){this.refreshGmWildMonsters();if(healColorChanged){const color=normalizeGuardHealFlashColor(world.guardHealFlashColor)||DEFAULT_GUARD_HEAL_FLASH_COLOR;const current=this.content.querySelector('[data-gm-guard-heal-current]');if(current)current.textContent='目前顏色：'+color;}}if(this.panelName==='graphics')this.syncFocusMode();if(plantsChanged&&this.panelName==='plant-list'&&!this.content.querySelector('textarea')?.value)this.renderPlantList();if(this.panelName==='gm-artworks'&&!this.paperEditorActive)this.renderGmArtworks();if(guideChanged&&this.panelName==='gallery-guide'){const copy=this.content.querySelector('.gallery-guide-copy');if(copy)renderGalleryGuideText(copy,world.entrySettings,this.galleryGuideLanguage);}if(promptChanged)this.layoutArtworkPrompt();this.chatLayout?.applyDefault(world.chatDefault);this.controlLayout.setWorld(world.controlLayout);this.refreshHUD();if(!this.paperEditorActive&&['bag','shop','shop-prices','wing-shop'].includes(this.panelName)&&(this.panelSignature!==inventoryPanelSignature(world.profile,this.panelName)||(['shop','shop-prices'].includes(this.panelName)&&this.shopPriceSignature!==JSON.stringify([world.shopPrices||{},world.equipmentTuning||{},world.delistedShopItems||{},world.removedShopAssets||{}])))&&!(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)&&this.content.contains(document.activeElement)))this.renderPanel();if(this.panelName==='bag'&&!this.paperEditorActive)refreshBagGuardInspection(this,world.profile);}
+  setWorld(world){const promptChanged=this.world?.artworkPromptPositions!==world.artworkPromptPositions&&JSON.stringify(this.world?.artworkPromptPositions||{})!==JSON.stringify(world.artworkPromptPositions||{});const guideChanged=this.world?.entrySettings?.revision!==world.entrySettings?.revision||this.world?.entrySettings?.guide!==world.entrySettings?.guide||this.world?.entrySettings?.guideEn!==world.entrySettings?.guideEn;const beforePlants=this.world?.plants||[],afterPlants=world.plants||[];const plantsChanged=beforePlants.length!==afterPlants.length||beforePlants.at(-1)?.id!==afterPlants.at(-1)?.id;const healColorChanged=this.world?.guardHealFlashColor!==world.guardHealFlashColor;this.world=world;if(this.panelName==='gm-monster-respawn'&&!this.paperEditorActive)this.refreshGmWildMonsters();if(this.panelName==='gm'&&!this.paperEditorActive){if(healColorChanged){const color=normalizeGuardHealFlashColor(world.guardHealFlashColor)||DEFAULT_GUARD_HEAL_FLASH_COLOR;const current=this.content.querySelector('[data-gm-guard-heal-current]');if(current)current.textContent='目前顏色：'+color;}}if(this.panelName==='graphics')this.syncFocusMode();if(plantsChanged&&this.panelName==='plant-list'&&!this.content.querySelector('textarea')?.value)this.renderPlantList();if(this.panelName==='gm-artworks'&&!this.paperEditorActive)this.renderGmArtworks();if(guideChanged&&this.panelName==='gallery-guide'){const copy=this.content.querySelector('.gallery-guide-copy');if(copy)renderGalleryGuideText(copy,world.entrySettings,this.galleryGuideLanguage);}if(promptChanged)this.layoutArtworkPrompt();this.chatLayout?.applyDefault(world.chatDefault);this.controlLayout.setWorld(world.controlLayout);this.refreshHUD();if(!this.paperEditorActive&&['bag','shop','shop-prices','wing-shop'].includes(this.panelName)&&(this.panelSignature!==inventoryPanelSignature(world.profile,this.panelName)||(['shop','shop-prices'].includes(this.panelName)&&this.shopPriceSignature!==JSON.stringify([world.shopPrices||{},world.equipmentTuning||{},world.delistedShopItems||{},world.removedShopAssets||{}])))&&!(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)&&this.content.contains(document.activeElement)))this.renderPanel();if(this.panelName==='bag'&&!this.paperEditorActive)refreshBagGuardInspection(this,world.profile);}
   refreshHUD(){const profile=this.world?.profile||this.self?.profile;if(profile){if(!this.artistWalletAnimation)setHudText('wallet',`${profile.wallet}`);setHudMeter($('hp'),profile.maxHp||100,profile.hp||0);setHudText('hp-label',Math.ceil(profile.hp||0)+'/'+profile.maxHp);setHudText('player-level','LV. '+(profile.level||1));if(!this.paperEditorActive&&this.panelName==='bag'&&this.bagCategory==='equipment'){const xp=this.content.querySelector('[data-equip-xp]'),label='XP '+Math.floor(profile.xp||0)+' / '+levelXpRequired(profile.level);if(xp&&xp.textContent!==label)xp.textContent=label;
   const summary=this.content.querySelector('.equip-stat-summary');
   if(summary)for(const row of equipmentStatRows(profile)){
@@ -767,13 +767,14 @@ export class TempleUI extends EventTarget{
   galleryGuideKey(){return 'temple-gallery-guide-read-v1:'+String(this.self?.key||'guest');}
   refreshGalleryGuideAttention(){const key=this.galleryGuideKey();let read=this.galleryGuideReadKey===key;try{read=read||localStorage.getItem(key)==='1';}catch{}$('gallery-guide').classList.toggle('guide-unread',!read);}
   markGalleryGuideRead(){const key=this.galleryGuideKey();this.galleryGuideReadKey=key;try{localStorage.setItem(key,'1');}catch{}$('gallery-guide').classList.remove('guide-unread');}
-  openPanel(name,fromJourney=false,fromBuild=false){if(this.photoMode||!this.self||this.operationPrompts?.editor||this.controlLayout?.editor)return;if(gmMobilePreviewActive()&&['gm','gm-artworks','editor','help','sky-color','terrain-style','wing-manage','wing-painter','wing-player-preview','shop-prices','wanted-gm','entry-settings','monster-guild-book-gm','monster-drawing-reviews-gm','gm-monster-catalogue','operation-prompt-layout'].includes(name))return;if(name==='boss-spotlight'){this.emit('boss-spotlight-open');return;}if(name!=='shop')this.shopGift=null;if(this.self.gmSpectatorPreview&&['gm','editor','help','sky-color','terrain-style','wing-manage','wing-painter','wing-personal-painter','wing-player-preview','shop-prices'].includes(name))return;
+  openPanel(name,fromJourney=false,fromBuild=false){if(this.photoMode||!this.self||this.operationPrompts?.editor||this.controlLayout?.editor)return;if(gmMobilePreviewActive()&&['gm','gm-artworks','editor','help','sky-color','terrain-style','wing-manage','wing-painter','wing-player-preview','shop-prices','wanted-gm','entry-settings','monster-guild-book-gm','monster-drawing-reviews-gm','gm-monster-catalogue','gm-monster-list','gm-monster-respawn','operation-prompt-layout'].includes(name))return;if(name==='boss-spotlight'){this.emit('boss-spotlight-open');return;}if(name!=='shop')this.shopGift=null;if(this.self.gmSpectatorPreview&&['gm','editor','help','sky-color','terrain-style','wing-manage','wing-painter','wing-personal-painter','wing-player-preview','shop-prices'].includes(name))return;
      if(['gm','wing-manage','shop-prices','wing-player-preview','wing-painter'].includes(name)&&!this.isGM())return;
      if(name==='gm-artworks'&&!this.isGM())return;
      if(name==='entry-settings'&&!this.isGM())return;
      if(name==='monster-guild-book-gm'&&(!this.isGM()||this.self?.gmSpectatorPreview))return;
      if(name==='monster-drawing-reviews-gm'&&(!this.isGM()||this.self?.gmSpectatorPreview))return;
      if(name==='gm-monster-catalogue'&&(!this.isGM()||this.self?.gmSpectatorPreview))return;
+     if(['gm-monster-list','gm-monster-respawn'].includes(name)&&(!this.isGM()||this.self?.gmSpectatorPreview))return;
      if(name==='wanted-gm'&&(!this.isGM()||this.self.gmSpectatorPreview))return;
      // Sky editing is a separate GM capability; retain the existing SUPPORT access contract.
      if(name==='sky-color'&&!this.isGM())return;
@@ -781,9 +782,11 @@ export class TempleUI extends EventTarget{
     if(name==='mask-painter'&&!(this.world?.profile?.maskScrolls>0))return;if(name==='wing-personal-painter'&&!(this.world?.profile?.wingDesignCredits>0))return;if(name==='social'&&!fromJourney&&this.self.role!=='spectator'){this.emit('write-start');return;}this.hud.classList.remove('functions-open');$('function-toggle').setAttribute('aria-expanded','false');if(name==='shop'&&this.panelName!=='shop'){this.shopTab='head';this.shopSelectedKey=null;}this.wantedFromBuild=name==='wanted'&&fromBuild;const previousPanel=this.panelName;if(previousPanel!==name&&this.disposeWingPainter){this.disposeWingPainter();this.disposeWingPainter=null;}if(previousPanel==='bag'&&name!=='bag'){this.bagReorderGroups=null;if(this.bagCategory==='artist-list')this.bagCategory=this.artistListReturnCategory||'all';this.artistListSelected=null;}if(previousPanel!==name&&['bag','shop','shop-prices'].includes(previousPanel))releaseInventoryPreviews(this.content);this.panelName=name;const inventoryMountStart=globalThis.templeIphoneDiag&&['bag','shop','shop-prices'].includes(name)?performance.now():0;if(['wanted','wanted-gm'].includes(name)&&previousPanel!==name)this.emit('wanted-memory-stage',{stage:'before-mount',name});if(['bag','shop','shop-prices'].includes(name))this.emit('inventory-memory-stage',{stage:'before-mount',name,previousPanel});if(name==='gm')this.emit('gm-memory-stage',{stage:'before-mount'});this.panel.classList.toggle('wanted-window',['wanted','wanted-gm','collect','gm-monster-catalogue'].includes(name));this.panel.classList.toggle('collect-window',['collect','gm-monster-catalogue'].includes(name));const drawingScroll=['wing-painter','wing-personal-painter','wing-player-preview','mask-painter'].includes(name);this.panel.classList.toggle('drawing-scroll-window',drawingScroll);document.body.classList.add('panel-open');document.body.classList.toggle('panel-wing-painter',['wing-painter','wing-personal-painter','wing-player-preview','mask-painter'].includes(name));document.body.classList.toggle('panel-wing-shop',['wing-shop','wing-manage'].includes(name));this.panel.hidden=false;this.panel.classList.toggle('build-floating',['build','sky-color','terrain-style','gallery-guide','plant-list'].includes(name));this.panel.classList.toggle('sky-color-floating',name==='sky-color');this.panel.classList.toggle('terrain-style-floating',name==='terrain-style');this.panel.classList.toggle('gallery-guide-floating',name==='gallery-guide');this.panel.classList.toggle('plant-list-floating',name==='plant-list');if(['build','sky-color','terrain-style','gallery-guide','plant-list'].includes(name)){this.buildFloat.open();this.buildFloat.setCollapsed(false);}else{this.buildFloat.mobile=false;this.panel.classList.remove('gm-mobile-floating');}this.renderPanel();if(inventoryMountStart)this.emit('inventory-memory-stage',{stage:'mounted',name,elapsed:performance.now()-inventoryMountStart,cells:this.content.querySelectorAll('.bag-cell').length});if(['wanted','wanted-gm'].includes(name))this.emit('wanted-memory-stage',{stage:'mounted',name});if(name==='gm')this.emit('gm-memory-stage',{stage:'mounted'});this.layoutArtworkPrompt();this.emit('panel',{open:true,name});if(drawingScroll)mountWantedFrame(this.panel,{...this.world?.wantedSettings?.zalgo,color:'#142fb8'});
     if(name==='wing-shop'){$('panel-close').focus({preventScroll:true});this.emit('wing-payment-status-request');}
     if(name==='gm-monster-catalogue')this.content.scrollTop=0;
+    if(name==='gm-monster-list'&&previousPanel!==name){this.gmMonsterAdminQuery??='';this.emit('gm-monster-admin-list',{q:this.gmMonsterAdminQuery,page:0});}
+    if(name==='gm-monster-respawn'&&previousPanel!==name)this.requestGmPresence();
     if(name==='gm'||name==='gm-artworks'){this.content.scrollTop=0;this.requestGmPresence();this.content.scrollTop=0;}}
-  closePanel(){this.guardMarket=null;this.guardFetch=null;this.shopGift=null;if(this.controlLayout?.editor){this.controlLayout.editor.cancel();return;}if(this.operationPrompts?.editor){this.operationPrompts.editor.cancel();return;}if(this.panel.hidden)return;if(this.disposeWingPainter){this.disposeWingPainter();this.disposeWingPainter=null;}stopWantedFrame(this.panel);this.panel.hidden=true;this.buildFloat.mobile=false;this.panel.classList.remove('build-floating','gm-mobile-floating','sky-color-floating','terrain-style-floating','gallery-guide-floating','plant-list-floating','wanted-window','wanted-dimmed','collect-window','drawing-scroll-window');document.body.classList.remove('panel-open','panel-wing-painter','panel-wing-shop');this.wingGalleryObserver?.disconnect();const closed=this.panelName;this.panelName='';if(closed==='bag'){this.bagReorderGroups=null;if(this.bagCategory==='artist-list')this.bagCategory=this.artistListReturnCategory||'all';this.artistListSelected=null;}if(['bag','shop','shop-prices'].includes(closed)){releaseInventoryPreviews(this.content);this.emit('inventory-memory-stage',{stage:'closed',name:closed});}if(['wanted','wanted-gm'].includes(closed)){this.content.replaceChildren();this.emit('wanted-memory-stage',{stage:'closed',name:closed});}if(closed==='gm'){this.content.replaceChildren();this.emit('gm-memory-stage',{stage:'closed'});}this.layoutArtworkPrompt();this.emit('panel',{open:false});}
-  renderPanel(){if(this.paperEditorActive)return;if(['bag','shop','shop-prices','wing-shop'].includes(this.panelName))this.panelSignature=inventoryPanelSignature(this.world?.profile,this.panelName);if(this.panelName==='graphics'){this.renderGraphicsSettings();return;}const profile=this.world?.profile||(this.panelName==='wing-shop'?(this.self?.profile||{}):null);if(!profile)return;const titles={'mask-painter':uiLanguage()==='zh-Hant'?'頭飾繪圖工作室':'Mask painting studio','monster-drawing-reviews-gm':uiLanguage()==='zh-Hant'?'GM · 怪物藝術評語':'GM · Monster art critiques','monster-guild-book-gm':'GM · Monster Guild Book','entry-settings':'GM · 登入／Loading／操作說明','terrain-style':'草地環境','sky-color':'星空底色','gallery-guide':'GGTEMPLE · 操作說明','wanted':'Wanted List','wanted-gm':'Wanted List · GM','collect':'Collect','gm-monster-catalogue':uiLanguage()==='zh-Hant'?'GM · 怪物圖鑑':'GM · Monster catalogue',bag:'BAG',shop:'TEMPLE SHOP','shop-prices':'GM · 售價／裝備數值','wing-shop':'SUPPORT',build:'BUILD',social:'WRITE',plant:'MESSAGE PLANT','plant-list':'留言之樹',editor:'GM 編輯器','gm-artworks':'GM · Artworks',gm:'GM 控制中心','wing-painter':uiLanguage()==='zh-Hant'?'翅膀繪圖工作室':'Wing painting studio','wing-personal-painter':uiLanguage()==='zh-Hant'?'翅膀繪圖工作室':'Wing painting studio','wing-player-preview':uiLanguage()==='zh-Hant'?'翅膀繪圖工作室 · GM 測試':'Wing painting studio · GM test','wing-manage':'GM · 翅膀上架管理',save:'SAVE / MEMORY CODE'};$('panel-title').textContent=titles[this.panelName]||'TEMPLE';
+  closePanel(){this.guardMarket=null;this.guardFetch=null;this.shopGift=null;if(this.controlLayout?.editor){this.controlLayout.editor.cancel();return;}if(this.operationPrompts?.editor){this.operationPrompts.editor.cancel();return;}if(this.panel.hidden)return;if(this.disposeWingPainter){this.disposeWingPainter();this.disposeWingPainter=null;}stopWantedFrame(this.panel);this.panel.hidden=true;this.buildFloat.mobile=false;this.panel.classList.remove('build-floating','gm-mobile-floating','sky-color-floating','terrain-style-floating','gallery-guide-floating','plant-list-floating','wanted-window','wanted-dimmed','collect-window','drawing-scroll-window');document.body.classList.remove('panel-open','panel-wing-painter','panel-wing-shop');this.wingGalleryObserver?.disconnect();const closed=this.panelName;this.panelName='';if(closed==='bag'){this.bagReorderGroups=null;if(this.bagCategory==='artist-list')this.bagCategory=this.artistListReturnCategory||'all';this.artistListSelected=null;}if(['bag','shop','shop-prices'].includes(closed)){releaseInventoryPreviews(this.content);this.emit('inventory-memory-stage',{stage:'closed',name:closed});}if(['wanted','wanted-gm'].includes(closed)){this.content.replaceChildren();this.emit('wanted-memory-stage',{stage:'closed',name:closed});}if(['gm-monster-list','gm-monster-respawn'].includes(closed))this.content.replaceChildren();if(closed==='gm'){this.content.replaceChildren();this.emit('gm-memory-stage',{stage:'closed'});}this.layoutArtworkPrompt();this.emit('panel',{open:false});}
+  renderPanel(){if(this.paperEditorActive)return;if(['bag','shop','shop-prices','wing-shop'].includes(this.panelName))this.panelSignature=inventoryPanelSignature(this.world?.profile,this.panelName);if(this.panelName==='graphics'){this.renderGraphicsSettings();return;}const profile=this.world?.profile||(this.panelName==='wing-shop'?(this.self?.profile||{}):null);if(!profile)return;const titles={'mask-painter':uiLanguage()==='zh-Hant'?'頭飾繪圖工作室':'Mask painting studio','monster-drawing-reviews-gm':uiLanguage()==='zh-Hant'?'GM · 怪物藝術評語':'GM · Monster art critiques','monster-guild-book-gm':'GM · Monster Guild Book','entry-settings':'GM · 登入／Loading／操作說明','terrain-style':'草地環境','sky-color':'星空底色','gallery-guide':'GGTEMPLE · 操作說明','wanted':'Wanted List','wanted-gm':'Wanted List · GM','collect':'Collect','gm-monster-catalogue':uiLanguage()==='zh-Hant'?'GM · 怪物圖鑑':'GM · Monster catalogue',bag:'BAG',shop:'TEMPLE SHOP','shop-prices':'GM · 售價／裝備數值','wing-shop':'SUPPORT',build:'BUILD',social:'WRITE',plant:'MESSAGE PLANT','plant-list':'留言之樹',editor:'GM 編輯器','gm-artworks':'GM · Artworks',gm:'GM 控制中心','gm-monster-list':uiLanguage()==='zh-Hant'?'GM · 全部怪物清單':'GM · All monsters','gm-monster-respawn':uiLanguage()==='zh-Hant'?'GM · 野怪／BOSS 重生管理':'GM · Wild / BOSS respawn','wing-painter':uiLanguage()==='zh-Hant'?'翅膀繪圖工作室':'Wing painting studio','wing-personal-painter':uiLanguage()==='zh-Hant'?'翅膀繪圖工作室':'Wing painting studio','wing-player-preview':uiLanguage()==='zh-Hant'?'翅膀繪圖工作室 · GM 測試':'Wing painting studio · GM test','wing-manage':'GM · 翅膀上架管理',save:'SAVE / MEMORY CODE'};$('panel-title').textContent=titles[this.panelName]||'TEMPLE';
     if(this.panel.classList.contains('drawing-scroll-window')){
       const title=$('panel-title'),mask=this.panelName==='mask-painter',zh=uiLanguage()==='zh-Hant';
       title.innerHTML=(mask?'<img class="drawing-scroll-icon" src="'+paintedMaskScrollIcon+'" alt="" width="54" height="38">':wingCanvasIcon)+'<span>'+(mask?(zh?'頭飾繪卷':'Headwear drawing scroll'):(zh?'翅膀繪卷':'Wing drawing scroll'))+(this.panelName==='wing-player-preview'?(zh?' · GM 測試':' · GM test'):'')+'</span>';
@@ -800,6 +803,7 @@ export class TempleUI extends EventTarget{
     if(this.panelName==='gm-monster-catalogue'){if(this.isGM()&&!this.self?.gmSpectatorPreview)this.emit('collect-open',{admin:true});return;}
     if(['wanted','wanted-gm'].includes(this.panelName)){this.emit('wanted-open',{admin:this.panelName==='wanted-gm'});return;}
     if(this.panelName==='gm'){this.renderGm();return;}
+    if(['gm-monster-list','gm-monster-respawn'].includes(this.panelName)){this.renderGmMonsterPanel();return;}
     if(this.panelName==='gm-artworks'){this.renderGmArtworks();return;}
      if(this.panelName==='mask-painter'){if(!this.disposeWingPainter)mountMaskPainter(this);return;}
      if(['wing-painter','wing-personal-painter','wing-player-preview'].includes(this.panelName)){mountWingPainter(this,{personal:this.panelName==='wing-personal-painter',preview:this.panelName==='wing-player-preview'});return;}
@@ -831,6 +835,7 @@ export class TempleUI extends EventTarget{
     if(!this.isGM())return;
     this.gmPresenceData={online:Array.isArray(data?.online)?data.online:[],events:Array.isArray(data?.events)?data.events:[]};
     this.gmLegacyGuardRecovery=Array.isArray(data?.legacyGuardRecovery)?data.legacyGuardRecovery:[];
+    if(this.panelName==='gm-monster-respawn'&&!this.paperEditorActive)this.refreshGmWildMonsters();
     this.gmKnownPlayers??=new Map();for(const p of Array.isArray(data?.knownPlayers)?data.knownPlayers:[])if(p.key)this.gmKnownPlayers.set(p.key,{...this.gmKnownPlayers.get(p.key),...p});
     this.gmPresenceLoading=false;this.gmPresenceError='';
     if(this.panelName==='gm'){this.renderGm();this.emit('gm-memory-stage',{stage:'presence-applied'});}else if(this.panelName==='gm-artworks'&&!this.paperEditorActive)this.renderGmArtworks();else if(this.shopGift)this.refreshGmPlayerTargets();
@@ -916,8 +921,25 @@ export class TempleUI extends EventTarget{
     const saved=Object.fromEntries(['player-search','player-filter','gift-coins'].map(k=>[k,this.content.querySelector('[data-gm-'+k+']')?.value]));
     const focused=document.activeElement,focusKey=Object.keys(saved).find(k=>focused?.matches('[data-gm-'+k+']')),caret=focusKey&&focused.selectionStart,scroll=this.content.scrollTop;
     this.content.innerHTML=`<section class="gm-admin" data-paint-suspended="${suspended}">
-      <button class="gm-review-primary" type="button" data-gm-action="monster-drawing-reviews">${uiLanguage()==='zh-Hant'?'怪物藝術評語管理':'Monster art critiques'}</button>
-      <button class="gm-review-primary" type="button" data-gm-action="monster-catalogue">${uiLanguage()==='zh-Hant'?'怪物圖鑑管理（縮圖）':'Monster catalogue management'}</button>
+      <section class="gm-admin-group gm-monster-hub" data-gm-group="monsters">
+       <h3>${uiLanguage()==='zh-Hant'?'怪物管理':'Monster management'}</h3>
+       <div class="gm-monster-shortcuts">
+        <button class="gm-review-primary" type="button" data-gm-monster-panel="gm-monster-list">${uiLanguage()==='zh-Hant'?'全部怪物清單':'All monsters'}</button>
+        <button class="gm-review-primary gm-respawn-primary" type="button" data-gm-monster-panel="gm-monster-respawn">${uiLanguage()==='zh-Hant'?'野怪／BOSS 重生管理':'Wild / BOSS respawn'}</button>
+        <button class="gm-review-primary" type="button" data-gm-action="monster-drawing-reviews">${uiLanguage()==='zh-Hant'?'怪物藝術評語管理':'Monster art critiques'}</button>
+        <button class="gm-review-primary" type="button" data-gm-action="monster-catalogue">${uiLanguage()==='zh-Hant'?'怪物圖鑑管理（縮圖）':'Monster catalogue management'}</button>
+       </div>
+       <details class="gm-monster-secondary">
+        <summary>${uiLanguage()==='zh-Hant'?'其他怪物設定（手冊、繪製、補血）':'Other monster settings (guide, drawing, healing)'}</summary>
+        <div class="gm-tools"><button type="button" data-gm-action="monster-guild-book">怪物 Guild Book 文字內容</button><button type="button" data-gm-action="paper-enemy">Paper enemy · 繪製敵人</button></div>
+      <details class="gm-wild-controls" data-gm-guard-heal-controls>
+       <summary>守護怪物 · 補血閃光</summary>
+       <label>全服補血顏色 <input type="color" data-gm-guard-heal-color value="${normalizeGuardHealFlashColor(this.world?.guardHealFlashColor)||DEFAULT_GUARD_HEAL_FLASH_COLOR}"></label>
+       <button type="button" data-gm-guard-heal-save>儲存補血顏色</button>
+       <small data-gm-guard-heal-current role="status">目前顏色：${normalizeGuardHealFlashColor(this.world?.guardHealFlashColor)||DEFAULT_GUARD_HEAL_FLASH_COLOR}</small>
+      </details>
+       </details>
+      </section>
       <section class="gm-admin-group gm-player-controls" data-gm-group="players" aria-label="GM 玩家測試與贈送">
        <h3>${uiLanguage()==='zh-Hant'?'玩家與贈送':'Players & gifts'}</h3>
        <label for="gm-self-level" data-gm-self-level-label>自身等級 · LV ${targets[0].level}</label>
@@ -938,36 +960,6 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
        <textarea data-gm-mail-body maxlength="500" rows="3" placeholder="輸入訊息" aria-label="訊息內容"></textarea>
        <button type="button" data-gm-action="player-mail-send">寄送給指定玩家</button>
        <button type="button" data-gm-action="player-mail-artists">以 GM 身分寄送給所有參與藝術家</button><small>包含目前有上傳作品的離線藝術家，每個帳號只寄一封。</small>
-      </section>
-      <section class="gm-admin-group" data-gm-group="monsters">
-       <h3>${uiLanguage()==='zh-Hant'?'怪物與藝術評論':'Monsters & art critiques'}</h3>
-       <div class="gm-tools"><button type="button" data-gm-action="monster-guild-book">怪物 Guild Book 文字內容</button><button type="button" data-gm-action="paper-enemy">Paper enemy · 繪製敵人</button></div>
-      <details class="gm-wild-controls" data-gm-guard-heal-controls>
-       <summary>守護怪物 · 補血閃光</summary>
-       <label>全服補血顏色 <input type="color" data-gm-guard-heal-color value="${normalizeGuardHealFlashColor(this.world?.guardHealFlashColor)||DEFAULT_GUARD_HEAL_FLASH_COLOR}"></label>
-       <button type="button" data-gm-guard-heal-save>儲存補血顏色</button>
-       <small data-gm-guard-heal-current role="status">目前顏色：${normalizeGuardHealFlashColor(this.world?.guardHealFlashColor)||DEFAULT_GUARD_HEAL_FLASH_COLOR}</small>
-      </details>
-      <details class="gm-wild-controls" data-gm-wild-controls>
-       <summary>手繪野生怪物 · 重生管理</summary>
-       <p>每隻怪物可獨立設定重生秒數。取消勾選並儲存後，下次不再生成；按「立即收回」則立刻離場，保留原始設計。</p>
-       <label>BOSS 生命值倍率（以同等級野生怪物為基準）<input type="number" min="1" max="100" step="any" data-gm-boss-hp value="${Number(this.world?.profile?.bossHpMultiplier)||3}"></label><button type="button" data-gm-boss-hp-save>儲存 BOSS 生命倍率</button><small data-gm-boss-hp-current>目前倍率：${Number(this.world?.profile?.bossHpMultiplier)||3}×</small><small data-gm-wild-action-status role="status" aria-live="polite"></small>
-       <div class="gm-presence-list" data-gm-wild-list></div>
-       <small data-gm-wild-empty hidden>目前沒有手繪野生怪物。</small>
-       <hr><h4>舊版手繪怪物歸還</h4>
-       <p>可歸還有完整原始資料的舊版怪物（含仍有紀錄的已倒下怪物）。伺服器會核對原始創作者；不會用同名怪物或重新生成的資料代替。</p>
-       <label>舊版手繪怪物<select data-gm-return-monster></select></label>
-       <label>原創作者的完整名稱<input data-gm-return-owner type="text" maxlength="64" autocomplete="off"></label>
-       <button type="button" data-gm-return-monster-submit>歸還至創作者背包</button><button type="button" data-gm-legacy-wild-recall>立即收回所選舊版野生怪物</button>
-       <hr><h4>已核對的歷史原件</h4>
-       <p>僅顯示已備妥歷史原件的個案，不會產生同名複製品。</p>
-       <div data-gm-staged-guard-list></div>
-       <hr><h4>${uiLanguage()==='zh-Hant'?'全部手繪怪物管理':'All drawn monsters'}</h4>
-       <p>${uiLanguage()==='zh-Hant'?'可修改骨架、永久刪除指定怪物（含背包守護怪物）。永久刪除與收回不同，不可復原；共用圖檔在其他怪物仍使用時會保留。':'Edit the skeleton or permanently delete a specific monster, including guardians in bags. Deletion is irreversible, unlike recall. Shared images remain while other monsters use them.'}</p>
-       <div class="gm-tools"><input data-gm-monster-search type="search" maxlength="100" placeholder="${uiLanguage()==='zh-Hant'?'怪物／玩家名稱或 ID':'Monster / player name or ID'}" value="${escape(this.gmMonsterAdminQuery||'')}"><button type="button" data-gm-monster-search-submit>${uiLanguage()==='zh-Hant'?'搜尋／重新整理':'Find / refresh'}</button></div>
-       <p role="status" data-gm-monster-admin-status></p><div class="gm-presence-list" data-gm-monster-admin-list></div><div class="gm-tools"><button type="button" data-gm-monster-admin-prev>${uiLanguage()==='zh-Hant'?'上一頁':'Previous'}</button><button type="button" data-gm-monster-admin-next>${uiLanguage()==='zh-Hant'?'下一頁':'Next'}</button></div>
-      </details>
-
       </section>
       <section class="gm-admin-group" data-gm-group="world">
        <h3>${uiLanguage()==='zh-Hant'?'展場、建築與環境':'Exhibition, buildings & environment'}</h3>
@@ -1029,10 +1021,6 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     </section>`;
     this.content.querySelector('[data-gm-player-filter]').value=saved['player-filter']||'all';
     const admin=this.content.querySelector('.gm-admin');
-    const wild=admin.querySelector('[data-gm-wild-controls]');
-    if(mounted?.querySelector('[data-gm-wild-controls]')?.open)wild.open=true;
-    wild.addEventListener('toggle',()=>{if(wild.isConnected&&wild.open)this.refreshGmWildMonsters();});
-    this.refreshGmWildMonsters();
     for(const details of admin.querySelectorAll('details[data-gm-audio]')){
       details.addEventListener('toggle',()=>{if(details.isConnected&&details.open)this.mountGmAudio(details);});
       if(openAudio.has(details.dataset.gmAudio)){details.open=true;this.mountGmAudio(details);}
@@ -1040,6 +1028,38 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     this.refreshGmControls(admin,targets);
     if(focusKey){const next=this.content.querySelector('[data-gm-'+focusKey+']');next?.focus({preventScroll:true});if(typeof caret==='number'&&next?.setSelectionRange)try{next.setSelectionRange(caret,caret);}catch{}}
     this.content.scrollTop=scroll;
+  }
+  renderGmMonsterPanel(){
+    if(!this.isGM()||this.self?.gmSpectatorPreview){this.content.replaceChildren();return;}
+    const list=this.panelName==='gm-monster-list',zh=uiLanguage()==='zh-Hant';
+    if(this.content.querySelector(list?'[data-gm-monster-records]':'[data-gm-wild-controls]')){this.refreshGmWildMonsters();return;}
+    this.content.innerHTML=`<section class="gm-monster-manager">
+      <nav class="gm-monster-nav" aria-label="${zh?'怪物管理':'Monster management'}">
+       <button type="button" data-gm-monster-panel="gm">${zh?'返回 GM':'Back to GM'}</button>
+       <button type="button" data-gm-monster-panel="gm-monster-list" ${list?'aria-current="page" disabled':''}>${zh?'全部怪物清單':'All monsters'}</button>
+       <button type="button" data-gm-monster-panel="gm-monster-respawn" ${!list?'aria-current="page" disabled':''}>${zh?'重生管理':'Respawn management'}</button>
+      </nav>
+      ${list?`<section data-gm-monster-records>
+       <p>${uiLanguage()==='zh-Hant'?'可修改骨架、永久刪除指定怪物（含背包守護怪物）。永久刪除與收回不同，不可復原；共用圖檔在其他怪物仍使用時會保留。':'Edit the skeleton or permanently delete a specific monster, including guardians in bags. Deletion is irreversible, unlike recall. Shared images remain while other monsters use them.'}</p>
+       <div class="gm-tools"><input data-gm-monster-search type="search" maxlength="100" placeholder="${uiLanguage()==='zh-Hant'?'怪物／玩家名稱或 ID':'Monster / player name or ID'}" value="${escape(this.gmMonsterAdminQuery||'')}"><button type="button" data-gm-monster-search-submit>${uiLanguage()==='zh-Hant'?'搜尋／重新整理':'Find / refresh'}</button></div>
+       <p role="status" data-gm-monster-admin-status></p><div class="gm-presence-list" data-gm-monster-admin-list></div><div class="gm-tools"><button type="button" data-gm-monster-admin-prev>${uiLanguage()==='zh-Hant'?'上一頁':'Previous'}</button><button type="button" data-gm-monster-admin-next>${uiLanguage()==='zh-Hant'?'下一頁':'Next'}</button></div>
+      </section>`:`<section class="gm-wild-controls" data-gm-wild-controls>
+       <p>每隻怪物可獨立設定重生秒數。取消勾選並儲存後，下次不再生成；按「立即收回」則立刻離場，保留原始設計。</p>
+       <label>BOSS 生命值倍率（以同等級野生怪物為基準）<input type="number" min="1" max="100" step="any" data-gm-boss-hp value="${Number(this.world?.profile?.bossHpMultiplier)||3}"></label><button type="button" data-gm-boss-hp-save>儲存 BOSS 生命倍率</button><small data-gm-boss-hp-current>目前倍率：${Number(this.world?.profile?.bossHpMultiplier)||3}×</small><small data-gm-wild-action-status role="status" aria-live="polite"></small>
+       <div class="gm-presence-list" data-gm-wild-list></div>
+       <small data-gm-wild-empty hidden>目前沒有手繪野生怪物。</small>
+       <details class="gm-monster-secondary"><summary>舊版手繪怪物歸還／歷史原件</summary>
+       <p>可歸還有完整原始資料的舊版怪物（含仍有紀錄的已倒下怪物）。伺服器會核對原始創作者；不會用同名怪物或重新生成的資料代替。</p>
+       <label>舊版手繪怪物<select data-gm-return-monster></select></label>
+       <label>原創作者的完整名稱<input data-gm-return-owner type="text" maxlength="64" autocomplete="off"></label>
+       <button type="button" data-gm-return-monster-submit>歸還至創作者背包</button><button type="button" data-gm-legacy-wild-recall>立即收回所選舊版野生怪物</button>
+       <hr><h4>已核對的歷史原件</h4>
+       <p>僅顯示已備妥歷史原件的個案，不會產生同名複製品。</p>
+       <div data-gm-staged-guard-list></div></details>
+      </section>`}
+    </section>`;
+    this.content.scrollTop=0;
+    this.refreshGmWildMonsters();
   }
   refreshGmStagedGuards(controls){
     const list=controls.querySelector('[data-gm-staged-guard-list]'),items=this.gmLegacyGuardRecovery||[];
@@ -1057,12 +1077,12 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     this.refreshGmWildMonsters();
   }
   refreshGmWildMonsters(){
-    if(!this.isGM())return;
-    const controls=this.content.querySelector('[data-gm-wild-controls]');if(!controls?.open)return;
+    if(!this.isGM()||this.self?.gmSpectatorPreview)return;
+    this.refreshGmMonsterAdmin();
+    const controls=this.content.querySelector('[data-gm-wild-controls]');if(!controls)return;
     this.refreshGmStagedGuards(controls);
-    this.refreshGmMonsterAdmin(controls);
     const pending=!!this.gmWildActionPending,statusNode=controls.querySelector('[data-gm-wild-action-status]');
-    if(statusNode){const message=this.gmWildActionMessage||'';if(statusNode.textContent!==message)statusNode.textContent=message;statusNode.hidden=!message;statusNode.classList.toggle('gm-wild-error',!!this.gmWildActionError);}
+    if(statusNode){const message=this.gmMonsterAdminError||(this.gmMonsterAdminPending?(uiLanguage()==='zh-Hant'?'讀取／儲存中…':'Loading / saving…'):this.gmWildActionMessage||'');if(statusNode.textContent!==message)statusNode.textContent=message;statusNode.hidden=!message;statusNode.classList.toggle('gm-wild-error',!!this.gmMonsterAdminError||!!this.gmWildActionError);}
     const authoritative=this.world?.profile;
     const receipt=this.gmWildControlReceipt;
     const profile=receipt&&receipt.revision>(this.world?.revision??-1)?{...authoritative,...receipt.controls}:authoritative;
@@ -1109,7 +1129,7 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
     }
     for(const row of retained.values())row.remove();
   }
-  refreshGmMonsterAdmin(controls=this.content.querySelector('[data-gm-wild-controls]')){
+  refreshGmMonsterAdmin(controls=this.content.querySelector('[data-gm-monster-records]')){
     const list=controls?.querySelector('[data-gm-monster-admin-list]');if(!list)return;
     const zh=uiLanguage()==='zh-Hant',data=this.gmMonsterAdminData,status=controls.querySelector('[data-gm-monster-admin-status]');
     const pending=!!this.gmMonsterAdminPending||!!this.gmWildActionPending;
@@ -1496,6 +1516,10 @@ ${this.world?.environment?.spacePaintSuspended===true?'<small>3D PAINT 暫停使
   renderPlant(){const plant=this.selectedPlant;if(!plant)return this.closePanel();const parent=plant.parentId&&(this.world?.plants||[]).find(entry=>entry.id===plant.parentId);this.content.innerHTML=`<article class="plant-message"><small>${new Date(plant.createdAt).toLocaleString()}</small><h3>${escape(plant.author)}</h3><p>${escape(plant.text)}</p>${mediaMarkup(plant.media,window.TEMPLE_CONFIG.backendUrl)}${parent?`<small>Reply to ${escape(parent.author)}：${escape(parent.text).slice(0,80)}</small>`:''}</article><h3>REPLY BRANCH</h3><form data-form="plant-reply"><textarea class="panel-input" name="text" maxlength="500" rows="4" placeholder="Grow a reply branch from this plant"></textarea><button class="panel-button">PLANT REPLY</button></form>`;}
   renderEditor(){const saved=JSON.parse(localStorage.getItem('temple-editor-settings')||'{}');this.content.innerHTML=`<p><b>Shift + Y</b> 開啟編輯設定，<b>Shift + O</b> 編輯圓盤位置與尺寸；編輯時按住滑鼠中鍵拖曳可旋轉視角。</p><form data-form="editor"><label>解析度倍率上限<input class="panel-input" name="pixelRatio" type="number" min="0.6" max="2" step="0.05" value="${saved.pixelRatio||1.35}"></label><label>霧氣濃度<input class="panel-input" name="fog" type="number" min="0" max="0.04" step="0.0001" value="${saved.fog??.0008}"></label><label>作品漂浮幅度<input class="panel-input" name="artFloat" type="number" min="0" max="0.6" step="0.01" value="${saved.artFloat??.17}"></label><button class="panel-button">儲存編輯結果</button></form><button type="button" class="panel-button" data-open-terrain-style>草地／草長／地板顏色</button><button class="panel-button" data-export-layout>下載 temple-layout.json</button><p>${PLATFORMS.length} 件預設作品，配置由伺服器保存。</p>`;}
   async panelClick(event){const button=event.target.closest('button');if(!button||button.disabled)return;
+    if(button.hasAttribute('data-gm-monster-panel')){
+     if(!this.isGM()||this.self?.gmSpectatorPreview)return;
+     const name=button.dataset.gmMonsterPanel;if(['gm','gm-monster-list','gm-monster-respawn'].includes(name))this.openPanel(name);return;
+    }
     if(button.hasAttribute('data-gm-guard-heal-save')){
      if(!this.isGM()||this.self.gmSpectatorPreview)return;
      const color=normalizeGuardHealFlashColor(button.closest('[data-gm-guard-heal-controls]')?.querySelector('[data-gm-guard-heal-color]')?.value);

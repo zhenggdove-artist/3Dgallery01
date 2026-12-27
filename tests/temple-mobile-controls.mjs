@@ -61,13 +61,21 @@ try {
   if(cycle===0){
    const review=page.locator('[data-gm-action="monster-drawing-reviews"]');
    const layout=await page.evaluate(()=>{
-    const content=templeTest.ui.content,button=content.querySelector('.gm-review-primary'),r=button.getBoundingClientRect(),c=content.getBoundingClientRect();
+    const content=templeTest.ui.content,button=content.querySelector('[data-gm-action="monster-drawing-reviews"]'),r=button.getBoundingClientRect(),c=content.getBoundingClientRect();
     return {groups:[...content.querySelectorAll('[data-gm-group]')].map(x=>x.dataset.gmGroup),visible:r.top>=c.top-1&&r.bottom<=c.bottom+1&&r.width<=c.width&&r.height>=44,reviewCount:content.querySelectorAll('[data-gm-action="monster-drawing-reviews"]').length,
      building:!!content.querySelector('[data-gm-group=world] [data-gm-platform-tool=place][data-gm-platform-kind=house]'),
      lottery:/抽獎|中獎率/.test(content.textContent)};
    });
-   assert.deepEqual(layout.groups,['players','monsters','world','equipment','ui','audio','monitor','diagnostics','maintenance']);
+   assert.deepEqual(layout.groups,['monsters','players','world','equipment','ui','audio','monitor','diagnostics','maintenance']);
    assert.equal(layout.visible,true);assert.equal(layout.reviewCount,1);assert.equal(layout.building,true);assert.equal(layout.lottery,false);
+   const shortcuts=page.locator('.gm-monster-shortcuts');
+   assert.equal(await shortcuts.locator('button').count(),4);
+   const respawn=shortcuts.locator('[data-gm-monster-panel="gm-monster-respawn"]');
+   assert.ok(await respawn.isVisible());
+   const rr=await respawn.boundingBox();assert.ok(rr.height>=44&&rr.y>=0&&rr.y+rr.height<=844);
+   await respawn.tap();await page.locator('[data-gm-wild-controls]').waitFor({state:'visible'});
+   assert.equal(await page.locator('.gm-admin').count(),0);
+   await page.locator('[data-gm-monster-panel="gm"]').tap();await page.locator('.gm-admin').waitFor({state:'visible'});
    await review.tap();
    await page.locator('[data-monster-review-form]').waitFor({state:'attached'});
    assert.ok(await page.locator('[data-ai-enable]').isVisible());
