@@ -125,7 +125,8 @@ export class ReletterPresentation{
    return true;
   }
   cancelMeleePreview(root,inputId){this.normalPreviews?.delete(inputId);const d=root?.userData;if(d?.localSwing?.inputId!==inputId)return;d.localSwing=null;if(d.attack?.inputId===inputId)d.attack=null;}
-  play(event,root){if(!event||this.seen.has(event.id))return;this.seen.add(event.id);if(this.seen.size>100)this.seen.delete(this.seen.values().next().value);const item=itemById(event.weapon);if(!item)return;const data={...item,...event,charge:event.charge||0};if(root&&isSpellWeapon(item))root.userData.staffCastingUntil=performance.now()+
+  consumeAttack(event){if(!event||this.seen.has(event.id))return false;this.seen.add(event.id);if(this.seen.size>100)this.seen.delete(this.seen.values().next().value);return true;}
+  play(event,root){if(!this.consumeAttack(event))return;const item=itemById(event.weapon);if(!item)return;const data={...item,...event,charge:event.charge||0};if(root&&isSpellWeapon(item))root.userData.staffCastingUntil=performance.now()+
      (event.channel?Math.max(1700,(item.cooldown||700)*3):230);if(root&&meleeFamilies.includes(item.family)){
       const d=root.userData,combo=event.combo||0,predicted=event.inputId&&d.localSwing?.inputId===event.inputId;
       d.lastSwingAt=predicted?d.localSwing.at:(this.normalPreviews?.get(event.inputId)??performance.now());d.lastSwingCombo=combo;
