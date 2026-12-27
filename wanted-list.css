@@ -79,7 +79,7 @@
 }
 #hud.functions-open #dock #wanted-button>span,#panel .wanted-app .wanted-button-preview>span{
  box-sizing:border-box!important;display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;margin:0!important;padding:0!important;
- font-family:Arial,sans-serif!important;font-size:var(--wanted-size,13px)!important;font-weight:700!important;font-style:normal!important;line-height:1.08!important;letter-spacing:0!important;
+ font-family:Arial,sans-serif!important;font-size:var(--wanted-fit-size,var(--wanted-size,13px))!important;font-weight:700!important;font-style:normal!important;line-height:1.12!important;letter-spacing:0!important;
  text-align:var(--wanted-align,center)!important;white-space:break-spaces!important;overflow-wrap:anywhere!important;word-break:normal!important;text-transform:none!important;text-shadow:none!important;
  color:var(--wanted-active-color,var(--wanted-color,#422943))!important;-webkit-text-fill-color:currentColor!important;
 }
@@ -306,3 +306,12 @@ dialog.drawing-review-window[open]{display:flex;flex-direction:column}
 .collect-gm-card .collect-monster-card{flex:1;width:100%}
 #panel .collect-gm-remove{width:100%;font-weight:bold;color:#8b0000;overflow-wrap:anywhere;min-height:32px}
 #panel .collect-gm-remove[data-catalogue-hidden="true"]{color:#164c19}
+
+/* Match the actual compact HUD button in the GM preview, including rotation.
+   Do not enlarge the menu rows or touch adjacent controls. */
+@media(max-height:510px){
+ #panel .wanted-app button.wanted-button-preview{height:min(37px,calc((100dvh - 112px)/6))!important;min-height:0!important;max-height:none!important}
+}
+@media(max-width:640px) and (max-height:740px) and (min-height:511px) and (orientation:portrait){
+ #panel .wanted-app button.wanted-button-preview{height:38px!important;min-height:0!important;max-height:none!important}
+}

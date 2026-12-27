@@ -17,11 +17,45 @@ export function dragBackgroundCrop(start,dx,dy,w,h,iw,ih,zoom=1){
  const scale=Math.max(w/iw,h/ih)*zoomValue(zoom),ox=iw*scale-w,oy=ih*scale-h;
  return {x:clampPercent(clampPercent(start?.x)-(ox>.01?dx*100/ox:0)),y:clampPercent(clampPercent(start?.y)-(oy>.01?dy*100/oy:0))};
 }
+// Fit only on settings changes or a real button-size/visibility change.
+ // Keep the full label and its explicit line breaks, never resize its container.
+ const wantedFitTargets=new WeakMap();
+ let wantedFitObserver=null, wantedFitPreview=null;
+ function fitWantedLabel(el){
+  const label=el.querySelector('span'),requested=wantedFitTargets.get(el);
+  if(!label||!requested||!el.clientWidth||!el.clientHeight)return;
+  const style=getComputedStyle(el);
+  const height=el.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)-2;
+  const width=el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+  if(height<=0||width<=0)return;
+  const fits=size=>{label.style.setProperty('--wanted-fit-size',size+'px');return label.getBoundingClientRect().height<=height+.01&&label.scrollWidth<=width+.5;};
+  let result=requested;
+  if(!fits(requested)){
+   let low=1,high=requested;
+   for(let i=0;i<8;i++){const mid=(low+high)/2;if(fits(mid))low=mid;else high=mid;}
+   result=Math.max(1,Math.floor(low*4)/4);fits(result);
+  }
+  const hint=el.closest('[data-wanted-settings]')?.querySelector('[data-wanted-text-fit]');
+  if(hint)hint.textContent=result<requested?'依目前裝置尺寸自動縮小文字，完整保留換行。':'';
+ }
+ function updateWantedFit(el,size){
+  wantedFitTargets.set(el,size);
+  if(typeof ResizeObserver==='function'){
+   wantedFitObserver??=new ResizeObserver(entries=>{for(const {target} of entries){if(target.isConnected)fitWantedLabel(target);else wantedFitObserver.unobserve(target);}});
+   if(el.classList.contains('wanted-button-preview')&&wantedFitPreview!==el){
+    if(wantedFitPreview)wantedFitObserver.unobserve(wantedFitPreview);
+    wantedFitPreview=el;
+   }
+   wantedFitObserver.observe(el);
+  }
+  fitWantedLabel(el);
+ }
 function applyWantedStyle(el,s,source){
  el.style.setProperty('--wanted-align',normalizeWantedAlign(s.align));el.style.setProperty('--wanted-color',s.color||'#422943');el.style.setProperty('--wanted-size',(Number(s.fontSize)||13)+'px');
  el.style.setProperty('--wanted-flash-color',s.flash?.color||'#ffffff');el.style.setProperty('--wanted-flash-period',(1/Math.max(.25,Math.min(2,Number(s.flash?.hz)||1)))+'s');el.classList.toggle('wanted-flashing',s.flash?.enabled===true);
  el.style.setProperty('--wanted-zoom',String(zoomValue(s.backgroundZoom)));applyWantedCrop(el,s.backgroundCrop);
  const image=source?'url("'+source+'")':'none';if(el.style.getPropertyValue('--wanted-bg')!==image){el.style.setProperty('--wanted-bg',image);el.style.backgroundImage=image;}
+ updateWantedFit(el,Math.max(1,Math.min(30,Number(s.fontSize)||13)));
 }
 // One canvas, one continuous clockwise stream. Glyphs mutate independently;
 // cached glyph sprites keep per-frame work to compositing, not text shaping.
@@ -184,7 +218,6 @@ export function bindWantedList(ui,network,jump,action){
      if(source){const img=new Image(),expected=source;img.onload=()=>{if(source===expected)size={width:img.naturalWidth,height:img.naturalHeight};};img.src=source;if(img.complete&&img.naturalWidth)size={width:img.naturalWidth,height:img.naturalHeight};}
     }
     applyWantedStyle(sample,{align:v.align.value,color:v.color.value,fontSize:Math.max(8,Math.min(30,Number(v.fontSize.value)||13)),flash:{enabled:v.flashEnabled.checked,color:v.flashColor.value,hz:Number(v.flashHz.value)},backgroundCrop,backgroundZoom},source);
-    const text=sample.querySelector('span'),fit=form.querySelector('[data-wanted-text-fit]');fit.textContent=text.scrollHeight>sample.clientHeight-6?'文字超出按鈕高度，請縮小字體或減少行數。':'';
    };
    const readZalgo=()=>normalizeZalgo(Object.fromEntries([...ZALGO_FIELDS.map(([key])=>[key,Number(v['zalgo_'+key].value)]),['color',v.zalgo_color.value]]));
    const previewZalgo=()=>{const z=readZalgo();for(const [key] of ZALGO_FIELDS)v['zalgo_'+key].nextElementSibling.textContent=z[key];mountWantedFrame(ui.content.closest('#panel'),z);};

@@ -160,7 +160,9 @@ jobs:
       - name: Verify SHOP visible and clickable in production HUD on desktop and mobile
         run: node tests/v064-shop-button-browser.mjs
       - name: Verify Wanted List actual menu CSS, text styling and preview pagination
-        run: node tests/v057-wanted-browser.mjs
+        run: |
+          node tests/v057-wanted-browser.mjs
+          node tests/v546-wanted-text-browser.mjs chromium
       - name: Verify BAG image node identity and EQUIP canvas preservation
         run: node tests/v055-bag-dom-browser.mjs
       - name: Verify original disc PBR bake and unlit rendering
@@ -238,6 +240,8 @@ jobs:
         run: node tests/v316-rubble-browser.mjs webkit
       - name: Verify final player-house soot and weathered scuffs on WebKit
         run: node tests/v530-ruin-texture-browser.mjs webkit
+      - name: Verify Wanted List typography across WebKit viewport sizes
+        run: node tests/v546-wanted-text-browser.mjs webkit
       - name: Verify seeded house utility geometry and collapse on webkit
         run: node tests/v535-house-utilities-browser.mjs webkit
       - name: Verify actual WebKit 3D graffiti tile uploads and pixel replay
