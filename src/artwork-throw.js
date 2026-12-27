@@ -87,7 +87,7 @@ export class ArtworkThrow{
    state.throwEvent={...event,id:receipt.id,platformId:receipt.platformId,owner:receipt.owner,time:receipt.launchTime,impact:receipt};state.availableAt=Math.max(state.availableAt||0,receipt.launchTime+30000);
    const root=this.arena.artworks?.get(receipt.platformId);if(root)root.visible=false;
   }
-  if(witnessed){this.bursts.play(receipt.position,receipt.id);this.audio.play('explosion');}
+  if(witnessed){this.bursts.play(receipt.position,receipt.id);if(!this.presentationSuspended)this.audio.play('explosion');}
  }
  update(){if(this.started!==null&&performance.now()-this.lastPreviewAt>=65){this.lastPreviewAt=performance.now();const event=this.trajectory(),landing=artworkLanding(event,(x,z,y)=>this.arena.groundHeight(x,z,y));this.marker.position.fromArray(landing.position);this.marker.position.y+=.22;
   this.marker.rotation.y=0;this.marker.scale.setScalar(ARTWORK_BLAST_RADIUS/2.12);
@@ -100,5 +100,5 @@ export class ArtworkThrow{
     this.segmentMatrix.compose(this.segmentMid,this.segmentQuaternion,this.segmentScale);
     this.path.setMatrixAt(i,this.segmentMatrix);
   }
-  this.path.instanceMatrix.needsUpdate=true;this.prediction=landing.position;}for(const [id,{event,landing}]of this.pending){if(Date.now()<event.time+landing.time*1000)continue;this.pending.delete(id);if(Date.now()-event.time-landing.time*1000<1500){this.bursts.play(landing.position,id);this.audio.play('explosion');}}}
+  this.path.instanceMatrix.needsUpdate=true;this.prediction=landing.position;}for(const [id,{event,landing}]of this.pending){if(Date.now()<event.time+landing.time*1000)continue;this.pending.delete(id);if(Date.now()-event.time-landing.time*1000<1500){this.bursts.play(landing.position,id);if(!this.presentationSuspended)this.audio.play('explosion');}}}
 }

@@ -183,8 +183,29 @@ export class ElementalStatusVisuals{
    obj.material=Array.isArray(obj.material)?patched:patched[0];
   });
  }
+ setSuspended(value){
+  if(!!value===!!this.suspendedEffects)return;
+  if(value){
+   const pending=new Map();
+   for(const [root,e] of this.entries){
+    const effects={};
+    if(e.active)effects[e.active]={until:e.filterUntil};
+    if(e.burnUntil)effects.burn={until:e.burnUntil};
+    pending.set(root,effects);this.clear(root);
+   }
+   this.suspendedEffects=pending;
+  }else{
+   const pending=this.suspendedEffects;this.suspendedEffects=null;
+   for(const [root,effects] of pending)if(root.parent)this.sync(root,effects);
+  }
+ }
  sync(root,effects={},now=Date.now()){
   if(!root)return;
+  if(this.suspendedEffects){
+   if(Object.keys(ELEMENTAL_FILTERS).some(key=>effects?.[key]?.until>now)||effects?.burn?.until>now)this.suspendedEffects.set(root,effects);
+   else this.suspendedEffects.delete(root);
+   return;
+  }
   const active=Object.keys(ELEMENTAL_FILTERS).find(key=>effects?.[key]?.until>now);
   const burn=(effects?.burn?.until||0)>now;
   let entry=this.entries.get(root);
@@ -223,6 +244,7 @@ export class ElementalStatusVisuals{
   }
  }
  clear(root){
+  this.suspendedEffects?.delete(root);
   const entry=this.entries.get(root);if(!entry)return;
   this.detachTint(entry);this.stopFlames(entry);
   this.entries.delete(root);

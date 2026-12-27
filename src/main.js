@@ -115,7 +115,7 @@ const vhs=createVHS(renderer),audio=new GameAudio(),bursts=new GoldenBursts(scen
 // The gallery uses the same native render target and light context as live VHS.
 arena.prepareArtworkShaders=root=>vhs.prepareWorld(root,camera,scene);
 const levelUp=new LevelUpEffect(scene);
-function syncLevel(root,profile){if(observeLevel(root,profile?.level)&&root.visible&&profile.hp>0){levelUp.play(root);audio.play('level-up',root===localRoot?1:.38);}}
+function syncLevel(root,profile){if(observeLevel(root,profile?.level)&&root.visible&&profile.hp>0&&!drawingEditorForeground()){levelUp.play(root);audio.play('level-up',root===localRoot?1:.38);}}
 const artworkThrow=new ArtworkThrow({scene,arena,controller:()=>controller,holderKey:()=>self?.key,send:sendAction,bursts,audio,serverImpact:true});
 const collectorView=new CollectorView(scene,arena,()=>audio.play('shot',.9));
 const extraCollectorViews=Array.from({length:2},()=>new CollectorView(scene,arena,()=>audio.play('shot',.9)));
@@ -1532,7 +1532,7 @@ function applyShieldHit(root,profile){
  if(Date.now()-Number(shield.lastHit||0)>1500)return; // No flash from stale reconnect snapshots.
  root.userData.shieldFlashUntil=performance.now()+1300;
 }
-function applyHitReaction(root,profile){const hit=profile?.hitReaction;if(!root||!hit||root.userData.lastHitReaction===hit.id||Date.now()-hit.time>2500)return;root.userData.lastHitReaction=hit.id;audio.play('hit',root===localRoot?1:.35);root.userData.hitFlashUntil=performance.now()+250;
+function applyHitReaction(root,profile){const hit=profile?.hitReaction;if(!root||!hit||root.userData.lastHitReaction===hit.id||Date.now()-hit.time>2500)return;root.userData.lastHitReaction=hit.id;if(!drawingEditorForeground()){audio.play('hit',root===localRoot?1:.35);root.userData.hitFlashUntil=performance.now()+250;}
  if((hit.stunMs||0)>=900){const remaining=Math.max(0,hit.stunMs-(Date.now()-hit.time));root.userData.knockdown={start:performance.now(),duration:remaining};}if(root===localRoot){
   controller.stunUntil=hit.whipPull?0:performance.now()+(hit.knockbackDurationMs||100);
    if(hit.motion==='stomp')screenShakeUntil=performance.now()+350;
@@ -1650,10 +1650,16 @@ ui.addEventListener('panel',({detail:{open,name}})=>{
  else if(!ui.paperEditorActive)resumeDrawingBackground();
 });
 function pauseDrawingBackground(){
+ // Keep authoritative combat, movement, HP and networking active; defer only local presentation.
+ damageNumbers.setSuspended(true);bursts.setSuspended(true);statusVisuals.setSuspended(true);artworkThrow.presentationSuspended=true;
+ arena.islandEnemies.setCombatPresentationSuspended(true);
  if(portraitRefreshFrame!==null){cancelAnimationFrame(portraitRefreshFrame);portraitRefreshFrame=null;}
  try{portraitViewport.close();releaseIdleItemPreviewRenderer();arena.releaseIdleModelDecoder();arena.pauseArtworkVideos();}catch(error){console.warn('Drawing editor media suspension',error);}
 }
 function resumeDrawingBackground(){
+ if(drawingEditorForeground())return;
+ damageNumbers.setSuspended(false);bursts.setSuspended(false);statusVisuals.setSuspended(false);artworkThrow.presentationSuspended=false;
+ arena.islandEnemies.setCombatPresentationSuspended(false);
  lastSuccessfulSubmissionAt=0;last=performance.now();fpsAt=last;fpsFrames=0;
 }
 ui.addEventListener('paper-editor-focus',({detail:{open}})=>{
@@ -1942,8 +1948,8 @@ function update(dt,time,movementDt=dt,animationDt=dt,paperModal=false,paperVisua
   logicStage=recordCameraStage(4,logicStage);
   for(const [key,value] of combatVitals)if(value.revision<=(world?.revision??-1))combatVitals.delete(key);
   showFastLocalHealth();const currentVitals=combatVital(self?.key,world?.profile);
-  if(!paperModal||paperVisualDt){renderer.getSize(overlaySize);damageNumbers.update(camera,overlaySize.x,overlaySize.y);if(!paperModal&&!contextLost&&!gpuAuxSuspended&&gun.mode!==2){const start=iphoneDiag?performance.now():0;vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);if(iphoneDiag&&performance.now()-start>=50)iphoneDiag.rare('hud-vital-cost',performance.now()-start);}}
-  if(joined&&(!paperModal||paperVisualDt)){const start=iphoneDiag?performance.now():0;minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector,ui.teamKeys,ui.teamColor,arena.artworks,world);if(iphoneDiag&&performance.now()-start>=50)iphoneDiag.rare('hud-minimap-cost',performance.now()-start);}
+  if(!paperModal){renderer.getSize(overlaySize);damageNumbers.update(camera,overlaySize.x,overlaySize.y);if(!paperModal&&!contextLost&&!gpuAuxSuspended&&gun.mode!==2){const start=iphoneDiag?performance.now():0;vitalModels?.update(time,currentVitals?.hp||0,currentVitals?.maxHp||100);if(iphoneDiag&&performance.now()-start>=50)iphoneDiag.rare('hud-vital-cost',performance.now()-start);}}
+  if(joined&&!paperModal){const start=iphoneDiag?performance.now():0;minimap.update(time,roots,self?.key,world?.monster,world?.monsters||[],world?.collector,ui.teamKeys,ui.teamColor,arena.artworks,world);if(iphoneDiag&&performance.now()-start>=50)iphoneDiag.rare('hud-minimap-cost',performance.now()-start);}
   logicStage=recordCameraStage(5,logicStage);
   if(joined&&controller){
    const debuffs=world?.profile?.effects||{};
@@ -2032,9 +2038,9 @@ function update(dt,time,movementDt=dt,animationDt=dt,paperModal=false,paperVisua
   for(const mob of [world?.monster,...(world?.monsters||[])])for(const skill of mob?.skills||[]){
    if(skill.motion!=='stomp'||skill.phase!=='active'||nowMs<skill.start+(skill.end-skill.start)*.76||heardStompLandings.has(skill.id))continue;
    heardStompLandings.add(skill.id);if(heardStompLandings.size>128)heardStompLandings.delete(heardStompLandings.values().next().value);
-   if(localRoot&&Math.hypot(localRoot.position.x-skill.aim[0],localRoot.position.z-skill.aim[2])<48){audio.play('stomp',.8);audio.play('ground-crack',.95);}
+   if(!paperModal&&localRoot&&Math.hypot(localRoot.position.x-skill.aim[0],localRoot.position.z-skill.aim[2])<48){audio.play('stomp',.8);audio.play('ground-crack',.95);}
   }
-  updateKnockdowns();arena.remoteAimTargets=[...roots.values()].filter(r=>r!==localRoot);for(const [key,root] of roots){const dead=root.userData.deadUntil>Date.now();if(root.userData.ambientNpc){if(dead&&!root.userData.burstDead&&!root.userData.ambientOffscreen){bursts.play(root.position,'death-'+key+'-'+root.userData.deadUntil);audio.play('explosion',.35);}root.userData.burstDead=dead;root.visible=!dead&&!root.userData.ambientOffscreen;continue;}if(dead&&!root.userData.burstDead){bursts.play(root.position,'death-'+key+'-'+root.userData.deadUntil);if(root!==localRoot)audio.play('explosion',.35);}root.userData.burstDead=dead;root.visible=!dead&&performance.now()>=(root.userData.plantHiddenUntil||0)&&(key===self?.key?self.role==='fighter':root.visible||players.find(p=>p.key===key)?.role==='fighter');}updatePlayerSpeech();artworkThrow.update();bursts.update(dt,renderer.domElement.height);levelUp.update(performance.now(),renderer.domElement.height);for(const root of roots.values())if(!root.userData.ambientOffscreen)faceHealthBar(root,camera);if(arena.monster&&world?.monster){const hp=combatVital(world.monster.id,world.monster);setHealthBar(arena.monster,hp.hp,hp.maxHp,ENEMY_HEIGHT+.65);faceHealthBar(arena.monster,camera);}gun.update();gun.pose(arena.presentation);
+  updateKnockdowns();arena.remoteAimTargets=[...roots.values()].filter(r=>r!==localRoot);for(const [key,root] of roots){const dead=root.userData.deadUntil>Date.now();if(root.userData.ambientNpc){if(dead&&!root.userData.burstDead&&!root.userData.ambientOffscreen){bursts.play(root.position,'death-'+key+'-'+root.userData.deadUntil);if(!paperModal)audio.play('explosion',.35);}root.userData.burstDead=dead;root.visible=!dead&&!root.userData.ambientOffscreen;continue;}if(dead&&!root.userData.burstDead){bursts.play(root.position,'death-'+key+'-'+root.userData.deadUntil);if(root!==localRoot&&!paperModal)audio.play('explosion',.35);}root.userData.burstDead=dead;root.visible=!dead&&performance.now()>=(root.userData.plantHiddenUntil||0)&&(key===self?.key?self.role==='fighter':root.visible||players.find(p=>p.key===key)?.role==='fighter');}updatePlayerSpeech();artworkThrow.update();bursts.update(dt,renderer.domElement.height);levelUp.update(performance.now(),renderer.domElement.height);for(const root of roots.values())if(!root.userData.ambientOffscreen)faceHealthBar(root,camera);if(arena.monster&&world?.monster){const hp=combatVital(world.monster.id,world.monster);setHealthBar(arena.monster,hp.hp,hp.maxHp,ENEMY_HEIGHT+.65);faceHealthBar(arena.monster,camera);}gun.update();gun.pose(arena.presentation);
   const heldItem=castingItem||itemById('clam');
   if(chargeStarted!==null&&!staffChannel&&attackHeld&&world?.profile&&Number(world.profile.mana)+1e-6<weaponManaQuote(world,heldItem,world.profile.fusion?.[heldItem.id]).initial)stopInsufficientCharge();
   if(heldItem.id!=='black-cat'&&attackHeld&&attackHoldStarted!==null&&chargeStarted===null&&!chargeRequest&&
@@ -2428,7 +2434,7 @@ function frame(now){requestAnimationFrame(frame);const elapsed=now-last,seconds=
 requestAnimationFrame(frame);
 
 function playAttackAudio(item,gain,ultimate,local){audio.playWeapon(item,gain,ultimate);if(local&&(item?.firstPerson||item?.id==='calico-cat'))gun.kick(item);}
-const heardAttacks=new Set();function showAttack(event){const synthetic=ambientKey(event.owner);if(synthetic&&!ambientAttackVisible(event))return;if(iphoneDiag&&synthetic)iphoneDiag.rare('npc-cast',+!!event.ultimate,+!!event.channel,ambientRoots.size,arena.presentation.vfx.numberedEffects.active.length,renderer.info.memory.textures,renderer.info.memory.geometries);if(!heardAttacks.has(event.id)){heardAttacks.add(event.id);if(heardAttacks.size>128)heardAttacks.delete(heardAttacks.values().next().value);const item=itemById(event.weapon),gain=event.owner===self?.key?1:.38;const predicted=event.owner===self?.key&&(arena.presentation.normalPreviews?.has(event.inputId)||arena.presentation.ultimatePreviews?.has(event.inputId));if(!predicted)playAttackAudio(item,gain,!!event.ultimate,event.owner===self?.key);if(!predicted&&event.ultimate&&item?.family!=='fire'){audio.play('ultimate',gain*.45);if(['pan','swatter','lightning','wave','beam','planter','palm'].includes(item?.family)||Number(event.area?.radius)>1.5)audio.play('explosion',gain*.95);}}const root=attackRoot(event.owner);arena.presentation.play(event,synthetic&&root?.userData.ambientOffscreen?null:root);}
+const heardAttacks=new Set();function showAttack(event){if(!event)return;if(drawingEditorForeground()){arena.presentation.consumeAttack(event);heardAttacks.add(event.id);if(heardAttacks.size>128)heardAttacks.delete(heardAttacks.values().next().value);return;}const synthetic=ambientKey(event.owner);if(synthetic&&!ambientAttackVisible(event))return;if(iphoneDiag&&synthetic)iphoneDiag.rare('npc-cast',+!!event.ultimate,+!!event.channel,ambientRoots.size,arena.presentation.vfx.numberedEffects.active.length,renderer.info.memory.textures,renderer.info.memory.geometries);if(!heardAttacks.has(event.id)){heardAttacks.add(event.id);if(heardAttacks.size>128)heardAttacks.delete(heardAttacks.values().next().value);const item=itemById(event.weapon),gain=event.owner===self?.key?1:.38;const predicted=event.owner===self?.key&&(arena.presentation.normalPreviews?.has(event.inputId)||arena.presentation.ultimatePreviews?.has(event.inputId));if(!predicted)playAttackAudio(item,gain,!!event.ultimate,event.owner===self?.key);if(!predicted&&event.ultimate&&item?.family!=='fire'){audio.play('ultimate',gain*.45);if(['pan','swatter','lightning','wave','beam','planter','palm'].includes(item?.family)||Number(event.area?.radius)>1.5)audio.play('explosion',gain*.95);}}const root=attackRoot(event.owner);arena.presentation.play(event,synthetic&&root?.userData.ambientOffscreen?null:root);}
 function showThrowPulse(event){artworkThrow.queue(event);}
 const editorRendererSize=new THREE.Vector2();
 function applyGraphicsResolution(admitted=false){

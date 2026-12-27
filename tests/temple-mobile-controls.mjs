@@ -333,6 +333,24 @@ try {
  assert.equal(await page.evaluate(()=>templeTest.renderer.info.render.frame),editorFrame,'no background WebGL submissions while drawing');
  assert.equal(await page.evaluate(()=>templeTest.controller()?.enabled),false,'modal locks player input');
  assert.equal(await page.evaluate(()=>JSON.parse(render_game_to_text()).connected),true,'network stays connected');
+ // Exercise the actual fast combat packet handler with bounded, local-only fixtures.
+ const drawingCombat=()=>page.evaluate(()=>{
+  const t=templeTest,layer=document.getElementById('damage-numbers'),time=Date.now();
+  const count=layer.childElementCount;
+  const events=Array.from({length:40},(_,i)=>({id:970000+i,time,owner:t.ui.self.key,kind:'critical',amount:123,position:[0,2,0]}));
+  t.network.dispatchEvent(new CustomEvent('combat-damage',{detail:{events,vitals:[]}}));
+  const attack={id:'drawing-combat-'+time,owner:t.ui.self.key,weapon:'clam'};
+  t.network.dispatchEvent(new CustomEvent('attack',{detail:attack}));
+  return {hidden:layer.hidden,display:getComputedStyle(layer).display,count,after:layer.childElementCount,consumed:t.arena.presentation.seen.has(attack.id),connected:JSON.parse(render_game_to_text()).connected};
+ });
+ const verifyDrawingCombat=async()=>{
+  const r=await drawingCombat();
+  assert.equal(r.hidden,true);assert.equal(r.display,'none');
+  assert.equal(r.after,r.count,'combat while drawing must not allocate DOM nodes');
+  assert.equal(r.consumed,true,'hidden attacks consumed rather than replayed');
+  assert.equal(r.connected,true);
+ };
+ await verifyDrawingCombat();
  assert.equal(await scrollEditor.locator('[data-wild]').isChecked(),false);
  assert.match(await scrollEditor.locator('[data-save]').textContent(),/儲存並召喚/);
  await scrollEditor.locator('[data-name]').fill('Draft stays');
@@ -341,6 +359,16 @@ try {
  await scrollEditor.locator('[data-close]').click();
  await scrollEditor.waitFor({state:'detached'});
  await page.waitForFunction(frame=>!templeTest.ui.paperEditorActive&&templeTest.renderer.info.render.frame>frame,editorFrame);
+ assert.equal(await page.locator('#damage-numbers').evaluate(el=>el.hidden),false,'damage layer resumes after closing');
+ // Exercise both actual panels, granting fixture credits in the local UI only.
+ for(const name of ['wing-personal-painter','mask-painter']){
+  await page.evaluate(name=>{const ui=templeTest.ui,old=ui.world;ui.world={...old,profile:{...old.profile,wingDesignCredits:1,maskScrolls:1}};ui.openPanel(name);ui.world=old;},name);
+  assert.equal(await page.evaluate(name=>templeTest.ui.panelName===name, name),true);
+  await verifyDrawingCombat();
+  await page.evaluate(()=>templeTest.ui.closePanel());
+  assert.equal(await page.locator('#damage-numbers').evaluate(el=>el.hidden),false);
+ }
+
  await openDrawing(true);
  assert.equal(await scrollEditor.locator('[data-name]').getAttribute('placeholder'),'怪物名稱');
  assert.equal(await scrollEditor.locator('[data-name]').evaluate(e=>e.value),'Draft stays');

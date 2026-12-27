@@ -294,6 +294,13 @@ export class IslandEnemies{
    if(delta.lengthSq()>.00025)root.rotation.y=Math.atan2(delta.x,delta.z);
   }
  }
+ setCombatPresentationSuspended(value){
+  this.combatPresentationSuspended=!!value;
+  if(!value)return;
+  this.attackEffects.sync([],Date.now());
+  for(const mesh of this.spells.values()){mesh.removeFromParent();mesh.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});}
+  this.spells.clear();
+ }
  update(dt,now,viewport,camera,vitalFor=null){
   if(this.current&&this.state?.active)this.placeModel(this.current,this.state,dt,now);
   this.updateModel(this.current,this.state,dt,now);
@@ -309,6 +316,7 @@ export class IslandEnemies{
    showAnger(root,state,now);
    sources.push(state);
   }
+  if(this.combatPresentationSuspended)return;
   const live=this.frameSpells??=new Set();live.clear();
   const modelById=this.frameModels??=new Map();modelById.clear();
   if(this.state?.active&&this.current)modelById.set(this.state.id,this.current);
