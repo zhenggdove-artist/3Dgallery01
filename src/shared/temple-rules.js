@@ -349,7 +349,7 @@ export function worldView(world,actorKey,now=Date.now(),includeCustomWings=true,
     if(!m.paper)continue;
     if(!paperRigs){paperRigs={};monsters=monsters.slice();}
     const {bones,...rig}=m.paper;paperRigs[m.id]=rig; // endpoint metadata is only needed by the GM rig editor
-    monsters[i]=publicMonster(m);
+    monsters[i]=publicMonster(m,world);
    }
   }
   const scene=value=>shareFrozenScene&&value&&typeof value==='object'&&Object.isFrozen(value)?value:clone(value);
@@ -557,9 +557,9 @@ function readPaper(world,body,rng,verifiedCritique=null){
  return {paper:{media:body.media.id,quad:d.quad,...(d.worm?{worm:true}:{}),pivots:d.pivots,bounds:d.bounds,...(d.bones?{bones:d.bones}:{}),sx:boss?sx*1.5:sx,sy:boss?sy*1.5:sy,...(boss?{boss:true}:{}),drawingScore:score,drawingComment:verifiedCritique?comment:selectDrawingReview(world.monsterDrawingReviews,score,comment,body.media.id)},
   paperBrain:{skills,cursor:0,pace:+(pace*levelAttributeScale(level)).toFixed(4),drive,path},name,level,...(boss?{boss:true}:{})};
 }
-function publicMonster(m){
+function publicMonster(m,world){
  if(!m?.paperBrain)return m;
- const {paperBrain,paper,artistListing,artistKey,bossExitRoute,bossExitRetryAt,bossDamageBudget,wildDamageBudget,...visible}=m;visible.drawn=true;visible.wild=!paperBrain.owner;if(visible.wild)delete visible.xp;if(visible.effects)visible.effects=visibleCombatEffects(visible.effects);return visible;
+ const {paperBrain,paper,artistListing,artistKey,bossExitRoute,bossExitRetryAt,bossDamageBudget,wildDamageBudget,...visible}=m;visible.drawn=true;visible.wild=!paperBrain.owner;if(guardFocusProtected(world,m))visible.focusProtected=true;if(visible.wild)delete visible.xp;if(visible.effects)visible.effects=visibleCombatEffects(visible.effects);return visible;
 }
 const paperProfiles=new WeakMap();
 // Work budget, NOT a population/design limit. A rotating cursor prevents
@@ -1103,6 +1103,10 @@ function groundDrawing(world,m){
 }
 export const MAX_ACTIVE_GUARDS=3;
 const liveGuardOf=(m,key)=>m?.active&&m.hp>0&&m.paperBrain?.owner===key;
+// Focus immunity is derived from the authoritative current owner, never the
+// artist of a wild drawing, and needs no additional per-monster timer/state.
+const guardFocusProtected=(world,m)=>!!(m?.paperBrain?.owner&&world.profiles?.[m.paperBrain.owner]?.focusMode===true);
+const focusGuardSource=(world,source,drawnOwner)=>!!((source?.guard?.owner&&world.profiles?.[source.guard.owner]?.focusMode===true)||(drawnOwner&&world.profiles?.[drawnOwner]?.focusMode===true));
 function activeGuardCount(world,key){
  let count=0;
  for(const m of world.monsters||[])if(liveGuardOf(m,key))count++;
@@ -1213,6 +1217,18 @@ function clearGuardEngagement(world,m,now){
  if(world.tidalLocks)delete world.tidalLocks[owner];
  return hadChannel;
 }
+function pacifyFocusGuard(world,m,now){
+ const b=m.paperBrain;
+ const mode=b.commandMode;
+ const stop=clearGuardEngagement(world,m,now);
+ // Passive owners can resume ordinary automatic defence after leaving Focus;
+ // a previously locked explicit attack is cancelled, not silently resumed.
+ if(!mode){delete b.commandMode;delete b.commandBackAt;}
+ if(m.effects)delete m.effects;
+ if(m.effectLocks)delete m.effectLocks;
+ for(const key of ['hitReaction','panBlastFlight','whipPull','tidePush','vortexSpin','impulse'])delete m[key];
+ return stop;
+}
 function guardCommand(world,actor,profile,action,now){
  if(!profile||actor.role!=='fighter'||profile.hp<=0||profile.deadUntil>now)return {error:'請先進入遊戲'};
  if(action==='guard-command-attack'&&profile.focusMode)return {error:'請先關閉專心模式'};
@@ -1247,7 +1263,7 @@ function guardTargets(world,m,leader,fighters,now,emit){
  if(b.commandMode==='attack'&&b.commandLockedTarget){
   const key=b.commandLockedTarget;
   const mob=world.monster?.id===key?world.monster:world.monsters.find(v=>v.id===key);
-  const validMob=mob?.active&&mob.hp>0&&!drawingSanctuaryStaging(mob)&&!insideArtSanctuary(mob.position)&&
+  const validMob=mob?.active&&mob.hp>0&&!drawingSanctuaryStaging(mob)&&!guardFocusProtected(world,mob)&&!insideArtSanctuary(mob.position)&&
    mob.paperBrain?.owner!==b.owner&&(!mob.paperBrain?.owner||!sameCombatTeam(world,b.owner,mob.paperBrain.owner));
   const rival=!mob&&key!==b.owner&&!sameCombatTeam(world,b.owner,key)&&fighters.find(a=>a.key===key);
   if(validMob||rival){
@@ -1278,7 +1294,7 @@ function guardTargets(world,m,leader,fighters,now,emit){
  }
  if(distance>45)return targets;
  const add=mob=>{
-  if(!mob?.active||mob.hp<=0||mob.paperBrain?.owner===b.owner||insideArtSanctuary(mob.position))return;
+  if(!mob?.active||mob.hp<=0||mob.paperBrain?.owner===b.owner||guardFocusProtected(world,mob)||insideArtSanctuary(mob.position))return;
   const priority=mob.id===focus;
   if(mob.paperBrain?.owner&&(!priority||sameCombatTeam(world,b.owner,mob.paperBrain.owner)))return;
   if(distance2d(mob.position,leader.position)>(priority?42:16)||(!priority&&distance>16))return;
@@ -1296,7 +1312,7 @@ function guardTargets(world,m,leader,fighters,now,emit){
 }
 // Drawn hostile casters may hit living summoned guardians, never other
 // roaming monsters or guardians protected by the central sanctuary.
-const wildGuardianTarget=m=>!!(m?.active&&m.hp>0&&m.paperBrain?.owner&&!insideArtSanctuary(m.position));
+const wildGuardianTarget=(world,m)=>!!(m?.active&&m.hp>0&&m.paperBrain?.owner&&!guardFocusProtected(world,m)&&!insideArtSanctuary(m.position));
 function paperProfile(m,now){
  let p=paperProfiles.get(m);
  if(!p){
@@ -1314,12 +1330,13 @@ function paperProfile(m,now){
 function paperFxOwner(world,key,now){
  if(!key?.startsWith?.('paper:'))return;
  const m=world.monsters?.find(v=>v.active&&v.paperBrain&&v.id===key.slice(6));
- if(!m)return;
+ if(!m||guardFocusProtected(world,m))return;
  const p=paperProfile(m,now);
  p.channelWeapon=m.paperBrain.until>now?m.paperBrain.channel:null;
  return p;
 }
 function paperCast(world,m,target,choice,now,actors,rng,emit){
+ if(guardFocusProtected(world,m)||guardFocusProtected(world,target?.mob))return false;
  const basic=choice.startsWith('basic:'),weapon=basic?choice.slice(6):choice;
  const b=m.paperBrain,p=paperProfile(m,now),w=itemById(weapon);
  if(!w||isDelisted(world,weapon))return false;
@@ -1548,7 +1565,7 @@ export function applyAction(world,actor,body,context={}){
    if(body.enabled&&profile.hp<=0)return {error:'Wait for respawn'};
    if(profile.focusMode===body.enabled)return {focusMode:body.enabled};
    profile.focusMode=body.enabled;
-   let stopped=null;
+   let stopped=null;const guardStops=[];
    if(body.enabled){
     // A committed mode change cancels already launched combat, not just future input.
     stopped=attack(world,profile,actor,{phase:'channel-stop'},context,now).channelStopped;
@@ -1558,12 +1575,17 @@ export function applyAction(world,actor,body,context={}){
     // protected player holding another artist's work indefinitely.
     for(const art of Object.values(world.artworks||{}))if(art.holder===profile.key){art.holder=null;art.throwEvent=null;art.availableAt=now+ARTWORK_RESPAWN_MS;}
     profile.effects={};
+    const guardSources=new Set();
+    for(const m of world.monsters||[])if(liveGuardOf(m,profile.key)){
+     guardSources.add('paper:'+m.id);
+     if(pacifyFocusGuard(world,m,now))guardStops.push({owner:'paper:'+m.id,time:now,stop:true});
+    }
     for(const key of ['hitReaction','whipPull','tidePush','vortexSpin','impulse'])delete profile[key];
     for(const target of [...Object.values(world.profiles||{}),world.monster,...(world.monsters||[])])if(target?.effects)
-     for(const [key,effect] of Object.entries(target.effects))if(effect.owner===profile.key)delete target.effects[key];
+     for(const [key,effect] of Object.entries(target.effects))if(effect.owner===profile.key||effect.drawnOwner===profile.key||guardSources.has(effect.owner))delete target.effects[key];
    }
    world.revision=(world.revision||0)+1;
-   return {focusMode:body.enabled,notice:body.enabled?'Focus mode enabled':'Focus mode disabled',...(stopped?{channelStopped:stopped}:{})};
+   return {focusMode:body.enabled,notice:body.enabled?'Focus mode enabled':'Focus mode disabled',...(stopped?{channelStopped:stopped}:{}),...(guardStops.length?{guardStops}:{})};
   }
   if(profile.focusMode===true&&(['throw-artwork','pickup-artwork','destroy','monster-hit'].includes(body.action)||(body.action==='attack'&&body.phase!=='channel-stop')))return {error:'Combat is disabled in Focus mode'};
   if(artworkWorkProtected(profile,now)&&(['throw-artwork','pickup-artwork','destroy','monster-hit'].includes(body.action)||(body.action==='attack'&&body.phase!=='channel-stop')))return {error:'Finish artwork work before fighting'};
@@ -2758,7 +2780,7 @@ function attackingWildLevel(world,profile,drawnSource,storedLevel=0){
 }
 const PLAYER_ATTACK_DAMAGE_CAUSES=new Set(['pvp','prism','tide','vortex','boomerang','goldfish','tornado']);
 export function damagePlayer(world,sourceProfile,targetActor,amount,now,cause,dropPosition,kind='normal',hitPosition=null,forceKill=false,shotgunPellet=false,fixedDamage=false,guardHit=!!sourceProfile?.guard,drawnSource=null,drawnOwner=null,drawnName=null,drawnBossLevel=0,drawnWildLevel=0){
-   if(insideSafeZone(targetActor.position)||sourceProfile?.focusMode===true||sameCombatTeam(world,sourceProfile?.key,targetActor.key))return {target:targetActor.key,damage:0,defeated:false,immune:true};
+   if(insideSafeZone(targetActor.position)||sourceProfile?.focusMode===true||focusGuardSource(world,sourceProfile,drawnOwner)||sameCombatTeam(world,sourceProfile?.key,targetActor.key))return {target:targetActor.key,damage:0,defeated:false,immune:true};
   // Explicit last-line guard: the goldfish school cannot damage its caster,
   // even if an actor is represented by both an id and a player key.
   if(kind==='giant-goldfish'&&(sourceProfile?.key===targetActor.key||sourceProfile===world.profiles?.[targetActor.key]))
@@ -3112,7 +3134,7 @@ export function tickArtworkFlights(world,actors=[],now=Date.now(),rng=Math.rando
     if(touching){if(detectOnly)return true;hitPlayer(target);}
    }
    for(const mob of mobCandidates){
-    if(!mob?.active||drawingSanctuaryStaging(mob)||tracked('hitMonsters',mob.id))continue;
+    if(!mob?.active||drawingSanctuaryStaging(mob)||guardFocusProtected(world,mob)||tracked('hitMonsters',mob.id))continue;
     const centre=[mob.position[0],mob.position[1]+1.25,mob.position[2]];
     const monsterRadius=Math.max(.5,Number(mob.bodyRadius)||ENEMY_RADIUS);
     const monsterHeight=Math.max(1,Number(mob.bodyHeight)||ENEMY_HEIGHT);
@@ -3186,7 +3208,7 @@ function spellSources(world,actors,now){
  let sources;
  for(let i=pack.length-1;i>=0&&pack[i].gmTest;i--){
   const m=pack[i],b=m.paperBrain;
-  if(!m.active||!b?.lockStats||now>=b.until)continue;
+  if(!m.active||!b?.lockStats||now>=b.until||guardFocusProtected(world,m))continue;
   const p=paperProfile(m,now);
   p.equipment.weapon=p.channelWeapon=b.channel;
   p.lastChannelPulseAt=b.until-1500;
@@ -3236,7 +3258,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
    if(expiry<now-2000)delete world.channelContactLocks[key];
   const hubSource=owner=>actors.some(a=>a.key===owner&&insideSafeZone(a.position));
    if(world.monster?.active)changed=tickStatus(world.monster,now,(owner,amount,guardHit,drawnOwner,drawnName,drawnBossLevel,drawnWildLevel)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'normal',world.monster,null,guardHit,owner,drawnOwner,drawnBossLevel,drawnWildLevel);})||changed;
-  for(const mob of world.monsters||[])if(mob?.active)changed=tickStatus(mob,now,(owner,amount,guardHit,drawnOwner,drawnName,drawnBossLevel,drawnWildLevel)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'status',mob,null,guardHit,owner,drawnOwner,drawnBossLevel,drawnWildLevel);})||changed;
+  for(const mob of world.monsters||[])if(mob?.active&&!guardFocusProtected(world,mob))changed=tickStatus(mob,now,(owner,amount,guardHit,drawnOwner,drawnName,drawnBossLevel,drawnWildLevel)=>{if(!hubSource(owner))damageMonster(world,world.profiles[owner],amount,now,rng,'status',mob,null,guardHit,owner,drawnOwner,drawnBossLevel,drawnWildLevel);})||changed;
   for(const target of actors){const p=world.profiles[target.key];if(p&&artworkWorkDamageRatio(world,p,now)>0&&!(p.admin&&p.gmInvincible!==false)&&(p.spawnProtectedUntil||0)<=now&&p.hp>0)changed=tickStatus(p,now,(owner,amount,guardHit,drawnOwner,drawnName,drawnBossLevel,drawnWildLevel)=>{if(!hubSource(owner))damagePlayer(world,world.profiles[owner],target,Math.min(amount,2),now,
     (owner==='monster'||world.monster?.id===owner||(world.monsters||[]).some(m=>m.id===owner))?'monster':'status',target.position,'normal',null,false,false,false,guardHit,owner,drawnOwner,drawnName,drawnBossLevel,drawnWildLevel);})||changed;}
   if(world.groundDrops.some(drop=>!(drop.expiresAt>now)))world.groundDrops=world.groundDrops.filter(drop=>drop.expiresAt>now);if(world.groundDrops.length>ECONOMY.maxGroundDrops)world.groundDrops.splice(0,world.groundDrops.length-ECONOMY.maxGroundDrops);
@@ -3252,7 +3274,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
    // too. One bounded group per owner; no all-monsters pairwise search.
    const group=(guardGroups??=new Map()).get(owner);
    if(group)group.unshift(m);else guardGroups.set(owner,[m]);
-   if(!insideArtSanctuary(m.position))(guards??=[]).push({key:m.id,position:m.position,mob:m});
+   if(!guardFocusProtected(world,m)&&!insideArtSanctuary(m.position))(guards??=[]).push({key:m.id,position:m.position,mob:m});
   }
   if(world.monster.active){const monster=world.monster;monster.model=ISLAND_ENEMIES.includes(monster.model)?monster.model:ISLAND_ENEMIES[(monster.generation||0)%ISLAND_ENEMIES.length];if(insideArtSanctuary(monster.position)){monster.position=[...MONSTER_SPAWNS[(monster.generation||0)%MONSTER_SPAWNS.length]];monster.skills=[];}monster.attackStyles=true;monster.level??=1+(monster.generation||0)%12;monster.damage=12+monster.level*2;monster.bodyHeight=ENEMY_HEIGHT;monster.bodyRadius=ENEMY_RADIUS;monster.position[1]=0;const fighters=actors.filter(a=>a.role==='fighter'&&world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.focusMode!==true&&!insideArtSanctuary(a.position));monster.lastPosition=[...monster.position];advanceIslandEnemy(monster,guards?fighters.concat(guards):fighters,now,{disabled:!!monster.panBlastFlight||!!monster.whipPull||!!monster.vortexSpin&&now<monster.vortexSpin.time+VORTEX_SPIN_MS||!!effectActive(monster,'stun',now)||!!effectActive(monster,'root',now)||!!effectActive(monster,'freeze',now),silenced:!!effectActive(monster,'paralysis',now),slow:effectActive(monster,'root',now)?1:effectActive(monster,'slow',now)?.power||0,move:(target,distance)=>{
  const confused=effectActive(monster,'confuse',now);
@@ -3285,12 +3307,17 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
     if(!ownerKey&&inside){if(mob.wildSpawnId){const site=wildSpawnSite(world,mob.paper,rng);if(!site){mob.moving=false;continue;}mob.position=site;mob.patrolTarget=null;}else if(mob.gmTest){mob.moving=false;continue;}else mob.position=[...MONSTER_SPAWNS[(mob.slot||0)%MONSTER_SPAWNS.length]];}
     mob.bodyHeight=ENEMY_HEIGHT*(mob.paper?.sy??1);mob.bodyRadius=ENEMY_RADIUS*(mob.paper?.sx??1);
     // A companion can follow its owner in WRITE, but neither can start combat there.
-    const leader=ownerKey&&actors.find(a=>a.key===ownerKey&&a.role==='fighter'&&world.profiles[a.key]?.hp>0&&!world.profiles[a.key].focusMode);
+    const leader=ownerKey&&actors.find(a=>a.key===ownerKey&&a.role==='fighter'&&world.profiles[a.key]?.hp>0);
+    const focusGuard=guardFocusProtected(world,mob);
     const locked=ownerKey&&mob.paperBrain.commandMode==='attack'&&mob.paperBrain.commandLockedTarget;
-    const peaceful=ownerKey&&(inside||!leader||(!locked&&insideArtSanctuary(leader.position)));
+    const peaceful=ownerKey&&(focusGuard||inside||!leader||(!locked&&insideArtSanctuary(leader.position)));
     const fighters=peaceful?null:actors.filter(a=>a.role==='fighter'&&world.profiles[a.key]?.hp>0&&!world.profiles[a.key].focusMode&&!insideArtSanctuary(a.position));
     if(peaceful){
      const brain=mob.paperBrain;
+     // Also covers old saves already in Focus when the new rules deploy.
+     if(focusGuard&&(brain.started||brain.channel||brain.combatTarget||brain.commandMode==='attack'||mob.skills.length||mob.aggroTarget||mob.effects||mob.panBlastFlight||mob.whipPull||mob.tidePush||mob.vortexSpin)){
+      if(pacifyFocusGuard(world,mob,now))emitPaperAttack?.({owner:'paper:'+mob.id,time:now,stop:true});
+     }
      brain.rival=brain.assist=null;
      mob.skills.length=0;
      if(brain.channel)brain.until=now;
@@ -3313,7 +3340,7 @@ export function tickWorld(world,{now=Date.now(),rng=Math.random,activeFighters=0
      mob.paperBrain.lastCombat=now;mob.paperBrain.restUntil=now+5500;mob.paperBrain.walkUntil=0;
     }
     // A locked assault is tethered to its opponent, not its retreating owner.
-    const combatLeader=locked&&targets.length?null:leader;
+    const combatLeader=!peaceful&&locked&&targets.length?null:leader;
     advanceIslandEnemy(mob,targets,now,{leader:combatLeader,gap:ownerKey?guardGap(mob):0,formationSlot,cast:mob.paperBrain?(target,weapon)=>paperCastBatch(world,mob,target,weapon,now,actors,rng,emitPaperAttack):null,disabled:!!mob.panBlastFlight||!!mob.whipPull||!!mob.vortexSpin&&now<mob.vortexSpin.time+(mob.vortexSpin.durationMs??VORTEX_SPIN_MS)||!!effectActive(mob,'stun',now)||!!effectActive(mob,'root',now)||!!effectActive(mob,'freeze',now),silenced:!!effectActive(mob,'paralysis',now),slow:effectActive(mob,'root',now)?1:effectActive(mob,'slow',now)?.power||0,
      move:(target,distance)=>{
        const confused=effectActive(mob,'confuse',now);
@@ -3904,7 +3931,7 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random,so
   if(!params)continue; // A charged channel must emit its first authenticated pulse.
   const range=Math.max(2,Number(params.range)||12);
   const living=[...(caster.paperCaster&&!profile.guard?[]:world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
-    ...(world.monsters||[]).filter(m=>m.active&&m.hp>0&&!drawingSanctuaryStaging(m)&&(caster.paperCaster&&!profile.guard?wildGuardianTarget(m):!profile.guard||!m.paperBrain?.owner||profile.guard.assist===m.id)).map(value=>({kind:'monster',value})),
+    ...(world.monsters||[]).filter(m=>m.active&&m.hp>0&&!drawingSanctuaryStaging(m)&&!guardFocusProtected(world,m)&&(caster.paperCaster&&!profile.guard?wildGuardianTarget(world,m):!profile.guard||!m.paperBrain?.owner||profile.guard.assist===m.id)).map(value=>({kind:'monster',value})),
     ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&(!profile.guard||profile.guard.rival===a.key)&&artworkWorkDamageRatio(world,world.profiles[a.key],now)>0&&!sameCombatTeam(world,caster.key,a.key)&&
      world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
      !insideSafeZone(a.position)&&!insideArtSanctuary(a.position))
@@ -3916,7 +3943,7 @@ export function tickPrismChannels(world,actors,now=Date.now(),rng=Math.random,so
   }).filter(t=>t.distance<=range);
   const prior=locks[caster.key];
   const retaliation=caster.paperCaster&&!profile.guard?
-   targets.find(t=>t.kind==='monster'&&t.key===profile.wildAggroTarget&&wildGuardianTarget(t.value)):null;
+   targets.find(t=>t.kind==='monster'&&t.key===profile.wildAggroTarget&&wildGuardianTarget(world,t.value)):null;
   const target=retaliation||targets.find(t=>prior?.targetKey===t.key&&prior?.kind===t.kind)||
     targets.sort((a,b)=>a.distance-b.distance)[0];
   changed=guidedHousePulse(world,weapon,params,target?[target.point]:[],now,caster.key)||changed;
@@ -3968,7 +3995,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random,so
  const active=new Set();
  const monsterTargets=[
   ...(world.monster?.active&&world.monster.hp>0?[{kind:'monster',value:world.monster}]:[]),
-  ...(world.monsters||[]).filter(m=>m.active&&m.hp>0&&!drawingSanctuaryStaging(m)).map(value=>({kind:'monster',value}))
+  ...(world.monsters||[]).filter(m=>m.active&&m.hp>0&&!drawingSanctuaryStaging(m)&&!guardFocusProtected(world,m)).map(value=>({kind:'monster',value}))
  ];
  for(const {value} of monsterTargets){
   const push=value.tidePush;if(!push)continue;
@@ -3985,7 +4012,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random,so
   const stats=profile.tidalChannelStats;
   if(!stats)continue;
   const range=Math.max(2,Number(stats.range)||12);
-  const candidates=[...(profile.guard?monsterTargets.filter(t=>!t.value.paperBrain?.owner||profile.guard.assist===t.value.id):caster.paperCaster?monsterTargets.filter(t=>wildGuardianTarget(t.value)):monsterTargets),
+  const candidates=[...(profile.guard?monsterTargets.filter(t=>!t.value.paperBrain?.owner||profile.guard.assist===t.value.id):caster.paperCaster?monsterTargets.filter(t=>wildGuardianTarget(world,t.value)):monsterTargets),
    ...actors.filter(a=>a.role==='fighter'&&a.key!==caster.key&&(!profile.guard||profile.guard.rival===a.key)&&artworkWorkDamageRatio(world,world.profiles[a.key],now)>0&&!sameCombatTeam(world,caster.key,a.key)&&
     world.profiles[a.key]?.hp>0&&world.profiles[a.key]?.deadUntil<=now&&
     !insideSafeZone(a.position))
@@ -4002,7 +4029,7 @@ export function tickTidalChannels(world,actors,now=Date.now(),rng=Math.random,so
   // A guardian that just hit the wild caster takes priority over stale
   // owner locks, without reducing the authored three-target water skill.
   if(caster.paperCaster&&!profile.guard){
-   const retaliation=candidates.find(t=>t.kind==='monster'&&t.key===profile.wildAggroTarget&&wildGuardianTarget(t.value));
+   const retaliation=candidates.find(t=>t.kind==='monster'&&t.key===profile.wildAggroTarget&&wildGuardianTarget(world,t.value));
    if(retaliation)selected.push(retaliation);
   }
   // Preserve valid locks first so target order doesn't flicker when monsters move.
@@ -4103,7 +4130,7 @@ function tickPersistentAttacks(world,actors,now,rng){
  if(!attacks.length)return false;
  let changed=false;
  const potentialTargets=[...(world.monster?.active?[{kind:'monster',value:world.monster}]:[]),
-  ...(world.monsters||[]).filter(v=>v.active&&!drawingSanctuaryStaging(v)).map(value=>({kind:'monster',value})),
+  ...(world.monsters||[]).filter(v=>v.active&&!drawingSanctuaryStaging(v)&&!guardFocusProtected(world,v)).map(value=>({kind:'monster',value})),
   ...actors.filter(v=>v.role==='fighter'&&artworkWorkDamageRatio(world,world.profiles[v.key],now)>0&&!insideSafeZone(v.position)).map(value=>({kind:'player',value}))];
  for(const fx of attacks){
   // The primary cast owns the endpoint; each borrowed skill retains its own
@@ -4112,7 +4139,7 @@ function tickPersistentAttacks(world,actors,now,rng){
   const teams=combatTeams.get(world);
   const targets=fx.owner?.startsWith?.('paper:')?
    potentialTargets.filter(t=>owner&&(owner.guard?
-    (t.kind==='monster'?(!t.value.paperBrain?.owner||owner.guard.assist===t.value.id):t.value.key===owner.guard.rival):t.kind==='player'||t.kind==='monster'&&wildGuardianTarget(t.value))):
+    (t.kind==='monster'?(!t.value.paperBrain?.owner||owner.guard.assist===t.value.id):t.value.key===owner.guard.rival):t.kind==='player'||t.kind==='monster'&&wildGuardianTarget(world,t.value))):
    teams?.has(fx.owner)?potentialTargets.filter(t=>t.kind!=='player'||!sameCombatTeam(world,fx.owner,t.value.key)):potentialTargets;
   if(fx.channel&&!owner?.channelWeapon){fx.expiresAt=now;fx.lastAt=now;continue;}
   // Persistent hazards must not cause a final phantom hit AFTER the visual
@@ -4707,6 +4734,7 @@ function tickPersistentAttacks(world,actors,now,rng){
 }
 
 function damageMonster(world,profile,amount,now,rng,kind='normal',monster=world.monster,hitPosition=null,guardHit=!!profile?.guard,drawnSource=null,drawnOwner=null,drawnBossLevel=0,drawnWildLevel=0){
+ if(guardFocusProtected(world,monster)||focusGuardSource(world,profile,drawnOwner))return null;
  const bossLevel=monster?.paperBrain?.owner?attackingBossLevel(world,profile,drawnSource,drawnBossLevel):0;
  const wildLevel=monster?.paperBrain?.owner&&!bossLevel?attackingWildLevel(world,profile,drawnSource,drawnWildLevel):0;
  const winner=drawnSource||profile?.key;
