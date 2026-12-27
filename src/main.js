@@ -1669,7 +1669,7 @@ ui.addEventListener('paper-editor-focus',({detail:{open}})=>{
 });
 const openMonsterEditor=bindPaperEditorEntry(ui,{
  canOpen:({boss,redeem,panel,owner})=>!!(controller&&!buildPlacement&&!artworkWork&&!artBombUploading&&
-  ui.panelName===panel&&ui.self?.key===owner&&(redeem?world?.profile?.[boss?'bossScrolls':'monsterScrolls']:panel==='gm'&&gmEditingEnabled(self?.profile))),
+  ui.panelName===panel&&ui.self?.key===owner&&(redeem?world?.profile?.[boss?'bossScrolls':'monsterScrolls']:['gm','gm-monster-list','gm-monster-respawn'].includes(panel)&&gmEditingEnabled(self?.profile))),
  options:()=>({network,sendAction:(action,data,options)=>action==='gm-drawn-monster-rig'?gmMonsterAction(action,data,options):sendAction(action,data,options),ui}),language:uiLanguage,mark:(...values)=>iphoneDiag?.mark(...values)
 });
 // Administrative records are loaded only on explicit request. Keep the
@@ -1678,14 +1678,14 @@ function gmMonsterStatus(pending,error=''){
  ui.gmMonsterAdminPending=pending;ui.gmMonsterAdminError=error;
  ui.refreshGmWildMonsters();
 }
-function gmMonsterSession(owner){return ui.self?.key===owner&&ui.panelName==='gm'&&gmEditingEnabled(self?.profile);}
+function gmMonsterSession(owner,panel=ui.panelName){return ui.self?.key===owner&&ui.panelName===panel&&['gm-monster-list','gm-monster-respawn'].includes(panel)&&gmEditingEnabled(self?.profile);}
 async function refreshGmMonsterRecords(q,page=0){
- if(!gmEditingEnabled(self?.profile)||ui.gmMonsterAdminPending)return;
+ if(!gmEditingEnabled(self?.profile)||ui.panelName!=='gm-monster-list'||ui.gmMonsterAdminPending)return;
  const owner=ui.self?.key;gmMonsterStatus(true);
  try{
   const data=await network.request('/api/gm/drawn-monsters?'+new URLSearchParams({q,page:String(page)}));
-  if(gmMonsterSession(owner))ui.gmMonsterAdminData=data;
- }catch(error){if(gmMonsterSession(owner))ui.gmMonsterAdminError=error.message;}
+  if(gmMonsterSession(owner,'gm-monster-list')&&ui.gmMonsterAdminQuery===q)ui.gmMonsterAdminData=data;
+ }catch(error){if(gmMonsterSession(owner,'gm-monster-list'))ui.gmMonsterAdminError=error.message;}
  finally{if(ui.self?.key===owner)gmMonsterStatus(false,ui.gmMonsterAdminError);}
 }
 ui.addEventListener('gm-monster-admin-list',({detail})=>{void refreshGmMonsterRecords(detail.q,detail.page);});
@@ -1696,17 +1696,17 @@ async function gmMonsterAction(action,data,options={}){
  return result;
 }
 ui.addEventListener('gm-monster-rig',async({detail:{id,kind}})=>{
- if(!gmEditingEnabled(self?.profile)||ui.gmMonsterAdminPending)return;
- const owner=ui.self?.key;gmMonsterStatus(true);let url,image;
+ if(!gmEditingEnabled(self?.profile)||!['gm-monster-list','gm-monster-respawn'].includes(ui.panelName)||ui.gmMonsterAdminPending)return;
+ const owner=ui.self?.key,panel=ui.panelName;gmMonsterStatus(true);let url,image;
  try{
   const rig=await network.request('/api/gm/drawn-monsters?'+new URLSearchParams({id,kind}));
-  if(!gmMonsterSession(owner))return;
+  if(!gmMonsterSession(owner,panel))return;
   const response=await fetch(network.base+'/api/media/'+encodeURIComponent(rig.paper.media));
   if(!response.ok)throw Error(uiLanguage()==='zh-Hant'?'原始怪物圖檔無法讀取':'Original monster atlas unavailable');
   url=URL.createObjectURL(await response.blob());image=new Image();image.src=url;await image.decode();
-  if(!gmMonsterSession(owner))return;
+  if(!gmMonsterSession(owner,panel))return;
   await openMonsterEditor({redeem:false,rig:{...rig,image}});
- }catch(error){if(gmMonsterSession(owner))gmMonsterStatus(false,error.message);}
+ }catch(error){if(gmMonsterSession(owner,panel))gmMonsterStatus(false,error.message);}
  finally{
   image?.removeAttribute('src');if(url)URL.revokeObjectURL(url);
   if(ui.self?.key===owner)gmMonsterStatus(false,ui.gmMonsterAdminError);
@@ -1714,18 +1714,18 @@ ui.addEventListener('gm-monster-rig',async({detail:{id,kind}})=>{
 });
 ui.addEventListener('gm-monster-delete',async({detail:{id,kind}})=>{
  if(!gmEditingEnabled(self?.profile)||ui.gmMonsterAdminPending)return;
- const owner=ui.self?.key,zh=uiLanguage()==='zh-Hant';let done=false;gmMonsterStatus(true);
+ const owner=ui.self?.key,panel=ui.panelName,zh=uiLanguage()==='zh-Hant';let done=false;gmMonsterStatus(true);
  try{
   const record=await network.request('/api/gm/drawn-monsters?'+new URLSearchParams({id,kind}));
-  if(!gmMonsterSession(owner))return;
+  if(!gmMonsterSession(owner,panel))return;
   if(!window.confirm((zh?'永久刪除「':'Permanently delete “')+(record.name||(zh?'未命名怪物':'Unnamed monster'))+(zh?'」？此操作將移除指定怪物與其重生／背包資料，不可復原。':'”? This removes the specific monster and its respawn/bag record. This cannot be undone.')))return;
-  if(!gmMonsterSession(owner))return;
+  if(!gmMonsterSession(owner,panel))return;
   const result=await gmMonsterAction('gm-drawn-monster-delete',{id,kind,expectedName:record.name,expectedMedia:record.media,confirmDelete:true});
   if(!result?.ok||result.monsterAdminId!==id)throw Error(zh?'伺服器未確認永久刪除':'Server did not confirm deletion');
   done=true;
- }catch(error){if(gmMonsterSession(owner))gmMonsterStatus(false,error.message);}
+ }catch(error){if(gmMonsterSession(owner,panel))gmMonsterStatus(false,error.message);}
  finally{if(ui.self?.key===owner)gmMonsterStatus(false,ui.gmMonsterAdminError);}
- if(done&&gmMonsterSession(owner))void refreshGmMonsterRecords(ui.gmMonsterAdminQuery||'',ui.gmMonsterAdminData?.page||0);
+ if(done&&gmMonsterSession(owner,panel))void refreshGmMonsterRecords(ui.gmMonsterAdminQuery||'',ui.gmMonsterAdminData?.page||0);
 });
 ui.addEventListener('gm-monster-admin-updated',()=>{if(gmEditingEnabled(self?.profile))void refreshGmMonsterRecords(ui.gmMonsterAdminQuery||'',ui.gmMonsterAdminData?.page||0);});
 ui.addEventListener('gm-bookstore',()=>{

@@ -6,11 +6,11 @@ const root=new URL('../',import.meta.url),browser=await chromium.launch({headles
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));let upload;
- const html=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/fidelity-ui.css"><body class="panel-open"><aside id="panel"><header><h2>GM</h2></header><main id="panel-content"></main></aside><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><script type="module">
+ const html=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/fidelity-ui.css"><body class="panel-open"><div id="hud"><button id="function-toggle"></button></div><aside id="panel"><header><h2 id="panel-title">GM</h2></header><main id="panel-content"></main></aside><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script><script type="module">
  import {TempleUI} from '/src/ui.js';import {openPaperEditor,restorePaperAtlas} from '/src/paper-editor.js';import {setUiLanguage} from '/src/ui-language.js';
  const profile={key:'gm',name:'GM',admin:true,level:1,bossHpMultiplier:3,wildMonsterSpawns:[{id:'boss-a',name:'A',boss:true,enabled:true,active:true,respawnSeconds:300,nextSpawnAt:0}]};
  window.actions=[];window.ui=Object.create(TempleUI.prototype);
- Object.assign(ui,{content:document.querySelector('#panel-content'),panelName:'gm',self:{key:'gm',profile},world:{revision:1,profile,monsters:[]},gmPlayerTargets:()=>[profile],refreshGmControls(){},emit(event,data){actions.push({event,data});},toast(message){throw Error(message);}});
+ Object.assign(ui,{panel:document.querySelector('#panel'),hud:document.querySelector('#hud'),buildFloat:{},layoutArtworkPrompt(){},requestGmPresence(){},content:document.querySelector('#panel-content'),panelName:'gm',self:{key:'gm',profile},world:{revision:1,profile,monsters:[]},gmPlayerTargets:()=>[profile],refreshGmControls(){},emit(event,data){actions.push({event,data});},toast(message){throw Error(message);}});
  ui.content.addEventListener('click',e=>ui.panelClick(e));ui.renderGm();
  window.openRig=async lang=>{
   setUiLanguage(lang);
@@ -31,17 +31,30 @@ try{
   try{return route.fulfill({contentType:path.endsWith('.css')?'text/css':path.endsWith('.json')?'application/json':'application/javascript',body:await readFile(new URL(path.slice(1),root),'utf8')});}catch{return route.abort();}
  });
  await page.goto('http://rig.test/');await page.waitForFunction(()=>window.ready);
- await page.locator('[data-gm-wild-controls] summary').tap();
+ assert.equal(await page.locator('[data-gm-wild-list]').count(),0,'no heavy list in dashboard');
+ await page.locator('[data-gm-monster-panel="gm-monster-respawn"]').tap();
+ assert.match(await page.locator('#panel-title').innerText(),/GM.*(respawn|重生)/i);
+ assert.equal(await page.evaluate(()=>ui.panelName),'gm-monster-respawn');
+ assert.equal(await page.locator('[data-gm-monster-admin-list]').count(),0);
  await page.locator('[data-gm-wild-rig]').tap();
  assert.deepEqual(await page.evaluate(()=>actions.at(-1)),{event:'gm-monster-rig',data:{id:'boss-a',kind:'wild'}});
  await page.locator('[data-gm-wild-delete]').tap();
  assert.deepEqual(await page.evaluate(()=>actions.at(-1)),{event:'gm-monster-delete',data:{id:'boss-a',kind:'wild'}});
+ await page.locator('[data-gm-boss-loot]').tap();
+ assert.deepEqual(await page.evaluate(()=>actions.at(-1)),{event:'gm-boss-reward-open',data:{id:'boss-a'}});
+ await page.locator('[data-gm-monster-panel="gm-monster-list"]').tap();
+ assert.equal(await page.evaluate(()=>ui.panelName),'gm-monster-list');
+ assert.deepEqual(await page.evaluate(()=>actions.at(-1)),{event:'gm-monster-admin-list',data:{q:'',page:0}});
+ assert.equal(await page.locator('[data-gm-wild-list]').count(),0);
  await page.locator('[data-gm-monster-search]').fill('PN');
  await page.locator('[data-gm-monster-search-submit]').tap();
  assert.deepEqual(await page.evaluate(()=>actions.at(-1)),{event:'gm-monster-admin-list',data:{q:'PN',page:0}});
  await page.evaluate(()=>{ui.gmMonsterAdminData={page:0,total:1,more:false,items:[{id:'stored-a',kind:'guard',name:'PN guardian',ownerName:'PN',level:7,active:false,media:'old'}]};ui.refreshGmWildMonsters();});
  await page.locator('[data-monster-admin-id="stored-a"] [data-gm-monster-rig]').tap();
  assert.deepEqual(await page.evaluate(()=>actions.at(-1)),{event:'gm-monster-rig',data:{id:'stored-a',kind:'guard'}});
+ await page.locator('[data-gm-monster-panel="gm"]').tap();
+ assert.equal(await page.locator('.gm-admin').count(),1);
+ assert.equal(await page.locator('[data-gm-monster-admin-list]').count(),0);
  for(const lang of ['zh-Hant','en']){
   await page.evaluate(lang=>openRig(lang),lang);
   const modal=page.locator('#paper-editor');

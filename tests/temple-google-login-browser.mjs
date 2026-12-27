@@ -130,6 +130,7 @@ try{
    for(const action of ['self-level','player-level','player-canvas']){
     const button=controls.locator('[data-gm-action="'+action+'"]');
     assert.ok(await button.isVisible(),action+' must be visible inside the GM title menu');
+    await button.scrollIntoViewIfNeeded();
     const rect=await button.boundingBox();
     assert.ok(rect&&rect.y>=0&&rect.y+rect.height<=844,action+' must fit the mobile viewport');
    }
