@@ -1616,3 +1616,8 @@ body.panel-open #panel:has(.original-bag #bag-detail[data-guard-inspection]){
 #panel .gm-monster-manager [data-gm-wild-save]:not(:disabled){background:#244bae;color:#fff;border-color:#142b7a}
 #panel .gm-monster-manager [data-gm-monster-search]{min-width:0;flex:1 1 150px}
 #panel .gm-monster-manager [data-gm-wild-enabled]{width:20px;height:20px;vertical-align:middle}
+
+/* The shared HUD canvas is also borrowed for high-resolution item thumbnails.
+   Its framebuffer may change, its authored 48×96 CSS box must not. */
+#vital-models{overflow:hidden}
+#vital-models>canvas{position:absolute!important;inset:0 auto auto 0!important;width:48px!important;height:96px!important;max-width:48px!important;max-height:96px!important;pointer-events:none!important}

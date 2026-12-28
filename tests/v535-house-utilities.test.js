@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {stuffPlan} from '../src/shared/arena.js';
-import {seededParts,seededStreetKit,seededHouseStairs,stuffBatch,poseHome,disposeStuffUtility,syncHomeTiers,groundUtilityPreview,STREET_POLE_PARTS,STREET_POLE_VERTICES} from '../src/stuff-house.js';
+import {seededParts,seededStreetKit,seededHouseStairs,stuffBatch,poseHome,disposeStuffUtility,syncHomeTiers,groundUtilityPreview,STREET_POLE_PARTS,STREET_POLE_VERTICES,NEIGHBOR_VERTICES} from '../src/stuff-house.js';
 
 const home=(seed,x=0)=>({id:'h'+seed,kind:'house',stuff:true,seed,hp:220,maxHp:220,position:[x,0,0],rotation:Math.PI/4});
 test('exact seed classes: 75% of generated houses have one or two poles, every house has side blade, original facade unchanged',()=>{
@@ -28,8 +28,8 @@ test('60 houses retain a single original face batch, one shared cable line, one 
  assert.equal(mesh.children.length,2);assert.ok(mesh.userData.houseFoliage.isMesh);assert.ok(line.isLineSegments);assert.equal(mesh.geometry.index.count,36);
  const core=list.reduce((n,s)=>n+seededParts(s).length,0),poles=list.reduce((n,s)=>n+seededStreetKit(s).poles.length,0);
  assert.equal(mesh.count,core+list.length*3+poles*STREET_POLE_PARTS+list.reduce((n,s)=>n+seededHouseStairs(s).length,0));
- assert.equal(line.geometry.attributes.position.count,poles*STREET_POLE_VERTICES);
- assert.equal(line.geometry.attributes.position.array.byteLength,poles*STREET_POLE_VERTICES*12);
+ assert.equal(line.geometry.attributes.position.count,poles*STREET_POLE_VERTICES+mesh.userData.neighbors.length*NEIGHBOR_VERTICES);
+ assert.equal(line.geometry.attributes.position.array.byteLength,(poles*STREET_POLE_VERTICES+mesh.userData.neighbors.length*NEIGHBOR_VERTICES)*12);
  assert.ok(line.geometry.attributes.position.array.every(Number.isFinite));
  assert.notEqual(line.material,cityWire);assert.equal(line.material.color.getHex(),cityWire.color.getHex());
  assert.equal(mesh.userData.parts.filter(p=>p.slot===-5).length,60);

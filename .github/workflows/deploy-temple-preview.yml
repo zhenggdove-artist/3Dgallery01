@@ -49,6 +49,7 @@ jobs:
           CHROMIUM_BIN="$(command -v google-chrome)" node tests/v547-mask-layers-browser.mjs chromium
           CHROMIUM_BIN="$(command -v google-chrome)" node tests/v477-mask-browser.mjs
           CHROMIUM_BIN="$(command -v google-chrome)" node tests/v548-wing-layers-browser.mjs
+          CHROMIUM_BIN="$(command -v google-chrome)" node tests/v550-hud-preview-layout-browser.mjs chromium
           CHROMIUM_BIN="$(command -v google-chrome)" node tests/v442-paper-canvas-browser.mjs
           CHROMIUM_BIN="$(command -v google-chrome)" node tests/v514-monster-catalogue-browser.mjs
           CHROMIUM_BIN="$(command -v google-chrome)" node tests/v531-review-frame-browser.mjs chromium

@@ -9,7 +9,7 @@ try{
  await page.route('**/__house-utility-v535',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><style>body{margin:0}</style><script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>'}));
  await page.goto(base+'/__house-utility-v535');
  const result=await page.evaluate(async()=>{
-  const T=await import('three'),{stuffBatch,poseHome,disposeStuffUtility,queueHouseBirths,animateHouseBirths,syncHomeTiers}=await import('/src/stuff-house.js');
+  const T=await import('three'),{stuffBatch,poseHome,disposeStuffUtility,queueHouseBirths,animateHouseBirths,syncHomeTiers,NEIGHBOR_VERTICES}=await import('/src/stuff-house.js');
   const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});renderer.setSize(700,500);document.body.append(renderer.domElement);
   const scene=new T.Scene();scene.background=new T.Color('#c8d1db');
   const camera=new T.OrthographicCamera(-14,14,10,-10,.1,90);camera.position.set(0,6,24);camera.lookAt(0,4,0);camera.updateMatrixWorld(true);
@@ -47,13 +47,14 @@ try{
   const activeCalls=renderer.info.render.calls,active=data.births.size;
   animateHouseBirths(neighbourhood,new Map(),500);renderer.render(scene,camera);
   animateHouseBirths(neighbourhood,new Map(),880);renderer.render(scene,camera);
+  const neighborCount=data.neighbors.length,neighborLineCount=neighborCount*NEIGHBOR_VERTICES/2,totalLines=renderer.info.render.lines,poleLineCount=[...data.homes.values()].reduce((n,l)=>n+(l.poles?.length||0)*36,0);
   const finalCalls=renderer.info.render.calls,finalActive=data.births.size,finalTri=renderer.info.render.triangles,foliageTri=data.houseFoliage.geometry.index.count/3;
   const version=neighbourhood.instanceMatrix.version;animateHouseBirths(neighbourhood,new Map(),900);
   const idleWrites=neighbourhood.instanceMatrix.version-version;glError||=ctx.getError();
   window.cleanupHouse=()=>{scene.remove(neighbourhood);disposeStuffUtility(neighbourhood);neighbourhood.dispose();neighbourhood.geometry.dispose();neighbourhood.material.dispose();disposeStuffUtility(mesh);mesh.dispose();mesh.geometry.dispose();mesh.material.dispose();map.dispose();renderer.dispose();};
-  return {intact,collapsed,green,poles:lot.poles.length,tilt,instances:mesh.count,glError,raisedCalls,raisedLines,raisedFoot,activeCalls,active,finalCalls,finalActive,finalTri,foliageTri,idleWrites};
+  return {intact,collapsed,green,poles:lot.poles.length,tilt,instances:mesh.count,glError,raisedCalls,raisedLines,raisedFoot,activeCalls,active,finalCalls,finalActive,finalTri,foliageTri,idleWrites,neighborCount,neighborLineCount,totalLines,poleLineCount};
  });
  console.log('V535_HOUSE_UTILITY='+JSON.stringify({engine,...result}));
- assert.deepEqual(faults,[]);assert.equal(result.glError,0);assert.equal(result.poles,2);assert.equal(result.intact.calls,2+(result.intact.foliage>0?1:0));assert.equal(result.intact.triangles,result.instances*12+result.intact.foliage);assert.equal(result.intact.lines,72);assert.equal(result.collapsed.calls,result.intact.calls);assert.equal(result.raisedCalls,result.intact.calls);assert.equal(result.raisedLines,72);assert.ok(Math.abs(result.raisedFoot)<.0001);assert.ok(result.green>40,'vertical side sign samples original atlas addressing');assert.ok(result.tilt<.5,'pole falls during normal collapse');assert.equal(result.active,3);assert.equal(result.finalActive,0);assert.equal(result.activeCalls,3);assert.equal(result.finalCalls,3);assert.equal(result.idleWrites,0);assert.ok(result.foliageTri<=14*288);
+ assert.deepEqual(faults,[]);assert.equal(result.glError,0);assert.equal(result.poles,2);assert.equal(result.intact.calls,2+(result.intact.foliage>0?1:0));assert.equal(result.intact.triangles,result.instances*12+result.intact.foliage);assert.equal(result.intact.lines,72);assert.equal(result.collapsed.calls,result.intact.calls);assert.equal(result.raisedCalls,result.intact.calls);assert.equal(result.raisedLines,72);assert.ok(Math.abs(result.raisedFoot)<.0001);assert.ok(result.green>40,'vertical side sign samples original atlas addressing');assert.ok(result.tilt<.5,'pole falls during normal collapse');assert.equal(result.active,3);assert.equal(result.finalActive,0);assert.equal(result.activeCalls,3);assert.equal(result.finalCalls,3);assert.equal(result.idleWrites,0);assert.ok(result.foliageTri<=14*288);assert.ok(result.neighborCount>=14&&result.neighborCount<=21);assert.equal(result.totalLines,result.neighborLineCount+result.poleLineCount);
  await mkdir('output/house-utility',{recursive:true});await page.screenshot({path:'output/house-utility/v535-'+engine+'.png'});await page.evaluate(()=>window.cleanupHouse());
 }finally{await browser.close();}

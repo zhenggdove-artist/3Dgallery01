@@ -334,6 +334,89 @@ function fillUtilityWires(array,lot,tier){
   }
  }
 }
+// Static links between nearby seeded houses, sharing the original cable
+// buffer. Spatial buckets and a strict degree limit keep a dense street
+// from turning into an all-to-all web. Build only when geometry changes.
+const NEIGHBOR_RADIUS=13,NEIGHBOR_DEGREE=3;
+export const NEIGHBOR_CABLES=5,NEIGHBOR_VERTICES=NEIGHBOR_CABLES*WIRE_SEGMENTS*2;
+const bucketKey=(x,y,z)=>x+','+y+','+z;
+function neighborEdges(homes,records,offset){
+ const lots=[...homes.values()].filter(l=>seededHouse(records[l.first])&&!records[l.first].ruin&&(records[l.first].hp??220)>0).sort((a,b)=>a.id.localeCompare(b.id));
+ const buckets=new Map(),centers=new Map();
+ for(const l of lots){
+  const cell=[Math.floor(l.x/NEIGHBOR_RADIUS),Math.floor((l.y+l.height*.7)/NEIGHBOR_RADIUS),Math.floor(l.z/NEIGHBOR_RADIUS)];
+  centers.set(l,cell);const key=bucketKey(...cell);
+  if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(l);
+ }
+ const candidates=new Map();
+ for(const a of lots){
+  const [x,y,z]=centers.get(a),nearest=[];
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){
+   const bucket=buckets.get(bucketKey(x+i,y+j,z+k));if(!bucket)continue;
+   for(const b of bucket){
+    const dx=b.x-a.x,dz=b.z-a.z,dy=(b.y+b.height*.7)-(a.y+a.height*.7);
+    const horizontal=dx*dx+dz*dz,d2=horizontal+dy*dy*.6;
+    if(a===b||horizontal<1.5*1.5||horizontal>NEIGHBOR_RADIUS**2||Math.abs(dy)>10||d2>NEIGHBOR_RADIUS**2)continue;
+    // Retain only the closest bounded candidates, including stable tie breaks.
+    const candidate={b,d2};let at=0;
+    while(at<nearest.length&&(nearest[at].d2<d2||(nearest[at].d2===d2&&nearest[at].b.id<b.id)))at++;
+    if(at<NEIGHBOR_DEGREE*2){nearest.splice(at,0,candidate);if(nearest.length>NEIGHBOR_DEGREE*2)nearest.pop();}
+   }
+  }
+  for(const {b,d2} of nearest){
+   const pair=a.id<b.id?[a,b]:[b,a],key=JSON.stringify([pair[0].id,pair[1].id]);
+   if(!candidates.has(key))candidates.set(key,{a:pair[0],b:pair[1],d2,key});
+  }
+ }
+ const edges=[],degree=new Map();
+ for(const edge of [...candidates.values()].sort((a,b)=>a.d2-b.d2||a.key.localeCompare(b.key))){
+  const {a,b}=edge;if((degree.get(a)||0)>=NEIGHBOR_DEGREE||(degree.get(b)||0)>=NEIGHBOR_DEGREE)continue;
+  degree.set(a,(degree.get(a)||0)+1);degree.set(b,(degree.get(b)||0)+1);
+  edge.first=offset+edges.length*NEIGHBOR_VERTICES;edge.end=edge.first+NEIGHBOR_VERTICES;
+  // Offset wall anchors along the facing facade rather than connecting the
+  // centres. Different anchor heights, lateral spreads, and sag per wire.
+  const dx=b.x-a.x,dz=b.z-a.z,seed=((a.index>>>0)^Math.imul(b.index>>>0,0x45d9f3b))>>>0;
+  const anchor=(l,dx,dz,i,channel)=>{
+   const c=Math.cos(l.yaw),s=Math.sin(l.yaw),lx=c*dx-s*dz,lz=s*dx+c*dz;
+   const w=l.width*.5,d=l.depth*.5;
+   const slide=(i-2)*.13+(streetRandom(seed,channel)-.5)*.15;
+   let x,z;
+   if(Math.abs(lx/w)>Math.abs(lz/d)){x=Math.sign(lx)*(w+.035);z=Math.max(-d*.8,Math.min(d*.8,lz/Math.max(.001,Math.abs(lx))*w+slide*d));}
+   else{z=Math.sign(lz)*(d+.035);x=Math.max(-w*.8,Math.min(w*.8,lx/Math.max(.001,Math.abs(lz))*d+slide*w));}
+   return [l.x+c*x+s*z,l.height*(.57+i*.074+(streetRandom(seed,channel+11)-.5)*.09),l.z-s*x+c*z];
+  };
+  edge.cables=[];
+  for(let i=0;i<NEIGHBOR_CABLES;i++){
+   const aa=anchor(a,dx,dz,i,200+i),bb=anchor(b,-dx,-dz,NEIGHBOR_CABLES-1-i,230+i);
+   const gap=Math.hypot(bb[0]-aa[0],bb[2]-aa[2]);
+   edge.cables.push({a:aa,b:bb,sag:Math.min(2,.17+gap*(.07+streetRandom(seed,250+i)*.10))});
+  }
+  (a.neighborEdges??=[]).push(edge);(b.neighborEdges??=[]).push(edge);edges.push(edge);
+ }
+ return edges;
+}
+function fillNeighborEdge(array,edge,hidden){
+ const a=edge.a,b=edge.b;let at=edge.first*3;
+ for(const cable of edge.cables){
+  const [ax,ah,az]=cable.a,[bx,bh,bz]=cable.b,ay=a.y+ah,by=b.y+bh;
+  for(let k=0;k<WIRE_SEGMENTS;k++)for(let e=0;e<2;e++){
+   const t=(k+e)/WIRE_SEGMENTS;
+   array[at++]=hidden?ax:ax+(bx-ax)*t;
+   array[at++]=hidden?ay:Math.max(Math.min(a.y,b.y)+.15,ay+(by-ay)*t-cable.sag*sagSamples[k+e]);
+   array[at++]=hidden?az:az+(bz-az)*t;
+  }
+ }
+}
+function refreshNeighborWires(mesh,lot){
+ const d=mesh.userData,attr=d.utilityWires?.geometry.attributes.position;if(!attr||!lot.neighborEdges)return;
+ for(const edge of lot.neighborEdges){
+  const {a,b}=edge,hidden=(a.visible??a.tier??0)>=4||(b.visible??b.tier??0)>=4||!!d.births?.has(a.id)||!!d.births?.has(b.id);
+  if(edge.hidden===hidden&&edge.ay===a.y&&edge.by===b.y)continue;
+  edge.hidden=hidden;edge.ay=a.y;edge.by=b.y;fillNeighborEdge(attr.array,edge,hidden);
+  markMergedUpdateRange(attr,edge.first*3,(edge.end-edge.first)*3);
+ }
+}
+
 export function disposeStuffUtility(mesh){
  for(const key of ['utilityWires','houseFoliage']){
   const child=mesh?.userData?.[key];if(!child)continue;
@@ -398,9 +481,10 @@ export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null){
   }
   for(const p of kit){parts.push(p);records.push(s);}
  }
+ const neighbors=ghost?[]:neighborEdges(homes,records,wireCount);wireCount+=neighbors.length*NEIGHBOR_VERTICES;
  const g=new THREE.BoxGeometry(),mesh=new THREE.InstancedMesh(g,ghost||stuffMaterial(signSource),parts.length);
  if(!ghost)g.setAttribute('bay',new THREE.InstancedBufferAttribute(Float32Array.from(parts,(p,i)=>materialSlot(p,records[i],tiles,hash,bladeTiles)),1));
- mesh.name='Stuff';mesh.userData={records,parts,homes};
+ mesh.name='Stuff';mesh.userData={records,parts,homes,neighbors};
  // Recompute authored bay only if a final ruin is reset; don't duplicate the
  // existing per-instance Float32 attribute or retain a second buffer.
  if(!ghost)mesh.userData.restoreBay=i=>materialSlot(parts[i],records[i],tiles,hash,bladeTiles);
@@ -413,6 +497,7 @@ export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null){
  if(wireCount){
   const positions=new Float32Array(wireCount*3);
   for(const lot of wireLots)fillUtilityWires(positions,lot,0);
+  for(const edge of neighbors){fillNeighborEdge(positions,edge,false);edge.hidden=false;edge.ay=edge.a.y;edge.by=edge.b.y;}
   const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
   geometry.computeBoundingSphere();
   // Include the full sweep of extended ground-rooted poles on elevated houses.
@@ -546,7 +631,7 @@ export function poseHome(lot,tier){
  }
  if(lot.poles&&d.utilityWires){const position=d.utilityWires.geometry.getAttribute('position');fillUtilityWires(position.array,lot,tier);markMergedUpdateRange(position,lot.wireStart*3,(lot.wireEnd-lot.wireStart)*3);}
  setFoliageVisible(lot,tier<4&&!mesh.userData.births?.has(lot.id));
- lot.visible=tier;
+ lot.visible=tier;refreshNeighborWires(mesh,lot);
  if(lot.paintWalls)for(const pose of lot.paintWalls)pose();
  markMergedUpdateRange(mesh.instanceMatrix,lot.first*16,(lot.end-lot.first)*16);
 }
@@ -602,7 +687,7 @@ export function queueHouseBirths(mesh,previous,now,joined){
   if(start!==undefined&&now-start<BIRTH_MS&&active.size<MAX_BIRTHS)active.set(lot.id,start);
   else if(!existing&&active.size<MAX_BIRTHS)active.set(lot.id,now);
  }
- if(active.size)data.births=active;
+ if(active.size){data.births=active;for(const id of active.keys())refreshNeighborWires(mesh,data.homes.get(id));}
 }
 export function animateHouseBirths(mesh,hits,now){
  const d=mesh.userData,active=d.births;if(!active?.size||!d.baseMatrices)return;
@@ -610,7 +695,7 @@ export function animateHouseBirths(mesh,hits,now){
   const lot=d.homes.get(id);if(!lot){active.delete(id);continue;}
   const done=now-start>=BIRTH_MS,damaged=lot.tier>0||hits.has(id);
   if(damaged){
-   active.delete(id);setFoliageVisible(lot,lot.tier<4);
+   active.delete(id);setFoliageVisible(lot,lot.tier<4);refreshNeighborWires(mesh,lot);
    if(lot.poles&&d.utilityWires&&lot.birthWiresVisible===false){const attr=d.utilityWires.geometry.attributes.position;fillUtilityWires(attr.array,lot,lot.visible??lot.tier??0);markMergedUpdateRange(attr,lot.wireStart*3,(lot.wireEnd-lot.wireStart)*3);}
    continue;
   }
@@ -639,6 +724,6 @@ export function animateHouseBirths(mesh,hits,now){
    fillUtilityWires(attr.array,lot,done?0:10);
    markMergedUpdateRange(attr,lot.wireStart*3,(lot.wireEnd-lot.wireStart)*3);lot.birthWiresVisible=done;
   }
-  if(done)active.delete(id);
+  if(done){active.delete(id);refreshNeighborWires(mesh,lot);}
  }
 }
