@@ -44,7 +44,7 @@ import {ARTWORK_DISCS,discGroundHeight} from './shared/artwork-discs.js';
 import {samplePanBlastPosition} from './shared/pan-blast-flight.js';
 import {houseFloor,gmHouseBlocked,seededHouse,stuffPlan} from './shared/arena.js';
 import {spacePaintMoveFraction,spacePaintFloor} from './shared/space-paint-collision.js';
-import {stuffBatch,syncHomeTiers,disposeStuffUtility,groundUtilityPreview} from './stuff-house.js';
+import {stuffBatch,syncHomeTiers,disposeStuffUtility,groundUtilityPreview,queueHouseBirths,animateHouseBirths} from './stuff-house.js';
 import {animateBookBurst,originalBuildSizes,buildGeometry,buildMaterial,facadeMaterial,facadeBox,createGmHouseMesh,disposeGmHouseMesh,retireUnusedBuildTextures,buildTextureCount} from './build-style.js';
 import {inPlaceLocomotion} from './locomotion-clips.js';
 import {updateStructureInstanceBases,animateStructureInstanceHits} from './structure-instance-visuals.js';
@@ -348,6 +348,7 @@ export class TempleArena{
      continue;
     }
     animateStructureInstanceHits(mesh,this.structureHitTimes,now);
+    if(mesh.userData.births?.size)animateHouseBirths(mesh,this.structureHitTimes,now);
    }
   }
   showStructureBreak(event){
@@ -748,7 +749,7 @@ export class TempleArena{
    health=JSON.stringify(structures.map(s=>[s.id,s.hp,s.maxHp,s.signDamage,s.position[1]]));
    if(health!==this.structureHealthSignature)this.groundMemo=null;
    if(health!==this.structureHealthSignature)this.outerCity?.fireField?.syncHomes?.(structures);
-   const sameGeometry=signature===this.structureSignature;
+   const sameGeometry=signature===this.structureSignature,previousStuff=this.stuffMesh,joined=this.structureSignature!==undefined;
    let onlyStuffChanged=false;
    if(!sameGeometry){
     const fixed=JSON.stringify(structures.filter(s=>!s.stuff).map(s=>[s.id,s.kind,s.surface,s.variant,s.position,s.rotation,s.house]));
@@ -759,8 +760,9 @@ export class TempleArena{
    if(onlyStuffChanged){
     // Keep every unrelated buffer, material and sign when a player builds.
     const prior=this.structureGroup.children.find(mesh=>mesh.userData.parts);
+    // Build the replacement before releasing the prior shared texture lease.
+    const stuff=structures.filter(s=>s.stuff);if(stuff.length)this.addStuffInstances(stuff,previousStuff,joined);
     if(prior){disposeStuffUtility(prior);prior.removeFromParent();prior.dispose();prior.geometry.dispose();prior.material.dispose();}
-    const stuff=structures.filter(s=>s.stuff);if(stuff.length)this.addStuffInstances(stuff);
     this.structureSignature=signature;
    }
    if(sameGeometry||onlyStuffChanged){
@@ -796,9 +798,9 @@ export class TempleArena{
     if(!kinds.has(key))kinds.set(key,[]);kinds.get(key).push(structure);
    }
    for(const [key,list] of kinds){
-    if(key==='stuff'){this.addStuffInstances(list);continue;}
+    if(key==='stuff'){this.addStuffInstances(list,previousStuff,joined);continue;}
     const kind=list[0].kind;if(kind==='tree'){this.addTreeInstances(list);continue;}if(kind==='house'){this.addHouseInstances(list);this.addLegacyHouseSigns(list);continue;}const mesh=new THREE.InstancedMesh(buildGeometry(kind),buildMaterial(list[0].surface),list.length);list.forEach((structure,index)=>{const dimensions=originalBuildSizes[structure.kind]||[2,2,2],variant=structure.variant||0,temp=1+(variant%3)*.08;tempPosition.set(structure.position[0],structure.position[1]+dimensions[1]*temp/2,structure.position[2]);tempQuaternion.setFromEuler(new THREE.Euler(0,structure.rotation||0,0));tempScale.set(dimensions[0]*temp,dimensions[1]*temp,dimensions[2]);tempMatrix.compose(tempPosition,tempQuaternion,tempScale);mesh.setMatrixAt(index,tempMatrix);});mesh.instanceMatrix.needsUpdate=true;mesh.userData.records=list;mesh.userData.baseMatrices=list.map((_,i)=>{const m=new THREE.Matrix4();mesh.getMatrixAt(i,m);return m;});list.forEach((_,i)=>mesh.setColorAt(i,new THREE.Color('#ffffff')));mesh.instanceColor.needsUpdate=true;mesh.name=`${kind} structures`;this.structureGroup.add(mesh);}this.registerStructureMeshes();}
-  addStuffInstances(list){this.stuffMesh=stuffBatch(list,hashText,null,this.outerCity?.signs,this.outerCity?.wires?.material);this.structureGroup.add(this.stuffMesh);}
+  addStuffInstances(list,previous,joined){this.stuffMesh=stuffBatch(list,hashText,null,this.outerCity?.signs,this.outerCity?.wires?.material);queueHouseBirths(this.stuffMesh,previous,performance.now(),joined);this.structureGroup.add(this.stuffMesh);}
   updateGmHouseHealth(mesh,structure){for(const child of mesh.children)if(child.userData.houseSignId)child.visible=(structure.signDamage?.[child.userData.houseSignId]??42)>0;const wear=THREE.MathUtils.clamp(1-structure.hp/structure.maxHp,0,1);for(const m of mesh.userData.gmHouseMaterials||[]){m.userData.baseColor??=m.color.clone();m.color.copy(m.userData.baseColor).lerp(new THREE.Color('#3a302c'),wear*.55);m.userData.damageColor??=m.color.clone();m.userData.damageColor.copy(m.color);}}
   addLegacyHouseSigns(list){
    for(const index of [0,1]){
