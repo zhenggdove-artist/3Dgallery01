@@ -409,14 +409,15 @@ async function renderPreview(item){
  if(renderer?.getContext().isContextLost())releasePreviewRenderer();
  if(!renderer){
   globalThis.templeIphoneDiag?.rare('preview-context-start');renderer=acquireAuxiliaryRenderer();globalThis.templeIphoneDiag?.rare('preview-context-created');
-  renderer.setPixelRatio(1);renderer.setSize(192,192);
+  // Resize only the shared framebuffer, never its live HUD canvas CSS.
+  renderer.setPixelRatio(1);renderer.setSize(192,192,false);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   scene=new THREE.Scene();scene.add(new THREE.HemisphereLight(0xffffff,0x786c86,2));
   const light=new THREE.DirectionalLight(0xffffff,3);light.position.set(3,5,4);scene.add(light);
   camera=new THREE.PerspectiveCamera(35,1,.01,1000);
  }
  const creatureSuit=item.slot==='outfit';
- const portraitMask=['painted-mask','trump-mask','huang-mask','musk-mask','xi-mask','putin-mask','kim-mask'].includes(item.design);const resolution=portraitMask?768:creatureSuit?768:192;if(renderer.domElement.width!==resolution||renderer.domElement.height!==resolution)renderer.setSize(resolution,resolution);
+ const portraitMask=['painted-mask','trump-mask','huang-mask','musk-mask','xi-mask','putin-mask','kim-mask'].includes(item.design);const resolution=portraitMask?768:creatureSuit?768:192;if(renderer.domElement.width!==resolution||renderer.domElement.height!==resolution)renderer.setSize(resolution,resolution,false);
  const model=item.family==='saber'?saberProductPortrait():creatureSuit?creatureOutfitProductPortrait(item):shapeModel(item);
  scene.add(model);model.updateMatrixWorld(true);
  const box=new THREE.Box3().setFromObject(model),center=box.getCenter(new THREE.Vector3());
