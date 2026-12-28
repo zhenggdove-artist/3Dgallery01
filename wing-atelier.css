@@ -856,3 +856,21 @@ body.panel-wing-painter #panel.drawing-scroll-window .mask-draw-stage{width:min(
 .mask-layer-row .mask-layer-select{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .mask-layer-row .mask-layer-select[aria-pressed=true]{background:#000080;color:white;border-style:inset}
 .mask-layer-panel small{display:block;font-size:10px;padding:4px 2px}
+
+.wing-painter:not(.mask-painter) .wing-painter-stage{position:relative}
+.drawing-layer-controls{position:absolute;top:5px;right:5px;z-index:9;color:#111;font:12px/1.25 Tahoma,Arial,sans-serif;text-align:left}
+.drawing-layer-controls button{min-height:28px;min-width:28px;padding:3px 6px;border:2px outset #fff;background:#c5c5c5;color:#111;font:inherit;touch-action:manipulation}
+.drawing-layer-controls button:disabled{opacity:.45}
+.drawing-layer-panel[hidden]{display:none!important}
+.drawing-layer-panel{position:absolute;right:0;top:0;width:min(194px,calc(100vw - 60px));max-height:min(320px,45dvh);overflow:auto;overscroll-behavior:contain;background:#c5c5c5;border:2px outset white;padding:3px;box-shadow:2px 2px #2225;box-sizing:border-box;touch-action:pan-y}
+.drawing-layer-title{display:flex;align-items:center;justify-content:space-between;padding:2px 4px;background:#000080;color:#fff}
+.drawing-layer-list{display:grid;gap:2px;margin:4px 0}
+.drawing-layer-row{display:grid;grid-template-columns:28px minmax(0,1fr) 28px 28px;gap:2px;align-items:center}
+.drawing-layer-row .drawing-layer-handle{touch-action:none;cursor:grab}
+.drawing-layer-row.drawing-layer-dragging{outline:1px dashed #000080}
+.drawing-layer-row.drawing-layer-drop{outline:2px solid #087df5}
+.drawing-layer-row .drawing-layer-select{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawing-layer-row .drawing-layer-select[aria-pressed=true]{background:#000080;color:#fff;border-style:inset}
+.drawing-layer-panel small{display:block;font-size:10px;padding:4px 2px}
+#paper-editor [data-draw-stage]{position:relative}
+#paper-editor .drawing-layer-controls button{padding:3px 6px;font:12px/1.25 Tahoma,Arial,sans-serif}

@@ -1,6 +1,7 @@
 import {bindDrawingNameValidation,confirmWildMonsterRelease} from './action-feedback.js';
 import {reviewPrivacyMarkup,submittedReviewThumbnail,requestDrawingReview,reviewScoreLabel,openDrawingReviewDialog} from './ai-art-review-client.js';
 import {outlineExterior,newlyClosedOutline,outlineFillMask,bindDrawingWidthSlider,SUBPIXEL_OUTLINE_ALPHA} from './shared/drawing-outline.js';
+import {drawingLayersMarkup,bindDrawingLayers,MAX_DRAW_LAYERS} from './drawing-layer-controls.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
 import {monsterIcon} from './bag-view.js';
 import {uploadEncodedMedia} from './media-ui.js';
@@ -149,16 +150,25 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  #paper-editor [aria-pressed=true],#paper-editor [data-save]{background:#122a84;color:white}
  #paper-editor [data-head-guide]{display:block;text-align:center;margin:4px 0 6px;color:#122a84;font-weight:bold}
  #paper-editor [data-viewport]{width:min(100%,44dvh);margin:auto;aspect-ratio:1;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:#dedede}
+ #paper-editor [data-draw-stage]{position:relative}
+ #paper-editor .drawing-layer-controls{position:absolute;top:4px;right:4px;z-index:3}
+ #paper-editor .drawing-layer-panel{position:absolute;right:0;top:0;width:min(194px,calc(100vw - 64px));max-height:40dvh;overflow:auto;padding:4px;background:#c5c5c5;border:2px outset #fff;touch-action:pan-y}
+ #paper-editor .drawing-layer-title{display:flex;justify-content:space-between;align-items:center;background:#000080;color:#fff;padding:2px}
+ #paper-editor .drawing-layer-list{display:grid;gap:2px}
+ #paper-editor .drawing-layer-row{display:grid;grid-template-columns:28px minmax(0,1fr) 28px 28px;gap:2px}
+ #paper-editor .drawing-layer-row button{min-height:28px;padding:3px;font:12px Tahoma,sans-serif}
+ #paper-editor .drawing-layer-handle{touch-action:none;cursor:grab}
+ #paper-editor .drawing-layer-dragging,#paper-editor .drawing-layer-drop{outline:2px solid #087df5}
  #paper-editor [data-sheet]{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transform-origin:center;background:repeating-conic-gradient(#dedede 0 25%,#fff 0 50%) 0/24px 24px}
  #paper-editor input{width:auto;vertical-align:middle}#paper-editor label{display:inline-block;padding:3px}
  </style>
  <header data-titlebar><b>${rig?t('GM / Edit skeleton','GM ／ 編輯骨架'):boss?t('BOSS drawing scroll','BOSS繪卷'):redeem?monsterIcon+' '+t('Monster drawing scroll','怪物繪卷'):t('GM / Paper enemy','GM ／ 紙片敵人')}</b><button type="button" data-close aria-label="${t('Close','關閉')}">×</button></header>
  <div data-scroll><header><select data-type><option>${t('Biped','雙足')}</option><option>${t('Quadruped + tail','四足＋尾巴')}</option><option>${t('Wriggling / worm','蠕動／蟲型')}</option></select>
  <label>${t('Name ','名字 ')}<input data-name maxlength=32 required placeholder="${t('Monster name','怪物名稱')}"></label><span>${uiLanguage()==='zh-Hant'?'系統將評分怪物的藝術性':'The system will rate the monster’s artistic quality'} · Lv 1–20</span></header>
- <nav><button data-tab=0>${t('1 Outline','1 輪廓')}</button><button data-tab=3>${t('2 Base color','2 底色')}</button><button data-tab=1>${t('3 Texture','3 紋理')}</button><button data-tab=2>${t('4 Skeleton','4 骨架')}</button><button data-tab=4>${t('5 Size','5 尺寸')}</button><button data-undo disabled>${t('Undo','復原')}</button><button data-redo disabled>${t('Redo','重做')}</button><button type="button" data-flip="x">${english?'Flip left/right':'左右翻轉'}</button><button type="button" data-flip="y">${english?'Flip up/down':'上下翻轉'}</button></nav>
- <div data-pens><label>${t('Color ','顏色 ')}<span data-chip><input data-color type=color value="#ff0000"></span></label><label>${t('Brush width ','筆寬 ')}<input type=range min=.5 max=60 step=.5 value=5 data-size></label><span data-width></span> <button data-erase>${t('Eraser','橡皮擦')}</button> <button data-pick>${t('Eyedropper','吸色')}</button><span data-outline><label><input type=checkbox data-fill-closed>${english?'Fill closed outlines':'線條閉合後填上底色'}</label></span></div>
+ <nav><button data-tab=0>${t('Draw','繪畫')}</button><button data-tab=2>${t('Skeleton','骨架')}</button><button data-tab=4>${t('Size','尺寸')}</button><button data-undo disabled>${t('Undo','復原')}</button><button data-redo disabled>${t('Redo','重做')}</button><button type="button" data-flip="x">${english?'Flip left/right':'左右翻轉'}</button><button type="button" data-flip="y">${english?'Flip up/down':'上下翻轉'}</button></nav>
+ <div data-pens><label>${t('Color ','顏色 ')}<span data-chip><input data-color type=color value="#ff0000"></span></label><label>${t('Brush width ','筆寬 ')}<input type=range min=.5 max=60 step=.5 value=5 data-size></label><span data-width></span> <button data-erase>${t('Eraser','橡皮擦')}</button> <button data-pick>${t('Eyedropper','吸色')}</button><span data-outline><label><input type=checkbox data-fill-closed>${english?'Fill closed outlines':'線條閉合後填上底色'}</label><label>${t('Fill color','填色顏色')} <input type=color data-fill-color value="#ffdb52"></label></span><label><input type=checkbox data-clip>${t('Clip to painted areas','限制筆觸於已繪區域')}</label><button type=button data-clear-layer>${t('Clear layer','清空圖層')}</button></div>
  <div data-frame hidden><label><input data-lock type=checkbox checked>${t('Lock aspect ratio','等比例')}</label> <span data-measure></span></div>
- <small data-head-guide aria-live="polite" hidden></small><div data-viewport><canvas data-sheet width=256 height=256></canvas></div><small data-zoom-status style="display:block;text-align:center">${t('Pinch to zoom · 100%','雙指縮放 · 100%')}</small><p data-help></p>
+ <small data-head-guide aria-live="polite" hidden></small><div data-draw-stage><div data-viewport><canvas data-sheet width=256 height=256></canvas></div>${drawingLayersMarkup(t)}</div><small data-zoom-status style="display:block;text-align:center">${t('Pinch to zoom · 100%','雙指縮放 · 100%')}</small><p data-help></p>
  <fieldset><legend>${t('Art Master behavior','藝術大師行為')}</legend>
  ${redeem&&!boss?`<label><input type="checkbox" data-wild>${t('Create a wild monster (patrols and respawns on the map, not stored in your bag)','製造野生怪物（在地圖巡邏並重生，不進背包）')}</label>`:''}
  <label>${t('Route ','路線 ')}<select data-path><option value="direct">${t('Direct pursuit','直追')}</option><option value="flank">${t('Flank','側翼包抄')}</option><option value="weave">${t('Weave','蛇行')}</option></select></label>
@@ -190,10 +200,10 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  try{
   document.body.append(dlg);
   ui.paperEditorActive=true;focused=true;ui.emit?.('paper-editor-focus',{open:true});
- const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),viewport=$('[data-viewport]'),view=allocate(canvas),layers=[allocate(),allocate()],flat=allocate();
+ const $=sel=>dlg.querySelector(sel),canvas=$('canvas'),viewport=$('[data-viewport]'),view=allocate(canvas),layers=[allocate()],flat=allocate();
  nameValidation=bindDrawingNameValidation($('[data-name]'));
- let mask=allocate(),base=allocate(),thinOutline=false;
- const pens={0:['#ff0000',5],3:['#ffdb52',22],1:['#a33856',7]};
+ let order=[0],selected=0,clipSurface=null,clipScratch=null;const thinLayers=new Set();
+ const pens={0:['#ff0000',5]};
  const history=[],redo=[],snapshotPool=[];
  let quad=false,worm=false,bones=structuredClone(human),tab=0,erase=false,drag=null,cached=null,busy=false,sx=1,sy=1;
  const slot=boss?'boss':redeem?'scroll':'gm',owner=ui.self?.key??ui.world?.profile?.key;
@@ -219,10 +229,11 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
   updateZoom();
  }
  if(draft&&owner===draft.owner){
-  [mask,base,...layers].forEach((ctx,i)=>ctx.putImageData(draft.images[i],0,0));
-  thinOutline=!!draft.thinOutline;
+  order=draft.order||[0];selected=order.includes(draft.selected)?draft.selected:order.at(-1);
+  for(const [i,id] of order.entries()){layers[id]??=allocate();layers[id].putImageData(draft.images[i],0,0);}
+  for(const id of draft.thinLayers||[])thinLayers.add(id);
   Object.assign(pens,draft.pens);
-  ({quad,bones,tab,sx,sy}=draft);worm=draft.worm===true;
+  ({quad,bones,tab,sx,sy}=draft);if(![0,2,4].includes(tab))tab=0;worm=draft.worm===true;
   $('[data-type]').selectedIndex=worm?2:Number(quad);
   for(const [id,value] of Object.entries(draft.controls)){
    if(id==='wild')continue; // Wild spawning is an explicit decision for each opening.
@@ -237,7 +248,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
    atlas.drawImage(rig.image,0,0);
    const pixels=restorePaperAtlas(atlas.getImageData(0,0,1024,512).data);
    if(!pixels.some((value,i)=>i%4===3&&value>=7))throw Error(t('Original artwork is empty','原始圖檔為空'));
-   base.putImageData(new ImageData(pixels,256,256),0,0);
+   layers[0].putImageData(new ImageData(pixels,256,256),0,0);
   }finally{atlas.canvas.width=atlas.canvas.height=0;}
   ({quad}=rig.paper);worm=rig.paper.worm===true;bones=restorePaperBones(rig.paper);tab=2;
   $('[data-type]').selectedIndex=worm?2:Number(quad);
@@ -271,6 +282,17 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u===x&&v===y?u+.01:u,v);ctx.stroke();
   }
  }
+ function ensureClip(){clipSurface??=allocate();clipScratch??=allocate();}
+ function makeClip(job){
+  clipSurface.clearRect(0,0,256,256);
+  for(const id of job.clipLayers)clipSurface.drawImage(layers[id].canvas,0,0);
+ }
+ function clippedDraw(target,area,draw){
+  clipScratch.clearRect(...area);
+  clipScratch.save();clipScratch.beginPath();clipScratch.rect(...area);clipScratch.clip();
+  draw(clipScratch);clipScratch.globalCompositeOperation='destination-in';clipScratch.drawImage(clipSurface.canvas,...area,...area);clipScratch.restore();
+  target.save();target.globalCompositeOperation='source-over';target.drawImage(clipScratch.canvas,...area,...area);target.restore();
+ }
  function queueBrush(job,x,y,u,v){job.segments.push(x,y,u,v);}
  function cancelPaintFrame(){
   if(paintFrame)cancelAnimationFrame(paintFrame);
@@ -293,27 +315,24 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
    const job=pending[0];
    if(job.cancelled){discardSnapshot(job);cached=null;pending.shift();full=true;continue;}
    if(!job.saved){
-    save({tab:job.tab,stroke:true,affectsMask:job.tab===0&&(job.fillClosed||job.erase)||job.tab===3&&job.erase},job.touch&&!job.ended?job:null);job.saved=true;
-    if(job.tab===0&&!job.erase&&job.width<1)thinOutline=true;
-    job.threshold=thinOutline?SUBPIXEL_OUTLINE_ALPHA:96;
-    if(job.fillClosed)job.exterior=outlineExterior(layers[0].getImageData(0,0,256,256).data,256,256,job.threshold);
+    save({tab:job.tab,layer:job.layer,stroke:true},job.touch&&!job.ended?job:null);job.saved=true;
+    if(!job.erase&&job.width<1)thinLayers.add(job.layer);
+    job.threshold=thinLayers.has(job.layer)?SUBPIXEL_OUTLINE_ALPHA:96;
+    if(job.fillClosed)job.exterior=outlineExterior(layers[job.layer].getImageData(0,0,256,256).data,256,256,job.threshold);
+    if(job.clipLayers)makeClip(job);
    }
    if(job.segments.length){
-    drawBuffered(paintLayer(job.tab),job,job.color);
-    // Automatic fills are separate from manually painted base color.
-    // Erasing base color removes both, without touching the outline.
-    if((job.tab===0||job.tab===3)&&job.erase)drawBuffered(mask,job,'black');
+    const target=layers[job.layer],r=job.region,area=r?[r[0],r[1],r[2]-r[0],r[3]-r[1]]:[0,0,256,256];
+    if(job.clipLayers)clippedDraw(target,area,c=>drawBuffered(c,job,job.color));else drawBuffered(target,job,job.color);
     region=mergeRegion(region,job.region);
     job.segments.length=0;job.region=null;
    }
    if(!job.ended)break;
    if(job.complete&&job.hasTravel&&job.exterior){
-    const {inside,count}=newlyClosedOutline(job.exterior,layers[0].getImageData(0,0,256,256).data,256,256,job.threshold);
-    if(count){
-     outlineFillMask(mask,inside,256,256,job.fillColor);
-    }
+    const target=layers[job.layer],{inside,count}=newlyClosedOutline(job.exterior,target.getImageData(0,0,256,256).data,256,256,job.threshold);
+    if(count){if(job.clipLayers)clippedDraw(target,[0,0,256,256],c=>outlineFillMask(c,inside,256,256,job.fillColor));else outlineFillMask(target,inside,256,256,job.fillColor);full=true;}
    }
-   if(job.tab===0){cached=null;full=true;}
+   cached=null;
    commitSnapshot(job);pending.shift();
   }
   present();buttons();
@@ -337,7 +356,6 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
   if(headGuide.textContent!==text)headGuide.textContent=text;
  }
  function render(region){
-  const ink=layers[0];
   if(region){
    flat.save();flat.beginPath();flat.rect(...region);flat.clip();
   }
@@ -347,11 +365,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
   const blit=ctx=>flat.drawImage(ctx.canvas,...area,...area);
   flat.clearRect(...area);
   flat.globalCompositeOperation='source-over';
-  blit(mask);blit(base);blit(ink);
-  // The free base brush supplies its own alpha; only texture is clipped to
-  // the existing silhouette. Outline stays above both regardless of color.
-  flat.globalCompositeOperation='source-atop';blit(layers[1]);
-  flat.globalCompositeOperation='source-over';blit(ink);
+  for(const id of order)blit(layers[id]);
   if(region){
    flat.restore();
    view.clearRect(...region);view.drawImage(flat.canvas,...region,...region);return;
@@ -378,7 +392,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
   updateHeadGuide();
   for(const b of dlg.querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',+b.dataset.tab===tab);
   $('[data-pick]').setAttribute('aria-pressed',sampling);
-  $('[data-outline]').hidden=tab!==0;
+  $('[data-outline]').hidden=tab!==0;dlg.querySelector('.drawing-layer-controls').hidden=tab!==0;if(tab!==0)layerControls.close();
   $('[data-erase]').setAttribute('aria-pressed',erase);
   $('[data-pens]').hidden=!pens[tab];$('[data-frame]').hidden=tab!==4;
   if(pens[tab]){
@@ -386,8 +400,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
   }
   $('[data-help]').innerHTML=tab===2?t('Drag circles to position joints and squares to align endpoints. Nearby strokes follow the bones.<br>','拖曳圓點定位關節，方點對準末端。鄰近筆畫會跟著骨頭動。<br>')+(worm?(english?wormLabelsEn:wormLabels):(english?labelsEn:labels)).slice(0,quad?8:7).map((s,i)=>'<b style="background:'+colors[i]+'">'+s+'</b>').join(' '):
    tab===4?t('Drag corners or edges to resize. Unlock to adjust width and height independently.','拖曳角點或邊框調整大小。取消鎖定可分開調整寬高。'):
-   tab===3?t('Paint base color freely, without outlines. Change color and brush width for each new stroke. Eraser removes base color only.','直接畫出無外框的底色，可自由調整顏色與筆寬。橡皮擦只擦底色。'):
-   tab===1?t('Texture appears only on painted areas.','紋理只顯示在已有筆跡的範圍。'):t('Enable Fill closed outlines to fill every newly enclosed region in the selected base color. Open outlines stay unfilled. Use Base color for outline-free painting.','勾選填底色後，線條新形成封閉面即可填上選定的底色；未閉合的線不會被填色。無外框的色塊請使用底色畫筆。');
+   t('Paint freely on the selected layer. Clip to painted areas confines new ink to the current and lower layers. Enable Fill closed outlines to fill newly enclosed regions.','在選取的圖層自由繪畫。限制筆觸時只能畫在當前及下方圖層已有筆跡的區域；勾選填底色可填入新形成的封閉面。');
   if(redraw){cancelPaintFrame();render();}
  }
  // Copy on-device, never synchronously read pixels while drawing.
@@ -402,9 +415,9 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
   if(snapshotPool.length<4)snapshotPool.push(ctx);
   else ctx.canvas.width=ctx.canvas.height=0;
  }
- function release(h){recycle(h?.data);recycle(h?.mask);}
+ function release(h){recycle(h?.data);}
  function clear(stack){for(const h of stack)release(h);stack.length=0;}
- const paintLayer=(t=tab)=>t===3?base:layers[t];
+ const paintLayer=(id=selected)=>layers[id];
  function buttons(){
   const undo=$('[data-undo]'),again=$('[data-redo]');
   const canUndo=!!(history.length||pending.length||drag?.undoSnapshot),canRedo=!!redo.length&&(!pending.length||pending.at(-1).saved);
@@ -415,10 +428,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
   if(!tentative){dirty=true;clear(redo);}
   const old=!tentative&&history.length===12?history.shift():null;
   if(h.stroke){
-   h.data=snapshot(paintLayer(h.tab),old?.data?.canvas?old.data:null);
-   if(h.affectsMask)h.mask=snapshot(mask,old?.mask);
-   if(h.tab===0)h.thinOutline=thinOutline;
-   if(old?.mask&&!h.mask)recycle(old.mask);
+   h.data=snapshot(paintLayer(h.layer),old?.data?.canvas?old.data:null);
+   h.thin=thinLayers.has(h.layer);
   }else release(old);
   if(tentative)tentative.undoSnapshot=h;else history.push(h);
   buttons();return h;
@@ -431,11 +442,8 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
   if(h.tab===4){sx=h.sx;sy=h.sy;}
   else if(h.tab===2){bones=h.data;}
   else{
-   const old=h.tab===3?base:layers[h.tab];
-   if(h.tab===3)base=h.data;else layers[h.tab]=h.data;
-   recycle(old);
-   if(h.mask){const previous=mask;mask=h.mask;recycle(previous);}
-   if('thinOutline' in h)thinOutline=h.thinOutline;
+   const old=layers[h.layer];layers[h.layer]=h.data;recycle(old);
+   if(h.thin)thinLayers.add(h.layer);else thinLayers.delete(h.layer);
   }
   job.undoSnapshot=null;cached=null;
  }
@@ -443,7 +451,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  // all layers, and transform the rig in the same source coordinates.
  function flipDrawing(axis){
   const horizontal=axis==='x';
-  for(const ctx of [mask,base,...layers]){
+  for(const ctx of order.map(id=>layers[id])){
    const source=snapshot(ctx);
    ctx.save();
    ctx.setTransform(horizontal?-1:1,0,0,horizontal?1:-1,horizontal?256:0,horizontal?0:256);
@@ -460,18 +468,22 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
  function swap(from,to){
   const h=from.pop();if(!h)return;
   if(h.flip){flipDrawing(h.flip);to.push(h);buttons();return;}
+  if(h.order){tab=0;[order,h.order]=[h.order,order];[selected,h.selected]=[h.selected,selected];cached=null;layerControls.render();to.push(h);buttons();return;}
   if(from===history)trace.undo();
   tab=h.tab;cached=null;
   if(tab===2)[bones,h.data]=[h.data,bones];
   else if(tab===4)[sx,sy,h.sx,h.sy]=[h.sx,h.sy,sx,sy];
   else{
-   if(tab===3)[base,h.data]=[h.data,base];
-   else [layers[tab],h.data]=[h.data,layers[tab]];
-   if(h.mask)[mask,h.mask]=[h.mask,mask];
-   if('thinOutline' in h)[thinOutline,h.thinOutline]=[h.thinOutline,thinOutline];
+   selected=h.layer;[layers[selected],h.data]=[h.data,layers[selected]];
+   const thin=thinLayers.has(selected);if(h.thin)thinLayers.add(selected);else thinLayers.delete(selected);h.thin=thin;layerControls.render();
   }
   to.push(h);buttons();
  }
+ const layerControls=bindDrawingLayers(dlg,t,{order:()=>order,selected:()=>selected,locked:()=>busy||!!drag||gestureConsumed||tab!==0||!!rig,
+  select:id=>{flushQueuedPaint();selected=id;},
+  add:()=>{flushQueuedPaint();const id=Array.from({length:MAX_DRAW_LAYERS},(_,i)=>i).find(i=>!order.includes(i));if(id===undefined)return;try{layers[id]??=allocate();}catch(error){$('[data-status]').textContent=t('Drawing resources unavailable. Try another layer later.','繪圖資源暫時不足，請稍後再新增圖層。');return;}pushHistory({order:[...order],selected});layers[id].clearRect(0,0,256,256);thinLayers.delete(id);order=[...order,id];selected=id;cached=null;buttons();render();},
+  reorder:(id,target)=>{flushQueuedPaint();const from=order.indexOf(id),to=order.indexOf(target);if(from===to||to<0)return;pushHistory({order:[...order],selected});const next=[...order];next.splice(from,1);next.splice(to,0,id);order=next;cached=null;buttons();render();}
+ });
  let sampling=false;
  const picker=$('[data-color]');
  picker.onclick=e=>{const age=performance.now()-e.timeStamp;if(age>=80&&age<10000)window.templeIphoneDiag?.rare('paper-color-delay',Math.round(age));};
@@ -553,12 +565,14 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
    drag={id:e.pointerId,x,y,i,j,sx,sy,rect,touch};
    save({tab,data:structuredClone(bones)},touch?drag:null);
   }
+  if(pens[tab]&&!erase&&$('[data-clip]').checked){try{ensureClip();}catch(error){$('[data-status]').textContent=t('Clipping resources unavailable. Try again.','剪裁資源暫時不足，請重試。');return;}}
   drag??={id:e.pointerId,x,y,i,j,sx,sy,rect,touch};
   if(pens[tab]){
-   Object.assign(drag,{tab,erase,color:pens[tab][0],width:pens[tab][1],segments:[],region:null});
+   Object.assign(drag,{tab,layer:selected,erase,color:pens[tab][0],width:pens[tab][1],segments:[],region:null});
+   if(!erase&&$('[data-clip]').checked)drag.clipLayers=order.slice(0,order.indexOf(selected)+1);
    if(touch)drag.traceBefore=trace.checkpoint();
    trace.begin(x,y,e.timeStamp,drag.color,drag.width,erase);
-   if(tab===0&&!erase){drag.fillClosed=$('[data-fill-closed]').checked;drag.fillColor=pens[3][0];}
+   if(tab===0&&!erase){drag.fillClosed=$('[data-fill-closed]').checked;drag.fillColor=$('[data-fill-color]').value;}
    pending.push(drag);if(!touch)dirty=true;buttons();
   }
   if(!touch)try{canvas.setPointerCapture(e.pointerId);}catch{}stroke(e);
@@ -652,6 +666,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
   if(busy||drag||gestureConsumed)return;
   const b=e.target.dataset;
   if(b.tab||b.flip||'undo'in b||'redo'in b)flushQueuedPaint();
+  if('clearLayer'in b){flushQueuedPaint();save({tab:0,layer:selected,stroke:true});layers[selected].clearRect(0,0,256,256);thinLayers.delete(selected);cached=null;render();return;}
   if('pick'in b){flushQueuedPaint();sampling=!sampling;erase=false;tools(false);return;}
   if(b.tab){tab=+b.tab;erase=false;}
   else if('erase'in b){flushQueuedPaint();erase=!erase;sampling=false;tools(false);return;}
@@ -675,11 +690,11 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
    if(!rig&&submitted)drafts.delete(slot);
    else if(!rig&&dirty){
     const controls={};
-    for(const id of ['name','lock','fill-closed','path']){
+    for(const id of ['name','lock','fill-closed','fill-color','clip','path']){
      const el=$('[data-'+id+']');if(el)controls[id]=el.type==='checkbox'?el.checked:el.value;
     }
-    drafts.set(slot,{owner,images:[mask,base,...layers].map(c=>c.getImageData(0,0,256,256)),
-     pens,quad,worm,bones,tab,sx,sy,controls,trace,thinOutline});
+    drafts.set(slot,{owner,images:order.map(id=>layers[id].getImageData(0,0,256,256)),
+     order:[...order],selected,thinLayers:[...thinLayers],pens,quad,worm,bones,tab,sx,sy,controls,trace});
    }
   }catch(error){
    console.warn('Drawing editor close recovery',error);
@@ -695,7 +710,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
     clear(history);clear(redo);
     for(const ctx of snapshotPool)ctx.canvas.width=ctx.canvas.height=0;
     snapshotPool.length=0;
-    for(const c of [view,flat,mask,base,...layers])if(c)c.canvas.width=c.canvas.height=0;
+    for(const c of [view,flat,...layers])if(c)c.canvas.width=c.canvas.height=0;
    }finally{dispose();}
   }
  };
@@ -711,7 +726,7 @@ export function openPaperEditor({network,sendAction,ui,redeem=false,boss=false,r
    if(disposed||!dlg.open)return;
    dlg.inert=true;status.textContent=rig?t('Saving skeleton…','儲存骨架中…'):t('Spawning…','生成中…');
    if(!cached){
-    const {canvas:atlas,pivots,bounds,bonePoints,sample,evaluation}=bake(rig?base:flat,bones,quad,rig?null:trace);
+    const {canvas:atlas,pivots,bounds,bonePoints,sample,evaluation}=bake(rig?layers[0]:flat,bones,quad,rig?null:trace);
     const blob=await new Promise(resolve=>atlas.toBlob(resolve,rig?'image/png':'image/webp',.9));
     atlas.width=atlas.height=0;
     if(!blob)throw Error(t('Unable to export image','無法輸出圖像'));

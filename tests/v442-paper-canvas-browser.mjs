@@ -140,65 +140,67 @@ async function exercise(baseline=null,boss=false){
    widthControl.value=5;widthControl.dispatchEvent(new Event('input'));
   }
   if(!isBaseline){
-   // Regression for the user's exact failure: a closed, empty outline
-   // must accept real colored brush pixels, without creating any new ink.
-   if(dlg.querySelector('[data-no-line]'))throw Error('obsolete hide-outline control remains');
+   // Unified layers: free paint on blank/closed-unfilled regions, stable
+   // panel geometry, local erasure, clipped upper ink, reorder and undo.
    const width=dlg.querySelector('[data-size]'),color=dlg.querySelector('[data-color]');
    const setWidth=value=>{width.value=value;width.dispatchEvent(new Event('input'));};
    const setColor=value=>{color.value=value;color.dispatchEvent(new Event('change'));};
    const draw=async points=>{fire('pointerdown',points[0]);for(const p of points.slice(1,-1))fire('pointermove',p);fire('pointerup',points.at(-1));await new Promise(requestAnimationFrame);};
    const fill=dlg.querySelector('[data-fill-closed]');
    if(fill.checked)click('[data-fill-closed]');
-   setWidth(5);await draw([[25,25],[220,25],[220,220],[25,220],[25,25]]);
+   setWidth(5);setColor('#ff0000');await draw([[25,25],[220,25],[220,220],[25,220],[25,25]]);
    const empty=hash();if(pixel(120,120)[3]||pixel(25,120)[0]!==255)throw Error('closed outline should be empty');
-   click('[data-tab="3"]');setWidth(40);setColor('#41bc5c');
-   assertSame(hash(),empty,'choosing base brush color does not change existing artwork');
+   const beforePanel=realRect().toJSON();
+   click('[data-draw-layers-toggle]');click('[data-draw-layer-add]');click('[data-draw-layer-close]');
+   assertSame(JSON.stringify(realRect().toJSON()),JSON.stringify(beforePanel),'floating layer panel must not move canvas');
+   setWidth(40);setColor('#41bc5c');
+   assertSame(hash(),empty,'choosing brush color does not change existing artwork');
    await draw([[75,110],[170,110]]);
    const green=hash();
-   assertSame(pixel(120,110).join(','),'65,188,92,255','base brush paints inside closed but unfilled outline');
-   assertSame(pixel(25,110).join(','),'255,0,0,255','base paint preserves authored outline');
-   if(pixel(120,160)[3])throw Error('base brush incorrectly filled entire face');
+   assertSame(pixel(120,110).join(','),'65,188,92,255','free brush paints inside closed but unfilled outline');
+   assertSame(pixel(25,110).join(','),'255,0,0,255','lower outline remains visible');
+   if(pixel(120,160)[3])throw Error('brush incorrectly filled entire face');
    setColor('#093fea');assertSame(hash(),green,'new brush color never recolors old pixels');
    await draw([[75,170],[170,170]]);
-   const blue=hash();
-   assertSame(pixel(120,170).join(','),'9,63,234,255','second base brush color');
-   assertSame(pixel(120,110).join(','),'65,188,92,255','first color preserved');
+   const blue=hash();assertSame(pixel(120,170).join(','),'9,63,234,255','second brush color');
    click('[data-erase]');await draw([[120,90],[120,130]]);
-   if(pixel(120,110)[3]||pixel(25,110)[0]!==255)throw Error('base eraser affected outline or failed to erase base');
-   const erasedBase=hash();
-   click('[data-undo]');assertSame(hash(),blue,'undo base eraser');
-   click('[data-redo]');assertSame(hash(),erasedBase,'redo base eraser');
-   click('[data-undo]');click('[data-undo]');assertSame(hash(),green,'undo second pigment');
-   click('[data-undo]');assertSame(hash(),empty,'undo first pigment');
-   click('[data-tab="0"]');click('[data-undo]');click('[data-tab="3"]');setWidth(20);
-   // Base-only strokes work on completely blank paper and survive undo/redo.
-   const blank=hash();if(dlg.querySelector('[data-erase]').getAttribute('aria-pressed')==='true')click('[data-erase]');
-   await draw([[40,40],[160,40]]);
-   const baseOnly=hash();
-   assertSame(pixel(100,40).join(','),'9,63,234,255','free base paint on blank paper');
-   if(pixel(100,60)[3])throw Error('base-only brush auto-filled an open shape');
-   click('[data-undo]');assertSame(hash(),blank,'undo base-only stroke');
-   click('[data-redo]');assertSame(hash(),baseOnly,'redo base-only stroke');
-   click('[data-undo]');
-   // Auto fill continues to work, with the base color captured at closure.
-   setColor('#ffdb52');click('[data-tab="0"]');setWidth(5);click('[data-fill-closed]');
+   if(pixel(120,110)[3]||pixel(25,110)[0]!==255)throw Error('eraser affected lower layer or failed to erase upper');
+   const erased=hash();click('[data-undo]');assertSame(hash(),blue,'undo eraser');
+   click('[data-redo]');assertSame(hash(),erased,'redo eraser');click('[data-undo]');click('[data-erase]');
+   // Clip frozen at stroke start: paint crosses lower outline and current layer,
+   // but the empty gap cannot receive ink. Turning the switch off restores free paint.
+   setColor('#aa00ff');setWidth(20);click('[data-clip]');await draw([[0,110],[248,110]]);
+   assertSame(pixel(25,110).join(','),'170,0,255,255','clip includes lower layer ink');
+   assertSame(pixel(120,110).join(','),'170,0,255,255','clip includes selected layer ink');
+   if(pixel(48,110)[3]||pixel(245,110)[3])throw Error('clipped stroke escaped existing painted union');
+   click('[data-clip]');await draw([[0,140],[248,140]]);if(!pixel(48,140)[3])throw Error('clip did not turn off');
+   click('[data-undo]');click('[data-undo]');
+   click('[data-draw-layers-toggle]');click('[data-draw-layer-id="1"] button[aria-label="下移"],[data-draw-layer-id="1"] button[aria-label="Move down"]');click('[data-draw-layer-close]');
+   click('[data-undo]');assertSame(hash(),blue,'undo layer order');
+   click('[data-undo]');click('[data-undo]');click('[data-undo]');click('[data-undo]');
+   // Clean start for the latency fixture: clear all painted layers by
+   // undoing layer creation and the initial outline.
+   if(pixel(120,110)[3]||pixel(25,120)[3])throw Error('layer undo did not restore blank canvas');
+   setColor('#093fea');setWidth(20);const blank=hash();
+   await draw([[40,40],[160,40]]);const baseOnly=hash();
+   assertSame(pixel(100,40).join(','),'9,63,234,255','free brush on blank paper');
+   click('[data-undo]');assertSame(hash(),blank,'undo free stroke');click('[data-redo]');assertSame(hash(),baseOnly,'redo free stroke');click('[data-undo]');
+   setColor('#ff0000');setWidth(5);click('[data-fill-closed]');
    await draw([[40,40],[180,40],[180,180],[40,180],[40,40]]);
-   assertSame(pixel(100,100).join(','),'255,219,82,255','auto fill uses selected base color');
-   click('[data-tab="3"]');setColor('#41bc5c');
-   assertSame(pixel(100,100).join(','),'255,219,82,255','changing brush color does not recolor automatic fill');
+   assertSame(pixel(100,100).join(','),'255,219,82,255','auto fill uses selected fill color');
+   setColor('#41bc5c');assertSame(pixel(100,100).join(','),'255,219,82,255','color changes do not recolor automatic fill');
    click('[data-erase]');await draw([[90,100],[110,100]]);
-   if(pixel(100,100)[3]||!pixel(40,100)[3])throw Error('base eraser failed on automatic fill');
-   click('[data-undo]');assertSame(pixel(100,100).join(','),'255,219,82,255','undo restores automatic fill');
-   click('[data-tab="0"]');click('[data-undo]');
-   click('[data-tab="3"]');setColor('#ffdb52');click('[data-tab="0"]');
+   if(pixel(100,100)[3]||!pixel(40,100)[3])throw Error('eraser failed on automatic fill');
+   click('[data-undo]');assertSame(pixel(100,100).join(','),'255,219,82,255','undo restores automatic fill');click('[data-erase]');click('[data-undo]');
+   setColor('#ff0000');
   }
   if(isBaseline&&dlg.querySelector('[data-no-line]'))dlg.querySelector('[data-no-line]').checked=true;
   fire('pointerdown',[24,24]);for(const p of [[232,24],[232,232],[24,232]])fire('pointermove',p);fire('pointerup',[24,24]);
-  click('[data-tab="3"]');
+  if(isBaseline)click('[data-tab="3"]');else {click('[data-fill-closed]');await new Promise(requestAnimationFrame);}
   const picker=dlg.querySelector('[data-color]');copies=0;
   for(let i=0;i<16;i++){picker.value='#'+(0x11aa11+i*0x101).toString(16).padStart(6,'0');picker.dispatchEvent(new Event('input'));}
   const colorBefore=copies;await new Promise(resolve=>requestAnimationFrame(resolve));const colorAfter=copies;
-  picker.dispatchEvent(new Event('change'));click('[data-tab="1"]');
+  picker.dispatchEvent(new Event('change'));if(isBaseline)click('[data-tab="1"]');else{dlg.querySelector('[data-size]').value=7;dlg.querySelector('[data-size]').dispatchEvent(new Event('input'));}
   const initial=hash(),stats=[];
   let lastBefore=initial,lastAfter=initial;
   for(let s=0;s<24;s++){
@@ -225,7 +227,7 @@ async function exercise(baseline=null,boss=false){
   // Queue 8 complete distinct outline strokes without allowing even one frame.
   // The earlier release must never synchronously snapshot, fill or block the
   // subsequent pointer down. Each remains independently undoable.
-  click('[data-tab="0"]');
+  click('[data-tab="0"]');if(!isBaseline){dlg.querySelector('[data-size]').value=5;dlg.querySelector('[data-size]').dispatchEvent(new Event('input'));click('[data-fill-closed]');}
   const beforeRapid=hash();brushWrites=0;fullWrites=0;copies=0;
   for(let i=0;i<8;i++){
    const x=4+i*29;
@@ -240,7 +242,7 @@ async function exercise(baseline=null,boss=false){
   click('[data-redo]');assertSame(hash(),rapidHash,'rapid redo');
   for(let i=0;i<8;i++)click('[data-undo]');
   assertSame(hash(),beforeRapid,'eight independent undo operations');
-  click('[data-tab="1"]');
+  if(isBaseline)click('[data-tab="1"]');else{click('[data-fill-closed]');dlg.querySelector('[data-size]').value=7;dlg.querySelector('[data-size]').dispatchEvent(new Event('input'));}
   if(!isBaseline&&(rapidInput.brushWrites||rapidInput.fullWrites||rapidInput.copies))throw Error('raster work ran inside rapid pointer burst '+JSON.stringify(rapidInput));
   if(!isBaseline){
    picker.value='#093fea';picker.dispatchEvent(new Event('change'));

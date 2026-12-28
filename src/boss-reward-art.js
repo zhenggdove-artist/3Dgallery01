@@ -100,7 +100,7 @@ export async function loadBossPortrait(slot,src,alt,crop,signal){
 const actualRevision=item=>item?.artRevision??(item?.updatedAt||item?.createdAt||0);
 function matchesReward(item,reward){
  if(!item||item.id!==reward.id||actualRevision(item)!==(reward.artRevision??actualRevision(item)))return false;
- if(reward.kind==='wing')return item.design==='painted-wing'&&(item.contours?.length||item.outline?.length);
+ if(reward.kind==='wing')return item.design==='painted-wing'&&(item.contours?.length||item.outline?.length||Array.isArray(item.layers)&&item.strokes?.length);
  return reward.kind==='headwear'&&item.design==='painted-mask'&&Array.isArray(item.strokes);
 }
 function renderReward(item,reward){

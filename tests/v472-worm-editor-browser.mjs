@@ -26,7 +26,8 @@ try{
   assert.match(await dlg.locator('[data-head-guide]').innerText(),lang==='en'?/right/:/右側/);
   await dlg.locator('[data-flip="x"]').click();
   assert.match(await dlg.locator('[data-head-guide]').innerText(),lang==='en'?/left/:/左側/);
-  await dlg.locator('[data-tab="3"]').click();
+  await dlg.locator('[data-tab="0"]').click();
+  await dlg.locator('[data-color]').fill('#ffdb52');
   // Send a real pointer stroke through the actual canvas input path.
   await page.evaluate(async()=>{
    const c=document.querySelector('#paper-editor [data-sheet]'),r=c.getBoundingClientRect();

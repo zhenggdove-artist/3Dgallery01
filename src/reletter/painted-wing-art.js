@@ -139,9 +139,80 @@ function traceSurface(w,h){
   dispose(){body.canvas.width=body.canvas.height=border.canvas.width=border.canvas.height=0;}
  };
 }
+// Layered artwork uses the existing immutable texture lane. Replay only when
+// creating a texture or after a structural edit; live strokes are incremental.
+export function layeredWingSurface(canvas){
+ const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height,planes=new Map(),thin=new Set();
+ let art=null,job=null,clip=null,scratch=null,ink=null,prior=null;
+ const make=()=>{const c=document.createElement('canvas');c.width=w;c.height=h;const p=c.getContext('2d',{willReadFrequently:true});if(!p){c.width=c.height=0;throw Error('Wing layer unavailable');}return p;};
+ const clear=c=>c.clearRect(0,0,w,h);
+ const plane=id=>{if(!planes.has(id))planes.set(id,make());return planes.get(id);};
+ const release=c=>{if(c)c.canvas.width=c.canvas.height=0;};
+ function begin(s,replay=false){
+  const p=plane(s.layer);
+  if(s.tool==='clear'){clear(p);thin.delete(s.layer);job=null;return;}
+  if(s.size<1)thin.add(s.layer);
+  const threshold=thin.has(s.layer)?SUBPIXEL_OUTLINE_ALPHA:96;
+  job={s,p,replay,threshold,before:s.fillColor?outlineExterior(p.getImageData(0,0,w,h).data,w,h,threshold):null};
+  if(s.clipLayers?.length){clip??=make();scratch??=make();clear(clip);if(!replay){ink??=make();prior??=make();clear(ink);clear(prior);prior.drawImage(p.canvas,0,0);}for(const id of s.clipLayers)clip.drawImage(plane(id).canvas,0,0);}
+ }
+ function paint(p,s,from,mode='source-over'){
+  const ps=s.points;if(from>=ps.length)return;
+  p.save();p.globalCompositeOperation=mode;p.globalAlpha=s.opacity??1;p.strokeStyle=p.fillStyle=s.color;p.lineCap=p.lineJoin='round';p.lineWidth=Math.max(.01,s.size*w/768);
+  for(let i=from;i<ps.length;i++){
+   const [x,y]=ps[i],a=i?ps[i-1]:ps[i];p.beginPath();
+   if(i===0){p.arc(x*w,y*h,p.lineWidth/2,0,2*Math.PI);p.fill();}
+   else{p.moveTo(a[0]*w,a[1]*h);p.lineTo(x*w,y*h);p.stroke();}
+  }p.restore();
+ }
+ function clippedPaint(p,s,draw,area=[0,0,w,h]){
+  if(!s.clipLayers?.length){draw(p);return;}
+  scratch??=make();
+  scratch.clearRect(...area);scratch.save();scratch.beginPath();scratch.rect(...area);scratch.clip();
+  draw(scratch);scratch.globalCompositeOperation='destination-in';scratch.drawImage(clip.canvas,...area,...area);scratch.restore();
+  p.save();p.globalCompositeOperation=s.tool==='eraser'?'destination-out':'source-over';p.drawImage(scratch.canvas,...area,...area);p.restore();
+ }
+ function append(s,from=0){
+  if(from>=s.points.length)return;
+  // Clipped ink is accumulated once for the whole gesture. Update only the
+  // dirty rectangle from the frozen pre-stroke layer and mask; no historical
+  // replay or canvas-wide copy for each pointer sample.
+  if(s.clipLayers?.length&&job.replay){clippedPaint(job.p,s,p=>paint(p,s,from));}
+  else if(s.clipLayers?.length){
+   paint(ink,s,from);
+   let left=w,top=h,right=0,bottom=0;const pad=Math.ceil(s.size*w/1536)+2;
+   for(let i=Math.max(0,from-1);i<s.points.length;i++){const [x,y]=s.points[i];left=Math.min(left,x*w);top=Math.min(top,y*h);right=Math.max(right,x*w);bottom=Math.max(bottom,y*h);}
+   left=Math.max(0,Math.floor(left)-pad);top=Math.max(0,Math.floor(top)-pad);right=Math.min(w,Math.ceil(right)+pad);bottom=Math.min(h,Math.ceil(bottom)+pad);
+   const area=[left,top,right-left,bottom-top];
+   if(area[2]>0&&area[3]>0){
+    job.p.clearRect(...area);job.p.drawImage(prior.canvas,...area,...area);
+    clippedPaint(job.p,s,p=>p.drawImage(ink.canvas,...area,...area),area);
+   }
+  }else paint(job.p,s,from,s.tool==='eraser'?'destination-out':'source-over');
+ }
+ function finish(){
+  if(!job)return;const {s,p,threshold,before}=job;
+  try{if(before&&s.points.length>1){
+   const {inside,count}=newlyClosedOutline(before,p.getImageData(0,0,w,h).data,w,h,threshold);
+   if(count)clippedPaint(p,s,c=>outlineFillMask(c,inside,w,h,s.fillColor));
+  }}finally{job=null;}
+ }
+ function rebuild(item){
+  art=item;job=null;thin.clear();
+  for(const [id,p] of planes){if(!item.layers.includes(id)){release(p);planes.delete(id);}else clear(p);}
+  if(wingContours(item).length){
+   const base=plane(0);
+   renderPaintedWing(base.canvas,{...item,layers:undefined,strokes:(item.strokes||[]).filter(s=>s.layer===undefined),scaleX:1,scaleY:1,offsetX:0,offsetY:0});
+  }
+  for(const s of item.strokes||[])if(s.layer!==undefined){begin(s,true);if(s.tool!=='clear'){append(s);finish();}}
+ }
+ function present(){ctx.clearRect(0,0,w,h);ctx.save();transformWing(ctx,art,w,h);for(const id of art.layers){const p=planes.get(id);if(p)ctx.drawImage(p.canvas,0,0);}ctx.restore();}
+ return {rebuild,begin,append,finish,present,abort(){job=null;release(clip);release(scratch);release(ink);release(prior);clip=scratch=ink=prior=null;},dispose(){for(const p of planes.values())release(p);planes.clear();release(clip);release(scratch);release(ink);release(prior);clip=scratch=ink=prior=null;job=null;art=null;}};
+}
 export function renderPaintedWing(canvas,item){
  const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
  if(!ctx)throw Error('Wing raster unavailable');
+ if(Array.isArray(item.layers)){const surface=layeredWingSurface(canvas);try{surface.rebuild(item);surface.present();}finally{surface.dispose();}return canvas;}
  if(usesTrace(item)){const surface=traceSurface(w,h);try{surface.rebuild(item);surface.present(ctx);}finally{surface.dispose();}return canvas;}
  ctx.clearRect(0,0,w,h);
  const shapes=wingShapes(item);

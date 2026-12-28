@@ -70,7 +70,7 @@ async function exercise(mode){
  }
  assert.ok(await page.evaluate(()=>ui.paperEditorActive&&marks.some(m=>m[0]==='paper-editor-ready')));
  // A real stroke through the editor's actual event handlers and compositor.
- await dlg.locator('[data-tab="3"]').tap();
+ await dlg.locator('[data-tab="0"]').tap();
  await page.evaluate(()=>{
   const c=document.querySelector('#paper-editor [data-sheet]'),r=c.getBoundingClientRect();
   const event=(type,x,y)=>c.dispatchEvent(new PointerEvent(type,{pointerId:7,pointerType:'pen',clientX:r.left+r.width*x/256,clientY:r.top+r.height*y/256,bubbles:true}));
