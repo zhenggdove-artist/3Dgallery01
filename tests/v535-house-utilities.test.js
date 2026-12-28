@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {stuffPlan} from '../src/shared/arena.js';
-import {seededParts,seededStreetKit,stuffBatch,poseHome,disposeStuffUtility,syncHomeTiers,groundUtilityPreview,STREET_POLE_PARTS,STREET_POLE_VERTICES} from '../src/stuff-house.js';
+import {seededParts,seededStreetKit,seededHouseStairs,stuffBatch,poseHome,disposeStuffUtility,syncHomeTiers,groundUtilityPreview,STREET_POLE_PARTS,STREET_POLE_VERTICES} from '../src/stuff-house.js';
 
 const home=(seed,x=0)=>({id:'h'+seed,kind:'house',stuff:true,seed,hp:220,maxHp:220,position:[x,0,0],rotation:Math.PI/4});
 test('exact seed classes: 75% of generated houses have one or two poles, every house has side blade, original facade unchanged',()=>{
@@ -21,13 +21,13 @@ test('exact seed classes: 75% of generated houses have one or two poles, every h
  }
  assert.equal(wired,3072);assert.equal(double,1024);
 });
-test('60 houses retain a single original face batch, one shared cable line and borrowed atlas; no per-house materials or geometry',()=>{
+test('60 houses retain a single original face batch, one shared cable line, one foliage batch and borrowed atlas; no per-house materials or geometry',()=>{
  const list=Array.from({length:60},(_,i)=>home(i,i*9)),map=new T.Texture(),cityWire=new T.LineBasicMaterial({color:'#29271e',transparent:true,opacity:.85});
  const signs={material:{map},userData:{stuffSignTiles:[0],stuffBladeTiles:[32*72+1],stuffSignHeight:280}};
  const mesh=stuffBatch(list,()=>0,null,signs,cityWire),line=mesh.userData.utilityWires;
- assert.equal(mesh.children.length,1);assert.ok(line.isLineSegments);assert.equal(mesh.geometry.index.count,36);
+ assert.equal(mesh.children.length,2);assert.ok(mesh.userData.houseFoliage.isMesh);assert.ok(line.isLineSegments);assert.equal(mesh.geometry.index.count,36);
  const core=list.reduce((n,s)=>n+seededParts(s).length,0),poles=list.reduce((n,s)=>n+seededStreetKit(s).poles.length,0);
- assert.equal(mesh.count,core+list.length*3+poles*STREET_POLE_PARTS);
+ assert.equal(mesh.count,core+list.length*3+poles*STREET_POLE_PARTS+list.reduce((n,s)=>n+seededHouseStairs(s).length,0));
  assert.equal(line.geometry.attributes.position.count,poles*STREET_POLE_VERTICES);
  assert.equal(line.geometry.attributes.position.array.byteLength,poles*STREET_POLE_VERTICES*12);
  assert.ok(line.geometry.attributes.position.array.every(Number.isFinite));

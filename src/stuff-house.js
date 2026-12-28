@@ -3,6 +3,7 @@ import {markMergedUpdateRange} from './visible-spans.js';
 import {seededHouse,stuffPlan} from './shared/arena.js';
 import * as THREE from 'three';
 import {stuffMaterial,PLAYER_RUIN_BAY} from './build-style.js';
+import {acquireOutfitTexture,releaseOutfitTexture} from './shared-render-resources.js';
 
 // Coordinates are local to the existing 5 x 3.8 x 4 collision hull. Each box
 // carries the wear fraction at which it gives way. The same kit drives ghost,
@@ -202,6 +203,119 @@ export function seededStreetKit(s,plan=stuffPlan(s.seed)){
  }
  return {parts,poles};
 }
+// Exterior switchback stairs: at most three short flights, all in the
+// existing box batch. Seeded ornaments never add collision or saved state.
+export function seededHouseStairs(s,plan=stuffPlan(s.seed)){
+ if(s.ruin||streetRandom(s.seed,81)>.66)return [];
+ const {width:w,depth:d,height:h,floors}=plan,side=(s.seed&4)?-1:1;
+ const parts=[],x=side*(w/2+.48),span=d*.69,level=(h-.32)/floors;
+ const steel='#545f62',tread='#5e5b54';
+ const add=(x,y,z,w,h,d,c,roll=0)=>parts.push({x,y,z,w,h,d,c,roll,yaw:Math.PI/2,slot:-1,keep:0,loss:.48,stair:true});
+ for(let f=0;f<floors;f++){
+  const dir=f%2?-1:1,y=f*level+.12,angle=dir*Math.atan2(level,span);
+  // Steps and sloped outer stringer; stagger alternate flights.
+  for(let j=0;j<6;j++){const t=(j+.5)/6;add(x,y+level*t,dir*(span*.5-span*t),span/6+.025,.075,.76,tread);}
+  add(x+side*.35,y+level*.5-.10,0,Math.hypot(span,level),.10,.07,steel,angle);
+  add(x+side*.37,y+level*.5+.58,0,Math.hypot(span,level),.055,.055,steel,angle);
+  for(const t of [.08,.53,.92])add(x+side*.37,y+level*t+.27,dir*(span*.5-span*t),.047,.65,.047,steel);
+  add(x,y+level-.035,-dir*(span*.5+.12),.45,.11,.88,tread);
+ }
+ return parts;
+}
+
+// One bounded, statically merged foliage mesh for the entire house batch.
+// Weathered branch silhouettes, irregular foliage crowns and hanging vines
+// are built once on the house-change path. One tiny shared cutout atlas, no blending,
+// shadows, per-tree objects, animation, or extra world state.
+const HARD_LEAF_LIMIT=288;
+const greens=['#365039','#4d683d','#65824a','#8c9a55','#a9ad71'];
+const blooms=['#92586e','#b7758b','#d296aa','#e5bac5','#f2d5d8'];
+const FOLIAGE_TEXTURE_KEY='house-foliage-atlas-v549';
+// Bake thousands of individual leaves into two tiny cutout atlas tiles once.
+// Alpha-test, no blending or shadow pass; solid white corner also maps trunks.
+function foliageTexture(){
+ const size=256,w=512,h=256,data=new Uint8Array(w*h*4);
+ let n=0x864365;const r=()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296;};
+ for(let tile=0;tile<2;tile++){
+  const pal=(tile?blooms:greens).map(hex=>hex.match(/[a-f0-9]{2}/gi).map(x=>parseInt(x,16)));
+  const lobes=Array.from({length:9},(_,i)=>{const a=i*2.399;return [128+Math.sin(a)*(30+r()*48),132+Math.cos(a)*(22+r()*44),22+r()*28];});
+  const leaves=[];
+  for(let j=0;j<1100;j++){
+   const l=lobes[Math.floor(r()*lobes.length)],a=r()*Math.PI*2,d=Math.sqrt(r())*l[2],x=l[0]+Math.cos(a)*d,y=l[1]+Math.sin(a)*d;
+   const t=Math.max(0,Math.min(4,Math.floor(r()*4.2+y/160-.5)));
+   leaves.push({x,y,a:r()*Math.PI,len:3+r()*9,wide:1.4+r()*4,col:pal[t]});
+  }
+  leaves.sort((a,b)=>a.y-b.y);
+  for(const leaf of leaves){
+   const {x,y,a,len,wide,col}=leaf,cs=Math.cos(a),sn=Math.sin(a),rad=Math.ceil(len+wide);
+   for(let yy=Math.max(16,Math.floor(y-rad));yy<Math.min(240,y+rad);yy++)for(let xx=Math.max(16,Math.floor(x-rad));xx<Math.min(240,x+rad);xx++){
+    const dx=xx-x,dy=yy-y,u=(dx*cs+dy*sn)/len,v=(-dx*sn+dy*cs)/wide;
+    if(u*u+v*v>1)continue;
+    const k=(yy*w+tile*size+xx)*4,light=(v>0?1.08:.88)*(1-Math.abs(u)*.08);
+    data[k]=Math.min(255,col[0]*light);data[k+1]=Math.min(255,col[1]*light);data[k+2]=Math.min(255,col[2]*light);data[k+3]=255;
+   }
+  }
+ }
+ for(let y=0;y<8;y++)for(let x=0;x<8;x++){const i=(y*w+x)*4;data.fill(255,i,i+4);}
+ const tex=new THREE.DataTexture(data,w,h);tex.colorSpace=THREE.SRGBColorSpace;tex.magFilter=THREE.LinearFilter;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true;return tex;
+}
+export function appendHouseFoliage(s,plan,positions,colors,uvs=[]){
+ if(s.ruin||streetRandom(s.seed,99)>.72)return;
+ const {width:w,depth:d,height:h}=plan,seed=s.seed>>>0;
+ let channel=110;const r=()=>streetRandom(seed,channel++);
+ const ox=positions.length/3,c=Math.cos(s.rotation||0),sn=Math.sin(s.rotation||0),[wx,wy,wz]=s.position;
+ const tint=new THREE.Color(),solid=[.005,.01];
+ const tri=(a,b,q,col,uvA=solid,uvB=solid,uvQ=solid)=>{
+  if(positions.length/3-ox>=HARD_LEAF_LIMIT*3)return;
+  tint.set(col);
+  for(const [v,uv] of [[a,uvA],[b,uvB],[q,uvQ]]){positions.push(wx+c*v[0]+sn*v[2],wy+v[1],wz-sn*v[0]+c*v[2]);colors.push(tint.r,tint.g,tint.b);uvs.push(...uv);}
+ };
+ const twig=(a,b,width)=>{
+  for(const phi of [0,Math.PI/2]){
+   const dx=Math.cos(phi)*width,dz=Math.sin(phi)*width;
+   const a1=[a[0]-dx,a[1],a[2]-dz],a2=[a[0]+dx,a[1],a[2]+dz],b1=[b[0]-dx*.6,b[1],b[2]-dz*.6],b2=[b[0]+dx*.6,b[1],b[2]+dz*.6];
+   tri(a1,b1,a2,'#514b36');tri(a2,b1,b2,'#74654a');
+  }
+ };
+ // Two intersecting, tilted cards per bough: silhouettes contain hundreds of
+ // actual irregular leaf marks, rather than a polygon sphere or sparse diamonds.
+ const clump=(x,y,z,rx,ry,tile,angle,tilt=0)=>{
+  const u0=tile*.5+.018,u1=(tile+1)*.5-.018,v0=.035,v1=.965;
+  for(const rot of [angle,angle+Math.PI*.5]){
+   const dx=Math.cos(rot)*rx,dz=Math.sin(rot)*rx,vx=-Math.sin(rot)*tilt, vz=Math.cos(rot)*tilt;
+   const a=[x-dx-vx,y-ry,z-dz-vz],b=[x+dx-vx,y-ry,z+dz-vz],q=[x+dx+vx,y+ry,z+dz+vz],d=[x-dx+vx,y+ry,z-dz+vz];
+   const shade=r()<.45?'#e0e2d2':'#ffffff';
+   tri(a,b,q,shade,[u0,v0],[u1,v0],[u1,v1]);tri(a,q,d,shade,[u0,v0],[u1,v1],[u0,v1]);
+  }
+ };
+ const sx=(r()-.5)*w*.55,sz=(r()-.5)*d*.54,roof=h-.24;
+ if(r()<.72){
+  const height=.8+r()*.9,a=[sx,roof,sz],b=[sx+.12,roof+height*.58,sz-.08];
+  twig(a,b,.072);
+  const tile=r()<.28?1:0;
+  for(let i=0;i<7;i++){
+   const angle=i*2.399+r()*.72,reach=.35+r()*.72,
+   t=[sx+Math.cos(angle)*reach,roof+height*(.66+r()*.43),sz+Math.sin(angle)*reach];
+   twig(b,t,.035);clump(...t,.64+r()*.37,.40+r()*.30,tile,angle, .12+r()*.24);
+  }
+ }
+ // Rooted at parapet or ledge, with asymmetrical trailing growth.
+ const front=r()<.68?1:-1,x0=(r()-.5)*w*.62,z0=front*(d/2+.10);
+ const lengths=[.62+r()*1.30,.4+r()*.96,.3+r()*1.45];
+ for(let i=0;i<3;i++){
+  const x=x0+(i-1)*.27,max=Math.min(h*.66,lengths[i]),y=roof-.04;
+  const a=[x,y,z0],b=[x+(r()-.5)*.30,y-max,z0+front*.08];twig(a,b,.017);
+  for(let j=0;j<4;j++){const t=(j+.2)/4;clump(x+(b[0]-x)*t+(r()-.5)*.22,y-max*t,z0+front*(.09+r()*.08),.20+r()*.16,.19+r()*.15,0,(r()-.5)*.7,.04);}
+ }
+}
+function setFoliageVisible(lot,visible){
+ const batch=lot.mesh?.userData.houseFoliage;
+ if(!batch||lot.foliageFirst===lot.foliageEnd||lot.foliageVisible===visible)return;
+ const index=batch.geometry.index;
+ for(let i=lot.foliageFirst;i<lot.foliageEnd;i++)index.array[i]=visible?i:lot.foliageFirst;
+ markMergedUpdateRange(index,lot.foliageFirst,lot.foliageEnd-lot.foliageFirst);lot.foliageVisible=visible;
+}
+
 const cablePoint=(array,at,c,s,x,y,z,lx,ly,lz)=>{
  array[at]=lx+c*x+s*z;array[at+1]=ly+y;array[at+2]=lz-s*x+c*z;
 };
@@ -221,8 +335,11 @@ function fillUtilityWires(array,lot,tier){
  }
 }
 export function disposeStuffUtility(mesh){
- const line=mesh?.userData?.utilityWires;if(!line)return;
- line.removeFromParent();line.geometry.dispose();line.material.dispose();delete mesh.userData.utilityWires;
+ for(const key of ['utilityWires','houseFoliage']){
+  const child=mesh?.userData?.[key];if(!child)continue;
+  if(key==='houseFoliage')releaseOutfitTexture(FOLIAGE_TEXTURE_KEY,child.material.map);
+  child.removeFromParent();child.geometry.dispose();child.material.dispose();delete mesh.userData[key];
+ }
 }
 
 const kits=[home(0),home(1),home(2)],block=[{x:0,y:1,z:0,w:2,h:2,d:2,c:'#c6a5dc',slot:-1,yaw:0}];
@@ -238,7 +355,7 @@ export function ruinedHouseTint(target,p){
 
 function place(p,elevation=0){
  const extend=p.utilityShaft?Math.max(0,elevation):0;
- transform.position.set(p.x,p.y-extend/2,p.z);transform.rotation.set(0,p.yaw,0);transform.scale.set(p.w,p.h+extend,p.d);
+ transform.position.set(p.x,p.y-extend/2,p.z);transform.rotation.set(0,p.yaw,p.roll||0,'YXZ');transform.scale.set(p.w,p.h+extend,p.d);
 }
 // Reuse bay's existing Float32 slot. Only the baked wall mapping changes;
 // the authored part slot remains untouched for damage, paint and previews.
@@ -262,18 +379,22 @@ function materialSlot(p,s,tiles,hash,bladeTiles){
  return -(tileCount(p.w)*4096+tileCount(p.h)*64+tileCount(p.d));
 }
 export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null){
- const parts=[],records=[],homes=new Map(),wireLots=[];let wireCount=0;
+ const parts=[],records=[],homes=new Map(),wireLots=[],foliagePositions=[],foliageColors=[],foliageUVs=[];let wireCount=0;
  const tiles=signs?.userData.stuffSignTiles,bladeTiles=signs?.userData.stuffBladeTiles;
  const signSource=tiles?.length?{map:signs.material.map,height:signs.userData.stuffSignHeight}:null;
  for(const s of list){
   const seeded=seededHouse(s),plan=seeded?stuffPlan(s.seed):{width:5,depth:4,height:3.8,floors:2};
   const core=seeded?seededParts(s,plan):s.kind==='house'?kits[hash(s.id)%kits.length]:block;
-  const street=seeded?seededStreetKit(s,plan):null,kit=street?core.concat(street.parts):core;
+  const street=seeded?seededStreetKit(s,plan):null,kit=street?core.concat(street.parts,seededHouseStairs(s,plan)):core;
   if(s.kind==='house'){
    const lot={...plan,seed:s.seed,index:s.seed??hash(s.id),id:s.id,playerHome:true,
     x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length};
    if(street?.poles.length){lot.poles=street.poles;lot.wireStart=wireCount;wireCount+=street.poles.length*STREET_POLE_VERTICES;lot.wireEnd=wireCount;wireLots.push(lot);}
-   if(!ghost)homes.set(s.id,lot);
+   if(!ghost){
+    lot.foliageFirst=foliagePositions.length/3;
+    if(seeded)appendHouseFoliage(s,plan,foliagePositions,foliageColors,foliageUVs);
+    lot.foliageEnd=foliagePositions.length/3;lot.foliageVisible=true;homes.set(s.id,lot);
+   }
   }
   for(const p of kit){parts.push(p);records.push(s);}
  }
@@ -301,6 +422,18 @@ export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null){
   // Clone only the original lightweight city line material for independent ownership.
   const material=ghost?new THREE.LineBasicMaterial({color:ghost.color,opacity:ghost.opacity,transparent:true,depthWrite:false}):wireMaterial?.clone()||new THREE.LineBasicMaterial({color:'#29271e',opacity:.85,transparent:true});
   const line=new THREE.LineSegments(geometry,material);line.name='Batched player-house overhead wires';mesh.add(line);mesh.userData.utilityWires=line;
+ }
+ if(foliagePositions.length){
+  const geometry=new THREE.BufferGeometry(),count=foliagePositions.length/3;
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(foliagePositions,3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(foliageColors,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(foliageUVs,2));
+  const Index=count>65535?Uint32Array:Uint16Array;
+  geometry.setIndex(new THREE.BufferAttribute(Index.from({length:count},(_,i)=>i),1).setUsage(THREE.DynamicDrawUsage));
+  geometry.computeBoundingSphere();
+  const map=acquireOutfitTexture(FOLIAGE_TEXTURE_KEY,foliageTexture);
+  const foliage=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map,alphaTest:.45,vertexColors:true,side:THREE.DoubleSide}));
+  foliage.name='Static player-house roof and facade foliage';mesh.add(foliage);mesh.userData.houseFoliage=foliage;
  }
  return mesh;
 }
@@ -412,6 +545,7 @@ export function poseHome(lot,tier){
   lot.sootTinted=burnt;
  }
  if(lot.poles&&d.utilityWires){const position=d.utilityWires.geometry.getAttribute('position');fillUtilityWires(position.array,lot,tier);markMergedUpdateRange(position,lot.wireStart*3,(lot.wireEnd-lot.wireStart)*3);}
+ setFoliageVisible(lot,tier<4&&!mesh.userData.births?.has(lot.id));
  lot.visible=tier;
  if(lot.paintWalls)for(const pose of lot.paintWalls)pose();
  markMergedUpdateRange(mesh.instanceMatrix,lot.first*16,(lot.end-lot.first)*16);
@@ -430,6 +564,12 @@ export function syncHomeTiers(mesh,city){
   if(dy){
    const extensionDelta=Math.max(0,s.position[1])-Math.max(0,lot.y);
    lot.y=s.position[1];
+   if(mesh.userData.houseFoliage&&lot.foliageEnd>lot.foliageFirst){
+    const geometry=mesh.userData.houseFoliage.geometry,attr=geometry.attributes.position;
+    for(let i=lot.foliageFirst;i<lot.foliageEnd;i++)attr.array[i*3+1]+=dy;
+    markMergedUpdateRange(attr,lot.foliageFirst*3,(lot.foliageEnd-lot.foliageFirst)*3);
+    if(geometry.boundingSphere)geometry.boundingSphere.radius+=Math.abs(dy);
+   }
    for(let i=lot.first;i<lot.end;i++){const m=mesh.userData.pristineMatrices[i];
     if(mesh.userData.parts[i].utilityShaft){m.elements[13]+=dy-extensionDelta/2;m.elements[5]+=extensionDelta;}else m.elements[13]+=dy;
    }
@@ -443,5 +583,62 @@ export function syncHomeTiers(mesh,city){
   if(lot.tier!=null&&tier>lot.tier&&city?.beginCollapse)city.beginCollapse(lot,lot.tier,tier);
   if(dy||tier>0||lot.tier>0)poseHome(lot,city?.collapseAnimations?.has(lot.id)?lot.visible??lot.tier:tier);
   lot.tier=tier;
+ }
+}
+
+
+// Newly built houses assemble bottom-to-top, using the existing hit animation
+// tick. No RAF/timer, simulation, shader, per-house mesh or long-lived animation.
+// Joining an existing world is never animated. Batch replacement retains only
+// the few currently active births; heavy build bursts remain immediately visible.
+const BIRTH_MS=780,MAX_BIRTHS=3;
+const birthMatrix=new THREE.Matrix4();
+export function queueHouseBirths(mesh,previous,now,joined){
+ if(!joined)return;
+ const data=mesh.userData,active=new Map();
+ for(const lot of data.homes.values()){
+  const s=data.records[lot.first];if(!seededHouse(s)||s.ruin||s.hp<(s.maxHp||220))continue;
+  const existing=previous?.userData.homes.has(lot.id),start=previous?.userData.births?.get(lot.id);
+  if(start!==undefined&&now-start<BIRTH_MS&&active.size<MAX_BIRTHS)active.set(lot.id,start);
+  else if(!existing&&active.size<MAX_BIRTHS)active.set(lot.id,now);
+ }
+ if(active.size)data.births=active;
+}
+export function animateHouseBirths(mesh,hits,now){
+ const d=mesh.userData,active=d.births;if(!active?.size||!d.baseMatrices)return;
+ for(const [id,start] of active){
+  const lot=d.homes.get(id);if(!lot){active.delete(id);continue;}
+  const done=now-start>=BIRTH_MS,damaged=lot.tier>0||hits.has(id);
+  if(damaged){
+   active.delete(id);setFoliageVisible(lot,lot.tier<4);
+   if(lot.poles&&d.utilityWires&&lot.birthWiresVisible===false){const attr=d.utilityWires.geometry.attributes.position;fillUtilityWires(attr.array,lot,lot.visible??lot.tier??0);markMergedUpdateRange(attr,lot.wireStart*3,(lot.wireEnd-lot.wireStart)*3);}
+   continue;
+  }
+  const t=Math.max(0,(now-start)/BIRTH_MS);
+  for(let i=lot.first;i<lot.end;i++){
+   const p=d.parts[i],m=birthMatrix.copy(d.baseMatrices[i]),a=m.elements;
+   if(!done){
+    const structural=p.keep&&p.h>.6,stage=p.utilityPoleZ!==undefined||p.stair ? .45 : structural ? Math.min(.30,(p.y-p.h/2)/lot.height*.50) : Math.min(.67,p.y/lot.height*.66);
+    const f=Math.max(0,Math.min(1,(t-stage)/.33)),ease=1-(1-f)**3;
+    const scale=Math.max(.001,ease);
+    if(structural){
+     // Solid walls extrude upwards from their real lower edge, then smaller
+     // fittings settle in staged order.
+     a[4]*=scale;a[5]*=scale;a[6]*=scale;a[13]-=p.h*.5*(1-scale);
+    }else{
+     a[0]*=scale;a[1]*=scale;a[2]*=scale;a[4]*=scale;a[5]*=scale;a[6]*=scale;a[8]*=scale;a[9]*=scale;a[10]*=scale;
+     a[13]=lot.y+(a[13]-lot.y)*ease;
+    }
+   }
+   mesh.setMatrixAt(i,m);
+  }
+  markMergedUpdateRange(mesh.instanceMatrix,lot.first*16,(lot.end-lot.first)*16);
+  setFoliageVisible(lot,done);
+  if(lot.poles&&d.utilityWires&&lot.birthWiresVisible!==done){
+   const attr=d.utilityWires.geometry.attributes.position;
+   fillUtilityWires(attr.array,lot,done?0:10);
+   markMergedUpdateRange(attr,lot.wireStart*3,(lot.wireEnd-lot.wireStart)*3);lot.birthWiresVisible=done;
+  }
+  if(done)active.delete(id);
  }
 }
