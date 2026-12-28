@@ -68,3 +68,13 @@ test('production ground spawn uses the existing random drop lane and no free cre
  const nearby={...actor,position:drop.position};assert.equal(applyAction(w,nearby,{action:'pickup-drop',dropId:drop.id},{now}).error,undefined);
  assert.equal(p.maskScrolls,1);const result=applyAction(w,nearby,{action:'create-preview-mask',mask},{now});assert.equal(result.error,undefined);assert.equal(p.maskScrolls,0);
 });
+
+test('mask layer indices are bounded and persist through existing equipment save and world migration',()=>{
+ const strokes=[{...mask.strokes[0],layer:0},{...mask.strokes[0],layer:2,color:'#0000ff'},{...mask.strokes[0],layer:2,tool:'eraser'}];
+ const w=createInitialWorld(now),p=ensureProfile(w,actor.key,actor.name,actor.color,now,false);grantPreviewMaskScroll(p);
+ const result=applyAction(w,actor,{action:'create-preview-mask',mask:{...mask,strokes}},{now});assert.equal(result.error,undefined);
+ assert.deepEqual(result.savedWing.strokes.map(s=>s.layer),[0,2,2]);
+ assert.deepEqual(migrateWorld(structuredClone(w),now+1).customWings.find(x=>x.id===result.personalMaskId).strokes.map(s=>s.layer),[0,2,2]);
+ for(const layer of [-1,6,1.5,'1',null])assert.throws(()=>normalizePaintedHeadgear({...mask,strokes:[{...mask.strokes[0],layer}]},'id','owner',now),/layer/);
+ assert.equal(Object.hasOwn(normalizePaintedHeadgear(mask,'id','owner',now).strokes[0],'layer'),false);
+});

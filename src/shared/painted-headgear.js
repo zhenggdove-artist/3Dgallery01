@@ -1,6 +1,7 @@
 // Immutable, bounded drawing records. No client-provided stats or image URLs.
 export const MASK_SIZE=512;
 export const MASK_MAX_STROKES=128;
+export const MASK_MAX_LAYERS=6;
 export const MASK_MAX_POINTS=8192;
 export const MASK_MAX_WIDTH=50;
 export const MASK_SCROLL_ITEM_ID='mask-drawing-scroll';
@@ -24,7 +25,8 @@ export function normalizePaintedHeadgear(raw,id,ownerKey,now){
  const strokes=raw.strokes.map(s=>{
   if(!s||!['brush','eraser'].includes(s.tool)||!/^#[0-9a-f]{6}$/i.test(s.color)||!Number.isFinite(s.size)||s.size<.5||s.size>MASK_MAX_WIDTH||!Number.isFinite(s.opacity)||s.opacity<.05||s.opacity>1||!Array.isArray(s.points)||s.points.length<1||(count+=s.points.length)>MASK_MAX_POINTS)throw Error('Invalid mask brush data');
   const points=s.points.map(p=>{if(!Array.isArray(p)||p.length!==2||!p.every(n=>Number.isFinite(n)&&n>=0&&n<=1))throw Error('Invalid mask coordinate');return p.map(n=>Math.round(n*10000)/10000);});
-  return {tool:s.tool,color:s.color,size:s.size,opacity:s.opacity,points};
+  if(s.layer!==undefined&&(!Number.isInteger(s.layer)||s.layer<0||s.layer>=MASK_MAX_LAYERS))throw Error('Invalid mask layer');
+  return {tool:s.tool,color:s.color,size:s.size,opacity:s.opacity,points,...(s.layer!==undefined?{layer:s.layer}:{})};
  });
  if(!strokes.some(s=>s.tool==='brush'))throw Error('Draw a mask first');
  return {id,name,design:'painted-mask',slot:'head',family:'headgear',color:'#ffffff',tier:1,rarity:'common',price:0,sell:0,notForSale:true,personalMask:true,ownerKey,createdAt:now,bonuses:{},proc:null,description:'Original hand-painted face mask',strokes};
