@@ -1,4 +1,4 @@
-import {MASK_SIZE} from '../shared/painted-headgear.js';
+import {MASK_SIZE,MASK_MAX_LAYERS} from '../shared/painted-headgear.js';
 import {staticPaintTexture} from '../paint-texture-source.js';
 import {acquireRootTexture} from '../shared-render-resources.js';
 // Same projected frontal convention as the existing Trump mask: +Z forward,
@@ -27,10 +27,24 @@ export function drawMaskStroke(ctx,s,w=MASK_SIZE,h=MASK_SIZE){
  else {for(const [x,y] of points.slice(1))ctx.lineTo(x*w,y*h);ctx.stroke();}
  ctx.restore();
 }
-export function renderMaskCanvas(canvas,strokes){
+export function renderMaskCanvas(canvas,strokes,white=true){
  const ctx=canvas.getContext('2d');if(!ctx)throw Error('Mask drawing unavailable');
- ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
- for(const stroke of strokes)drawMaskStroke(ctx,stroke,canvas.width,canvas.height);
+ const w=canvas.width,h=canvas.height;
+ ctx.clearRect(0,0,w,h);if(white){ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);}
+ // Legacy masks follow exactly the original single-canvas path. Layered
+ // masks require one temporary 2D surface at texture creation/explicit save only.
+ if(!strokes.some(s=>s.layer>0)){for(const stroke of strokes)drawMaskStroke(ctx,stroke,w,h);return;}
+ const top=Math.min(MASK_MAX_LAYERS-1,Math.max(...strokes.map(s=>s.layer||0)));
+ for(const s of strokes)if(!s.layer)drawMaskStroke(ctx,s,w,h);
+ const plane=document.createElement('canvas');plane.width=w;plane.height=h;
+ try{
+  const pc=plane.getContext('2d');if(!pc)throw Error('Mask layer unavailable');
+  for(let i=1;i<=top;i++){
+   pc.clearRect(0,0,w,h);
+   for(const s of strokes)if(s.layer===i)drawMaskStroke(pc,s,w,h);
+   ctx.drawImage(plane,0,0);
+  }
+ }finally{plane.width=plane.height=0;}
 }
 export function attachPaintedMaskSurface(T,root,item,mats){
  const material=new T.MeshStandardMaterial({color:0xffffff,roughness:.83,metalness:0,side:T.DoubleSide,transparent:true,alphaTest:.03});mats.push(material);
