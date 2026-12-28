@@ -12,8 +12,8 @@ export function bossRewardArtView(world,id,revision){
  // This is exactly the currently displayed reward, not a catalogue or owner lookup.
  // Project only rendering fields. Do not expose profile keys or item stats.
  if(design==='painted-mask')return {id,design,artRevision:revision,strokes:strokes||[]};
- const {color,outline,contours,shape,scaleX,scaleY,offsetX,offsetY}=item;
- return {id,design,artRevision:revision,color,outline,contours,shape,scaleX,scaleY,offsetX,offsetY,strokes:strokes||[]};
+ const {color,outline,contours,layers,shape,scaleX,scaleY,offsetX,offsetY}=item;
+ return {id,design,artRevision:revision,color,outline,contours,...(Array.isArray(layers)?{layers}:{}),shape,scaleX,scaleY,offsetX,offsetY,strokes:strokes||[]};
 }
 export function bossSpotlightView(world){
  const {bossArtistTitle,bossFoil,revision:foilRevision}=normalizeEntrySettings(world.entrySettings),boss=featuredBoss(world);

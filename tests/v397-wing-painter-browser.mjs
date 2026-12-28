@@ -37,14 +37,14 @@ try{
   const choice=page.locator('[data-wing-fill-closed]');
   assert.equal(await choice.isChecked(),false);
   await drawFace();
-  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.contours[0].closed),false);
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes[0].fillColor),undefined);
   assert.equal(await canvas.evaluate(c=>c.getContext('2d').getImageData(300,300,1,1).data[3]),0);
   await page.locator('[data-wing-undo]').click();await choice.check();
   r=await canvas.boundingBox();await drawFace();
-  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.contours.length),1);
-  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.contours[0].closed),true);
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes[0].fillColor),'#ffff00');
   // At 1px, close at the middle of an earlier segment, not the pen-down point.
-  const saved=await page.evaluate(()=>ui.wingPersonalDraft.contours.length);
+  const saved=await page.evaluate(()=>ui.wingPersonalDraft.strokes.length);
   await slider.fill('1');r=await canvas.boundingBox();
   const sideJoin=[[.77,.18],[.77,.80],[.95,.80],[.95,.37],[.77,.37]];
   await page.mouse.move(point(...sideJoin[0]).x,point(...sideJoin[0]).y);await page.mouse.down();
@@ -55,7 +55,7 @@ try{
    const {paintedWingCanvas}=await import('/src/reletter/painted-wing-art.js');
    const art=normalizePaintedWing({...ui.wingPersonalDraft,name:'mid-segment join'},'join');
    const px=(c,x,y)=>c.getContext('2d').getImageData(Math.round(x*c.width),Math.round(y*c.height),1,1).data[3];
-   return [art.contours[saved].fillStart>0,...[document.querySelector('canvas'),paintedWingCanvas(art)].map(c=>[px(c,.85,.60),px(c,.83,.27)])];
+   return [art.strokes[saved].fillColor==='#ffff00',...[document.querySelector('canvas'),paintedWingCanvas(art)].map(c=>[px(c,.85,.60),px(c,.83,.27)])];
   },saved),[true,[255,0],[255,0]]);
   await page.locator('[data-wing-undo]').click();await slider.fill('8');r=await canvas.boundingBox();
   // Regression: one stroke may close several regions and continue. A second
@@ -106,7 +106,7 @@ try{
   const erased=await pixels([[.86,.2],[.92,.2]]);
   assert.equal(erased[0][0],0);assert.equal(erased[1][0],0);assert.ok(erased[0][1]&&erased[1][1]);
   await page.locator('[data-wing-undo]').click();await page.locator('[data-wing-undo]').click();
-  await page.locator('[data-wing-tool=outline]').click();
+  await page.locator('[data-wing-tool=brush]').click();
   // New open contours remain line-only in both the editor and saved texture.
   const open=[[.78,.22],[.92,.22],[.92,.55]];
   await page.mouse.move(point(...open[0]).x,point(...open[0]).y);await page.mouse.down();
@@ -118,20 +118,21 @@ try{
    const art=normalizePaintedWing({...ui.wingPersonalDraft,name:'open contour'},'open');
    const a=document.querySelector('canvas'),b=paintedWingCanvas(art);
    const alpha=(c,x,y)=>c.getContext('2d').getImageData(Math.round(x*c.width),Math.round(y*c.height),1,1).data[3];
-   return [art.contours[1].closed,...[a,b].map(c=>[alpha(c,.86,.22)>0,alpha(c,.89,.30),alpha(c,.85,.385),alpha(c,.45,.44)])];
-  }),[false,[true,0,0,255],[true,0,0,255]]);
+   return [art.strokes[1].fillColor==='#ffff00',...[a,b].map(c=>[alpha(c,.86,.22)>0,alpha(c,.89,.30),alpha(c,.85,.385),alpha(c,.45,.44)])];
+  }),[true,[true,0,0,255],[true,0,0,255]]);
   await page.locator('[data-wing-undo]').click();
   await page.locator('[data-wing-tool=brush]').click();
   const pen=page.locator('[data-wing-pen]'),fill=page.locator('[data-wing-field=color]');
   // Native color events, including the commit-only path. No canvas input.
   await pen.fill('#123456');await fill.fill('#00ff77');
-  await page.waitForFunction(()=>{const c=document.querySelector('canvas'),pixel=c.getContext('2d').getImageData(384,320,1,1).data;return pixel[0]===0&&pixel[1]===255&&pixel[2]===119&&pixel[3]===255;});
-  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),0);
+  await page.waitForFunction(()=>{const c=document.querySelector('canvas'),pixel=c.getContext('2d').getImageData(384,320,1,1).data;return pixel[0]===255&&pixel[1]===255&&pixel[2]===0&&pixel[3]===255;});
+  await choice.uncheck();
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
   // An interrupted brush gesture must be rolled back when color selection begins.
   r=await canvas.boundingBox();await page.mouse.move(point(.4,.4).x,point(.4,.4).y);await page.mouse.down();
   await pen.dispatchEvent('pointerdown',{pointerId:17,button:0,pointerType:'touch'});
   await page.mouse.up();
-  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),0);
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
   // The next intentional stroke still works and uses the selected color.
   await page.evaluate(()=>document.querySelector('.wing-painter-checker').addEventListener('pointerdown',e=>window.wingPointer=e.pointerId,{once:true}));
   await page.mouse.move(point(.28,.31).x,point(.28,.31).y);await page.mouse.down();
@@ -145,7 +146,7 @@ try{
    }
   },{from,to});
   await burst(0,110);
-  assert.ok(await page.evaluate(()=>ui.wingPersonalDraft.strokes[0].points.length>96));
+  assert.ok(await page.evaluate(()=>ui.wingPersonalDraft.strokes.at(-1).points.length>96));
   await page.evaluate(async()=>{
    const {TempleUI}=await import('/src/ui.js');
    for(const id of ['hud-name','hud-role','gm-help','wing-shop-button']){
@@ -161,7 +162,7 @@ try{
   const ink=await page.evaluate(async()=>{
    const {normalizePaintedWing}=await import('/src/shared/custom-wings.js');
    const d=ui.wingPersonalDraft;
-   return {points:d.strokes[0].points.length,normalized:normalizePaintedWing({...d,name:'continuity'},'test').strokes[0].points.length,colors:d.strokes.map(s=>s.color)};
+   return {points:d.strokes.at(-1).points.length,normalized:normalizePaintedWing({...d,name:'continuity'},'test').strokes.at(-1).points.length,colors:d.strokes.slice(1).map(s=>s.color)};
   });
   assert.ok(ink.points>200);assert.equal(ink.normalized,ink.points);assert.deepEqual(ink.colors,['#123456']);
   // A short new stroke must not replay hundreds of previous points.
@@ -178,7 +179,7 @@ try{
   assert.equal(await page.evaluate(()=>window.wingArcs),0,'Tool switches must not replay historical ink');
   assert.ok(arcs>0&&arcs<100,'New segment must not replay historical ink: '+arcs);
   await page.locator('[data-wing-undo]').click();
-  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),2);
   // Erasing and undo must produce the same pixels as the canonical renderer.
   await page.locator('[data-wing-tool=eraser]').click();
   await page.mouse.move(point(.4,.4).x,point(.4,.4).y);await page.mouse.down();
@@ -193,7 +194,7 @@ try{
   });
   assert.ok(parity<.3,'Incremental artwork differs from exported renderer: '+parity);
   await page.locator('[data-wing-undo]').click();
-  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),2);
   await page.locator('[data-wing-tool=brush]').click();
   // Genuine browser cancellation preserves already drawn ink, unlike
   // an intentional color picker/pinch rollback.
@@ -202,9 +203,9 @@ try{
   await page.mouse.move(point(.5,.5).x,point(.5,.5).y,{steps:4});
   await page.evaluate(()=>document.querySelector('.wing-painter-checker').dispatchEvent(new PointerEvent('pointercancel',{pointerId:window.wingPointer,pointerType:'mouse',bubbles:true})));
   await page.mouse.up();
-  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),2);
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),3);
   await page.locator('[data-wing-undo]').click();
-  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),2);
   // Native touch stream remains independent of canceled pointer IDs.
   if(viewport.width<500){
    const count=await page.evaluate(()=>{
@@ -220,7 +221,7 @@ try{
    });
    assert.ok(count>220,'native held finger interrupted: '+count);
    await page.locator('[data-wing-undo]').click();
-   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+   assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),2);
   }
   await page.locator('[data-wing-tool=pan]').click();
   const guideBefore=await guide.boundingBox();r=await canvas.boundingBox();
@@ -230,7 +231,7 @@ try{
   await page.locator('[data-wing-zoom=in]').click();assert.deepEqual(await guide.boundingBox(),guideBefore);
   await page.locator('[data-wing-side=right]').click();assert.equal(await guide.getAttribute('data-side'),'right');
   assert.ok((await guide.boundingBox()).x<guideBefore.x);
-  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),1);
+  assert.equal(await page.evaluate(()=>ui.wingPersonalDraft.strokes.length),2);
   await page.evaluate(()=>ui.disposeWingPainter());assert.equal(await page.locator('.wing-painter').count(),0);
   assert.deepEqual(errors,[]);await page.close();
  }

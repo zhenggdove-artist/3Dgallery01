@@ -30,7 +30,7 @@ export async function verifyDrawingLanguage(browser,base='http://127.0.0.1:8000'
     await page.evaluate(([locale,boss])=>fixture.openPaper(locale,boss),[locale,boss]);
     await language('#paper-editor',locale);
     await page.locator('[data-type]').selectOption({index:1});
-    for(const tab of [2,4,3,1,0]){
+    for(const tab of [2,4,0]){
      await page.locator('[data-tab="'+tab+'"]').click();
      await language('#paper-editor',locale);
     }

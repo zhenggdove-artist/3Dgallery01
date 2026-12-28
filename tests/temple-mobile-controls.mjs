@@ -411,14 +411,14 @@ try {
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(128,128,1,1).data[3]),0);
  await paper.locator('[data-redo]').tap();
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(128,128,1,1).data[3]),255);
- await paper.locator('[data-tab="3"]').tap();
+ await paper.locator('[data-tab="0"]').tap();
  await paper.locator('[data-color]').evaluate(el=>{el.value='#41bc5c';el.dispatchEvent(new Event('input'));});
  assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[255,219,82,255],'selecting pigment never recolors existing fill');
  await drawLine([[80,128],[176,128]]);
  await page.waitForFunction(()=>document.querySelector('#paper-editor [data-sheet]').getContext('2d').getImageData(128,128,1,1).data[1]===188);
  assert.deepEqual(await sheet.evaluate(c=>[...c.getContext('2d').getImageData(128,128,1,1).data]),[65,188,92,255]);
  assert.equal(await sheet.evaluate(c=>c.getContext('2d').getImageData(40,128,1,1).data[0]),255);
- await paper.locator('[data-tab="1"]').tap();
+ await paper.locator('[data-tab="0"]').tap();
  await paper.locator('[data-pick]').tap();
  await sheet.tap();
  assert.equal(await paper.locator('[data-color]').inputValue(),'#41bc5c');
@@ -431,7 +431,7 @@ try {
  await paper.locator('[data-lock]').uncheck();
  await drawLine([[184,128],[210,128]]);
  await paper.locator('[data-path]').selectOption('weave');
- await paper.locator('[data-tab="1"]').tap();
+ await paper.locator('[data-tab="0"]').tap();
  await paper.locator('[data-color]').evaluate(el=>el.value='#fb496c');
  await paper.locator('[data-sheet]').tap();
  await paper.locator('[data-type]').selectOption({index:1});

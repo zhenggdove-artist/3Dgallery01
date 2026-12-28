@@ -45,6 +45,7 @@ jobs:
           exit 1
       - run: node tests/v398-chat-keyboard-browser.mjs
       - run: node tests/v397-wing-painter-browser.mjs
+      - run: node tests/v548-wing-layers-browser.mjs
       - run: node tests/v442-paper-canvas-browser.mjs
       - run: node tests/v475-paper-entry-browser.mjs
       - run: node tests/v475-rubble-archive-browser.mjs
