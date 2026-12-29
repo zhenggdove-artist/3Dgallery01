@@ -85,7 +85,7 @@ export function mountMaskPainter(ui){
   let aiImage;try{if(layers.length===1)aiImage=submittedReviewThumbnail(ui,canvas);else{renderMaskCanvas(sample,strokes);aiImage=submittedReviewThumbnail(ui,sample);}}catch(e){return report(e.message);}finally{sample.width=sample.height=0;}
   const payload=JSON.stringify(mask);if(saveRequest?.payload!==payload)saveRequest={payload,id:crypto.randomUUID()};
   saving=true;save.disabled=true;report(t('System rating…','系統評分中…'));
-  ui.emit('mask-save-request',{mask:JSON.parse(payload),requestId:saveRequest.id,aiImage,resolve:result=>{showMaskDrawingReview(result,ui.world?.wantedSettings?.zalgo);if(!disposed){saving=false;save.disabled=false;report(t('Saved and equipped!','已儲存並裝備！'));}},reject:e=>{if(!disposed){saving=false;save.disabled=false;report(translateUi(String(e?.message||e)));}}});
+  ui.emit('mask-save-request',{mask:JSON.parse(payload),requestId:saveRequest.id,aiImage,resolve:result=>{if(!disposed){saving=false;save.disabled=false;report(t('Saved and equipped!','已儲存並裝備！'));}},reject:e=>{if(!disposed){saving=false;save.disabled=false;report(translateUi(String(e?.message||e)));}}});
  };
  ui.disposeWingPainter=()=>{disposed=true;nameValidation.dispose();finish();canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=null;for(const layer of layers){layer.canvas.width=layer.canvas.height=0;if(layer.canvas!==canvas)layer.canvas.remove();}layers.length=0;};
 }

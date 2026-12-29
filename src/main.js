@@ -1,3 +1,4 @@
+import {showMaskDrawingReview} from './mask-painter.js';
 import {requestDrawingReview,showWingAiReview} from './ai-art-review-client.js';
 import {bindGmBossRewards} from './gm-boss-rewards.js';
 import {bindBossSpotlight} from './boss-spotlight.js';
@@ -1246,8 +1247,9 @@ ui.addEventListener('mask-save-request',async event=>{
   if(aiImage)await requestDrawingReview(network,{kind:'mask',value:mask,requestId,image:aiImage,consent:true});
   const result=await sendAction('create-preview-mask',{mask,requestId},{throwOnError:true});
   if(!result?.personalMaskId)throw Error('Mask save was not confirmed');
-  await confirmSavedWing(result,result.personalMaskId);
-  resolve(result);ui.bagCategory='head';ui.openPanel('bag');
+  try{await confirmSavedWing(result,result.personalMaskId);
+   resolve(result);ui.bagCategory='head';ui.openPanel('bag');
+  }finally{showMaskDrawingReview(result,ui.world?.wantedSettings?.zalgo);}
  }catch(e){reject(e);}
 });
 ui.addEventListener('wing-publish-request',async event=>{
@@ -1261,9 +1263,9 @@ ui.addEventListener('wing-publish-request',async event=>{
   if(personal){
    if(!result?.personalWingId||result.equippedWingId!==result.personalWingId)
     throw new Error('伺服器尚未確認個人翅膀已儲存');
-   await confirmSavedWing(result,result.personalWingId);
-   resolve({...result,wingName:wing.name});showWingAiReview(result,ui.world?.wantedSettings?.zalgo);
-   ui.wingPersonalDraft=null;ui.bagCategory='wings';ui.openPanel('bag');
+   try{await confirmSavedWing(result,result.personalWingId);
+    resolve({...result,wingName:wing.name});ui.wingPersonalDraft=null;ui.bagCategory='wings';ui.openPanel('bag');
+   }finally{showWingAiReview(result,ui.world?.wantedSettings?.zalgo);}
    ui.toast((uiLanguage()==='zh-Hant'?'翅膀已存入背包並自動裝備：':'Wings saved to bag and equipped: ')+wing.name);return;
   }
   if(updating){
