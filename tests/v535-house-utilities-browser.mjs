@@ -51,10 +51,31 @@ try{
   const finalCalls=renderer.info.render.calls,finalActive=data.births.size,finalTri=renderer.info.render.triangles,foliageTri=data.houseFoliage.geometry.index.count/3;
   const version=neighbourhood.instanceMatrix.version;animateHouseBirths(neighbourhood,new Map(),900);
   const idleWrites=neighbourhood.instanceMatrix.version-version;glError||=ctx.getError();
+  // Exercise the actual replacement path, including GL uploads and retirement.
+  // Fresh and cached meshes render the same seeded neighborhood and camera;
+  // the reused prior is removed before drawing either comparison.
+  scene.remove(neighbourhood);
+  const {updateStructureInstanceBases}=await import('/src/structure-instance-visuals.js');
+  const dispose=m=>{if(!m)return;scene.remove(m);disposeStuffUtility(m);m.dispose();m.geometry.dispose();m.material.dispose();};
+  const build=(records,prior=null)=>{const m=stuffBatch(records,()=>0,null,signs,null,prior);updateStructureInstanceBases(m,()=>0);syncHomeTiers(m);return m;};
+  const read=new Uint8Array(pixels.length),reference=new Uint8Array(pixels.length),repeat=[];
+  const sample=(m,buffer)=>{scene.add(m);renderer.render(scene,camera);ctx.readPixels(0,0,700,500,ctx.RGBA,ctx.UNSIGNED_BYTE,buffer);scene.remove(m);glError||=ctx.getError();return {calls:renderer.info.render.calls,geom:renderer.info.memory.geometries,tex:renderer.info.memory.textures};};
+  let prior=null,pixelMismatches=0,drawMismatches=0;
+  for(let i=0;i<4;i++){
+   const records=i%2?[...houses,{...house,id:'extra',seed:83,position:[-5,3.4,4],rotation:.28}]:houses;
+   const fresh=build(records);const expected=sample(fresh,reference);dispose(fresh);
+   const actual=build(records,prior);dispose(prior);const resident=sample(actual,read);
+   for(let p=0;p<read.length;p++)if(read[p]!==reference[p])pixelMismatches++;
+   if(resident.calls!==expected.calls)drawMismatches++;
+   repeat.push(resident);prior=actual;
+  }
+  dispose(prior);
+  const repeatStable=repeat.every(r=>r.geom===repeat[0].geom&&r.tex===repeat[0].tex&&r.calls===3);
+  scene.add(neighbourhood);renderer.render(scene,camera);glError||=ctx.getError();
   window.cleanupHouse=()=>{scene.remove(neighbourhood);disposeStuffUtility(neighbourhood);neighbourhood.dispose();neighbourhood.geometry.dispose();neighbourhood.material.dispose();disposeStuffUtility(mesh);mesh.dispose();mesh.geometry.dispose();mesh.material.dispose();map.dispose();renderer.dispose();};
-  return {intact,collapsed,green,poles:lot.poles.length,tilt,instances:mesh.count,glError,raisedCalls,raisedLines,raisedFoot,activeCalls,active,finalCalls,finalActive,finalTri,foliageTri,idleWrites,neighborCount,neighborLineCount,totalLines,poleLineCount};
+  return {intact,collapsed,green,poles:lot.poles.length,tilt,instances:mesh.count,glError,raisedCalls,raisedLines,raisedFoot,activeCalls,active,finalCalls,finalActive,finalTri,foliageTri,idleWrites,neighborCount,neighborLineCount,totalLines,poleLineCount,pixelMismatches,drawMismatches,repeatStable,repeat};
  });
  console.log('V535_HOUSE_UTILITY='+JSON.stringify({engine,...result}));
- assert.deepEqual(faults,[]);assert.equal(result.glError,0);assert.equal(result.poles,2);assert.equal(result.intact.calls,2+(result.intact.foliage>0?1:0));assert.equal(result.intact.triangles,result.instances*12+result.intact.foliage);assert.equal(result.intact.lines,72);assert.equal(result.collapsed.calls,result.intact.calls);assert.equal(result.raisedCalls,result.intact.calls);assert.equal(result.raisedLines,72);assert.ok(Math.abs(result.raisedFoot)<.0001);assert.ok(result.green>40,'vertical side sign samples original atlas addressing');assert.ok(result.tilt<.5,'pole falls during normal collapse');assert.equal(result.active,3);assert.equal(result.finalActive,0);assert.equal(result.activeCalls,3);assert.equal(result.finalCalls,3);assert.equal(result.idleWrites,0);assert.ok(result.foliageTri<=14*288);assert.ok(result.neighborCount>=14&&result.neighborCount<=21);assert.equal(result.totalLines,result.neighborLineCount+result.poleLineCount);
+ assert.deepEqual(faults,[]);assert.equal(result.glError,0);assert.equal(result.poles,2);assert.equal(result.intact.calls,2+(result.intact.foliage>0?1:0));assert.equal(result.intact.triangles,result.instances*12+result.intact.foliage);assert.equal(result.intact.lines,72);assert.equal(result.collapsed.calls,result.intact.calls);assert.equal(result.raisedCalls,result.intact.calls);assert.equal(result.raisedLines,72);assert.ok(Math.abs(result.raisedFoot)<.0001);assert.ok(result.green>40,'vertical side sign samples original atlas addressing');assert.ok(result.tilt<.5,'pole falls during normal collapse');assert.equal(result.active,3);assert.equal(result.finalActive,0);assert.equal(result.activeCalls,3);assert.equal(result.finalCalls,3);assert.equal(result.idleWrites,0);assert.ok(result.foliageTri<=14*288);assert.ok(result.neighborCount>=14&&result.neighborCount<=21);assert.equal(result.totalLines,result.neighborLineCount+result.poleLineCount);assert.equal(result.pixelMismatches,0);assert.equal(result.drawMismatches,0);assert.ok(result.repeatStable,'same three draws and stable resident GPU object counts across replacement');
  await mkdir('output/house-utility',{recursive:true});await page.screenshot({path:'output/house-utility/v535-'+engine+'.png'});await page.evaluate(()=>window.cleanupHouse());
 }finally{await browser.close();}
