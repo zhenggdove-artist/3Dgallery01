@@ -1248,8 +1248,9 @@ ui.addEventListener('mask-save-request',async event=>{
   const result=await sendAction('create-preview-mask',{mask,requestId},{throwOnError:true});
   if(!result?.personalMaskId)throw Error('Mask save was not confirmed');
   try{await confirmSavedWing(result,result.personalMaskId);
-   resolve(result);ui.bagCategory='head';ui.openPanel('bag');
-  }finally{showMaskDrawingReview(result,ui.world?.wantedSettings?.zalgo);}
+   ui.bagCategory='head';ui.openPanel('bag');
+  }catch(error){showMaskDrawingReview(result,ui.world?.wantedSettings?.zalgo);throw error;}
+  resolve(result);
  }catch(e){reject(e);}
 });
 ui.addEventListener('wing-publish-request',async event=>{
