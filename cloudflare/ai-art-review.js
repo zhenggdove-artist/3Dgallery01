@@ -75,13 +75,13 @@ export async function aiReviewApi(room,request,session,gm=false){
  }
  const reserved=reserveReview(room,owner,body.requestId,gm?'test:'+kind:kind,subject,now,gm);
  if(reserved.denied)return json({source:'local',reason:reserved.reason,...(gm?state(room,now):{})});
- if(reserved.cached)return json(reserved.state==='done'&&reserved.result?{source:'ai',...reserved.result,...(gm?state(room,now):{})}:{source:'local',reason:reserved.state});
- let result=null;
+ if(reserved.cached)return json(reserved.state==='done'&&reserved.result?{source:'ai',...reserved.result,...(gm?state(room,now):{})}:{source:'local',reason:reserved.state==='failed'&&['timeout','upstream-error','invalid-response'].includes(reserved.result?.reason)?reserved.result.reason:reserved.state});
+ let result=null,reason='invalid-response';
  try{const response=await boundedInference(room.env,{prompt:criticPrompt(kind),image:body.image,max_tokens:MAX_OUTPUT,temperature:.55});result=parseAiCritique(response?.response);}
- catch{}
+ catch(error){reason=error?.message==='timeout'?'timeout':'upstream-error';}
  // Reservation stays spent even if the upstream timed out. No paid retry.
- room.sql.exec('UPDATE ai_review_requests SET state=?,result=? WHERE profile=? AND request_id=?',result?'done':'failed',result?JSON.stringify(result):null,owner,body.requestId);
- return json(result?{source:'ai',...result,...(gm?state(room,now):{})}:{source:'local',reason:'unavailable',...(gm?state(room,now):{})});
+ room.sql.exec('UPDATE ai_review_requests SET state=?,result=? WHERE profile=? AND request_id=?',result?'done':'failed',JSON.stringify(result||{reason}),owner,body.requestId);
+ return json(result?{source:'ai',...result,...(gm?state(room,now):{})}:{source:'local',reason,...(gm?state(room,now):{})});
 }
 export async function verifiedActionCritique(room,session,body){
  const kind=reviewKind(body.action);

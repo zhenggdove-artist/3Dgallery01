@@ -1725,7 +1725,11 @@ export function applyAction(world,actor,body,context={}){
     personalWing:true,ownerKey:actor.key,artistName:publicArtistName(profile),drawRatePct:0,createdAt:now,
     gmWingExclusive:false,description:'Private commissioned wing · not listed for sale'
    });
-   if(context.drawingReview)Object.assign(wing,{drawingScore:context.drawingReview.score,drawingComment:aiComment(context.drawingReview)});
+   const evaluation=body.wing?.evaluation;
+   const lines=[...wing.contours,...wing.strokes.filter(s=>s.tool!=='clear')],stepCap=lines.reduce((n,s)=>n+Math.max(0,(s.tracePoints||s.points).length-1),0);
+   const trace=evaluation?.trace?{...evaluation.trace,steps:Math.min(stepCap,Number(evaluation.trace.steps)||0),strokes:Math.min(lines.length,Number(evaluation.trace.strokes)||0)}:null;
+   const local=evaluateDrawing(trace?{version:evaluation.version,trace,pixels:evaluation.pixels}:null);
+   Object.assign(wing,{drawingScore:context.drawingReview?.score??local.score,drawingComment:context.drawingReview?aiComment(context.drawingReview):selectDrawingReview(world.monsterDrawingReviews,local.score,local.comment,wing.id)});
    world.customWings.push(wing);
    registerCustomWings(world.customWings);
    appendInventoryInstance(profile,wing.id,'grant');
@@ -1735,7 +1739,7 @@ export function applyAction(world,actor,body,context={}){
    profile.itemOrigins??={};profile.itemOrigins[wing.id]='paid-personal-design';
    profile.updatedAt=now;refreshStats(world,profile,now);world.revision=(world.revision||0)+1;
    return {personalWingId:wing.id,equippedWingId:wing.id,savedWing:clone(wing),
-    ...(context.drawingReview?{drawingScore:wing.drawingScore,drawingComment:wing.drawingComment}:{}),
+    drawingScore:wing.drawingScore,drawingComment:wing.drawingComment,
     notice:'自製翅膀已存入背包並自動裝備：'+wing.name,profile:publicProfile(profile)};
   }
   if(body.action==='gm-wing-publish'){

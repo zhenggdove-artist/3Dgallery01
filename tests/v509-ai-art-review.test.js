@@ -59,7 +59,7 @@ test('quota reserves before inference, all retries and failures count once, prev
 test('only trusted server context changes monster and mask score; preserve original wing abilities',async()=>{
  const {createInitialWorld,ensureProfile,applyAction}=await import('../src/shared/temple-rules.js');
  const now=1700000000000,w=createInitialWorld(now),actor={key:'firebase:artist',name:'Artist',role:'fighter',color:'#ffffff',position:[70,0,0]};
- const p=ensureProfile(w,actor.key,actor.name,actor.color,now);p.monsterScrolls=2;p.maskScrolls=2;p.wingDesignCredits=1;
+ const p=ensureProfile(w,actor.key,actor.name,actor.color,now);p.monsterScrolls=2;p.maskScrolls=2;p.wingDesignCredits=2;
  const paper={name:'Ink',quad:true,wild:false,bounds:'0000ffff'.repeat(8),pivots:'80'.repeat(16),sx:1,sy:1};
  const act=(action,body,verified=null)=>applyAction(w,actor,{action,...body,drawingReview:critique},{now,rng:()=>.5,actors:[actor],drawingReview:verified});
  const fake=act('redeem-monster-scroll',{paper,media:{id:uid(),type:'image/webp'}});assert.equal(fake.drawingScore,0);assert.notEqual(fake.drawingComment?.source,'ai');
@@ -68,6 +68,7 @@ test('only trusted server context changes monster and mask score; preserve origi
  const m=act('create-preview-mask',{mask},critique);assert.equal(m.savedWing.drawingScore,15);assert.equal(m.savedWing.drawingComment.source,'ai');assert.equal(m.savedWing.bonuses.attack,.018);
  const wing={name:'Wing',tier:1,color:'#ff0000',shape:'freehand',ability:'glide',outline:[[.1,.2],[.4,.1],[.8,.8],[.1,.2]],strokes:[],scaleX:1,scaleY:1,impulse:10,gravity:.5,flapMs:300};
  const v=act('redeem-wing-design',{wing},critique);assert.ok(v.savedWing,v.error);assert.equal(v.savedWing.drawingScore,88);assert.equal(v.savedWing.impulse,10.15);assert.equal(v.savedWing.gravity,.585);assert.equal(v.savedWing.tier,3);
+ const local=act('redeem-wing-design',{wing:{...wing,name:'Local wing'}});assert.ok(local.savedWing,local.error);assert.ok(Number.isInteger(local.drawingScore));assert.equal(local.drawingScore,local.savedWing.drawingScore);assert.ok(local.drawingComment);assert.notEqual(local.drawingComment?.source,'ai');assert.equal(local.savedWing.impulse,v.savedWing.impulse);assert.equal(local.savedWing.gravity,v.savedWing.gravity);assert.equal(local.savedWing.tier,3);assert.equal(p.wingDesignCredits,0);
 });
 test('upstream failure and duplicate during inference never issue a second AI call',async()=>{
  const {room,calls,sess,req}=fixture();room.sql.exec('INSERT INTO ai_review_settings VALUES(1,1)');

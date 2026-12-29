@@ -1,3 +1,4 @@
+import {drawingComment} from './shared/monster-drawing-score.js';
 import {reviewSubject} from './shared/ai-art-review.js';
 import {uiLanguage} from './ui-language.js';
 import {mountWantedFrame,stopWantedFrame} from './wanted-list.js';
@@ -49,18 +50,18 @@ export function reviewScoreLabel(result,english){
 }
 // Same continuous Wanted List perimeter, using its shared glyph atlas.
 export function openDrawingReviewDialog(dialog,settings){
- dialog.classList.add('drawing-review-window');
+ dialog.classList.add('drawing-review-window');dialog.setAttribute('data-i18n-ignore','');
  const content=document.createElement('div');content.className='drawing-review-content';
  content.append(...dialog.childNodes);dialog.append(content);
  dialog.addEventListener('click',()=>dialog.close());
  dialog.addEventListener('close',()=>{stopWantedFrame(dialog);dialog.remove();},{once:true});
- document.body.append(dialog);dialog.showModal();mountWantedFrame(dialog,settings);
+ document.body.append(dialog);dialog.showModal();try{mountWantedFrame(dialog,settings);}catch(error){console.warn('Drawing review border unavailable',error);}
 }
 export function showWingAiReview(result,settings){
- if(result?.drawingComment?.source!=='ai')return;
+ if(!Number.isInteger(result?.drawingScore))return;
  const zh=uiLanguage()==='zh-Hant',dialog=document.createElement('dialog'),title=document.createElement('strong'),copy=document.createElement('p'),note=document.createElement('small'),button=document.createElement('button');
  dialog.id='wing-drawing-review';title.style.cssText='display:block;color:#142fb8;font-size:20px';
- title.textContent=reviewScoreLabel(result,!zh);copy.textContent=zh?result.drawingComment.zh:result.drawingComment.en;
+ title.textContent=reviewScoreLabel(result,!zh);copy.textContent=drawingComment(result.drawingComment,!zh,result.drawingScore);
  note.textContent=zh?'翅膀原有能力與素質不變。':'Original wing abilities and attributes are unchanged.';note.style.display='block';button.textContent=zh?'確認':'OK';dialog.append(title,copy,note,button);openDrawingReviewDialog(dialog,settings);
 }
 export async function thumbnailFromFile(file){

@@ -10,7 +10,7 @@ import {showMaskDrawingReview} from '/src/mask-painter.js';
 import {showWingAiReview} from '/src/ai-art-review-client.js';
 import {setUiLanguage} from '/src/ui-language.js';
 const result={drawingScore:23,level:3,drawingComment:{source:'ai',zh:'測試評語',en:'Test critique'},savedWing:{bonuses:{hp:.92}}};
-window.show=(kind,lang)=>{setUiLanguage(lang);({monster:showDrawingReview,boss:showDrawingReview,mask:showMaskDrawingReview,wing:showWingAiReview})[kind](result);};window.ready=true;
+window.show=(kind,lang,source)=>{setUiLanguage(lang);({monster:showDrawingReview,boss:showDrawingReview,mask:showMaskDrawingReview,wing:showWingAiReview})[kind](source==='ai'?result:{...result,drawingComment:'plain'});};window.ready=true;
 </script>`;
 try{
  for(const [width,height,locale] of [[390,844,'zh-Hant'],[844,390,'en'],[1280,720,'en']]){
@@ -24,8 +24,8 @@ try{
    try{return route.fulfill({contentType:path.endsWith('.css')?'text/css':'application/javascript',body:await readFile(new URL(path.slice(1),root),'utf8')});}catch{return route.abort();}
   });
   await page.goto(origin);await page.waitForFunction(()=>window.ready);
-  for(const kind of ['monster','boss','mask','wing']){
-   await page.evaluate(([kind,locale])=>show(kind,locale),[kind,locale]);
+  for(const kind of ['monster','boss','mask','wing'])for(const source of ['ai','local']){
+   await page.evaluate(([kind,locale,source])=>show(kind,locale,source),[kind,locale,source]);
    const dialog=page.locator('dialog.drawing-review-window[open]'),canvas=dialog.locator('canvas.wanted-perimeter');
    await canvas.waitFor();await page.waitForFunction(()=>Number(document.querySelector('dialog[open] canvas')?.dataset.offset)>2);
    const result=await canvas.evaluate(c=>{
