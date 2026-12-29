@@ -340,7 +340,11 @@ function fillUtilityWires(array,lot,tier){
 const NEIGHBOR_RADIUS=13,NEIGHBOR_DEGREE=3;
 export const NEIGHBOR_CABLES=5,NEIGHBOR_VERTICES=NEIGHBOR_CABLES*WIRE_SEGMENTS*2;
 const bucketKey=(x,y,z)=>x+','+y+','+z;
-function neighborEdges(homes,records,offset){
+function sameHouseAnchor(a,b){
+ return !!a&&!!b&&a.x===b.x&&a.z===b.z&&a.yaw===b.yaw&&a.width===b.width&&a.depth===b.depth&&a.height===b.height&&a.index===b.index;
+}
+function sameHouseTransform(a,b){return sameHouseAnchor(a,b)&&a.y===b.y;}
+function neighborEdges(homes,records,offset,priorEdges=new Map()){
  const lots=[...homes.values()].filter(l=>seededHouse(records[l.first])&&!records[l.first].ruin&&(records[l.first].hp??220)>0).sort((a,b)=>a.id.localeCompare(b.id));
  const buckets=new Map(),centers=new Map();
  for(const l of lots){
@@ -375,6 +379,9 @@ function neighborEdges(homes,records,offset){
   edge.first=offset+edges.length*NEIGHBOR_VERTICES;edge.end=edge.first+NEIGHBOR_VERTICES;
   // Offset wall anchors along the facing facade rather than connecting the
   // centres. Different anchor heights, lateral spreads, and sag per wire.
+  const prior=priorEdges.get(edge.key);
+  if(prior&&sameHouseAnchor(a,prior.a)&&sameHouseAnchor(b,prior.b))edge.cables=prior.cables;
+  else{
   const dx=b.x-a.x,dz=b.z-a.z,seed=((a.index>>>0)^Math.imul(b.index>>>0,0x45d9f3b))>>>0;
   const anchor=(l,dx,dz,i,channel)=>{
    const c=Math.cos(l.yaw),s=Math.sin(l.yaw),lx=c*dx-s*dz,lz=s*dx+c*dz;
@@ -390,6 +397,7 @@ function neighborEdges(homes,records,offset){
    const aa=anchor(a,dx,dz,i,200+i),bb=anchor(b,-dx,-dz,NEIGHBOR_CABLES-1-i,230+i);
    const gap=Math.hypot(bb[0]-aa[0],bb[2]-aa[2]);
    edge.cables.push({a:aa,b:bb,sag:Math.min(2,.17+gap*(.07+streetRandom(seed,250+i)*.10))});
+  }
   }
   (a.neighborEdges??=[]).push(edge);(b.neighborEdges??=[]).push(edge);edges.push(edge);
  }
@@ -461,27 +469,50 @@ function materialSlot(p,s,tiles,hash,bladeTiles){
  if(p.h<.35||!finishes.some(f=>p.c===f[0]))return -2;
  return -(tileCount(p.w)*4096+tileCount(p.h)*64+tileCount(p.d));
 }
-export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null){
- const parts=[],records=[],homes=new Map(),wireLots=[],foliagePositions=[],foliageColors=[],foliageUVs=[];let wireCount=0;
+// Reuse only the immediate predecessor's immutable authored data. All
+// mutable draw buffers belong to the replacement; no prior mesh or texture
+// reference is retained after construction.
+export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null,previous=null){
+ const parts=[],records=[],homes=new Map(),wireLots=[],foliageSpans=[];let wireCount=0,foliageCount=0;
+ const priorData=!ghost?previous?.userData:null;
+ const priorFoliage=priorData?.houseFoliage?.geometry?.attributes;
+ const priorWires=priorData?.utilityWires?.geometry?.attributes?.position?.array;
+ const priorLots=new Map(),priorEdges=new Map((priorData?.neighbors||[]).map(edge=>[edge.key,edge]));
  const tiles=signs?.userData.stuffSignTiles,bladeTiles=signs?.userData.stuffBladeTiles;
  const signSource=tiles?.length?{map:signs.material.map,height:signs.userData.stuffSignHeight}:null;
  for(const s of list){
   const seeded=seededHouse(s),plan=seeded?stuffPlan(s.seed):{width:5,depth:4,height:3.8,floors:2};
-  const core=seeded?seededParts(s,plan):s.kind==='house'?kits[hash(s.id)%kits.length]:block;
-  const street=seeded?seededStreetKit(s,plan):null,kit=street?core.concat(street.parts,seededHouseStairs(s,plan)):core;
+  const prior=seeded?priorData?.homes?.get(s.id):null;
+  const reuseKit=prior&&prior.kitSeed===s.seed&&prior.kitRuin===!!s.ruin&&prior.kitForm===s.form;
+  const core=reuseKit?null:seeded?seededParts(s,plan):s.kind==='house'?kits[hash(s.id)%kits.length]:block;
+  const street=reuseKit?{poles:prior.poles||[]}:seeded?seededStreetKit(s,plan):null;
+  const kit=reuseKit?priorData.parts.slice(prior.first,prior.end):street?core.concat(street.parts,seededHouseStairs(s,plan)):core;
   if(s.kind==='house'){
    const lot={...plan,seed:s.seed,index:s.seed??hash(s.id),id:s.id,playerHome:true,
-    x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length};
+    x:s.position[0],y:s.position[1],z:s.position[2],yaw:s.rotation||0,first:parts.length,end:parts.length+kit.length,
+    kitSeed:s.seed,kitRuin:!!s.ruin,kitForm:s.form};
+   if(reuseKit&&!prior.elevationAdjusted&&sameHouseTransform(lot,prior))priorLots.set(s.id,prior);
    if(street?.poles.length){lot.poles=street.poles;lot.wireStart=wireCount;wireCount+=street.poles.length*STREET_POLE_VERTICES;lot.wireEnd=wireCount;wireLots.push(lot);}
    if(!ghost){
-    lot.foliageFirst=foliagePositions.length/3;
-    if(seeded)appendHouseFoliage(s,plan,foliagePositions,foliageColors,foliageUVs);
-    lot.foliageEnd=foliagePositions.length/3;lot.foliageVisible=true;homes.set(s.id,lot);
+    lot.foliageFirst=foliageCount;
+    let pos=[],col=[],uv=[];
+    // Elevation updates mutate prior position buffers. Reuse world-space
+    // Float32 vertices only if never shifted, avoiding precision drift.
+    const from=priorLots.get(s.id);
+    if(from&&from.foliageBuiltY===from.y&&!from.foliageShifted){
+     if(priorFoliage&&from.foliageEnd>from.foliageFirst){
+      pos=priorFoliage.position.array.subarray(from.foliageFirst*3,from.foliageEnd*3);
+      col=priorFoliage.color.array.subarray(from.foliageFirst*3,from.foliageEnd*3);
+      uv=priorFoliage.uv.array.subarray(from.foliageFirst*2,from.foliageEnd*2);
+     }else if(from.foliageEnd>from.foliageFirst&&seeded)appendHouseFoliage(s,plan,pos,col,uv);
+    }else if(seeded)appendHouseFoliage(s,plan,pos,col,uv);
+    if(pos.length){foliageSpans.push({pos,col,uv});foliageCount+=pos.length/3;}
+    lot.foliageBuiltY=lot.y;lot.foliageEnd=foliageCount;lot.foliageVisible=true;homes.set(s.id,lot);
    }
   }
   for(const p of kit){parts.push(p);records.push(s);}
  }
- const neighbors=ghost?[]:neighborEdges(homes,records,wireCount);wireCount+=neighbors.length*NEIGHBOR_VERTICES;
+ const neighbors=ghost?[]:neighborEdges(homes,records,wireCount,priorEdges);wireCount+=neighbors.length*NEIGHBOR_VERTICES;
  const g=new THREE.BoxGeometry(),mesh=new THREE.InstancedMesh(g,ghost||stuffMaterial(signSource),parts.length);
  if(!ghost)g.setAttribute('bay',new THREE.InstancedBufferAttribute(Float32Array.from(parts,(p,i)=>materialSlot(p,records[i],tiles,hash,bladeTiles)),1));
  mesh.name='Stuff';mesh.userData={records,parts,homes,neighbors};
@@ -491,13 +522,27 @@ export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null){
  for(let i=0;i<parts.length;i++){
   const p=parts[i],s=records[i];
   if(i===0||s!==records[i-1])parent.makeRotationY(s.rotation||0).setPosition(...s.position);
-  place(p,s.position[1]);transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix.premultiply(parent));
-  if(!ghost)mesh.setColorAt(i,color.set(p.c));
+  const prior=priorLots.get(s.id),lot=prior&&homes.get(s.id),j=prior?prior.first+i-lot.first:-1,m=priorData?.pristineMatrices?.[j];
+  if(m)mesh.setMatrixAt(i,m);
+  else if(prior&&prior.tier==null&&!priorData?.births?.has(s.id)&&!priorData?.lastHitIndices?.size)mesh.instanceMatrix.array.set(previous.instanceMatrix.array.subarray(j*16,j*16+16),i*16);
+  else{place(p,s.position[1]);transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix.premultiply(parent));}
+  if(!ghost)mesh.setColorAt(i,priorData?.pristineColors?.[j]||color.set(p.c));
  }
  if(wireCount){
   const positions=new Float32Array(wireCount*3);
-  for(const lot of wireLots)fillUtilityWires(positions,lot,0);
-  for(const edge of neighbors){fillNeighborEdge(positions,edge,false);edge.hidden=false;edge.ay=edge.a.y;edge.by=edge.b.y;}
+  for(const lot of wireLots){
+   const prior=priorLots.get(lot.id);
+   if(priorWires&&prior&&prior.wireEnd-prior.wireStart===lot.wireEnd-lot.wireStart&&(prior.visible??0)===0&&!priorData.births?.has(lot.id)&&prior.birthWiresVisible!==false){
+    positions.set(priorWires.subarray(prior.wireStart*3,prior.wireEnd*3),lot.wireStart*3);
+   }else fillUtilityWires(positions,lot,0);
+  }
+  for(const edge of neighbors){
+   const prior=priorEdges.get(edge.key);
+   if(priorWires&&prior&&prior.cables===edge.cables&&!prior.hidden&&prior.ay===edge.a.y&&prior.by===edge.b.y){
+    positions.set(priorWires.subarray(prior.first*3,prior.end*3),edge.first*3);
+   }else fillNeighborEdge(positions,edge,false);
+   edge.hidden=false;edge.ay=edge.a.y;edge.by=edge.b.y;
+  }
   const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
   geometry.computeBoundingSphere();
   // Include the full sweep of extended ground-rooted poles on elevated houses.
@@ -508,11 +553,13 @@ export function stuffBatch(list,hash,ghost=null,signs=null,wireMaterial=null){
   const material=ghost?new THREE.LineBasicMaterial({color:ghost.color,opacity:ghost.opacity,transparent:true,depthWrite:false}):wireMaterial?.clone()||new THREE.LineBasicMaterial({color:'#29271e',opacity:.85,transparent:true});
   const line=new THREE.LineSegments(geometry,material);line.name='Batched player-house overhead wires';mesh.add(line);mesh.userData.utilityWires=line;
  }
- if(foliagePositions.length){
-  const geometry=new THREE.BufferGeometry(),count=foliagePositions.length/3;
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(foliagePositions,3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('color',new THREE.Float32BufferAttribute(foliageColors,3));
-  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(foliageUVs,2));
+ if(foliageCount){
+  const geometry=new THREE.BufferGeometry(),count=foliageCount;
+  const positions=new Float32Array(count*3),colors=new Float32Array(count*3),uvs=new Float32Array(count*2);let offset=0;
+  for(const span of foliageSpans){positions.set(span.pos,offset*3);colors.set(span.col,offset*3);uvs.set(span.uv,offset*2);offset+=span.pos.length/3;}
+  geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2));
   const Index=count>65535?Uint32Array:Uint16Array;
   geometry.setIndex(new THREE.BufferAttribute(Index.from({length:count},(_,i)=>i),1).setUsage(THREE.DynamicDrawUsage));
   geometry.computeBoundingSphere();
@@ -648,9 +695,10 @@ export function syncHomeTiers(mesh,city){
   if(!dy&&lot.tier===tier&&lot.hp===s.hp)continue;
   if(dy){
    const extensionDelta=Math.max(0,s.position[1])-Math.max(0,lot.y);
-   lot.y=s.position[1];
+   lot.y=s.position[1];lot.elevationAdjusted=true;
    if(mesh.userData.houseFoliage&&lot.foliageEnd>lot.foliageFirst){
     const geometry=mesh.userData.houseFoliage.geometry,attr=geometry.attributes.position;
+    lot.foliageShifted=true;
     for(let i=lot.foliageFirst;i<lot.foliageEnd;i++)attr.array[i*3+1]+=dy;
     markMergedUpdateRange(attr,lot.foliageFirst*3,(lot.foliageEnd-lot.foliageFirst)*3);
     if(geometry.boundingSphere)geometry.boundingSphere.radius+=Math.abs(dy);
