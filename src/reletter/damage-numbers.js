@@ -2,7 +2,7 @@
 // Only the local player's outgoing labels get the readability override.
 export function isOwnOutgoingDamage(event,key,guards=[]){
  if(!key||event.restorative||['heal','mana-heal','guard-heart'].includes(event.kind))return false;
- return event.owner===key||event.owner?.startsWith?.('paper:')&&guards.some(g=>g.id===event.owner.slice(6));
+ return event.owner===key||event.owner?.startsWith?.('paper:')&&Array.isArray(guards)&&guards.some(g=>g?.id===event.owner.slice(6));
 }
 export function outgoingDamageLabel(event,key,guards,lookupTarget){
  if(!isOwnOutgoingDamage(event,key,guards))return null;

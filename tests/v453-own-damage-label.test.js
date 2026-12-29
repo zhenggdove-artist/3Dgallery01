@@ -21,3 +21,14 @@ test('local damage is readable even beyond the top, bottom, side and behind the 
   assert.equal(damageLabelScreen(p,w,h,2,.7,false),null);
  }
 });
+
+test('fresh and returning accounts with no guards can load active combat events',()=>{
+ const player='new-player',event={owner:'paper:other-guard',target:'other-player',kind:'normal',position:[0,1,0]},lookup=()=>{throw Error('not an owned hit');};
+ // worldView deliberately sends null for accounts that have never drawn a guardian.
+ for(const guards of [null,undefined,[],[null],{}]){
+  assert.equal(isOwnOutgoingDamage(event,player,guards),false);
+  assert.equal(outgoingDamageLabel(event,player,guards,lookup),null);
+  assert.equal(isOwnOutgoingDamage({...event,owner:player},player,guards),true);
+ }
+ assert.equal(isOwnOutgoingDamage(event,player,[{id:'other-guard'}]),true);
+});
