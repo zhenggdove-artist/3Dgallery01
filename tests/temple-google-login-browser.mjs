@@ -44,7 +44,7 @@ try{
  for(const existing of [true,false]){
   const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
   page.setDefaultTimeout(40000);
-  const errors=[],joins=[],profiles=[];let missingCacheRequests=0;
+  const errors=[],joins=[],profiles=[];let missingCacheRequests=0,combatJoinFixtures=0;
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(url=>localStorage.setItem('temple-backend-url',url),BASE);
   await page.route('https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js',async route=>
@@ -80,6 +80,19 @@ try{
    profiles.push(route.request().headers()['authorization']);
    await route.fulfill({status:200,headers:cors,contentType:'application/json',
     body:JSON.stringify({existing,profile:existing?{name:'ExistingGMProfile',color:'#b58bb5'}:null})});
+  });
+  // Reproduce the production login failure: a guard-less account receives
+  // a living room's recent damage event from somebody else's drawn guard.
+  // Keep the real isolated server's auth/session and every other world field.
+  await page.route('**/api/join',async route=>{
+   if(route.request().method()!=='POST')return route.continue();
+   const response=await route.fetch(),data=await response.json();
+   assert.equal(response.status(),200,data.error);
+   assert.ok(data.world?.profile);
+   data.world.profile.guards=null;
+   data.world.damageEvents=[...(data.world.damageEvents||[]),{id:987654321,time:Date.now(),owner:'paper:ci-other-guardian',target:'ci-other-player',kind:'normal',amount:13,position:[0,1,0]}];
+   combatJoinFixtures++;
+   await route.fulfill({response,json:data});
   });
   page.on('request',req=>{
    if(req.url().endsWith('/api/join')&&req.method()==='POST')
@@ -178,6 +191,7 @@ try{
    assert.equal(await page.evaluate(()=>templeTest.ui.world.profile.inventory.length),201);
    assert.deepEqual(await page.evaluate(()=>['comfort-health-50','comfort-dollar-100','comfort-dollar-50','comfort-mana-100'].map(id=>templeTest.ui.world.profile.inventory.filter(x=>x===id).length)),[50,50,50,50]);
   }
+  assert.equal(combatJoinFixtures,1,'login must receive the null-guards live-combat fixture');
   assert.equal(profiles.length,1,'Google token must be verified by profile endpoint exactly once');
   assert.equal(profiles[0],'Bearer ci-firebase-token');
   assert.equal(joins[0].headers.authorization,'Bearer ci-firebase-token');
