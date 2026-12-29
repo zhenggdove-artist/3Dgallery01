@@ -396,7 +396,7 @@ export class TempleArena{
     this.scene.add(shell);this.collapsingShells.push(shell);
   }
   prepareNativeMipGallery(records,base,onProgress){return prepareNativeMipGallery(this,records,base,onProgress);}
-  async loadCustomArtworks(records,base,{background=false,onlyId=null,layouts=this.world?.artworkLayout,preparing=false,preparedOnly=false,onProgress=()=>{}}={}){
+  async loadCustomArtworks(records,base,{background=false,onlyId=null,layouts=this.world?.artworkLayout,preparing=false,preparedOnly=false,navigationDemand=false,onProgress=()=>{}}={}){
    this.customLoads??=new Map();this.customGifAborts??=new Map();this.failedArtworkMedia??=new Map();prunePreparedNativeMips(this,records,base);
    const live=new Set((records||[]).map(record=>record.id));
    this.expectedCustomIds=live;const previousMedia=this.expectedCustomMedia;this.expectedCustomMedia=new Map((records||[]).map(r=>[r.id,r.mediaId]));
@@ -428,7 +428,9 @@ export class TempleArena{
      }
      return;
     }
-    if(!background)this.nativeArtworkQueue?.prioritize(record.id,2,{allowDeferred:true});
+    // Explicit Wanted video demand outranks unrelated static installs, but
+    // never visible native restores (priority 3) or an in-flight decoder.
+    if(!background)this.nativeArtworkQueue?.prioritize(record.id,navigationDemand&&video?2.75:2,{allowDeferred:true});
     if(!this.customLoads.has(record.id)){
      // Publication of our completed static preview is authoritative now.
      // Move the existing owner, native pixels, GPU texture and geometry;
@@ -500,7 +502,7 @@ export class TempleArena{
       const staticInstall=!video;
       const defer=background?()=>{if(this.galleryRecoveryHold)return true;const pressure=this.appleGalleryGuard&&this.largeArtworkUploads?.scenePressure()===true;if(!this.deferColdGallery&&!pressure||!this.artworkCamera)return false;const position=this.world?.artworkLayout?.[record.id]?.position??layouts?.[record.id]?.position??record.position;// Under severe pressure park only jobs outside the unchanged actual render range.
        return deferColdArtworkInstall(position,this.artworkCamera.position,this.artworkRenderDistance,{busy:this.deferColdGallery,pressure,guardRange:pressure&&this.largeArtworkUploads?.sceneSeverePressure()?this.artworkRenderDistance:75});}:null;
-      pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),staticInstall?STATIC_INSTALL_PRIORITY:!background,null,staticInstall?()=>current()?STATIC_INSTALL_PRIORITY:0:null,{staticInstall,defer});
+      pending=queue.enqueue(record.id,async waitForMedia=>install(await load(waitForMedia)),staticInstall?STATIC_INSTALL_PRIORITY:navigationDemand?2.75:!background,null,staticInstall?()=>current()?STATIC_INSTALL_PRIORITY:0:null,{staticInstall,defer});
      }else{
       const lanes=video?(this.customVideoLanes??=Array.from({length:1},()=>Promise.resolve())):(this.customLoadLanes??=Array.from({length:2},()=>Promise.resolve()));
       const lane=(this.customLoadIndex=(this.customLoadIndex||0)+1)%lanes.length;

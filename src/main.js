@@ -721,7 +721,7 @@ async function navigateArtwork(destination){
   const requestedView=controller.wantedArtworkView;
   setTimeout(()=>{if(!requestedView||controller?.wantedArtworkView!==requestedView||arena.artworks.has(destination.id))return;
    const records=world?.customArtworks;if(!records?.some(record=>record.id===destination.id))return;
-   void arena.loadCustomArtworks(records,network.base,{onlyId:destination.id,layouts:world.artworkLayout}).catch(error=>console.warn('Wanted artwork recovery unavailable',error));
+   void arena.loadCustomArtworks(records,network.base,{onlyId:destination.id,layouts:world.artworkLayout,navigationDemand:true}).catch(error=>console.warn('Wanted artwork recovery unavailable',error));
   },0);
  }
  network.motionRefreshPending=false;network.lastCorrectedSequence=network.stateSequence;network.sentStates.clear();network.lastStateAt=0;if(self?.role==='fighter')network.sendState(controller.state());
