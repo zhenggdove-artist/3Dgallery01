@@ -333,6 +333,8 @@ body.panel-open #panel{inset:16px auto 100px 16px;width:min(440px,calc(100vw - 3
 body.sniper-scoped #chat-hud{visibility:hidden!important;pointer-events:none!important;}
 /* Local health/mana/wallet HUD must not overlay the optical aperture. */
 body.sniper-scoped #vitals{visibility:hidden!important;pointer-events:none!important;}
+/* Quick slots must not intrude into the optical aperture on any screen. */
+body.sniper-scoped #comfort-hotbar{display:none!important;visibility:hidden!important;pointer-events:none!important;}
 
 /* 2026-11-19 chat size tri-state: the middle state exposes two chat lines.
    Position starts 30px lower; JS only lifts it when combat controls overlap. */

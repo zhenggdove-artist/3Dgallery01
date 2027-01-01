@@ -62,5 +62,6 @@ test('stale artwork charge cannot block a new pickup and chat disappears only in
  assert.match(gun,/document\.body\.classList\.toggle\('sniper-scoped',scope\)/);
  assert.match(gun,/document\.body\.classList\.remove\('sniper-scoped'\)/);
  assert.match(css,/body\.sniper-scoped #chat-hud\{visibility:hidden!important/);
+ assert.match(css,/body\.sniper-scoped #comfort-hotbar\{display:none!important;visibility:hidden!important;pointer-events:none!important;\}/);
  assert.doesNotMatch(css,/body\.sniper-scoped #gun-overlay\{visibility:hidden/);
 });

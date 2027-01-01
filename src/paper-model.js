@@ -108,7 +108,11 @@ export function createPaperModel(paper,height,load=loadAtlas){
  pivot.scale.set(paper.sx??1,paper.sy??1,paper.boss?1.5:1);
  pivot.add(mesh,mouth);root.add(pivot);
  Object.assign(root.userData,{paperMesh:mesh,pivot,bones:{Head:mouth},materials:[[material,material.color.clone()]]});
- const scale=height/256;
+ const scale=height/256, biped=!paper.quad;
+ // Stable depth layers for the billboard: left arm in front, right arm
+ // behind torso. Keep the exact same atlas, mesh, indices and material.
+ const armDepth=Math.max(.016,height*.008);
+ const hipX=(joints[10]+joints[12])*.5,hipY=(joints[11]+joints[13])*.5;
  let base=0;
  if(bounds)for(let j=3;j<count*4;j+=4)base=Math.max(base,bounds[j]);
  if(!base)base=256;
@@ -172,22 +176,43 @@ export function createPaperModel(paper,height,load=loadAtlas){
    pivot.position.y=((bottom===-Infinity?base:bottom)-256)*scale*pivot.scale.y;
    positions.needsUpdate=true;return;
   }
+  // Only bipeds get a pelvis-anchored upper-body pose. Rotate the actual
+  // authored shoulder/head joints with the torso, rather than disconnecting
+  // the atlas pieces. The old legs, quadrupeds and worms keep their motion.
+  const counter=biped?(state.moving?Math.cos(now*.009):Math.sin(now*.004)):0;
+  const lean=biped?.06*walk+.065*punch-.055*jump+.012*counter:0;
+  const lc=biped?Math.cos(lean):1,ls=biped?Math.sin(lean):0;
+  const headTurn=biped?-.6*lean+.025*counter:0;
+  const hc=biped?Math.cos(headTurn):1,hs=biped?Math.sin(headTurn):0;
   mouth.position.set((joints[4]-128)*scale,(256-joints[5]+lift)*scale,0);
   for(let i=0;i<count;i++){
    const swing=i===3||i===6?1:-1;
-   const a=i===2?.45*bite:i===7?.25*Math.sin(now*.006):
+   let a=i===2?.45*bite:i===7?.25*Math.sin(now*.006):
     i>=3?swing*(.25*walk+(i<5?.95*punch:.32*jump)):0;
+   const px=joints[2*i],py=joints[2*i+1],jawOffset=i===2?5*bite:0;
+   let x0=px,y0=py,z=i*.004;
+   if(biped&&i<5){
+    // The jaw follows the head hinge before both follow the torso.
+    if(i===2){const dx=px-joints[2],dy=py-joints[3];x0=joints[2]+hc*dx-hs*dy;y0=joints[3]+hs*dx+hc*dy;}
+    const dx=x0-hipX,dy=y0-hipY;
+    x0=hipX+lc*dx-ls*dy;y0=hipY+ls*dx+lc*dy;
+    a+=lean;
+    if(i===1||i===2)a+=headTurn;
+    if(i===3){a=Math.min(1.47,a+.075+.06*counter+.12*punch);z=armDepth;}
+    if(i===4){a-=.035+.04*counter-.55*punch;z=-armDepth;}
+    if(i===2)mouth.position.set((x0-128)*scale,(256-y0+lift-jawOffset)*scale,0);
+   }
    const c=Math.cos(a),s=Math.sin(a);
    const edge=texture.contactEdges?.[i];
    if(edge?.length){
-    const px=joints[2*i],py=joints[2*i+1],offset=py+(i===2?5*bite:0);
+    const offset=y0+jawOffset;
     for(let j=0;j<edge.length;j+=2)
      bottom=Math.max(bottom,offset+s*(edge[j]-px)+c*(edge[j+1]-py));
    }
    for(let k=i*4;k<i*4+4;k++){
     const x=corners[k*2],y=corners[k*2+1];
-    positions.setXYZ(k,(joints[i*2]-128+c*x-s*y)*scale,
-     (256-joints[i*2+1]+lift-s*x-c*y-(i===2?5*bite:0))*scale,i*.004);
+    positions.setXYZ(k,(x0-128+c*x-s*y)*scale,
+     (256-y0+lift-s*x-c*y-jawOffset)*scale,z);
    }
   }
   pivot.position.y=((bottom===-Infinity?base:bottom)-256)*scale*pivot.scale.y;

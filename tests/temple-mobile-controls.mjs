@@ -247,12 +247,14 @@ try {
   !document.querySelector('#gun-overlay').hidden,null,{timeout:15000});
  assert.equal(await page.evaluate(()=>window.mobileTestShots),0,'first A opens scope directly without firing');
  assert.equal(await page.locator('#vitals').evaluate(el=>getComputedStyle(el).visibility),'hidden','local vitals do not overlay scope');
+ assert.equal(await page.locator('#comfort-hotbar').evaluate(el=>getComputedStyle(el).display),'none','all consumable shortcuts are hidden while scoped');
  await page.screenshot({path:output+'/mobile-sniper-scoped.png'});
  // 35vmin radius: the black region is an exit button on touch devices.
  await page.touchscreen.tap(8,422);
  await page.waitForFunction(()=>templeTest.gun.mode===0);
  assert.equal(await page.evaluate(()=>window.mobileTestShots),0,'black-region tap must not fire');
  assert.notEqual(await page.locator('#vitals').evaluate(el=>getComputedStyle(el).visibility),'hidden','vitals return after scope exit');
+ assert.equal(await page.locator('#comfort-hotbar').isVisible(),true,'consumable shortcuts return after scope exit');
  await button.tap();
  await page.waitForFunction(()=>templeTest.gun.mode===2);
  // Touching the transparent scope aims ONLY; it never shoots.
